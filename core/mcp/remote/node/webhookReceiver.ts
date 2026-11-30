@@ -41,8 +41,9 @@
  * - The challenge is answered here and never forwarded (spec).
  * - A repeat `webhook-id` (a retry of something already forwarded) is
  *   acknowledged and not forwarded again.
- * - With no tab listening, the answer is 503: the spec has the endpoint hold
- *   its 2xx until the delivery is forwarded, and 503 is retryable.
+ * - With no tab listening, or none that took the write, the answer is 503:
+ *   the spec has the endpoint hold its 2xx until the delivery is forwarded,
+ *   and 503 is retryable.
  * - Otherwise the parsed body is forwarded and the answer is 204.
  *
  * Secrets live for the process (a webhook grant can outlive a tab), capped at
@@ -64,6 +65,13 @@ export const MAX_WEBHOOK_BODY_BYTES = 256 * 1024;
 export const MAX_WEBHOOK_SECRETS = 256;
 /** Recent `webhook-id`s remembered, to acknowledge a retry without re-forwarding. */
 export const WEBHOOK_ID_WINDOW = 1000;
+/**
+ * Subscription ids bound to a secret at once. The id header is unsigned, so a
+ * replayed signed request could name any number of ids; past this, a new id
+ * is refused (retryable) rather than an existing binding evicted — forgetting
+ * a live binding would let another registered secret claim its id.
+ */
+export const MAX_WEBHOOK_BINDINGS = 4096;
 
 /** What a listening tab is told about one inbound POST. */
 export type WebhookReceiverEvent =
@@ -86,7 +94,14 @@ export type WebhookReceiverEvent =
       reason: string;
     };
 
-export type WebhookReceiverListener = (event: WebhookReceiverEvent) => void;
+/**
+ * A listening tab. Returns (or resolves) once the event is written to the
+ * tab; a throw or a rejection means it was not. A delivery is acknowledged to
+ * the server only once at least one listener took it.
+ */
+export type WebhookReceiverListener = (
+  event: WebhookReceiverEvent,
+) => void | Promise<void>;
 
 /** Every status the receiver answers with (413 is the route's, before this). */
 export type WebhookReceiverStatus = 200 | 204 | 400 | 401 | 503;
@@ -194,13 +209,18 @@ export class WebhookReceiver {
   }
 
   /** Verify one inbound POST and decide its answer. */
-  receive({ headers, body }: WebhookReceiveInput): WebhookReceiverResponse {
+  async receive({
+    headers,
+    body,
+  }: WebhookReceiveInput): Promise<WebhookReceiverResponse> {
     const subscriptionId = headers.get(SUBSCRIPTION_ID_HEADER) ?? undefined;
     const reject = (
       status: 400 | 401,
       reason: string,
     ): WebhookReceiverResponse => {
-      this.emit({
+      // void: reported, not awaited — `emit` settles every listener and
+      // never rejects, and the refusal is the answer either way.
+      void this.emit({
         type: "rejected",
         ...(subscriptionId !== undefined && { subscriptionId }),
         receivedAt: new Date(this.now()).toISOString(),
@@ -257,7 +277,13 @@ export class WebhookReceiver {
         "the signature did not verify against the subscription's secret",
       );
     }
-    this.bound.set(subscriptionId, matched);
+    if (boundSecret === undefined) {
+      if (this.bound.size >= MAX_WEBHOOK_BINDINGS) {
+        // Retryable: a binding frees up when its secret is dropped.
+        return { status: 503 };
+      }
+      this.bound.set(subscriptionId, matched);
+    }
 
     let parsed: unknown;
     try {
@@ -277,28 +303,33 @@ export class WebhookReceiver {
       // Nothing to forward to; retryable, so the server tries again later.
       return { status: 503 };
     }
+    // Claimed before the forward, so a concurrent retry is not forwarded too;
+    // released again if no tab took it, so the server's retry is.
     this.seen.add(seenKey);
     if (this.seen.size > WEBHOOK_ID_WINDOW) {
       this.seen.delete(this.seen.values().next().value!);
     }
-    this.emit({
+    const forwarded = await this.emit({
       type: "delivery",
       subscriptionId,
       webhookId,
       receivedAt: new Date(this.now()).toISOString(),
       body: parsed,
     });
+    if (!forwarded) {
+      this.seen.delete(seenKey);
+      return { status: 503 };
+    }
     return { status: 204 };
   }
 
-  private emit(event: WebhookReceiverEvent): void {
-    for (const listener of this.listeners) {
-      try {
-        listener(event);
-      } catch {
-        // One tab's broken stream must not keep the rest from hearing it.
-      }
-    }
+  /** Hand `event` to every tab; whether at least one took it. */
+  private async emit(event: WebhookReceiverEvent): Promise<boolean> {
+    const results = await Promise.allSettled(
+      [...this.listeners].map(async (listener) => listener(event)),
+    );
+    // One tab's broken stream must not keep the rest from hearing it.
+    return results.some((r) => r.status === "fulfilled");
   }
 }
 
@@ -345,7 +376,10 @@ export function createWebhookReceiverApp(
         ? undefined
         : await readCappedBytes(c.req.raw.body, MAX_WEBHOOK_BODY_BYTES);
     if (body === undefined) return c.body(null, 413);
-    const result = receiver.receive({ headers: c.req.raw.headers, body });
+    const result = await receiver.receive({
+      headers: c.req.raw.headers,
+      body,
+    });
     return result.body ? c.json(result.body, 200) : c.body(null, result.status);
   });
   return app;

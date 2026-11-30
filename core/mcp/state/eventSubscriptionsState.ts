@@ -622,7 +622,8 @@ export class EventSubscriptionsState extends TypedEventTarget<EventSubscriptions
 
   /**
    * The server id an earlier grant of the webhook subscription `options`
-   * would address returned, if the registry still holds it (#3064). The
+   * would address returned, if the registry holds it stopped or ended
+   * (#3064). The
    * server derives the id from the subscription key, so a resubscribe — even
    * with a regenerated secret — gets the same one; a host receiver re-binds
    * it to the new secret before the subscribe.
@@ -644,7 +645,10 @@ export class EventSubscriptionsState extends TypedEventTarget<EventSubscriptions
       "webhook",
       url,
     );
-    return this.entries.get(key)?.snapshot.webhook?.id;
+    const entry = this.entries.get(key);
+    // A live one is not resubscribed (`subscribe` returns it as is), so it
+    // keeps its secret and its binding must not move.
+    return entry?.runner ? undefined : entry?.snapshot.webhook?.id;
   }
 
   /**

@@ -3894,13 +3894,12 @@ function registerWebhookRoutes(
   // Prime the stream the instant it opens — see SSE_PRIMING_COMMENT.
   app.get("/api/events/webhook/deliveries", async (c) => {
     return streamSSE(c, async (stream) => {
-      const unsubscribe = receiver.subscribe((event: WebhookReceiverEvent) => {
-        void stream
-          .writeSSE({ event: event.type, data: JSON.stringify(event) })
-          .catch(() => {
-            // The tab is gone; its abort handler unsubscribes it.
-          });
-      });
+      // Returns the write, so the receiver acknowledges a delivery only once
+      // a tab actually took it; a failed write (the tab is gone, and its
+      // abort handler unsubscribes it) leaves the server to retry.
+      const unsubscribe = receiver.subscribe((event: WebhookReceiverEvent) =>
+        stream.writeSSE({ event: event.type, data: JSON.stringify(event) }),
+      );
       // Subscribed before priming, so the first bytes the tab sees are proof
       // a delivery arriving next will reach it.
       await primeAndHoldSseStream(stream, unsubscribe);

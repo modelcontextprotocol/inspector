@@ -5,6 +5,7 @@ import {
 } from "@inspector/core/mcp/state/eventSubscriptionsState.js";
 import { EVENTS_ERROR_CODES } from "@inspector/core/extension/events/constants.js";
 import type { EventType } from "@inspector/core/extension/events/schemas.js";
+import { eventSubscriptionKey } from "@inspector/core/extension/events/canonicalJson.js";
 import { EventsEngineFakeClient } from "./eventsFake";
 
 /**
@@ -264,6 +265,14 @@ describe("EventSubscriptionsState webhook deliveries (#3064)", () => {
       }),
     ).toBeUndefined();
     await granted("sub_9");
+    // Live: a subscribe would return it as is, so nothing re-binds.
+    expect(
+      state.previousWebhookId(hooked.name, {
+        mode: "webhook",
+        webhook: { url: URL_A },
+      }),
+    ).toBeUndefined();
+    state.stop(eventSubscriptionKey(hooked.name, {}, "webhook", URL_A));
     // The URL is normalized as the registry key is.
     expect(
       state.previousWebhookId(hooked.name, {

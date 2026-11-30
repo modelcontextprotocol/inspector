@@ -2,6 +2,7 @@ import { createHmac } from "node:crypto";
 import { describe, it, expect, vi } from "vitest";
 import {
   createWebhookReceiverApp,
+  MAX_WEBHOOK_BINDINGS,
   MAX_WEBHOOK_BODY_BYTES,
   MAX_WEBHOOK_SECRETS,
   readCappedBytes,
@@ -62,7 +63,9 @@ const enc = (s: string) => new TextEncoder().encode(s);
 function receiverWithListener() {
   const receiver = new WebhookReceiver({ now: () => NOW });
   const events: WebhookReceiverEvent[] = [];
-  receiver.subscribe((e) => events.push(e));
+  receiver.subscribe((e) => {
+    events.push(e);
+  });
   return { receiver, events };
 }
 
@@ -74,19 +77,19 @@ const occurrence = JSON.stringify({
 });
 
 describe("WebhookReceiver", () => {
-  it("registers only whsec_ secrets, idempotently", () => {
+  it("registers only whsec_ secrets, idempotently", async () => {
     const receiver = new WebhookReceiver();
     expect(receiver.register("nope")).toBe(false);
     expect(receiver.register(SECRET_A)).toBe(true);
     expect(receiver.register(SECRET_A)).toBe(true);
   });
 
-  it("answers the verification challenge without forwarding it", () => {
+  it("answers the verification challenge without forwarding it", async () => {
     const { receiver, events } = receiverWithListener();
     receiver.register(SECRET_A);
     const body = JSON.stringify({ type: "verification", challenge: "n0nce" });
     expect(
-      receiver.receive({
+      await receiver.receive({
         headers: signedHeaders(SECRET_A, body),
         body: enc(body),
       }),
@@ -94,15 +97,15 @@ describe("WebhookReceiver", () => {
     expect(events).toEqual([]);
   });
 
-  it("forwards a verified delivery once, acknowledging a retry", () => {
+  it("forwards a verified delivery once, acknowledging a retry", async () => {
     const { receiver, events } = receiverWithListener();
     receiver.register(SECRET_A);
     const input = {
       headers: signedHeaders(SECRET_A, occurrence),
       body: enc(occurrence),
     };
-    expect(receiver.receive(input)).toEqual({ status: 204 });
-    expect(receiver.receive(input)).toEqual({ status: 204 });
+    expect(await receiver.receive(input)).toEqual({ status: 204 });
+    expect(await receiver.receive(input)).toEqual({ status: 204 });
     expect(events).toEqual([
       {
         type: "delivery",
@@ -114,33 +117,34 @@ describe("WebhookReceiver", () => {
     ]);
   });
 
-  it("accepts any one of several signatures (rotation)", () => {
+  it("accepts any one of several signatures (rotation)", async () => {
     const { receiver, events } = receiverWithListener();
     receiver.register(SECRET_A);
     const good = sign(SECRET_A, "msg_1", TS, occurrence);
     const headers = signedHeaders(SECRET_A, occurrence, {
       signature: `v1,AAAA v1a,ignored v1,${good}`,
     });
-    expect(receiver.receive({ headers, body: enc(occurrence) }).status).toBe(
-      204,
-    );
+    expect(
+      (await receiver.receive({ headers, body: enc(occurrence) })).status,
+    ).toBe(204);
     expect(events).toHaveLength(1);
   });
 
-  it("holds a bound id to its secret until the browser re-binds it", () => {
+  it("holds a bound id to its secret until the browser re-binds it", async () => {
     const { receiver, events } = receiverWithListener();
     receiver.register(SECRET_A);
     receiver.register(SECRET_B);
     const first = signedHeaders(SECRET_A, occurrence);
     expect(
-      receiver.receive({ headers: first, body: enc(occurrence) }).status,
+      (await receiver.receive({ headers: first, body: enc(occurrence) }))
+        .status,
     ).toBe(204);
     // Another registered secret cannot act on the bound id: the id header is
     // unsigned, so this is one sender spoofing another's subscription.
     const spoof = signedHeaders(SECRET_B, occurrence, { webhookId: "msg_s" });
-    expect(receiver.receive({ headers: spoof, body: enc(occurrence) })).toEqual(
-      { status: 401 },
-    );
+    expect(
+      await receiver.receive({ headers: spoof, body: enc(occurrence) }),
+    ).toEqual({ status: 401 });
     expect(events.at(-1)).toMatchObject({
       type: "rejected",
       reason: expect.stringMatching(/did not verify/),
@@ -150,22 +154,22 @@ describe("WebhookReceiver", () => {
     receiver.register(SECRET_B, "sub_1");
     const challenge = JSON.stringify({ type: "verification", challenge: "c" });
     expect(
-      receiver.receive({
+      await receiver.receive({
         headers: signedHeaders(SECRET_B, challenge, { webhookId: "msg_c" }),
         body: enc(challenge),
       }),
     ).toEqual({ status: 200, body: { challenge: "c" } });
     const old = signedHeaders(SECRET_A, occurrence, { webhookId: "msg_o" });
     expect(
-      receiver.receive({ headers: old, body: enc(occurrence) }).status,
+      (await receiver.receive({ headers: old, body: enc(occurrence) })).status,
     ).toBe(401);
   });
 
-  it("dedups a webhook-id per subscription, not across them", () => {
+  it("dedups a webhook-id per subscription, not across them", async () => {
     const { receiver, events } = receiverWithListener();
     receiver.register(SECRET_A);
     for (const subscriptionId of ["sub_1", "sub_2", "sub_1"]) {
-      receiver.receive({
+      await receiver.receive({
         headers: signedHeaders(SECRET_A, occurrence, { subscriptionId }),
         body: enc(occurrence),
       });
@@ -197,10 +201,10 @@ describe("WebhookReceiver", () => {
       signedHeaders(SECRET_A, occurrence, { signature: "v1,AAAA" }),
       /did not verify/,
     ],
-  ])("refuses %s, and reports it", (_name, headers, reason) => {
+  ])("refuses %s, and reports it", async (_name, headers, reason) => {
     const { receiver, events } = receiverWithListener();
     receiver.register(SECRET_A);
-    expect(receiver.receive({ headers, body: enc(occurrence) })).toEqual({
+    expect(await receiver.receive({ headers, body: enc(occurrence) })).toEqual({
       status: 401,
     });
     expect(events).toEqual([
@@ -212,24 +216,26 @@ describe("WebhookReceiver", () => {
     ]);
   });
 
-  it("refuses everything while no secret is registered", () => {
+  it("refuses everything while no secret is registered", async () => {
     const { receiver, events } = receiverWithListener();
     expect(
-      receiver.receive({
-        headers: signedHeaders(SECRET_A, occurrence),
-        body: enc(occurrence),
-      }).status,
+      (
+        await receiver.receive({
+          headers: signedHeaders(SECRET_A, occurrence),
+          body: enc(occurrence),
+        })
+      ).status,
     ).toBe(401);
     expect(events[0]).toMatchObject({
       reason: expect.stringMatching(/no webhook secret is registered/),
     });
   });
 
-  it("refuses a signed body that is not JSON", () => {
+  it("refuses a signed body that is not JSON", async () => {
     const { receiver, events } = receiverWithListener();
     receiver.register(SECRET_A);
     expect(
-      receiver.receive({
+      await receiver.receive({
         headers: signedHeaders(SECRET_A, "{nope"),
         body: enc("{nope"),
       }),
@@ -237,58 +243,94 @@ describe("WebhookReceiver", () => {
     expect(events[0]).toMatchObject({ status: 400 });
   });
 
-  it("answers 503 with no tab listening, then forwards the retry", () => {
+  it("answers 503 with no tab listening, then forwards the retry", async () => {
     const receiver = new WebhookReceiver({ now: () => NOW });
     receiver.register(SECRET_A);
     const input = {
       headers: signedHeaders(SECRET_A, occurrence),
       body: enc(occurrence),
     };
-    expect(receiver.receive(input)).toEqual({ status: 503 });
+    expect(await receiver.receive(input)).toEqual({ status: 503 });
     const listener = vi.fn();
     const unsubscribe = receiver.subscribe(listener);
-    expect(receiver.receive(input)).toEqual({ status: 204 });
+    expect(await receiver.receive(input)).toEqual({ status: 204 });
     expect(listener).toHaveBeenCalledTimes(1);
     unsubscribe();
+    // A tab whose write fails did not take it: 503, and the retry is
+    // forwarded once a tab does.
     receiver.subscribe(() => {
       throw new Error("a broken tab");
     });
+    const failed = vi.fn(() => Promise.reject(new Error("stream closed")));
+    receiver.subscribe(failed);
     const other = signedHeaders(SECRET_A, occurrence, { webhookId: "msg_2" });
-    expect(receiver.receive({ headers: other, body: enc(occurrence) })).toEqual(
-      {
-        status: 204,
-      },
-    );
+    expect(
+      await receiver.receive({ headers: other, body: enc(occurrence) }),
+    ).toEqual({ status: 503 });
+    const good = vi.fn();
+    receiver.subscribe(good);
+    expect(
+      await receiver.receive({ headers: other, body: enc(occurrence) }),
+    ).toEqual({ status: 204 });
+    expect(good).toHaveBeenCalledTimes(1);
     receiver.close();
     const third = signedHeaders(SECRET_A, occurrence, { webhookId: "msg_3" });
-    expect(receiver.receive({ headers: third, body: enc(occurrence) })).toEqual(
-      {
-        status: 503,
-      },
-    );
+    expect(
+      await receiver.receive({ headers: third, body: enc(occurrence) }),
+    ).toEqual({ status: 503 });
   });
 
-  it("forgets the oldest webhook ids past the window", () => {
+  it("refuses a new subscription id past the binding cap, keeping existing ones", async () => {
+    const { receiver } = receiverWithListener();
+    receiver.register(SECRET_A);
+    const challenge = JSON.stringify({ type: "verification", challenge: "c" });
+    for (let i = 0; i < MAX_WEBHOOK_BINDINGS; i++) {
+      await receiver.receive({
+        headers: signedHeaders(SECRET_A, challenge, {
+          subscriptionId: `sub_${i}`,
+        }),
+        body: enc(challenge),
+      });
+    }
+    expect(
+      await receiver.receive({
+        headers: signedHeaders(SECRET_A, challenge, { subscriptionId: "new" }),
+        body: enc(challenge),
+      }),
+    ).toEqual({ status: 503 });
+    expect(
+      (
+        await receiver.receive({
+          headers: signedHeaders(SECRET_A, occurrence, {
+            subscriptionId: "sub_0",
+          }),
+          body: enc(occurrence),
+        })
+      ).status,
+    ).toBe(204);
+  });
+
+  it("forgets the oldest webhook ids past the window", async () => {
     const { receiver, events } = receiverWithListener();
     receiver.register(SECRET_A);
     for (let i = 0; i <= WEBHOOK_ID_WINDOW; i++) {
-      receiver.receive({
+      await receiver.receive({
         headers: signedHeaders(SECRET_A, occurrence, { webhookId: `m${i}` }),
         body: enc(occurrence),
       });
     }
     // m0 fell out of the window, so a retry of it is forwarded again.
-    receiver.receive({
+    await receiver.receive({
       headers: signedHeaders(SECRET_A, occurrence, { webhookId: "m0" }),
       body: enc(occurrence),
     });
     expect(events).toHaveLength(WEBHOOK_ID_WINDOW + 2);
   });
 
-  it("drops the oldest secret, and its bindings, past the cap", () => {
+  it("drops the oldest secret, and its bindings, past the cap", async () => {
     const { receiver } = receiverWithListener();
     receiver.register(SECRET_A);
-    receiver.receive({
+    await receiver.receive({
       headers: signedHeaders(SECRET_A, occurrence),
       body: enc(occurrence),
     });
@@ -299,7 +341,8 @@ describe("WebhookReceiver", () => {
     }
     const again = signedHeaders(SECRET_A, occurrence, { webhookId: "msg_2" });
     expect(
-      receiver.receive({ headers: again, body: enc(occurrence) }).status,
+      (await receiver.receive({ headers: again, body: enc(occurrence) }))
+        .status,
     ).toBe(401);
   });
 });
