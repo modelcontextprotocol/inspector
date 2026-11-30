@@ -111,6 +111,12 @@ daemons. It is not a security boundary against other processes running as your
 user: anything with the same UID that learns the daemon directory can read the
 token. For a hard boundary, use OS-level isolation (separate user, container).
 
+**Tool arguments:** `key:=value` positionals, `--tool-arg`, `--tool-args-json`
+and `--metadata` values are JSON-parsed. An integer literal past ±2^53
+(`id:=12345678901234567890`) is refused rather than silently rounded, since a
+JSON number is a double; quote it (`id:='"12345678901234567890"'`) to send it
+as a string.
+
 **Globals (before subcommand):** `--format text|json`, `--plain`, `--connection <name>` (shorthand: `--conn`), `--catalog` / `--config`, `--stored-auth-only`.
 
 **Output:** `--format text` (default) is human-readable (TTY ANSI unless `--plain` / `NO_COLOR`). `--format json` is pretty-printed payload with **no** `{ result }` envelope.

@@ -92,6 +92,16 @@ describe("mcp.ts coverage", () => {
     });
     expectCliSuccess(emptyMeta);
 
+    // An integer a double would round is refused, naming only the key (#3068).
+    const bigMeta = await runMcp(
+      ["tools/list", "--metadata", "trace=12345678901234567890"],
+      { env: e },
+    );
+    expectCliFailure(bigMeta);
+    const bigOutput = `${bigMeta.stderr}${bigMeta.stdout}`;
+    expect(bigOutput).toMatch(/Invalid value for \\?"trace\\?"/);
+    expect(bigOutput).not.toContain("12345678901234567890");
+
     const read = await runMcp(
       [
         "resources/read",
