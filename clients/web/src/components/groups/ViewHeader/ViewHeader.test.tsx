@@ -64,6 +64,94 @@ describe("ViewHeader", () => {
   });
 
   describe("when not connected", () => {
+    const idleProps = {
+      connected: false as const,
+      onToggleTheme: vi.fn(),
+      onOpenClientSettings: vi.fn(),
+      onOpenActiveSessions: vi.fn(),
+    };
+
+    it("shows no Clear OAuth icon when nothing is selected (#3099)", () => {
+      renderWithMantine(<ViewHeader {...idleProps} />);
+      expect(
+        screen.queryByRole("button", { name: "Clear OAuth" }),
+      ).not.toBeInTheDocument();
+    });
+
+    it("confirms, then clears the selected server's OAuth (#3099)", async () => {
+      const user = userEvent.setup();
+      const onClear = vi.fn();
+      renderWithMantine(
+        <ViewHeader
+          {...idleProps}
+          clearSelectedOAuth={{
+            serverName: "remote-api",
+            revokes: true,
+            onClear,
+          }}
+        />,
+      );
+      await user.click(screen.getByRole("button", { name: "Clear OAuth" }));
+      const dialog = await screen.findByRole("dialog", { name: "Clear OAuth" });
+      expect(onClear).not.toHaveBeenCalled();
+      expect(dialog).toHaveTextContent("remote-api");
+      // Nothing is connected, so the prompt promises no disconnect.
+      expect(dialog).not.toHaveTextContent(/disconnect/);
+      await user.click(
+        within(dialog).getByRole("button", { name: "Clear OAuth" }),
+      );
+      expect(onClear).toHaveBeenCalledTimes(1);
+    });
+
+    it("drops a connected prompt on disconnect even when the selection can be cleared (#3099)", async () => {
+      const user = userEvent.setup();
+      const onClearOAuth = vi.fn();
+      const onClear = vi.fn();
+      const { rerender } = renderWithMantine(
+        <ViewHeader {...connectedProps} onClearOAuth={onClearOAuth} />,
+      );
+      await user.click(screen.getByRole("button", { name: "Clear OAuth" }));
+      await screen.findByRole("dialog", { name: "Clear OAuth" });
+      // The session ends; the selected entry still has credentials to clear.
+      rerender(
+        <ViewHeader
+          {...idleProps}
+          clearSelectedOAuth={{
+            serverName: "remote-api",
+            revokes: true,
+            onClear,
+          }}
+        />,
+      );
+      expect(
+        screen.queryByRole("dialog", { name: "Clear OAuth" }),
+      ).not.toBeInTheDocument();
+      expect(onClearOAuth).not.toHaveBeenCalled();
+      expect(onClear).not.toHaveBeenCalled();
+    });
+
+    it("drops an open confirmation when the selection stops offering a clear (#3099)", async () => {
+      const user = userEvent.setup();
+      const onClear = vi.fn();
+      const { rerender } = renderWithMantine(
+        <ViewHeader
+          {...idleProps}
+          clearSelectedOAuth={{
+            serverName: "remote-api",
+            revokes: true,
+            onClear,
+          }}
+        />,
+      );
+      await user.click(screen.getByRole("button", { name: "Clear OAuth" }));
+      await screen.findByRole("dialog", { name: "Clear OAuth" });
+      rerender(<ViewHeader {...idleProps} />);
+      expect(
+        screen.queryByRole("dialog", { name: "Clear OAuth" }),
+      ).not.toBeInTheDocument();
+      expect(onClear).not.toHaveBeenCalled();
+    });
+
     it("renders the title and theme toggle", () => {
       renderWithMantine(
         <ViewHeader
@@ -259,6 +347,27 @@ describe("ViewHeader", () => {
           screen.queryByRole("dialog", { name: "Clear OAuth" }),
         ).not.toBeInTheDocument(),
       );
+    });
+
+    it("says the grant is revoked unless revoke on clear is off (#3099)", async () => {
+      const user = userEvent.setup();
+      const { rerender } = renderWithMantine(
+        <ViewHeader {...connectedProps} onClearOAuth={vi.fn()} />,
+      );
+      await user.click(screen.getByRole("button", { name: "Clear OAuth" }));
+      expect(
+        await screen.findByRole("dialog", { name: "Clear OAuth" }),
+      ).toHaveTextContent(/grant revoked/);
+      rerender(
+        <ViewHeader
+          {...connectedProps}
+          onClearOAuth={vi.fn()}
+          clearOAuthRevokes={false}
+        />,
+      );
+      expect(
+        screen.getByRole("dialog", { name: "Clear OAuth" }),
+      ).toHaveTextContent(/stay valid until they expire/);
     });
 
     it("clears nothing when the confirmation is cancelled (#3065)", async () => {

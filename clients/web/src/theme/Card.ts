@@ -63,6 +63,18 @@ export const ThemeCard = Card.extend({
         },
       };
     }
+    if (props.variant === "selected") {
+      // The selected server card (#3099): a blue border marks the server the
+      // header's Clear OAuth acts on while disconnected. Mirrors `highlighted`;
+      // the border itself comes from the inherited `withBorder: true` default.
+      return {
+        root: {
+          backgroundColor: "var(--inspector-surface-card)",
+          borderColor: "var(--inspector-selected-border)",
+          borderWidth: 2,
+        },
+      };
+    }
     if (props.variant === "preview") {
       // Container for the resource preview / template form panels: sizes to
       // content (no forced height) but caps at the screen's available area

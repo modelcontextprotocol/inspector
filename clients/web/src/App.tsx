@@ -59,6 +59,7 @@ import {
   useHandshakeTelemetry,
 } from "./hooks/useConnectionLifecycle";
 import { useMcpApps } from "./hooks/useMcpApps";
+import { useStoredOAuthServerIds } from "./hooks/useStoredOAuthServerIds";
 import { useResultPanels, useServerCommands } from "./hooks/useServerCommands";
 import { useExportActions } from "./hooks/useExportActions";
 import { useProgressToasts } from "./hooks/useProgressToasts";
@@ -105,6 +106,7 @@ import { ConnectionInfoModal } from "./components/groups/ConnectionInfoModal/Con
 import { OutputValidationModal } from "./components/groups/OutputValidationModal/OutputValidationModal";
 import { UrlElicitationErrorModal } from "./components/groups/UrlElicitationErrorModal/UrlElicitationErrorModal";
 import { ServerRemoveConfirmModal } from "./components/groups/ServerRemoveConfirmModal/ServerRemoveConfirmModal";
+import { ClearOAuthConfirmModal } from "./components/groups/ClearOAuthConfirmModal/ClearOAuthConfirmModal";
 import { StepUpAuthModal } from "./components/groups/StepUpAuthModal/StepUpAuthModal";
 import { ReAuthBanner } from "./components/groups/ReAuthBanner/ReAuthBanner";
 import {
@@ -126,7 +128,10 @@ import { useActiveSessions } from "./hooks/useActiveSessions";
 import { ActiveSessionsModal } from "./components/groups/ActiveSessionsModal/ActiveSessionsModal";
 import { messagesToLogEntries } from "./lib/protocolReplay";
 import { EMPTY_SETTINGS } from "./utils/serverSettingsDefaults";
-import { resolveOAuthClearIdentity } from "./utils/oauthClearKey";
+import {
+  oauthLookupTargets,
+  resolveOAuthClearIdentity,
+} from "./utils/oauthClearKey";
 import {
   bodyDroppedToastId,
   CLIENT_CONFIG_LOAD_ERROR_NOTIFICATION_ID,
@@ -153,6 +158,16 @@ import { generateWebhookSecret } from "@inspector/core/extension/events/webhookS
  * `InspectorView` action wrappers below. Module scope because it closes over
  * nothing — the title is the only thing that varies per action.
  */
+/**
+ * Whether clearing this server's OAuth state also revokes the grant — the same
+ * test `clearServerOAuthAndDisconnect` applies (on unless the server's
+ * `oauth.revokeOnClear` is off), so the confirmation says what the clear will
+ * actually do (#3099).
+ */
+function revokesOnClear(server: ServerEntry): boolean {
+  return server.settings?.oauthRevokeOnClear !== false;
+}
+
 function reportDispatchFailure(title: string) {
   return (err: unknown) => {
     notifications.show({
@@ -1555,6 +1570,13 @@ function App() {
   const clearOAuthInFlightRef = useRef<Set<string>>(new Set());
 
   /**
+   * Bumped each time a clear settles (#3099). The OAuth store has no change
+   * event, so this is what tells the server cards to re-read which servers
+   * still have stored credentials.
+   */
+  const [oauthClearRevision, setOAuthClearRevision] = useState(0);
+
+  /**
    * Run a clear from a key/click handler, which cannot await.
    *
    * `clearServerOAuthAndDisconnect` does **not** own its failures — the store
@@ -1593,6 +1615,7 @@ function App() {
       clearServerOAuthAndDisconnect(server)
         .finally(() => {
           clearOAuthInFlightRef.current.delete(inFlightKey);
+          setOAuthClearRevision((n) => n + 1);
         })
         .catch((err: unknown) => {
           notifications.show({
@@ -1617,6 +1640,99 @@ function App() {
     if (!activeServer) return;
     runClear(activeServer);
   }, [activeServer, runClear]);
+
+  // Which servers have stored OAuth credentials, connected or not (#3099):
+  // their cards offer Clear OAuth. Re-read when a clear settles, and when the
+  // session changes — a connect that authorized stores tokens, and the
+  // session's own OAuth read (`oauthComplete`) flips once it has them.
+  //
+  // The live session is looked up at its client's URL, not its entry's: the
+  // entry can be edited while connected, and the clear targets the client.
+  const oauthLookupServers = useMemo(
+    () =>
+      oauthLookupTargets(
+        servers,
+        activeServerId,
+        inspectorClient?.getTransportConfig(),
+      ),
+    [servers, activeServerId, inspectorClient],
+  );
+  const clearableOAuthServerIds = useStoredOAuthServerIds(
+    webOAuthStorage,
+    oauthLookupServers,
+    `${oauthClearRevision}:${connectionStatus}:${connectionInfoOAuth?.accessToken ? 1 : 0}`,
+  );
+
+  // The card's Clear OAuth confirms first, as the header's does (#3065): it
+  // sits in the row with Remove, one slip away. The target is dropped during
+  // render once it stops being clearable — cleared from elsewhere, or removed
+  // from the catalog — so the prompt never outlives what it asks about.
+  const [clearOAuthTargetId, setClearOAuthTargetId] = useState<
+    string | undefined
+  >(undefined);
+  if (
+    clearOAuthTargetId !== undefined &&
+    !clearableOAuthServerIds.includes(clearOAuthTargetId)
+  ) {
+    setClearOAuthTargetId(undefined);
+  }
+  const clearOAuthTarget = servers.find((s) => s.id === clearOAuthTargetId);
+  // Whether confirming ends the live session: the target is the connected
+  // server, or shares its OAuth URL (#2217) — the same rule the clear applies.
+  const clearOAuthTargetDisconnects =
+    clearOAuthTarget !== undefined &&
+    connectionStatus === "connected" &&
+    resolveOAuthClearIdentity({
+      server: clearOAuthTarget,
+      activeServerId,
+      activeClientConfig: inspectorClient?.getTransportConfig(),
+      activeEntryConfig: activeServer?.config,
+    }).affectsActiveSession;
+
+  const onConfirmClearServerOAuth = useCallback(() => {
+    if (clearOAuthTarget) runClear(clearOAuthTarget);
+    setClearOAuthTargetId(undefined);
+  }, [clearOAuthTarget, runClear]);
+
+  const onCancelClearServerOAuth = useCallback(() => {
+    setClearOAuthTargetId(undefined);
+  }, []);
+
+  // The selected server (#3099): the card last clicked, or the server last
+  // connected to, which stays selected after it disconnects. While
+  // disconnected, the header's Clear OAuth acts on it.
+  const [selectedServerId, setSelectedServerId] = useState<string | undefined>(
+    undefined,
+  );
+  // Connecting selects the server. Adjusted during render (see
+  // `useValueChange`), so the card never paints unselected for a frame.
+  //
+  // Any session change also drops an open card confirmation: its target's
+  // clear identity is resolved against the live session, so a prompt opened
+  // while connected could otherwise confirm a clear of a different URL once
+  // the session ends (an entry edited while connected, Copilot).
+  useValueChange(activeServerId, (id) => {
+    if (id !== undefined) setSelectedServerId(id);
+    setClearOAuthTargetId(undefined);
+  });
+  const selectedServer = servers.find((s) => s.id === selectedServerId);
+  // Removed from the catalog: nothing is selected any more.
+  if (selectedServerId !== undefined && !selectedServer) {
+    setSelectedServerId(undefined);
+  }
+  // The disconnected header's Clear OAuth: only for a selected server with
+  // stored credentials. Same confirm-then-`runClear` path as the card's.
+  const clearSelectedOAuth = useMemo(
+    () =>
+      selectedServer && clearableOAuthServerIds.includes(selectedServer.id)
+        ? {
+            serverName: selectedServer.name,
+            revokes: revokesOnClear(selectedServer),
+            onClear: () => runClear(selectedServer),
+          }
+        : undefined,
+    [selectedServer, clearableOAuthServerIds, runClear],
+  );
 
   const handleClearStoredOAuthFromSettings = useCallback(() => {
     if (!settingsModalTarget) return;
@@ -1958,6 +2074,8 @@ function App() {
       connectionInfoCanClearOAuth && connectionInfoOAuth?.accessToken
         ? handleClearConnectionOAuth
         : undefined,
+    clearSelectedOAuth,
+    clearOAuthRevokes: activeServer ? revokesOnClear(activeServer) : true,
   };
 
   const serverListProps: ServerListProps = {
@@ -1974,6 +2092,10 @@ function App() {
     onServerEdit,
     onServerClone,
     onServerRemove,
+    clearableOAuthServerIds,
+    onServerClearOAuth: setClearOAuthTargetId,
+    selectedServerId,
+    onServerSelect: setSelectedServerId,
     onServerReorder: onServerReorderFromList,
   };
 
@@ -2355,6 +2477,16 @@ function App() {
         onCancel={() => setRemoveTarget(null)}
         onConfirm={onConfirmRemove}
       />
+      {clearOAuthTarget && (
+        <ClearOAuthConfirmModal
+          opened
+          serverName={clearOAuthTarget.name}
+          disconnects={clearOAuthTargetDisconnects}
+          revokes={revokesOnClear(clearOAuthTarget)}
+          onConfirm={onConfirmClearServerOAuth}
+          onCancel={onCancelClearServerOAuth}
+        />
+      )}
       <OutputValidationModal
         opened={outputValidationDetails !== null}
         toolName={outputValidationDetails?.toolName}

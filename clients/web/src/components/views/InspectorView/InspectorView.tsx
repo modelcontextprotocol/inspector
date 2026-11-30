@@ -407,6 +407,8 @@ export function InspectorView({
     onToggleConnection,
     onDisconnect,
     onClearOAuth,
+    clearSelectedOAuth,
+    clearOAuthRevokes,
   } = connection;
   const {
     servers: serversInput,
@@ -422,6 +424,10 @@ export function InspectorView({
     onServerEdit,
     onServerClone,
     onServerRemove,
+    clearableOAuthServerIds,
+    onServerClearOAuth,
+    selectedServerId,
+    onServerSelect,
     onServerReorder,
   } = serverList;
   const {
@@ -1197,6 +1203,7 @@ export function InspectorView({
             onTabChange={onActiveTabChange}
             onDisconnect={onDisconnect}
             onClearOAuth={onClearOAuth}
+            clearOAuthRevokes={clearOAuthRevokes}
             onToggleTheme={onToggleTheme}
             onOpenClientSettings={onOpenClientSettings}
             onOpenActiveSessions={onOpenActiveSessions}
@@ -1205,6 +1212,7 @@ export function InspectorView({
         ) : (
           <ViewHeader
             connected={false}
+            clearSelectedOAuth={clearSelectedOAuth}
             onToggleTheme={onToggleTheme}
             onOpenClientSettings={onOpenClientSettings}
             onOpenActiveSessions={onOpenActiveSessions}
@@ -1233,6 +1241,10 @@ export function InspectorView({
                 onEdit={onServerEdit}
                 onClone={onServerClone}
                 onRemove={onServerRemove}
+                clearableOAuthServerIds={clearableOAuthServerIds}
+                onClearOAuth={onServerClearOAuth}
+                selectedServerId={selectedServerId}
+                onSelect={onServerSelect}
                 onReorder={onServerReorder}
                 highlightedServerIds={highlightedServerIds}
                 onClearHighlight={onClearHighlight}

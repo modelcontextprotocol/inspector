@@ -30,6 +30,67 @@ describe("ClearOAuthConfirmModal", () => {
     expect(screen.getByText("remote")).toBeInTheDocument();
   });
 
+  it("says the session will disconnect by default", () => {
+    renderWithMantine(
+      <ClearOAuthConfirmModal
+        opened
+        serverName="remote"
+        onConfirm={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+    );
+    expect(screen.getByText(/session will disconnect/)).toBeInTheDocument();
+  });
+
+  it("says only that the stored state goes when nothing disconnects", () => {
+    renderWithMantine(
+      <ClearOAuthConfirmModal
+        opened
+        serverName="remote"
+        disconnects={false}
+        onConfirm={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+    );
+    expect(screen.queryByText(/disconnect/)).not.toBeInTheDocument();
+    expect(
+      screen.getByText(/Connect to run a fresh authorization flow/),
+    ).toBeInTheDocument();
+  });
+
+  it("says the grant will be revoked by default (#3099)", () => {
+    renderWithMantine(
+      <ClearOAuthConfirmModal
+        opened
+        serverName="remote"
+        disconnects={false}
+        onConfirm={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+    );
+    expect(
+      screen.getByText(/grant revoked at the authorization server/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/stay valid/)).not.toBeInTheDocument();
+  });
+
+  it("warns that issued tokens stay valid when revoke on clear is off (#3099)", () => {
+    renderWithMantine(
+      <ClearOAuthConfirmModal
+        opened
+        serverName="remote"
+        revokes={false}
+        onConfirm={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+    );
+    expect(screen.queryByText(/revoked at/)).not.toBeInTheDocument();
+    expect(
+      screen.getByText(/tokens already issued stay valid until they expire/),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/session will disconnect/)).toBeInTheDocument();
+  });
+
   it("confirms with the Clear OAuth button", async () => {
     const user = userEvent.setup();
     const onConfirm = vi.fn();

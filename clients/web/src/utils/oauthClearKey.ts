@@ -72,8 +72,16 @@ export function resolveOAuthClearIdentity({
   activeEntryConfig,
 }: OAuthClearIdentityInput): OAuthClearIdentity {
   const isActive = activeServerId !== undefined && server.id === activeServerId;
-  // Client first: the entry is mutable, the built client is not.
-  const activeConfig = activeClientConfig ?? activeEntryConfig;
+  // Client first: the entry is mutable, the built client is not. But only
+  // while there IS a session: the client outlives its connection (it is kept
+  // until the next connect replaces it, while `activeServerId` is cleared on
+  // disconnect), so without this a clear after disconnecting read the dead
+  // client's URL as a live session's — routing the clear through it and
+  // telling the user an active session lost its tokens (#3099).
+  const activeConfig =
+    activeServerId === undefined
+      ? undefined
+      : (activeClientConfig ?? activeEntryConfig);
   const activeKey = activeConfig ? getOAuthServerUrl(activeConfig) : undefined;
   const clearedKey = getOAuthServerUrl(server.config);
   const sharesActiveOAuthKey =
@@ -88,4 +96,35 @@ export function resolveOAuthClearIdentity({
         ? `url:${activeKey}`
         : oauthClearKey(server.config, server.id),
   };
+}
+
+/**
+ * The configs whose stored OAuth state the server cards look up (#3099) —
+ * each entry's own, except the live session's, which is the client's.
+ *
+ * A card can be edited while connected without rebuilding the client, so the
+ * active entry may read URL Y while its session authorized, and a clear will
+ * delete, at URL X (see `activeClientConfig` above). Looking the entry up at Y
+ * would hide Clear OAuth when only X holds tokens, or offer it on tokens at Y
+ * the clear would not touch. Same rule as {@link resolveOAuthClearIdentity}:
+ * the client counts only while there is a session.
+ */
+export function oauthLookupTargets<
+  T extends { id: string; config: MCPServerConfig },
+>(
+  servers: readonly T[],
+  activeServerId: string | undefined,
+  activeClientConfig: MCPServerConfig | undefined,
+): readonly T[] {
+  if (activeServerId === undefined || activeClientConfig === undefined) {
+    return servers;
+  }
+  return servers.map((server) =>
+    // An entry edited to a non-OAuth transport (stdio) keeps its own config:
+    // the clear rejects that config before it ever reaches the live client,
+    // so offering it on the client's credentials would be a no-op.
+    server.id === activeServerId && getOAuthServerUrl(server.config)
+      ? { ...server, config: activeClientConfig }
+      : server,
+  );
 }

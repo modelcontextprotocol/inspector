@@ -59,3 +59,18 @@ export const Unconnected: Story = {
     onOpenActiveSessions: fn(),
   },
 };
+
+/** Disconnected, with a selected server that has stored OAuth (#3099). */
+export const UnconnectedWithSelectedOAuth: Story = {
+  args: {
+    connected: false,
+    clearSelectedOAuth: {
+      serverName: "oauth-revocation",
+      revokes: true,
+      onClear: fn(),
+    },
+    onToggleTheme: fn(),
+    onOpenClientSettings: fn(),
+    onOpenActiveSessions: fn(),
+  },
+};

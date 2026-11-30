@@ -186,6 +186,22 @@ export interface ConnectionProps {
    * no stored OAuth credentials for the server) and the header shows no icon.
    */
   onClearOAuth?: () => void;
+  /**
+   * While disconnected, clears the selected server's stored OAuth state from
+   * the header (#3099), naming it in the confirmation. Omit when nothing is
+   * selected or the selected server has no stored OAuth credentials, and the
+   * header shows no icon.
+   */
+  clearSelectedOAuth?: {
+    serverName: string;
+    revokes: boolean;
+    onClear: () => void;
+  };
+  /**
+   * Whether the connected header's clear also revokes the grant (the active
+   * server's `oauth.revokeOnClear`), for its confirmation (#3099).
+   */
+  clearOAuthRevokes?: boolean;
 }
 
 /**
@@ -215,6 +231,20 @@ export interface ServerListProps {
   onServerEdit: (id: string) => void;
   onServerClone: (id: string) => void;
   onServerRemove: (id: string) => void;
+  /**
+   * Ids of the servers with stored OAuth credentials, connected or not
+   * (#3099); their cards offer Clear OAuth.
+   */
+  clearableOAuthServerIds?: readonly string[];
+  /** Asks to clear a server's stored OAuth state (the wiring layer confirms). */
+  onServerClearOAuth?: (id: string) => void;
+  /**
+   * The selected server (#3099): the card last clicked, or the server last
+   * connected. While disconnected, the header's Clear OAuth acts on it.
+   */
+  selectedServerId?: string;
+  /** Selects a server, from a click anywhere on its card. */
+  onServerSelect?: (id: string) => void;
   /** Persist a new server ordering (drag-and-drop / keyboard reorder). */
   onServerReorder: (orderedIds: string[]) => void;
 }

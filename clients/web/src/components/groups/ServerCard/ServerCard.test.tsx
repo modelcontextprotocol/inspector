@@ -248,6 +248,130 @@ describe("ServerCard", () => {
     );
   });
 
+  describe("Clear OAuth (#3099)", () => {
+    it("shows no Clear OAuth button without a handler", () => {
+      renderWithMantine(<ServerCard {...baseProps} config={httpConfig} />);
+      expect(
+        screen.queryByRole("button", { name: "Clear OAuth" }),
+      ).not.toBeInTheDocument();
+    });
+
+    it("offers Clear OAuth on a disconnected server and passes its id", async () => {
+      const user = userEvent.setup();
+      const onClearOAuth = vi.fn();
+      renderWithMantine(
+        <ServerCard
+          {...baseProps}
+          config={httpConfig}
+          connection={disconnected}
+          onClearOAuth={onClearOAuth}
+        />,
+      );
+      await user.click(screen.getByRole("button", { name: "Clear OAuth" }));
+      expect(onClearOAuth).toHaveBeenCalledWith("srv-1");
+    });
+
+    it("offers Clear OAuth on a connected server too", () => {
+      renderWithMantine(
+        <ServerCard
+          {...baseProps}
+          config={httpConfig}
+          onClearOAuth={vi.fn()}
+        />,
+      );
+      expect(
+        screen.getByRole("button", { name: "Clear OAuth" }),
+      ).toBeInTheDocument();
+    });
+
+    it("keeps Clear OAuth in a read-only session", () => {
+      renderWithMantine(
+        <ServerCard
+          {...baseProps}
+          config={httpConfig}
+          writable={false}
+          onClearOAuth={vi.fn()}
+        />,
+      );
+      expect(
+        screen.getByRole("button", { name: "Clear OAuth" }),
+      ).toBeInTheDocument();
+    });
+  });
+
+  describe("selection (#3099)", () => {
+    it("draws the selected border when selected", () => {
+      const { container } = renderWithMantine(
+        <ServerCard {...baseProps} selected />,
+      );
+      expect(
+        container.querySelector('[data-variant="selected"][data-selected]'),
+      ).not.toBeNull();
+    });
+
+    it("lets the highlight border win over the selected one", () => {
+      const { container } = renderWithMantine(
+        <ServerCard {...baseProps} selected highlighted />,
+      );
+      expect(
+        container.querySelector('[data-variant="highlighted"]'),
+      ).not.toBeNull();
+    });
+
+    it("selects the card on a click anywhere on it", async () => {
+      const user = userEvent.setup();
+      const onSelect = vi.fn();
+      renderWithMantine(<ServerCard {...baseProps} onSelect={onSelect} />);
+      await user.click(screen.getByText("My MCP Server"));
+      expect(onSelect).toHaveBeenCalledWith("srv-1");
+    });
+
+    it("selects from the keyboard via the server name, without connecting", async () => {
+      const user = userEvent.setup();
+      const onSelect = vi.fn();
+      const onToggleConnection = vi.fn();
+      renderWithMantine(
+        <ServerCard
+          {...baseProps}
+          compact
+          onSelect={onSelect}
+          onToggleConnection={onToggleConnection}
+        />,
+      );
+      const nameButton = screen.getByRole("button", { name: "My MCP Server" });
+      expect(nameButton).toHaveAttribute("aria-pressed", "false");
+      nameButton.focus();
+      await user.keyboard("{Enter}");
+      expect(onSelect).toHaveBeenCalledWith("srv-1");
+      expect(onToggleConnection).not.toHaveBeenCalled();
+    });
+
+    it("exposes the selected state on the name button", () => {
+      renderWithMantine(
+        <ServerCard {...baseProps} selected onSelect={vi.fn()} />,
+      );
+      expect(
+        screen.getByRole("button", { name: "My MCP Server" }),
+      ).toHaveAttribute("aria-pressed", "true");
+    });
+
+    it("selects the card when one of its buttons is clicked", async () => {
+      const user = userEvent.setup();
+      const onSelect = vi.fn();
+      const onSettings = vi.fn();
+      renderWithMantine(
+        <ServerCard
+          {...baseProps}
+          onSelect={onSelect}
+          onSettings={onSettings}
+        />,
+      );
+      await user.click(screen.getByRole("button", { name: "Settings" }));
+      expect(onSettings).toHaveBeenCalledWith("srv-1");
+      expect(onSelect).toHaveBeenCalledWith("srv-1");
+    });
+  });
+
   describe("read-only (writable=false)", () => {
     it("hides Clone/Edit/Remove/Settings but keeps connect + Connection Info", () => {
       renderWithMantine(<ServerCard {...baseProps} writable={false} />);

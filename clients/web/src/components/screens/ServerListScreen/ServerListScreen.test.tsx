@@ -67,6 +67,54 @@ describe("ServerListScreen", () => {
     expect(onToggleCompact).toHaveBeenCalledTimes(1);
   });
 
+  describe("Clear OAuth (#3099)", () => {
+    it("offers Clear OAuth only on the servers with stored credentials", async () => {
+      const user = userEvent.setup();
+      const onClearOAuth = vi.fn();
+      renderWithMantine(
+        <ServerListScreen
+          {...baseProps}
+          clearableOAuthServerIds={["beta"]}
+          onClearOAuth={onClearOAuth}
+        />,
+      );
+      const buttons = screen.getAllByRole("button", { name: "Clear OAuth" });
+      expect(buttons).toHaveLength(1);
+      await user.click(buttons[0]);
+      expect(onClearOAuth).toHaveBeenCalledWith("beta");
+    });
+
+    it("offers no Clear OAuth when no ids are passed", () => {
+      renderWithMantine(
+        <ServerListScreen {...baseProps} onClearOAuth={vi.fn()} />,
+      );
+      expect(
+        screen.queryByRole("button", { name: "Clear OAuth" }),
+      ).not.toBeInTheDocument();
+    });
+  });
+
+  describe("selection (#3099)", () => {
+    it("marks only the selected server's card", () => {
+      const { container } = renderWithMantine(
+        <ServerListScreen {...baseProps} selectedServerId="beta" />,
+      );
+      const selected = container.querySelectorAll("[data-selected]");
+      expect(selected).toHaveLength(1);
+      expect(selected[0]).toHaveTextContent("Beta");
+    });
+
+    it("selects a server when its card is clicked", async () => {
+      const user = userEvent.setup();
+      const onSelect = vi.fn();
+      renderWithMantine(
+        <ServerListScreen {...baseProps} onSelect={onSelect} />,
+      );
+      await user.click(screen.getByText("Alpha"));
+      expect(onSelect).toHaveBeenCalledWith("alpha");
+    });
+  });
+
   describe("reorder affordances", () => {
     it("renders a labelled drag handle per card when onReorder is provided", () => {
       renderWithMantine(<ServerListScreen {...baseProps} />);

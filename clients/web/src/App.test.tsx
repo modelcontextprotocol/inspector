@@ -2980,7 +2980,10 @@ describe("App OAuth callback issuer-binding failures (#1808)", () => {
   it("flags the server when the OAuth storage fails to load (#2108)", async () => {
     const loadSpy = vi
       .spyOn(RemoteOAuthStorage.prototype, "load")
-      .mockRejectedValueOnce(new Error("storage unavailable"));
+      // Every load, not just the first: the server list reads the store on
+      // mount too (#3099), and a one-shot rejection would be spent there
+      // before the callback ever asked.
+      .mockRejectedValue(new Error("storage unavailable"));
     try {
       writeOAuthResumeSnapshot({
         version: 1,
