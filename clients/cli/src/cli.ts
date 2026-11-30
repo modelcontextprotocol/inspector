@@ -75,6 +75,7 @@ import {
 import { getStateFilePath } from "@inspector/core/auth/node/storage-node.js";
 import { SecretFileLockHeldError } from "@inspector/core/auth/node/secret-store.js";
 import { consumeMethodOutcome } from "./handlers/consume-outcome.js";
+import { assertMethodFlagsApply } from "./method-flags.js";
 import {
   positiveIntegerParser,
   positiveNumberParser,
@@ -2043,6 +2044,13 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
       "--advertise-apps requires a command that connects to a server; it has no effect with --list-stored-auth, --print-handoff, or a --method servers/* catalog command.",
     );
   }
+
+  // Method-specific inputs (`--tool-name`, `--uri`, `--cursor`, …) are
+  // checked here, ahead of the short-circuit returns, for the same reason as
+  // `--strict` above: a flag the selected method does not read must fail, not
+  // be accepted and ignored (#3073). After the `--load` checks, so a load run
+  // keeps its own, more specific conflict messages.
+  assertMethodFlagsApply(options);
 
   // State-path precedence (getStateFilePath): MCP_INSPECTOR_OAUTH_STATE_PATH →
   // <MCP_STORAGE_DIR>/oauth.json → ~/.mcp-inspector/storage/oauth.json — the
