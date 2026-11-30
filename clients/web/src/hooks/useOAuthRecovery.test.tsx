@@ -600,6 +600,41 @@ describe("useOAuthRecovery", () => {
       expect(h.api().connectionInfoOAuth).toBeDefined();
     });
 
+    it("hides the previous client's details until the new client's read settles (#3065)", async () => {
+      const first = fakeClient({
+        getOAuthState: vi
+          .fn()
+          .mockResolvedValue({ tokens: { access_token: "t" } }),
+      });
+      const props: HarnessProps = {
+        servers: [entry("a")],
+        activeServerId: "a",
+        client: first,
+      };
+      const h = harness(props);
+      await waitFor(() => expect(h.api().connectionInfoOAuth).toBeDefined());
+
+      // A different session whose read is held pending: the first session's
+      // token must not stand in for its answer meanwhile.
+      let settle: (value: unknown) => void = () => {};
+      const second = fakeClient({
+        getOAuthState: vi.fn(
+          () =>
+            new Promise((resolve) => {
+              settle = resolve;
+            }),
+        ),
+      });
+      h.rerender({ ...props, client: second });
+      await waitFor(() => expect(second.getOAuthState).toHaveBeenCalled());
+      expect(h.api().connectionInfoOAuth).toBeUndefined();
+
+      await act(async () => {
+        settle(undefined);
+      });
+      expect(h.api().connectionInfoOAuth).toBeUndefined();
+    });
+
     it("drops a state read that lands after the session ended", async () => {
       let settle: (value: unknown) => void = () => {};
       const client = fakeClient({
