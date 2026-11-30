@@ -587,16 +587,33 @@ describe("InspectorClient", () => {
       // timer and connect() rejects almost at once with "Connection timed out
       // after 2147483648 ms". Real timers: the overflow is Node's behaviour,
       // which a fake clock would not reproduce.
+      //
+      // The transport's close() rejects its pending start(), so teardown
+      // settles connect() and runs the finally that clears the (real, ~24.8
+      // day) timer instead of leaving it armed in the worker.
+      let rejectStart: ((err: Error) => void) | undefined;
+      const closableHangingTransport: Transport = {
+        start: () =>
+          new Promise<void>((_, reject) => {
+            rejectStart = reject;
+          }),
+        send: async () => {},
+        close: async () => {
+          rejectStart?.(new Error("closed"));
+        },
+      };
       const warn = vi
         .spyOn(process, "emitWarning")
         .mockImplementation(() => {});
+      let settled = false;
+      let pending: Promise<unknown> | undefined;
       try {
-        let settled = false;
-        const fakeFactory = () => ({ transport: hangingTransport() });
         client = new InspectorClient(
           { type: "streamable-http", url: "http://localhost:1/never" },
           {
-            environment: { transport: fakeFactory },
+            environment: {
+              transport: () => ({ transport: closableHangingTransport }),
+            },
             serverSettings: {
               headers: [],
               env: [],
@@ -609,10 +626,12 @@ describe("InspectorClient", () => {
             },
           },
         );
-        const pending = client.connect().finally(() => {
-          settled = true;
-        });
-        pending.catch(() => {});
+        pending = client
+          .connect()
+          .finally(() => {
+            settled = true;
+          })
+          .catch(() => {});
         await new Promise((r) => setTimeout(r, 50));
         expect(settled).toBe(false);
         expect(client.getStatus()).toBe("connecting");
@@ -620,11 +639,13 @@ describe("InspectorClient", () => {
           expect.anything(),
           "TimeoutOverflowWarning",
         );
-        await client.disconnect();
-        client = null;
       } finally {
+        await client?.disconnect();
+        client = null;
+        await pending;
         warn.mockRestore();
       }
+      expect(settled).toBe(true);
     });
 
     it("holds status at connecting when connect fails with a recoverable 401", async () => {
