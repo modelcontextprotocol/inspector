@@ -406,6 +406,7 @@ export function InspectorView({
     completionsSupported,
     onToggleConnection,
     onDisconnect,
+    onClearOAuth,
   } = connection;
   const {
     servers: serversInput,
@@ -1195,6 +1196,7 @@ export function InspectorView({
             availableTabs={headerTabs}
             onTabChange={onActiveTabChange}
             onDisconnect={onDisconnect}
+            onClearOAuth={onClearOAuth}
             onToggleTheme={onToggleTheme}
             onOpenClientSettings={onOpenClientSettings}
             onOpenActiveSessions={onOpenActiveSessions}
@@ -1345,6 +1347,7 @@ export function InspectorView({
                   }
                   getWebhookSecret={eventsPanel.getWebhookSecret}
                   onRefreshWebhook={eventsPanel.onRefreshWebhook}
+                  webhookReceiverUrl={eventsPanel.webhookReceiverUrl}
                 />
               </ScreenStage>
             )}

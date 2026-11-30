@@ -89,6 +89,7 @@ import {
 import { oauthMessageToneFor } from "./oauthMessageTone.js";
 import { getTuiLogger } from "./logger.js";
 import { openUrl } from "./utils/openUrl.js";
+import { tuiServerSettings } from "./utils/tuiServerSettings.js";
 import {
   isStepUpConfirmation,
   stepUpInsufficientScopeMessage,
@@ -457,7 +458,11 @@ function App({
             Object.keys(defaultMetadata).length > 0 && {
               defaultMetadata,
             }),
-          ...(savedSettings && { serverSettings: savedSettings }),
+          // Page-at-a-time mode is a web-only setting; the TUI has no paged
+          // list states, so it loads every list in full (#3041).
+          ...(savedSettings && {
+            serverSettings: tuiServerSettings(savedSettings),
+          }),
           // Advertise the roots configured for this server in mcp.json, as web
           // and the CLI do (#1797). This is the starting list: the roots
           // editor (#2432, `e` on the Info tab) changes it for this session

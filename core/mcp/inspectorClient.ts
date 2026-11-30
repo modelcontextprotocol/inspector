@@ -6841,6 +6841,8 @@ export class InspectorClient extends InspectorClientEventTarget {
   setOAuthConfig(config: {
     clientId?: string;
     clientSecret?: string;
+    /** EMA leg 3 `private_key_jwt` key (#2989). */
+    clientPrivateKey?: string;
     clientMetadataUrl?: string;
     scope?: string;
     /** Custom authorization-request parameters (#2018). Authorize URL only. */

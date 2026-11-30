@@ -15,6 +15,7 @@ import { serveStatic } from "@hono/node-server/serve-static";
 import { Hono } from "hono";
 import type { Context } from "hono";
 import { createRemoteApp } from "../../../core/mcp/remote/node/server.ts";
+import { WEBHOOK_RECEIVER_PATH } from "../../../core/mcp/remote/constants.ts";
 import { createSandboxController } from "./sandbox-controller.js";
 import {
   createAppOriginController,
@@ -87,7 +88,11 @@ export async function startHonoServer(
   // the keychain probe actually runs.
   const secretStorage = await getSecretStorageInfo();
 
-  const { app: apiApp, close: closeApi } = createRemoteApp({
+  const {
+    app: apiApp,
+    close: closeApi,
+    webhookReceiverApp,
+  } = createRemoteApp({
     authToken: config.dangerouslyOmitAuth ? undefined : resolvedAuthToken,
     dangerouslyOmitAuth: config.dangerouslyOmitAuth,
     storageDir: config.storageDir,
@@ -104,6 +109,7 @@ export async function startHonoServer(
     // passphrase encrypts a pre-existing plaintext file and a captured
     // descriptor would keep reporting the old state until a restart.
     secretStorageResolver: getSecretStorageInfo,
+    webhookReceiverUrl: config.webhookReceiverUrl,
   });
 
   const app = new Hono();
@@ -112,6 +118,15 @@ export async function startHonoServer(
   // fallbacks below so it is not answered with index.html. See health.ts for
   // what it does and does not disclose. Hono serves HEAD from this GET route.
   app.get(HEALTH_PATH, (c) => healthResponse(c.req.method));
+
+  // The Events webhook receiver (#3064). Ahead of the Host allow-list for the
+  // reason `/healthz` is: its caller is an MCP server reaching it through the
+  // user's tunnel, which forwards the tunnel's own public `Host`. The
+  // Standard Webhooks signature is this route's trust boundary, and an
+  // unsigned request is refused with no detail. See webhookReceiver.ts.
+  if (webhookReceiverApp) {
+    app.post(WEBHOOK_RECEIVER_PATH, (c) => webhookReceiverApp.fetch(c.req.raw));
+  }
 
   // Refuse a request addressed to a `Host` that is not ours before anything
   // below can answer it — `/`, the SPA fallback (both carry the API token),

@@ -212,6 +212,22 @@ describe("EventsScreen", () => {
     expect(screen.getByText("plain refusal")).toBeInTheDocument();
   });
 
+  it("shows a subscribe refused asynchronously (#3064)", async () => {
+    const onSubscribe = vi.fn(() =>
+      Promise.reject(new Error("receiver refused the secret")),
+    );
+    renderWithMantine(
+      <Stateful
+        onSubscribe={onSubscribe}
+        initialUi={{ ...EMPTY_EVENTS_UI, selectedEventName: "email.received" }}
+      />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Subscribe" }));
+    expect(
+      await screen.findByText("receiver refused the secret"),
+    ).toBeInTheDocument();
+  });
+
   it("stops, resumes and removes subscriptions", async () => {
     const p = baseProps();
     renderWithMantine(<EventsScreen {...p} />);

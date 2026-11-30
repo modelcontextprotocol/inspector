@@ -15,6 +15,7 @@ const configuredSettings: ClientSettingsFormValues = {
   clientSecret: "super-secret-idp-value",
   cimdEnabled: true,
   clientMetadataUrl: "https://example.com/oauth/client.json",
+  oauthCallbackPath: "",
 };
 
 function InteractiveRender(args: ClientSettingsModalProps) {
@@ -69,6 +70,7 @@ export const Empty: Story = {
       clientSecret: "",
       cimdEnabled: false,
       clientMetadataUrl: "",
+      oauthCallbackPath: "",
     },
   },
 };
@@ -82,6 +84,7 @@ export const EnabledEmptyFields: Story = {
       clientSecret: "",
       cimdEnabled: false,
       clientMetadataUrl: "",
+      oauthCallbackPath: "",
     },
   },
 };

@@ -160,6 +160,12 @@ export interface ServerSettingsFormProps {
 // Protocol-era options (SEP §7.8). Values are `ServerProtocolEra`; the pinned
 // modern revision is an internal detail (MODERN_PROTOCOL_VERSION), so the label
 // stays version-free.
+// #2989 — the leg 3 `private_key_jwt` key. A pasted PEM loses its line breaks
+// in a single-line input; that is harmless, because the parser ignores
+// whitespace inside the PEM body.
+const RESOURCE_AS_PRIVATE_KEY_DESCRIPTION =
+  "PKCS#8 PEM or private JWK registered for this client at the resource authorization server. When set, the token request authenticates with private_key_jwt (a client assertion signed with this key, aud = the token endpoint) and the client secret is not sent. Kept in the secret store, never in mcp.json.";
+
 const PROTOCOL_ERA_OPTIONS: { value: ServerProtocolEra; label: string }[] = [
   { value: "legacy", label: "Legacy (2025-11-25 handshake)" },
   { value: "auto", label: "Auto (probe, fall back to legacy)" },
@@ -619,6 +625,7 @@ export function ServerSettingsForm({
     return {
       clientId: settings.oauthClientId ?? "",
       clientSecret: settings.oauthClientSecret ?? "",
+      clientPrivateKey: settings.oauthClientPrivateKey ?? "",
       scopes: settings.oauthScopes ?? "",
       authorizationParams,
       authorizationUrl: settings.oauthAuthorizationUrl ?? "",
@@ -1069,6 +1076,35 @@ export function ServerSettingsForm({
                   ) : null
                 }
               />
+              {/* #2989 — used only at EMA leg 3, so shown only while EMA is on. */}
+              {enterpriseManaged ? (
+                <ClearableTextInput
+                  label="Resource AS Client Private Key"
+                  description={RESOURCE_AS_PRIVATE_KEY_DESCRIPTION}
+                  placeholder="-----BEGIN PRIVATE KEY----- … or a private JWK"
+                  value={settings.oauthClientPrivateKey ?? ""}
+                  type="password"
+                  onChange={(e) =>
+                    onOAuthChange({
+                      ...currentOAuth(),
+                      clientPrivateKey: e.currentTarget.value,
+                    })
+                  }
+                  rightSection={
+                    settings.oauthClientPrivateKey ? (
+                      <ClearButton
+                        aria-label="Clear Resource AS Client Private Key"
+                        onClick={() =>
+                          onOAuthChange({
+                            ...currentOAuth(),
+                            clientPrivateKey: "",
+                          })
+                        }
+                      />
+                    ) : null
+                  }
+                />
+              ) : null}
               <RedirectUriInput
                 label="Redirect URI"
                 description={redirectUriDescription}

@@ -34,6 +34,11 @@ no-op). `--protocol-era <legacy|auto|modern>` requires an ad-hoc server of any
 transport and sets the era that connection negotiates, so a non-legacy era
 needs no `mcp.json` entry.
 
+`--webhook-public-address <url>` (web only, combines with any of the above) sets
+the public base URL MCP servers reach the Events webhook receiver at — a tunnel
+you run; it wins over `MCP_WEBHOOK_PUBLIC_ADDRESS`. See
+[the Events tab](../web/README.md#the-events-tab).
+
 **Seed contents are web-specific.** When the web backend creates a missing
 writable catalog it seeds `defaultSeedConfig` (`core/mcp/serverList.ts`) — a
 `filesystem-server-default` scoped to the platform temp dir (`os.tmpdir()`), the canonical

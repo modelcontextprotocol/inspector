@@ -5,6 +5,7 @@ import type {
 } from "@modelcontextprotocol/client";
 import { OAuthTokensSchema } from "@modelcontextprotocol/core";
 import type { EnterpriseManagedAuthIdpConfig } from "../../client/types.js";
+import { createClientAssertion } from "./clientAssertion.js";
 import { GRANT_TYPE_JWT_BEARER } from "./constants.js";
 import { parseHttpUrl } from "../utils.js";
 import { discoverResourceAsMetadata } from "./resourceContext.js";
@@ -74,12 +75,21 @@ export async function exchangeIdJag(params: {
   return result.jwtAuthGrant;
 }
 
-/** Leg 3 — redeem ID-JAG for MCP resource access token (RFC 7523). */
+/**
+ * Leg 3 — redeem ID-JAG for MCP resource access token (RFC 7523).
+ *
+ * Client authentication, in order: a configured private key
+ * (`private_key_jwt`, RFC 7523 §2.2 — #2989), then a client secret
+ * (`client_secret_post`), then none. With a key set no secret is sent, even
+ * when one is configured too.
+ */
 export async function redeemIdJagForAccessToken(params: {
   resourceAsUrl: URL;
   idJag: string;
   resourceClientId: string;
   resourceClientSecret?: string;
+  /** PKCS#8 PEM or private JWK; when set, leg 3 authenticates with `private_key_jwt`. */
+  resourceClientPrivateKey?: string;
   resource?: string;
   scope?: string;
   fetchFn?: typeof fetch;
@@ -92,14 +102,18 @@ export async function redeemIdJagForAccessToken(params: {
     throw new Error("Resource AS metadata missing token_endpoint");
   }
 
+  const tokenEndpoint = parseHttpUrl(
+    asMetadata.token_endpoint,
+    "resource authorization server token_endpoint (from AS discovery)",
+  );
+  const privateKey = params.resourceClientPrivateKey?.trim();
+  // With a key, the secret is withheld: `none` here makes the shared request
+  // helper send `client_id` alone, and the assertion is added to the body.
+  const clientSecret = privateKey ? undefined : params.resourceClientSecret;
   const clientInformation = {
     client_id: params.resourceClientId,
-    ...(params.resourceClientSecret && {
-      client_secret: params.resourceClientSecret,
-    }),
-    token_endpoint_auth_method: params.resourceClientSecret
-      ? "client_secret_post"
-      : "none",
+    ...(clientSecret && { client_secret: clientSecret }),
+    token_endpoint_auth_method: clientSecret ? "client_secret_post" : "none",
   } as OAuthClientInformation;
 
   const body = new URLSearchParams({
@@ -112,12 +126,18 @@ export async function redeemIdJagForAccessToken(params: {
   if (params.resource) {
     body.set("resource", params.resource);
   }
+  if (privateKey) {
+    const assertion = await createClientAssertion({
+      privateKey,
+      clientId: params.resourceClientId,
+      tokenEndpoint,
+    });
+    body.set("client_assertion_type", assertion.client_assertion_type);
+    body.set("client_assertion", assertion.client_assertion);
+  }
 
   const response = await postOAuthTokenRequest(
-    parseHttpUrl(
-      asMetadata.token_endpoint,
-      "resource authorization server token_endpoint (from AS discovery)",
-    ),
+    tokenEndpoint,
     body,
     asMetadata,
     clientInformation,
