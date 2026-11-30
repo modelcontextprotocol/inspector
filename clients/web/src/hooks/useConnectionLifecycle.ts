@@ -33,7 +33,7 @@ import { isEmaClientNotConfiguredError } from "@inspector/core/auth/ema/clientCo
 import { reportTerminalInsecureTokenEndpoint } from "../lib/insecureTokenEndpointNotice";
 import { findInsecureTokenEndpoint } from "@inspector/core/auth/insecureTokenEndpoint.js";
 import { AuthRecoveryRequiredError } from "@inspector/core/auth/challenge.js";
-import type { RemoteInspectorClientStorage } from "@inspector/core/mcp/remote/index.js";
+import type { InspectorClientStorage } from "@inspector/core/mcp/sessionStorage.js";
 import type { Dispatch, SetStateAction } from "react";
 import type { SessionRef } from "./useSessionRef";
 import type { FetchLogOptions } from "./useInspectorStores";
@@ -186,7 +186,7 @@ export interface UseConnectionLifecycleOptions {
 
   // --- The OAuth recovery surface this hook consumes (#2153). ---
   webOAuthStorage: ReturnType<typeof getWebRemoteOAuthStorage>;
-  sessionStorageAdapter: RemoteInspectorClientStorage;
+  sessionStorageAdapter: InspectorClientStorage;
   onBeforeOAuthRedirect: (authorizationUrl: URL) => void;
   prepareOAuthRedirect: (args: PrepareOAuthRedirectArgs) => void;
   finalizeExplicitDisconnect: () => void;

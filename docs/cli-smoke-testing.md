@@ -53,7 +53,12 @@ job.
 
 A stdio server's own flags can follow the command directly
 (`node build/index.js --verbose --method tools/list`): any flag the Inspector
-does not define is passed to the server. ⚠️ **A server flag the Inspector
+does not define is passed to the server. That includes a **misspelled**
+Inspector option — `--tool-agr a=1` reaches the server and the tool is called
+without it, exit `0` — so a forwarded flag one or two edits from an Inspector
+option prints `warning: --tool-agr was passed to the server; did you mean
+--tool-arg?` on stderr (muted by `--quiet`). Forwarding is unchanged; check a
+smoke job's stderr for that line. ⚠️ **A server flag the Inspector
 _also_ defines needs a `--` separator.** When the line starts with the target,
 everything **before** `--` is the target command, taken verbatim, and
 everything **after** is the Inspector's own options — the opposite of the web

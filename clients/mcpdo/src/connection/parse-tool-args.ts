@@ -1,5 +1,10 @@
 import type { JsonValue } from "@inspector/core/mcp/index.js";
 import type { ToolArgValueParser } from "@inspector/core/cli/utils/tool-arg-types.js";
+import {
+  ImpreciseJsonIntegerError,
+  parseJsonExact,
+  parseJsonOrString,
+} from "@inspector/core/cli/utils/exact-json.js";
 
 /**
  * `JSON.parse` accepts numbers JSON cannot represent (`1e999` → `Infinity`);
@@ -52,8 +57,9 @@ export function splitToolCallPositionals(
     }
     let parsed: unknown;
     try {
-      parsed = JSON.parse(first);
+      parsed = parseJsonExact(first);
     } catch (e) {
+      rethrowImprecise(e, `inline JSON ${subject} arguments`);
       throw new Error(
         `Invalid JSON ${subject} arguments: ${e instanceof Error ? e.message : String(e)}`,
         { cause: e },
@@ -110,18 +116,26 @@ export function parseToolCallPositionals(
   if ("json" in split) return split.json;
   const out: Record<string, JsonValue> = Object.create(null);
   for (const [key, raw] of Object.entries(split.text)) {
-    out[key] = autoParseValue(raw, `${subject} argument "${key}:=${raw}"`);
+    out[key] = autoParseValue(raw, `${subject} argument "${key}:=${raw}"`, key);
   }
   return out;
 }
 
-function autoParseValue(raw: string, context: string): JsonValue {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw) as JsonValue;
-  } catch {
-    return raw;
+/**
+ * Turn {@link ImpreciseJsonIntegerError} (#3068) into the usage error for
+ * `context`, naming the key but never the value; any other error is left for
+ * the caller to handle. Valid JSON whose integer a double would round is
+ * refused rather than sent changed — or sent as the raw string, which is not
+ * what was typed either.
+ */
+function rethrowImprecise(e: unknown, context: string): void {
+  if (e instanceof ImpreciseJsonIntegerError) {
+    throw new Error(`Invalid ${context}: ${e.message}`, { cause: e });
   }
+}
+
+function autoParseValue(raw: string, context: string, key: string): JsonValue {
+  const parsed = parseJsonOrString(raw, `value for "${key}"`);
   assertJsonRoundTrips(parsed, context);
   return parsed as JsonValue;
 }
@@ -132,7 +146,7 @@ function autoParseValue(raw: string, context: string): JsonValue {
  * `runMethod` and the load engine, so those values parse exactly as before.
  */
 export const parseToolArgValue: ToolArgValueParser = (key, raw) =>
-  autoParseValue(raw, `tool argument "${key}"`);
+  autoParseValue(raw, `tool argument "${key}"`, key);
 
 export type ResolveToolCallArgsInput = {
   toolNameFlag?: string;
@@ -201,8 +215,9 @@ export function resolveToolCallArgs(input: ResolveToolCallArgsInput): {
 function parseJsonObject(raw: string, flag: string): Record<string, JsonValue> {
   let parsed: unknown;
   try {
-    parsed = JSON.parse(raw);
+    parsed = parseJsonExact(raw);
   } catch (e) {
+    rethrowImprecise(e, flag);
     throw new Error(
       `${flag} is not valid JSON: ${e instanceof Error ? e.message : String(e)}`,
       { cause: e },

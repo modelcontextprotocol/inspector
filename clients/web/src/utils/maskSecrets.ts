@@ -8,51 +8,39 @@
  * body is preserved by the caller and shown only when the user reveals it.
  *
  * Content-type selects the parser: `*json*` → JSON masking, form-urlencoded →
- * form masking, any other known type → no masking. When the content-type is
- * absent/unknown the body is sniffed (parse as JSON first, else treat as
- * form). See `maskSecretsInBody`.
+ * form masking, any other known type → JSON masking only if it parses. When the
+ * content-type is absent/unknown the body is sniffed (parse as JSON first, else
+ * treat as form). See `maskSecretsInBody`. Header values get the same treatment
+ * through `maskSecretsInHeaders` (#3023).
  */
 
-// Keys masked in JSON bodies — bearer-grade secrets only. `code` is
-// deliberately NOT here: a JSON body's `code` is usually something else (e.g.
-// a JSON-RPC error `code`), and we don't want to mask those.
-// `registration_access_token` is the DCR management credential (RFC 7592),
-// same bearer class as `access_token`.
-const JSON_SENSITIVE_KEYS = new Set([
-  "access_token",
-  "refresh_token",
-  "id_token",
-  "client_secret",
-  "registration_access_token",
-]);
+import { REDACTED_VALUE } from "@inspector/core/mcp/fetchTracking.js";
+import {
+  isSensitiveFieldName,
+  isSensitiveHeaderName,
+} from "@inspector/core/mcp/sensitiveNames.js";
 
-// Keys masked in form-encoded bodies — the JSON set plus the single-use OAuth
-// request material that only appears as form params (authorization code, PKCE
-// verifier, private-key-JWT client assertion).
-const FORM_SENSITIVE_KEYS = new Set([
-  ...JSON_SENSITIVE_KEYS,
-  "code",
-  "code_verifier",
-  "client_assertion",
-]);
-
+// Which names are secrets is decided once, in core (#3023): the same list the
+// fetch log's sink redaction uses, so what the Network tab masks and what an
+// export or log line redacts cannot drift apart.
+//
 // What a masked value is replaced with. A fixed-width dotted string keeps the
 // shape recognizable as "a value was here" without hinting at its length.
 export const MASK_PLACEHOLDER = "••••••••";
 
-function isSensitiveKey(set: ReadonlySet<string>, key: string): boolean {
-  return set.has(key.toLowerCase());
-}
-
-// Whether a value under a sensitive key should be masked. The contract is
-// "any non-null, non-empty-string value": strings are masked when non-empty
-// (an empty `access_token` carries nothing), and any non-string value
-// (object/array/number/boolean wrapper — pathological for OAuth, but a safe
-// default) is masked wholesale so it can't leak through the recursion.
+// Whether a value under a sensitive key should be masked. A non-empty string
+// is, unless it is already `[REDACTED]`: that value was removed before it
+// reached this log, so there is nothing to reveal and it must not earn a
+// Reveal button. An object or array is masked wholesale, so a token wrapped as
+// `{ value: "…" }` cannot leak through a recursion that no longer knows its
+// key. A number, boolean or null is not a credential and is left alone — which
+// is what keeps a JSON-RPC error's numeric `code` readable now that the shared
+// list names the OAuth authorization `code` for JSON too.
 function isMaskableValue(value: unknown): boolean {
-  if (value === null || value === undefined) return false;
-  if (typeof value === "string") return value.length > 0;
-  return true;
+  if (typeof value === "string") {
+    return value.length > 0 && value !== REDACTED_VALUE;
+  }
+  return value !== null && typeof value === "object";
 }
 
 interface MaskedNode {
@@ -80,7 +68,7 @@ function maskNode(node: unknown): MaskedNode {
     for (const [key, value] of Object.entries(
       node as Record<string, unknown>,
     )) {
-      if (isSensitiveKey(JSON_SENSITIVE_KEYS, key) && isMaskableValue(value)) {
+      if (isSensitiveFieldName(key) && isMaskableValue(value)) {
         out[key] = MASK_PLACEHOLDER;
         masked = true;
       } else {
@@ -95,7 +83,13 @@ function maskNode(node: unknown): MaskedNode {
 }
 
 export interface MaskResult {
-  /** The body with sensitive values replaced; pretty-printed for JSON, otherwise the original shape with values substituted. */
+  /**
+   * The body as it should be displayed masked: sensitive values replaced
+   * (pretty-printed for JSON, otherwise the original shape with values
+   * substituted). With no secrets it is the body itself — except a JSON body
+   * that names a sensitive key, which is shown parsed, so a duplicate key's
+   * hidden value cannot ride along in the raw text.
+   */
   masked: string;
   /** True when at least one sensitive value was masked. */
   hasSecrets: boolean;
@@ -109,7 +103,27 @@ function maskJsonBody(body: string): MaskResult {
     return { masked: body, hasSecrets: false };
   }
   const { node, masked } = maskNode(parsed);
-  return { masked: JSON.stringify(node, null, 2), hasSecrets: masked };
+  const normalized = JSON.stringify(node, null, 2);
+  if (masked) return { masked: normalized, hasSecrets: true };
+  // Nothing to mask — but if a sensitive key is named at all, show the parsed
+  // form rather than the raw text. `JSON.parse` keeps the *last* of duplicate
+  // keys, so `{"access_token":"s","access_token":""}` parses to an empty,
+  // unmaskable value while the raw text still holds `s` (#3077).
+  return {
+    masked: namesSensitiveKey(parsed) ? normalized : body,
+    hasSecrets: false,
+  };
+}
+
+// Whether any object in a parsed JSON value has a sensitive key.
+function namesSensitiveKey(node: unknown): boolean {
+  if (Array.isArray(node)) return node.some(namesSensitiveKey);
+  if (node !== null && typeof node === "object") {
+    return Object.entries(node).some(
+      ([key, value]) => isSensitiveFieldName(key) || namesSensitiveKey(value),
+    );
+  }
+  return false;
 }
 
 // Mask sensitive params in a form-urlencoded body, preserving the original
@@ -142,8 +156,16 @@ function maskFormBody(body: string): MaskResult {
     } catch {
       key = rawKey;
     }
+    let decodedValue: string;
+    try {
+      decodedValue = decodeURIComponent(value.replace(/\+/g, " "));
+    } catch {
+      decodedValue = value;
+    }
     inMaskedValue =
-      isSensitiveKey(FORM_SENSITIVE_KEYS, key) && value.length > 0;
+      isSensitiveFieldName(key) &&
+      decodedValue.length > 0 &&
+      decodedValue !== REDACTED_VALUE;
     if (inMaskedValue) {
       hasSecrets = true;
       out.push(`${rawKey}=${MASK_PLACEHOLDER}`);
@@ -160,18 +182,17 @@ function maskFormBody(body: string): MaskResult {
  * `contentType` (the body's `content-type` header, if known) picks the parser:
  *   - `*json*`                       → JSON masking (re-serialized pretty)
  *   - `application/x-www-form-urlencoded` → form masking (shape preserved)
- *   - any other known type (HTML, plaintext, XML, …) → no masking
+ *   - any other known type (HTML, plaintext, XML, …) → JSON masking if it parses, else none
  *   - absent/unknown                 → sniff: parse as JSON, else treat as form
  *
  * Bodies with no sensitive keys return unchanged with `hasSecrets: false` so
  * callers can skip the reveal affordance. The caller keeps the original string
  * for the revealed view.
  *
- * `contentType` is matched by substring (`*json*`, `*x-www-form-urlencoded*`)
- * and we trust the wire's own label — a body mislabeled by the server (e.g.
- * JSON sent as `text/html`) takes the "no masking" branch and renders raw.
- * That's acceptable: the threat model is a screen-share viewer, not an
- * adversary who controls the response's content-type.
+ * `contentType` is matched by substring (`*json*`, `*x-www-form-urlencoded*`).
+ * A form body is only parsed as one when it says so, as core does; a JSON body
+ * is found whatever its label, so a token response mislabeled `text/plain` is
+ * still masked.
  */
 export function maskSecretsInBody(
   body: string,
@@ -181,8 +202,10 @@ export function maskSecretsInBody(
   if (ct) {
     if (ct.includes("json")) return maskJsonBody(body);
     if (ct.includes("x-www-form-urlencoded")) return maskFormBody(body);
-    // Known, non-JSON/non-form content type → don't guess; leave it alone.
-    return { masked: body, hasSecrets: false };
+    // Any other declared type is masked only if it parses as JSON — the
+    // same rule core's `redactBody` applies, so a mislabeled JSON body is
+    // masked here exactly as it is redacted in an export.
+    return maskJsonBody(body);
   }
   // No content-type hint: sniff. Valid JSON → JSON masking; otherwise form.
   try {
@@ -191,4 +214,36 @@ export function maskSecretsInBody(
     return maskFormBody(body);
   }
   return maskJsonBody(body);
+}
+
+export interface HeaderMaskResult {
+  /** The headers with every credential value replaced by {@link MASK_PLACEHOLDER}. */
+  masked: Record<string, string>;
+  /** True when at least one header value was masked. */
+  hasSecrets: boolean;
+}
+
+/**
+ * Mask credential header values for display, by the same name rule the fetch
+ * log's sink redaction uses (`isSensitiveHeaderName`). A value already
+ * `[REDACTED]` is left as it is: nothing remains to reveal.
+ */
+export function maskSecretsInHeaders(
+  headers: Record<string, string>,
+): HeaderMaskResult {
+  let hasSecrets = false;
+  const masked: Record<string, string> = {};
+  for (const [name, value] of Object.entries(headers)) {
+    if (
+      isSensitiveHeaderName(name) &&
+      value.length > 0 &&
+      value !== REDACTED_VALUE
+    ) {
+      masked[name] = MASK_PLACEHOLDER;
+      hasSecrets = true;
+    } else {
+      masked[name] = value;
+    }
+  }
+  return { masked, hasSecrets };
 }

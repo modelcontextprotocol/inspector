@@ -126,7 +126,7 @@ mcp-inspector --cli -q node build/index.js --method tools/list -- --config /etc/
 mcp-inspector --cli --method tools/list -- node build/index.js --config /etc/myserver.conf
 ```
 
-A server flag the Inspector does not define needs no separator at all: `mcp-inspector --cli node build/index.js --verbose --method tools/list` passes `--verbose` to the server.
+A server flag the Inspector does not define needs no separator at all: `mcp-inspector --cli node build/index.js --verbose --method tools/list` passes `--verbose` to the server. A forwarded flag within one or two edits of an Inspector option (`--tool-agr`) still reaches the server, but under `--cli` it also prints `warning: --tool-agr was passed to the server; did you mean --tool-arg?` on stderr, since it was most likely a typo.
 
 ## The shared flags
 

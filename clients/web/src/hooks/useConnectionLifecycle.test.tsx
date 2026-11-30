@@ -9,7 +9,7 @@ import type {
   ServerEntry,
 } from "@inspector/core/mcp/types.js";
 import type { ClientConfig } from "@inspector/core/client/types.js";
-import type { RemoteInspectorClientStorage } from "@inspector/core/mcp/remote/index.js";
+import type { InspectorClientStorage } from "@inspector/core/mcp/sessionStorage.js";
 import { AuthRecoveryRequiredError } from "@inspector/core/auth/challenge.js";
 import { EmaClientNotConfiguredError } from "@inspector/core/auth/ema/clientConfigError.js";
 import { InsecureTokenEndpointError } from "@modelcontextprotocol/client";
@@ -97,7 +97,7 @@ const unauthorized = (): Error =>
 
 /** The one OAuth-storage member `clearServerOAuthState` is handed. */
 const oauthStorage = {} as ReturnType<typeof getWebRemoteOAuthStorage>;
-const sessionStorageAdapter = {} as RemoteInspectorClientStorage;
+const sessionStorageAdapter = {} as InspectorClientStorage;
 
 interface HarnessProps {
   servers?: ServerEntry[];

@@ -1,6 +1,7 @@
 import { Command, Option } from "commander";
 import {
   CATALOG_METHODS,
+  collectCompletionFlags,
   emitCompletionIfRequested,
   isCatalogMethod,
   registerCompletionOption,
@@ -15,6 +16,12 @@ import {
   collectToolArgText,
   type ToolArgValueParser,
 } from "@inspector/core/cli/utils/tool-arg-types.js";
+import {
+  ImpreciseJsonIntegerError,
+  parseJsonExact,
+  parseJsonOrString,
+} from "@inspector/core/cli/utils/exact-json.js";
+import { misspelledFlagWarnings } from "@inspector/core/cli/suggest-flag.js";
 import type {
   InspectorServerSettings,
   MCPServerConfig,
@@ -1102,14 +1109,14 @@ function parseKeyValuePair(
 
   // `StrictJsonValue`: `JSON.parse` cannot produce `undefined`, and these values
   // become `_meta`, which must reach the wire exactly as written (#1910).
-  let parsedValue: StrictJsonValue;
-  try {
-    parsedValue = JSON.parse(val) as StrictJsonValue;
-  } catch {
-    // Not JSON at all — a bare word or an unquoted string. Sent as a string,
-    // which is what the user plainly meant.
-    parsedValue = val;
-  }
+  // Not JSON at all — a bare word or an unquoted string — is sent as a
+  // string, which is what the user plainly meant. An integer a double would
+  // round (#3068) is valid JSON the CLI refuses rather than sends changed,
+  // naming the key, never the value.
+  const parsedValue = parseJsonOrString(
+    val,
+    `value for "${key}"`,
+  ) as StrictJsonValue;
 
   // Valid JSON syntax is not the same as sendable JSON: `1e400` parses to
   // `Infinity`, which `JSON.stringify` writes as `null`. Rejecting is better
@@ -1763,6 +1770,21 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
   // streams directly, never through `console.warn`.
   if (program.opts().quiet === true) console.warn = discardWarning;
 
+  // A forwarded flag one or two edits from an Inspector option was most likely
+  // meant as one (#3074): `--tool-agr a=1` reaches the server and the tool is
+  // called on `{}`, exit 0. Forwarding stays as is; this only says so. Only
+  // the tokens Commander left over are checked — what sits on the far side of
+  // a `--` was handed to the server verbatim, on purpose. Through
+  // `console.warn`, so `--quiet` mutes it like every other advisory.
+  // The completion script's flag list: every visible option plus Commander's
+  // implicit `--help`, which `program.options` does not hold.
+  const knownFlags = collectCompletionFlags(program)
+    .map((flag) => flag.long)
+    .filter((flag): flag is string => flag !== undefined);
+  for (const warning of misspelledFlagWarnings(parsedTarget, knownFlags)) {
+    console.warn(warning);
+  }
+
   const options = program.opts() as {
     catalog?: string;
     config?: string;
@@ -2301,8 +2323,12 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
     }
     let parsed: unknown;
     try {
-      parsed = JSON.parse(options.toolArgsJson);
+      parsed = parseJsonExact(options.toolArgsJson);
     } catch (e) {
+      // "Passed verbatim" includes the digits of an integer (#3068).
+      if (e instanceof ImpreciseJsonIntegerError) {
+        throw new Error(`Invalid --tool-args-json: ${e.message}`, { cause: e });
+      }
       throw new Error(
         `--tool-args-json is not valid JSON: ${e instanceof Error ? e.message : String(e)}`,
         { cause: e },

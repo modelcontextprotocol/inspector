@@ -83,15 +83,15 @@ const TYPED: ReadonlySet<string> = new Set<ToolArgType>([
  * The commander collector for a raw `key=value` tool argument: splits at the
  * first `=` and keeps the value exactly as typed, for
  * {@link coerceToolArgText} to type once the tool is known. Rejects exactly
- * what the clients' JSON-parsing `key=value` parsers reject — a missing key,
- * or a missing or empty value — with the same message.
+ * what the clients' JSON-parsing `key=value` parsers reject — a missing key or
+ * a missing `=` — with the same message. `k=` is the empty string (#3069).
  */
 export function collectToolArgText(
   pair: string,
   previous: Record<string, string> = {},
 ): Record<string, string> {
   const eq = pair.indexOf("=");
-  if (eq <= 0 || eq === pair.length - 1) {
+  if (eq <= 0) {
     throw new Error(`Invalid parameter format: ${pair}. Use key=value format.`);
   }
   return { ...previous, [pair.slice(0, eq)]: pair.slice(eq + 1) };

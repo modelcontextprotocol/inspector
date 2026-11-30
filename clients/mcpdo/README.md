@@ -112,6 +112,12 @@ daemons. It is not a security boundary against other processes running as your
 user: anything with the same UID that learns the daemon directory can read the
 token. For a hard boundary, use OS-level isolation (separate user, container).
 
+**Tool arguments:** `key:=value` positionals, `--tool-arg`, `--tool-args-json`
+and `--metadata` values are JSON-parsed. An integer literal past ±2^53
+(`id:=12345678901234567890`) is refused rather than silently rounded, since a
+JSON number is a double; quote it (`id:='"12345678901234567890"'`) to send it
+as a string.
+
 **Globals (before subcommand):** `--format text|json`, `--plain`, `--connection <name>` (shorthand: `--conn`), `--catalog` / `--config`, `--stored-auth-only`.
 
 **Tool arguments** ([#3075](https://github.com/modelcontextprotocol/inspector/issues/3075)): `tools/call` takes `key:=value` positionals, `--tool-arg key=value` pairs, one inline JSON object, or `--tool-args-json` — one style per call. `key:=value` and `--tool-arg` values are typed by the tool's `inputSchema` once the daemon has looked the tool up: a property declared `"type": "string"` gets the text as typed (`zip:=10001` sends `"10001"`, `version:=1.10` sends `"1.10"`; a whole JSON string literal such as `zip:='"10001"'` is unquoted, as before); a `number` / `integer` / `boolean` / `object` / `array` property is JSON-parsed, and a value that does not parse to that type is a usage error naming the key; a key the schema does not declare, or one with a union type, is JSON-parsed when it parses and sent as the text when it does not. `:=` is mcpdo's only positional key/value spelling (it never required JSON — `message:=hello` has always sent a string), so it is typed the same way rather than as an httpie-style "always JSON" marker. An inline JSON object and `--tool-args-json` are sent verbatim. `events/poll` / `events/stream` arguments are not typed by a schema and keep the JSON-when-it-parses rule.

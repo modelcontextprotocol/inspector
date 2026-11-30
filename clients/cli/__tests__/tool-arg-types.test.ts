@@ -33,10 +33,28 @@ describe("collectToolArgText (#3075)", () => {
     });
   });
 
-  it.each(["novalue", "=x", "k="])("rejects %j", (pair) => {
+  it("keeps an empty value as the empty string (#3069)", () => {
+    expect(collectToolArgText("k=")).toEqual({ k: "" });
+  });
+
+  it.each(["novalue", "=x", "="])("rejects %j", (pair) => {
     expect(() => collectToolArgText(pair)).toThrow(
       `Invalid parameter format: ${pair}. Use key=value format.`,
     );
+  });
+});
+
+describe("k= with schema typing (#3069 with #3075)", () => {
+  it("sends the empty string to a string or undeclared property", () => {
+    expect(
+      coerceToolArgText({ zip: "", extra: "" }, schema, parseToolArgJson),
+    ).toEqual({ zip: "", extra: "" });
+  });
+
+  it("is a usage error for a typed non-string property", () => {
+    expect(() =>
+      coerceToolArgText({ count: "" }, schema, parseToolArgJson),
+    ).toThrow(/"count".*declares it an integer/);
   });
 });
 

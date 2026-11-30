@@ -73,6 +73,12 @@ describe("parseToolArgValue", () => {
       /tool argument "n".*no JSON representation/,
     );
   });
+
+  it("refuses an integer a double would round, naming only the key (#3068 with #3075)", () => {
+    const run = () => parseToolArgValue("id", "12345678901234567890");
+    expect(run).toThrow(/Invalid value for "id"/);
+    expect(run).not.toThrow(/12345678901234567890/);
+  });
 });
 
 describe("resolveToolCallArgs", () => {
@@ -181,6 +187,45 @@ describe("resolveToolCallArgs", () => {
     expect(parseToolCallPositionals(["count:=1e308"])).toEqual({
       count: 1e308,
     });
+  });
+
+  it("rejects integers a double would round, naming only the key (#3068)", () => {
+    const big = "12345678901234567890";
+    const cases: Array<[() => unknown, RegExp]> = [
+      [
+        () => parseToolCallPositionals([`id:=${big}`]),
+        /^Invalid value for "id": the integer is too large/,
+      ],
+      [
+        () => parseToolCallPositionals([`{"id":${big}}`]),
+        /^Invalid inline JSON tool arguments: the integer at "id"/,
+      ],
+      [
+        () => parseToolCallPositionals([`{"id":${big}}`], "event"),
+        /^Invalid inline JSON event arguments: the integer at "id"/,
+      ],
+      [
+        () =>
+          resolveToolCallArgs({
+            toolNamePos: "echo",
+            toolArgsJson: `{"a":{"b":[1,${big}]}}`,
+          }),
+        /^Invalid --tool-args-json: the integer at "1"/,
+      ],
+    ];
+    for (const [run, message] of cases) {
+      expect(run).toThrow(message);
+      try {
+        run();
+      } catch (e) {
+        expect(String(e)).not.toContain(big);
+      }
+    }
+    // A quoted value is a string and passes through untouched, and an
+    // integer a double holds exactly is still sent as a number.
+    expect(
+      parseToolCallPositionals([`id:="${big}"`, "n:=9007199254740991"]),
+    ).toEqual({ id: big, n: 9007199254740991 });
   });
 
   it("rejects invalid --tool-args-json", () => {
