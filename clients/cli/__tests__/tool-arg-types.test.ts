@@ -97,7 +97,14 @@ describe("coerceToolArgText (#3075)", () => {
     expect(coerceToolArgText({ zip: '""' }, schema, parseToolArgJson).zip).toBe(
       "",
     );
-    // Not one literal: kept as typed.
+    // Surrounding whitespace is ignored, as JSON.parse always ignored it.
+    expect(
+      coerceToolArgText({ zip: ' "10001" ' }, schema, parseToolArgJson).zip,
+    ).toBe("10001");
+    // Not one literal: kept as typed, padding included.
+    expect(
+      coerceToolArgText({ zip: " 10001 " }, schema, parseToolArgJson).zip,
+    ).toBe(" 10001 ");
     for (const raw of ['"a" "b"', '"', '"unterminated']) {
       expect(
         coerceToolArgText({ zip: raw }, schema, parseToolArgJson).zip,

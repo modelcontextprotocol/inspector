@@ -181,9 +181,18 @@ export function coerceToolArgText(
  * string it spells, which is what `key='"…"'` has always sent.
  */
 function unquoteJsonString(raw: string): string {
-  if (raw.length < 2 || !raw.startsWith('"') || !raw.endsWith('"')) return raw;
+  // Delimiters are checked on a trimmed copy because `JSON.parse` ignores
+  // surrounding whitespace, so `zip= "10001" ` always sent `10001`.
+  const trimmed = raw.trim();
+  if (
+    trimmed.length < 2 ||
+    !trimmed.startsWith('"') ||
+    !trimmed.endsWith('"')
+  ) {
+    return raw;
+  }
   try {
-    const parsed: unknown = JSON.parse(raw);
+    const parsed: unknown = JSON.parse(trimmed);
     return typeof parsed === "string" ? parsed : raw;
   } catch {
     return raw;
