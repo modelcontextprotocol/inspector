@@ -106,7 +106,10 @@ import type {
   CreateTransportOptions,
   ServerType,
 } from "./types.js";
-import { DEFAULT_CONNECTION_TIMEOUT_MS } from "./types.js";
+import {
+  DEFAULT_CONNECTION_TIMEOUT_MS,
+  MAX_CONNECTION_TIMEOUT_MS,
+} from "./types.js";
 import {
   MessageTrackingTransport,
   type MessageTrackingCallbacks,
@@ -2164,8 +2167,14 @@ export class InspectorClient extends InspectorClientEventTarget {
       // about a JSON-RPC request, not a connection. An explicit `0` is still
       // "no timeout": that is what the CLI's `--connect-timeout 0` documents
       // and what a user who cleared the field asked for.
-      const connectTimeoutMs =
-        this.serverSettings?.connectionTimeout ?? DEFAULT_CONNECTION_TIMEOUT_MS;
+      //
+      // Clamped to what `setTimeout` can schedule: a larger value from a config
+      // file, a catalog or Server Settings would otherwise overflow and fire
+      // after 1 ms (#3071).
+      const connectTimeoutMs = Math.min(
+        this.serverSettings?.connectionTimeout ?? DEFAULT_CONNECTION_TIMEOUT_MS,
+        MAX_CONNECTION_TIMEOUT_MS,
+      );
       // Set only by the timer below, so the teardown in the catch runs for a
       // timeout and nothing else. Gating it on `connectTimeoutMs > 0` instead
       // would tear down *every* failed connect once the default is non-zero —
