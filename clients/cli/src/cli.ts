@@ -11,6 +11,10 @@ import {
   awaitableLog,
 } from "@inspector/core/cli/utils/awaitable-log.js";
 import { parsePromptArgPair } from "@inspector/core/cli/utils/prompt-args.js";
+import {
+  collectToolArgText,
+  type ToolArgValueParser,
+} from "@inspector/core/cli/utils/tool-arg-types.js";
 import type {
   InspectorServerSettings,
   MCPServerConfig,
@@ -503,6 +507,7 @@ async function callMethod(
                     runLoadOrFanout(inspectorClient, args, load, {
                       openConnection: openLoadConnection,
                       signal,
+                      parseToolArgValue,
                       ...(load.progressMs !== undefined && {
                         progress: {
                           everyMs: load.progressMs,
@@ -566,7 +571,7 @@ async function callMethod(
       redirectUrlProvider,
       callbackUrlConfig,
       serverSettings,
-      () => runMethod(inspectorClient, args),
+      () => runMethod(inspectorClient, args, { parseToolArgValue }),
       { storedAuthOnly, autoOpenControl, quiet: args.quiet },
     );
 
@@ -1117,6 +1122,15 @@ function parseKeyValuePair(
   return { ...previous, [key as string]: parsedValue };
 }
 
+/**
+ * The JSON half of {@link parseKeyValuePair}, for a `--tool-arg` value the
+ * tool's `inputSchema` does not declare a string (#3075). `--tool-arg` keeps
+ * its values as raw text until the tool is looked up, and this is how the
+ * ones that still need parsing get exactly the parse they always had.
+ */
+const parseToolArgValue: ToolArgValueParser = (key, raw) =>
+  parseKeyValuePair(`${key}=${raw}`)[key]!;
+
 type ParseResult =
   | {
       shortCircuit?: undefined;
@@ -1337,8 +1351,8 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
     .option("--tool-name <toolName>", "Tool name (for tools/call method)")
     .option(
       "--tool-arg <pairs...>",
-      "Tool argument as key=value pair",
-      parseKeyValuePair,
+      "Tool argument as key=value pair (typed by the tool's inputSchema: a string property keeps the text as typed, others are JSON-parsed)",
+      collectToolArgText,
       {},
     )
     .option(
@@ -1739,7 +1753,8 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
     e?: Record<string, string>;
     method?: string;
     toolName?: string;
-    toolArg?: Record<string, JsonValue>;
+    /** Raw text; typed against the tool's schema after the lookup (#3075). */
+    toolArg?: Record<string, string>;
     eventName?: string;
     eventArg?: Record<string, JsonValue>;
     uri?: string;
@@ -2246,9 +2261,15 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
 
   // --tool-args-json passes arguments verbatim with no key=value coercion (so
   // `"012"` stays a string and nested objects work without shell escaping).
-  let toolArg = options.toolArg;
+  // --tool-arg stays raw text here (#3075): runMethod / the load engine type
+  // each value by the tool's inputSchema once they have looked the tool up.
+  const toolArgText =
+    options.toolArg && Object.keys(options.toolArg).length > 0
+      ? options.toolArg
+      : undefined;
+  let toolArg: Record<string, JsonValue> | undefined;
   if (options.toolArgsJson !== undefined) {
-    if (toolArg && Object.keys(toolArg).length > 0) {
+    if (toolArgText) {
       throw new Error(
         "--tool-args-json cannot be combined with --tool-arg; pick one.",
       );
@@ -2274,12 +2295,16 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
 
   // A reversed `{{rand:9-1}}` in a flag argument fails here, before anything
   // connects, rather than on every call (#2840).
-  if (options.load) assertLoadArgsTemplate(toolArg, "--tool-arg");
+  // (The two are mutually exclusive, so at most one is set.)
+  if (options.load) {
+    assertLoadArgsTemplate(toolArgText ?? toolArg, "--tool-arg");
+  }
 
   const methodArgs: MethodArgs & { method: string } = {
     method: options.method,
     toolName: options.toolName,
     toolArg,
+    toolArgText,
     uri: options.uri,
     promptName: options.promptName,
     promptArgs: options.promptArgs,
@@ -2487,6 +2512,7 @@ async function runLoadShard(
       runAsLoadWorker(processWorkerPort(), (worker) =>
         runLoadOrFanout(inspectorClient, args, options, {
           signal: AbortSignal.any([interrupt, worker.signal]),
+          parseToolArgValue,
           ...(options.progressMs !== undefined && {
             progress: { everyMs: options.progressMs, emit: worker.progress },
           }),

@@ -5,6 +5,10 @@ import { ManagedToolsState } from "../../mcp/state/index.js";
 import { CliExitCodeError, EXIT_CODES } from "../exit-codes.js";
 import type { MethodArgs } from "./method-types.js";
 import {
+  typedToolArgs,
+  type ToolArgValueParser,
+} from "../utils/tool-arg-types.js";
+import {
   createWeightedPicker,
   loadStepTarget,
   type LoadScenario,
@@ -12,6 +16,7 @@ import {
   type LoadScenarioStep,
 } from "./load-scenario.js";
 import {
+  hasLoadPlaceholder,
   loadArgsTemplate,
   loadTemplateOrConstant,
   type LoadArgRows,
@@ -2222,8 +2227,15 @@ export async function runToolLoad(
   const [tool] = await findTools(inspectorClient, args, [args.toolName]);
   // Values from the CLI's own parsers are never `undefined`, so the flag
   // arguments are strict JSON; the single cast narrows `JsonValue`'s
-  // `undefined` away.
-  const flagArgs = (args.toolArg ?? {}) as LoadArgsRow;
+  // `undefined` away. Raw `key=value` text is typed by the tool's schema
+  // first (#3075) — except a value holding a placeholder, which the template
+  // engine types per call (`page={{rand:1-50}}` becomes a number there).
+  const flagArgs = typedToolArgs(
+    args,
+    tool!.inputSchema,
+    extra.parseToolArgValue,
+    { skipTypeCheck: hasLoadPlaceholder },
+  ) as LoadArgsRow;
   const call = toolCaller(
     tool!,
     loadArgsTemplate(flagArgs, options.argRows),
@@ -2264,6 +2276,11 @@ export type LoadRunExtras = {
   onConnectionClosed?: (connection: InspectorClient) => void;
   /** `--load-workers` (#2914): see {@link LoadRunObserver}. */
   observe?: LoadRunObserver;
+  /**
+   * The client's JSON parse for `args.toolArgText` (#3075), as
+   * `RunMethodOptions.parseToolArgValue` is for a single `tools/call`.
+   */
+  parseToolArgValue?: ToolArgValueParser;
 };
 
 /**

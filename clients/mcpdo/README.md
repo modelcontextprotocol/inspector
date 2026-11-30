@@ -86,6 +86,7 @@ mcpdo auth/clear hosted-everything        # or a catalog/connection name (from a
 mcpdo auth/clear --all --yes
 mcpdo tools/list
 mcpdo tools/call echo message:=hi
+mcpdo tools/call lookup zip:=10001        # string-typed in the tool's schema, so sent as "10001"
 mcpdo tools/call echo '{"message":"hi"}'
 mcpdo tools/call echo message:=hi --load --load-requests 500   # load test; see below
 mcpdo @test-stdio resources/list
@@ -112,6 +113,8 @@ user: anything with the same UID that learns the daemon directory can read the
 token. For a hard boundary, use OS-level isolation (separate user, container).
 
 **Globals (before subcommand):** `--format text|json`, `--plain`, `--connection <name>` (shorthand: `--conn`), `--catalog` / `--config`, `--stored-auth-only`.
+
+**Tool arguments** ([#3075](https://github.com/modelcontextprotocol/inspector/issues/3075)): `tools/call` takes `key:=value` positionals, `--tool-arg key=value` pairs, one inline JSON object, or `--tool-args-json` — one style per call. `key:=value` and `--tool-arg` values are typed by the tool's `inputSchema` once the daemon has looked the tool up: a property declared `"type": "string"` gets the text as typed (`zip:=10001` sends `"10001"`, `version:=1.10` sends `"1.10"`; a whole JSON string literal such as `zip:='"10001"'` is unquoted, as before); a `number` / `integer` / `boolean` / `object` / `array` property is JSON-parsed, and a value that does not parse to that type is a usage error naming the key; a key the schema does not declare, or one with a union type, is JSON-parsed when it parses and sent as the text when it does not. `:=` is mcpdo's only positional key/value spelling (it never required JSON — `message:=hello` has always sent a string), so it is typed the same way rather than as an httpie-style "always JSON" marker. An inline JSON object and `--tool-args-json` are sent verbatim. `events/poll` / `events/stream` arguments are not typed by a schema and keep the JSON-when-it-parses rule.
 
 **Output:** `--format text` (default) is human-readable (TTY ANSI unless `--plain` / `NO_COLOR`). `--format json` is pretty-printed payload with **no** `{ result }` envelope.
 

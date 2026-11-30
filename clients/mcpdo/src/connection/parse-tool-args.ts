@@ -1,4 +1,5 @@
 import type { JsonValue } from "@inspector/core/mcp/index.js";
+import type { ToolArgValueParser } from "@inspector/core/cli/utils/tool-arg-types.js";
 
 /**
  * `JSON.parse` accepts numbers JSON cannot represent (`1e999` → `Infinity`);
@@ -23,22 +24,27 @@ export function assertJsonRoundTrips(value: unknown, context: string): void {
 }
 
 /**
- * Parse connection `tools/call` positionals after the tool name:
- * - `key:=value` pairs (JSON-typed when the value parses as JSON, else string)
- * - a single inline JSON object (`{"message":"Foo"}`)
+ * Connection `tools/call` positionals after the tool name, split but not yet
+ * typed: either a single inline JSON object (`{"message":"Foo"}`) — `json`,
+ * parsed and sent verbatim — or `key:=value` pairs — `text`, each value
+ * exactly as typed.
+ *
+ * `:=` is mcpdo's only positional key/value spelling, not an httpie-style
+ * "this one is JSON" marker beside a string `=`: it has always fallen back to
+ * the text when the value is not JSON (`message:=hello`). So it takes the same
+ * schema typing as `--tool-arg` (#3075): `tools/call` hands `text` to the
+ * daemon, which types each value by the tool's `inputSchema`.
  *
  * `subject` names what the arguments belong to in error messages — `tool` by
  * default, `event` for `events/poll` / `events/stream` (#3032), which take
  * their subscription arguments in the same two shapes.
  */
-export function parseToolCallPositionals(
+export function splitToolCallPositionals(
   args: string[],
   subject: "tool" | "event" = "tool",
-): Record<string, JsonValue> {
-  if (args.length === 0) return {};
-
-  const first = args[0]!;
-  if (first.startsWith("{") || first.startsWith("[")) {
+): { json: Record<string, JsonValue> } | { text: Record<string, string> } {
+  const first = args[0];
+  if (first !== undefined && (first.startsWith("{") || first.startsWith("["))) {
     if (args.length > 1) {
       throw new Error(
         `When using inline JSON, only one argument is allowed after the ${subject} name.`,
@@ -63,13 +69,13 @@ export function parseToolCallPositionals(
       );
     }
     assertJsonRoundTrips(parsed, `inline JSON ${subject} arguments`);
-    return parsed as Record<string, JsonValue>;
+    return { json: parsed as Record<string, JsonValue> };
   }
 
   // Null prototype: a "__proto__" key must become an ordinary own property
   // (as the inline-JSON path preserves it), not hit the {} prototype setter
   // and vanish while remapping the accumulator's prototype.
-  const out: Record<string, JsonValue> = Object.create(null);
+  const text: Record<string, string> = Object.create(null);
   for (const pair of args) {
     const sep = pair.indexOf(":=");
     if (sep === -1) {
@@ -79,13 +85,32 @@ export function parseToolCallPositionals(
       );
     }
     const key = pair.slice(0, sep);
-    const rawValue = pair.slice(sep + 2);
     if (!key) {
       throw new Error(
         `Invalid ${subject} argument "${pair}" — missing key before :=`,
       );
     }
-    out[key] = autoParseValue(rawValue, `${subject} argument "${pair}"`);
+    text[key] = pair.slice(sep + 2);
+  }
+  return { text };
+}
+
+/**
+ * Parse connection positionals into typed arguments with no schema to type
+ * them by: {@link splitToolCallPositionals}, then each `key:=value` JSON-typed
+ * when the value parses as JSON, else kept as the string. What `events/poll` /
+ * `events/stream` send; `tools/call` types its pairs by the tool's schema
+ * instead.
+ */
+export function parseToolCallPositionals(
+  args: string[],
+  subject: "tool" | "event" = "tool",
+): Record<string, JsonValue> {
+  const split = splitToolCallPositionals(args, subject);
+  if ("json" in split) return split.json;
+  const out: Record<string, JsonValue> = Object.create(null);
+  for (const [key, raw] of Object.entries(split.text)) {
+    out[key] = autoParseValue(raw, `${subject} argument "${key}:=${raw}"`);
   }
   return out;
 }
@@ -101,12 +126,21 @@ function autoParseValue(raw: string, context: string): JsonValue {
   return parsed as JsonValue;
 }
 
+/**
+ * mcpdo's JSON parse for a `key:=value` / `--tool-arg` value the tool's
+ * `inputSchema` does not declare a string (#3075) — the daemon passes it to
+ * `runMethod` and the load engine, so those values parse exactly as before.
+ */
+export const parseToolArgValue: ToolArgValueParser = (key, raw) =>
+  autoParseValue(raw, `tool argument "${key}"`);
+
 export type ResolveToolCallArgsInput = {
   toolNameFlag?: string;
   toolNamePos?: string;
   /** Remaining positionals after the tool-name slot. */
   toolArgsPos?: string[];
-  toolArgFlag?: Record<string, JsonValue>;
+  /** `--tool-arg` pairs, still raw text (#3075). */
+  toolArgFlag?: Record<string, string>;
   toolArgsJson?: string;
 };
 
@@ -116,7 +150,13 @@ export type ResolveToolCallArgsInput = {
  */
 export function resolveToolCallArgs(input: ResolveToolCallArgsInput): {
   toolName: string | undefined;
+  /** JSON arguments, sent verbatim: `--tool-args-json` or inline JSON. */
   toolArg: Record<string, JsonValue>;
+  /**
+   * `key:=value` / `--tool-arg` values as typed, for the daemon to type by
+   * the tool's `inputSchema` (#3075). Absent when there are none.
+   */
+  toolArgText?: Record<string, string>;
 } {
   const flagArgs = input.toolArgFlag ?? {};
   const hasFlagArgs = Object.keys(flagArgs).length > 0;
@@ -148,9 +188,14 @@ export function resolveToolCallArgs(input: ResolveToolCallArgsInput): {
     };
   }
   if (hasPositionals) {
-    return { toolName, toolArg: parseToolCallPositionals(positionals) };
+    const split = splitToolCallPositionals(positionals);
+    return "json" in split
+      ? { toolName, toolArg: split.json }
+      : { toolName, toolArg: {}, toolArgText: split.text };
   }
-  return { toolName, toolArg: flagArgs };
+  return hasFlagArgs
+    ? { toolName, toolArg: {}, toolArgText: flagArgs }
+    : { toolName, toolArg: {} };
 }
 
 function parseJsonObject(raw: string, flag: string): Record<string, JsonValue> {
