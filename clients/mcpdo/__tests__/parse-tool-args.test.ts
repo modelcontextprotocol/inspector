@@ -1,7 +1,9 @@
 import { describe, it, expect } from "vitest";
 import {
+  parseToolArgValue,
   parseToolCallPositionals,
   resolveToolCallArgs,
+  splitToolCallPositionals,
 } from "../src/connection/parse-tool-args.js";
 
 describe("parseToolCallPositionals", () => {
@@ -55,14 +57,59 @@ describe("parseToolCallPositionals", () => {
   });
 });
 
+describe("splitToolCallPositionals (#3075)", () => {
+  it("keeps key:=value text as typed, empty values included", () => {
+    expect(
+      splitToolCallPositionals(["zip:=10001", "v:=1.10", "e:=", "q:=a:=b"]),
+    ).toEqual({ text: { zip: "10001", v: "1.10", e: "", q: "a:=b" } });
+  });
+});
+
+describe("parseToolArgValue", () => {
+  it("parses as key:=value always has, naming the key on a refusal", () => {
+    expect(parseToolArgValue("n", "10")).toBe(10);
+    expect(parseToolArgValue("s", "hi")).toBe("hi");
+    expect(() => parseToolArgValue("n", "1e999")).toThrow(
+      /tool argument "n".*no JSON representation/,
+    );
+  });
+
+  it("refuses an integer a double would round, naming only the key (#3068 with #3075)", () => {
+    const run = () => parseToolArgValue("id", "12345678901234567890");
+    expect(run).toThrow(/Invalid value for "id"/);
+    expect(run).not.toThrow(/12345678901234567890/);
+  });
+});
+
 describe("resolveToolCallArgs", () => {
   it("uses positionals as the default style", () => {
     expect(
       resolveToolCallArgs({
         toolNamePos: "echo",
-        toolArgsPos: ["message:=hi"],
+        toolArgsPos: ["message:=hi", "zip:=10001"],
       }),
-    ).toEqual({ toolName: "echo", toolArg: { message: "hi" } });
+    ).toEqual({
+      toolName: "echo",
+      toolArg: {},
+      // Raw text, for the daemon to type by the tool's schema (#3075).
+      toolArgText: { message: "hi", zip: "10001" },
+    });
+  });
+
+  it("sends an inline JSON positional verbatim, not as text", () => {
+    expect(
+      resolveToolCallArgs({
+        toolNamePos: "echo",
+        toolArgsPos: ['{"zip":10001}'],
+      }),
+    ).toEqual({ toolName: "echo", toolArg: { zip: 10001 } });
+  });
+
+  it("returns no text when there are no arguments", () => {
+    expect(resolveToolCallArgs({ toolNamePos: "echo" })).toEqual({
+      toolName: "echo",
+      toolArg: {},
+    });
   });
 
   it("treats the name slot as an arg when --tool-name is set", () => {
@@ -71,7 +118,11 @@ describe("resolveToolCallArgs", () => {
         toolNameFlag: "echo",
         toolNamePos: "message:=hi",
       }),
-    ).toEqual({ toolName: "echo", toolArg: { message: "hi" } });
+    ).toEqual({
+      toolName: "echo",
+      toolArg: {},
+      toolArgText: { message: "hi" },
+    });
   });
 
   it("keeps --tool-arg and --tool-args-json as alternatives", () => {
@@ -80,7 +131,11 @@ describe("resolveToolCallArgs", () => {
         toolNamePos: "echo",
         toolArgFlag: { message: "via-flag" },
       }),
-    ).toEqual({ toolName: "echo", toolArg: { message: "via-flag" } });
+    ).toEqual({
+      toolName: "echo",
+      toolArg: {},
+      toolArgText: { message: "via-flag" },
+    });
 
     expect(
       resolveToolCallArgs({
