@@ -3075,6 +3075,54 @@ describe("the EMA leg 3 private key is held like the client secret (#2989)", () 
     );
   });
 
+  it("does not carry a cleared key to the new id on a rename", async () => {
+    const { app, store } = makeApp();
+    await seed(app);
+    const res = await app.request(
+      new Request("http://test/api/servers/srv", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          id: "renamed",
+          settings: {
+            ...baseSettings,
+            oauthClientSecret: "new-secret",
+            oauthClientPrivateKey: "",
+          },
+        }),
+      }),
+    );
+    expect(res.status).toBe(200);
+    expect(
+      await store.get("renamed", SECRET_FIELD_OAUTH_CLIENT_PRIVATE_KEY),
+    ).toBe(null);
+    expect(await store.get("renamed", SECRET_FIELD_OAUTH_CLIENT_SECRET)).toBe(
+      "new-secret",
+    );
+    expect(await store.get("srv", SECRET_FIELD_OAUTH_CLIENT_PRIVATE_KEY)).toBe(
+      null,
+    );
+  });
+
+  it("carries the key to the new id on a config-only rename", async () => {
+    const { app, store } = makeApp();
+    await seed(app);
+    const res = await app.request(
+      new Request("http://test/api/servers/srv", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          id: "renamed",
+          config: { type: "streamable-http", url: "https://a.test/mcp" },
+        }),
+      }),
+    );
+    expect(res.status).toBe(200);
+    expect(
+      await store.get("renamed", SECRET_FIELD_OAUTH_CLIENT_PRIVATE_KEY),
+    ).toBe(KEY);
+  });
+
   it("rejects a non-string key in settings", async () => {
     const { app } = makeApp();
     await seed(app);

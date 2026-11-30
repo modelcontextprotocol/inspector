@@ -3540,7 +3540,19 @@ export function createRemoteApp(
           );
           const keychainSecrets: Record<string, string> = {};
           for (const { field, value } of originalPrior) {
-            if (value !== null) setOwnEntry(keychainSecrets, field, value);
+            if (value === null) continue;
+            // Same rule as the in-place reconcile below: an OAuth slot the
+            // caller's settings left out was cleared, so it is not carried to
+            // the new id — only a `preserve` (config-only) rename keeps it.
+            // Carrying it would let the next GET restore a cleared private
+            // key, which then outranks a configured client secret. (#2989)
+            if (
+              settingsIntent.kind !== "preserve" &&
+              OAUTH_SECRET_FIELDS.has(field)
+            ) {
+              continue;
+            }
+            setOwnEntry(keychainSecrets, field, value);
           }
           const secretsToWrite = mergeRenameKeychainSecrets(
             stripped,
