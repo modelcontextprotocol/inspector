@@ -50,7 +50,8 @@ import { clearOAuthResumeSnapshot } from "../lib/oauthResume";
 import { clearServerOAuthState } from "../lib/clearServerOAuthState";
 import type { getWebRemoteOAuthStorage } from "../lib/remoteOAuthStorage";
 import { getAuthToken, redirectUrlProvider } from "../lib/authToken";
-import { OAUTH_CALLBACK_PATH, isUnauthorizedError } from "../utils/oauthFlow";
+import { isUnauthorizedError } from "../utils/oauthFlow";
+import { isOAuthCallbackPathname } from "../lib/oauthCallbackPath";
 import { authRecoveryRestoredMessage } from "../utils/oauthUx";
 import { deepLinkConfigEquals } from "../utils/deepLink";
 import type { DeepLink } from "../utils/deepLink";
@@ -997,7 +998,7 @@ export function useConnectionLifecycle({
   // would be a misconfiguration, and the callback handler clears the URL.
   useEffect(() => {
     if (!deepLink) return;
-    if (window.location.pathname === OAUTH_CALLBACK_PATH) return;
+    if (isOAuthCallbackPathname(window.location.pathname)) return;
 
     const existing = servers.find((s) => s.id === deepLink.serverId);
     if (!existing) {
