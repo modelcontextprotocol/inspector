@@ -19,6 +19,16 @@ export interface ServerCardProps extends ServerEntry {
   onEdit: (id: string) => void;
   onClone: (id: string) => void;
   onRemove: (id: string) => void;
+  /**
+   * Clears this server's stored OAuth state (#3099), connected or not. Pass it
+   * only when the server has stored OAuth credentials; omitted, no button
+   * shows. The parent confirms before clearing.
+   *
+   * Not hidden in a read-only session: the credentials are runtime state, not
+   * part of the catalog, so — like Connection Info — clearing them is no
+   * catalog write.
+   */
+  onClearOAuth?: (id: string) => void;
   compact?: boolean;
   /**
    * When false (read-only session), the catalog mutation actions
@@ -179,6 +189,7 @@ export function ServerCard({
   onEdit,
   onClone,
   onRemove,
+  onClearOAuth,
   compact = false,
   writable = true,
   dragHandle,
@@ -319,6 +330,11 @@ export function ServerCard({
                 )}
               </ActionsRow>
               <ActionsRow>
+                {onClearOAuth && (
+                  <SubtleButton onClick={() => onClearOAuth(id)}>
+                    Clear OAuth
+                  </SubtleButton>
+                )}
                 {connection.status === "connected" && (
                   <SubtleButton onClick={() => onConnectionInfo(id)}>
                     Connection Info

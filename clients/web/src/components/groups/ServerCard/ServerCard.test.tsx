@@ -248,6 +248,57 @@ describe("ServerCard", () => {
     );
   });
 
+  describe("Clear OAuth (#3099)", () => {
+    it("shows no Clear OAuth button without a handler", () => {
+      renderWithMantine(<ServerCard {...baseProps} config={httpConfig} />);
+      expect(
+        screen.queryByRole("button", { name: "Clear OAuth" }),
+      ).not.toBeInTheDocument();
+    });
+
+    it("offers Clear OAuth on a disconnected server and passes its id", async () => {
+      const user = userEvent.setup();
+      const onClearOAuth = vi.fn();
+      renderWithMantine(
+        <ServerCard
+          {...baseProps}
+          config={httpConfig}
+          connection={disconnected}
+          onClearOAuth={onClearOAuth}
+        />,
+      );
+      await user.click(screen.getByRole("button", { name: "Clear OAuth" }));
+      expect(onClearOAuth).toHaveBeenCalledWith("srv-1");
+    });
+
+    it("offers Clear OAuth on a connected server too", () => {
+      renderWithMantine(
+        <ServerCard
+          {...baseProps}
+          config={httpConfig}
+          onClearOAuth={vi.fn()}
+        />,
+      );
+      expect(
+        screen.getByRole("button", { name: "Clear OAuth" }),
+      ).toBeInTheDocument();
+    });
+
+    it("keeps Clear OAuth in a read-only session", () => {
+      renderWithMantine(
+        <ServerCard
+          {...baseProps}
+          config={httpConfig}
+          writable={false}
+          onClearOAuth={vi.fn()}
+        />,
+      );
+      expect(
+        screen.getByRole("button", { name: "Clear OAuth" }),
+      ).toBeInTheDocument();
+    });
+  });
+
   describe("read-only (writable=false)", () => {
     it("hides Clone/Edit/Remove/Settings but keeps connect + Connection Info", () => {
       renderWithMantine(<ServerCard {...baseProps} writable={false} />);

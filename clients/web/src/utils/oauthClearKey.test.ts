@@ -136,6 +136,22 @@ describe("resolveOAuthClearIdentity", () => {
     expect(id.inFlightKey).toBe("url:https://x.example/mcp");
   });
 
+  // The client outlives its connection: after a disconnect `activeServerId` is
+  // cleared but the client is kept until the next connect. Its URL is no
+  // longer a live session's, so a clear must not be routed at it (#3099).
+  it("ignores a client whose session has ended", () => {
+    const id = resolve({
+      server: { id: "A", config: X },
+      activeServerId: undefined,
+      activeClientConfig: X,
+      activeEntryConfig: undefined,
+    });
+    expect(id.isActive).toBe(false);
+    expect(id.sharesActiveOAuthKey).toBe(false);
+    expect(id.affectsActiveSession).toBe(false);
+    expect(id.inFlightKey).toBe("url:https://x.example/mcp");
+  });
+
   // A stdio active session has no OAuth key, so an active clear against it
   // falls back to the entry id rather than collapsing onto a shared URL key.
   it("falls back to the entry id when the session has no OAuth URL", () => {

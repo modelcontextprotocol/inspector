@@ -215,6 +215,13 @@ export interface ServerListProps {
   onServerEdit: (id: string) => void;
   onServerClone: (id: string) => void;
   onServerRemove: (id: string) => void;
+  /**
+   * Ids of the servers with stored OAuth credentials, connected or not
+   * (#3099); their cards offer Clear OAuth.
+   */
+  clearableOAuthServerIds?: readonly string[];
+  /** Asks to clear a server's stored OAuth state (the wiring layer confirms). */
+  onServerClearOAuth?: (id: string) => void;
   /** Persist a new server ordering (drag-and-drop / keyboard reorder). */
   onServerReorder: (orderedIds: string[]) => void;
 }

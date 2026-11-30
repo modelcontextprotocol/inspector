@@ -72,8 +72,16 @@ export function resolveOAuthClearIdentity({
   activeEntryConfig,
 }: OAuthClearIdentityInput): OAuthClearIdentity {
   const isActive = activeServerId !== undefined && server.id === activeServerId;
-  // Client first: the entry is mutable, the built client is not.
-  const activeConfig = activeClientConfig ?? activeEntryConfig;
+  // Client first: the entry is mutable, the built client is not. But only
+  // while there IS a session: the client outlives its connection (it is kept
+  // until the next connect replaces it, while `activeServerId` is cleared on
+  // disconnect), so without this a clear after disconnecting read the dead
+  // client's URL as a live session's — routing the clear through it and
+  // telling the user an active session lost its tokens (#3099).
+  const activeConfig =
+    activeServerId === undefined
+      ? undefined
+      : (activeClientConfig ?? activeEntryConfig);
   const activeKey = activeConfig ? getOAuthServerUrl(activeConfig) : undefined;
   const clearedKey = getOAuthServerUrl(server.config);
   const sharesActiveOAuthKey =

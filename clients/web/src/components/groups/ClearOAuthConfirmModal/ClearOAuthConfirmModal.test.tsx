@@ -30,6 +30,34 @@ describe("ClearOAuthConfirmModal", () => {
     expect(screen.getByText("remote")).toBeInTheDocument();
   });
 
+  it("says the session will disconnect by default", () => {
+    renderWithMantine(
+      <ClearOAuthConfirmModal
+        opened
+        serverName="remote"
+        onConfirm={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+    );
+    expect(screen.getByText(/the session will disconnect/)).toBeInTheDocument();
+  });
+
+  it("says only that the stored state goes when nothing disconnects", () => {
+    renderWithMantine(
+      <ClearOAuthConfirmModal
+        opened
+        serverName="remote"
+        disconnects={false}
+        onConfirm={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+    );
+    expect(screen.queryByText(/disconnect/)).not.toBeInTheDocument();
+    expect(
+      screen.getByText(/Connect to run a fresh authorization flow/),
+    ).toBeInTheDocument();
+  });
+
   it("confirms with the Clear OAuth button", async () => {
     const user = userEvent.setup();
     const onConfirm = vi.fn();

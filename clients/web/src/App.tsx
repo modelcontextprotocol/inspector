@@ -59,6 +59,7 @@ import {
   useHandshakeTelemetry,
 } from "./hooks/useConnectionLifecycle";
 import { useMcpApps } from "./hooks/useMcpApps";
+import { useStoredOAuthServerIds } from "./hooks/useStoredOAuthServerIds";
 import { useResultPanels, useServerCommands } from "./hooks/useServerCommands";
 import { useExportActions } from "./hooks/useExportActions";
 import { useProgressToasts } from "./hooks/useProgressToasts";
@@ -105,6 +106,7 @@ import { ConnectionInfoModal } from "./components/groups/ConnectionInfoModal/Con
 import { OutputValidationModal } from "./components/groups/OutputValidationModal/OutputValidationModal";
 import { UrlElicitationErrorModal } from "./components/groups/UrlElicitationErrorModal/UrlElicitationErrorModal";
 import { ServerRemoveConfirmModal } from "./components/groups/ServerRemoveConfirmModal/ServerRemoveConfirmModal";
+import { ClearOAuthConfirmModal } from "./components/groups/ClearOAuthConfirmModal/ClearOAuthConfirmModal";
 import { StepUpAuthModal } from "./components/groups/StepUpAuthModal/StepUpAuthModal";
 import { ReAuthBanner } from "./components/groups/ReAuthBanner/ReAuthBanner";
 import {
@@ -1555,6 +1557,13 @@ function App() {
   const clearOAuthInFlightRef = useRef<Set<string>>(new Set());
 
   /**
+   * Bumped each time a clear settles (#3099). The OAuth store has no change
+   * event, so this is what tells the server cards to re-read which servers
+   * still have stored credentials.
+   */
+  const [oauthClearRevision, setOAuthClearRevision] = useState(0);
+
+  /**
    * Run a clear from a key/click handler, which cannot await.
    *
    * `clearServerOAuthAndDisconnect` does **not** own its failures — the store
@@ -1593,6 +1602,7 @@ function App() {
       clearServerOAuthAndDisconnect(server)
         .finally(() => {
           clearOAuthInFlightRef.current.delete(inFlightKey);
+          setOAuthClearRevision((n) => n + 1);
         })
         .catch((err: unknown) => {
           notifications.show({
@@ -1617,6 +1627,51 @@ function App() {
     if (!activeServer) return;
     runClear(activeServer);
   }, [activeServer, runClear]);
+
+  // Which servers have stored OAuth credentials, connected or not (#3099):
+  // their cards offer Clear OAuth. Re-read when a clear settles, and when the
+  // session changes — a connect that authorized stores tokens, and the
+  // session's own OAuth read (`oauthComplete`) flips once it has them.
+  const clearableOAuthServerIds = useStoredOAuthServerIds(
+    webOAuthStorage,
+    servers,
+    `${oauthClearRevision}:${connectionStatus}:${connectionInfoOAuth?.accessToken ? 1 : 0}`,
+  );
+
+  // The card's Clear OAuth confirms first, as the header's does (#3065): it
+  // sits in the row with Remove, one slip away. The target is dropped during
+  // render once it stops being clearable — cleared from elsewhere, or removed
+  // from the catalog — so the prompt never outlives what it asks about.
+  const [clearOAuthTargetId, setClearOAuthTargetId] = useState<
+    string | undefined
+  >(undefined);
+  if (
+    clearOAuthTargetId !== undefined &&
+    !clearableOAuthServerIds.includes(clearOAuthTargetId)
+  ) {
+    setClearOAuthTargetId(undefined);
+  }
+  const clearOAuthTarget = servers.find((s) => s.id === clearOAuthTargetId);
+  // Whether confirming ends the live session: the target is the connected
+  // server, or shares its OAuth URL (#2217) — the same rule the clear applies.
+  const clearOAuthTargetDisconnects =
+    clearOAuthTarget !== undefined &&
+    connectionStatus === "connected" &&
+    resolveOAuthClearIdentity({
+      server: clearOAuthTarget,
+      activeServerId,
+      activeClientConfig: inspectorClient?.getTransportConfig(),
+      activeEntryConfig: activeServer?.config,
+    }).affectsActiveSession;
+
+  const onConfirmClearServerOAuth = useCallback(() => {
+    if (clearOAuthTarget) runClear(clearOAuthTarget);
+    setClearOAuthTargetId(undefined);
+  }, [clearOAuthTarget, runClear]);
+
+  const onCancelClearServerOAuth = useCallback(() => {
+    setClearOAuthTargetId(undefined);
+  }, []);
 
   const handleClearStoredOAuthFromSettings = useCallback(() => {
     if (!settingsModalTarget) return;
@@ -1974,6 +2029,8 @@ function App() {
     onServerEdit,
     onServerClone,
     onServerRemove,
+    clearableOAuthServerIds,
+    onServerClearOAuth: setClearOAuthTargetId,
     onServerReorder: onServerReorderFromList,
   };
 
@@ -2355,6 +2412,15 @@ function App() {
         onCancel={() => setRemoveTarget(null)}
         onConfirm={onConfirmRemove}
       />
+      {clearOAuthTarget && (
+        <ClearOAuthConfirmModal
+          opened
+          serverName={clearOAuthTarget.name}
+          disconnects={clearOAuthTargetDisconnects}
+          onConfirm={onConfirmClearServerOAuth}
+          onCancel={onCancelClearServerOAuth}
+        />
+      )}
       <OutputValidationModal
         opened={outputValidationDetails !== null}
         toolName={outputValidationDetails?.toolName}

@@ -422,6 +422,8 @@ export function InspectorView({
     onServerEdit,
     onServerClone,
     onServerRemove,
+    clearableOAuthServerIds,
+    onServerClearOAuth,
     onServerReorder,
   } = serverList;
   const {
@@ -1233,6 +1235,8 @@ export function InspectorView({
                 onEdit={onServerEdit}
                 onClone={onServerClone}
                 onRemove={onServerRemove}
+                clearableOAuthServerIds={clearableOAuthServerIds}
+                onClearOAuth={onServerClearOAuth}
                 onReorder={onServerReorder}
                 highlightedServerIds={highlightedServerIds}
                 onClearHighlight={onClearHighlight}
