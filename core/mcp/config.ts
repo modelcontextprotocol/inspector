@@ -38,3 +38,33 @@ export function getOAuthServerUrl(config: MCPServerConfig): string | undefined {
   }
   return undefined;
 }
+
+/** The URL schemes a remote (SSE / streamable-HTTP) MCP server can be at. */
+const SERVER_URL_SCHEMES: ReadonlySet<string> = new Set(["http:", "https:"]);
+
+/**
+ * Refuse a server URL whose scheme no transport speaks (#3070), before any
+ * request is made. An `ftp://` URL used to reach `fetch`, which rejected it
+ * as `fetch failed` (cause `unknown scheme`) — and the CLI classified that as
+ * `unreachable`, exit 4, which tells a caller to retry: a job that retries on
+ * 4 would retry it forever. Refused here it is a usage error, exit 1, like an
+ * unknown `--transport`.
+ *
+ * Names the scheme and not the URL: the redaction the CLI's error envelope
+ * applies only recognizes `http(s)://` URLs, so a secret in the query of an
+ * `ftp://` one would reach stderr verbatim. A URL that does not parse at all
+ * is left for the caller's own `new URL()` to report.
+ */
+export function assertServerUrlScheme(url: string): void {
+  let protocol: string;
+  try {
+    protocol = new URL(url).protocol;
+  } catch {
+    return;
+  }
+  if (!SERVER_URL_SCHEMES.has(protocol)) {
+    throw new Error(
+      `Unsupported server URL scheme: ${protocol}. Use an http:// or https:// URL.`,
+    );
+  }
+}

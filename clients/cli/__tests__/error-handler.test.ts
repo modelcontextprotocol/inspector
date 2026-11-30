@@ -5,9 +5,13 @@ import {
   classifyError,
   formatErrorOutput,
   handleError,
+  mapJsonStrings,
 } from "@inspector/core/cli/error-handler.js";
 import {
   OAuthError,
+  ProtocolError,
+  ResourceNotFoundError,
+  SdkError,
   SdkErrorCode,
   SdkHttpError,
   UnauthorizedError,
@@ -629,6 +633,186 @@ describe("OAuth and fetch-guard classification (#2842)", () => {
   it("omits url for a refusal with no URL known anywhere", () => {
     const { envelope } = classifyError(new FetchTargetError("refused"));
     expect(envelope).not.toHaveProperty("url");
+  });
+});
+
+/** Node's own shape for a failed `child_process.spawn`. */
+function spawnError(code: string, command: string): NodeJS.ErrnoException {
+  const err: NodeJS.ErrnoException = new Error(`spawn ${command} ${code}`);
+  err.code = code;
+  err.syscall = `spawn ${command}`;
+  return err;
+}
+
+describe("server_error classification (#3070)", () => {
+  it("classifies a JSON-RPC error response as server_error, exit 5, with its code", () => {
+    const { exitCode, envelope } = classifyError(
+      new ProtocolError(-32602, "Prompt nope not found"),
+    );
+    expect(exitCode).toBe(EXIT_CODES.TOOL_ERROR);
+    expect(envelope).toEqual({
+      code: "server_error",
+      message: "Prompt nope not found",
+      jsonRpcCode: -32602,
+    });
+  });
+
+  it("carries the error's data and the context url", () => {
+    const { envelope } = classifyError(
+      new ProtocolError(-32601, "Method not found", { method: "x/y" }),
+      { url: "https://api.example/mcp" },
+    );
+    expect(envelope).toEqual({
+      code: "server_error",
+      message: "Method not found",
+      url: "https://api.example/mcp",
+      jsonRpcCode: -32601,
+      jsonRpcData: { method: "x/y" },
+    });
+  });
+
+  it("classifies a branded ProtocolError subclass the same way", () => {
+    const { exitCode, envelope } = classifyError(
+      new ResourceNotFoundError("x://nope"),
+    );
+    expect(exitCode).toBe(EXIT_CODES.TOOL_ERROR);
+    expect(envelope.code).toBe("server_error");
+    expect(envelope.jsonRpcData).toEqual({ uri: "x://nope" });
+  });
+
+  it("wins over the unreachable pattern the server's message could match", () => {
+    expect(
+      classifyError(new ProtocolError(-32603, "upstream fetch failed")).envelope
+        .code,
+    ).toBe("server_error");
+  });
+
+  it("redacts a secret-bearing URL anywhere in the data", () => {
+    const { envelope } = classifyError(
+      new ProtocolError(-32603, "boom", {
+        link: "https://as.example/cb?code=SECRET",
+        nested: [{ at: "see https://as.example/x?access_token=SECRET" }],
+      }),
+    );
+    expect(JSON.stringify(envelope)).not.toContain("SECRET");
+  });
+
+  it("carries a CliExitCodeError's relayed JSON-RPC fields onto the envelope", () => {
+    const { exitCode, envelope } = classifyError(
+      new CliExitCodeError(EXIT_CODES.TOOL_ERROR, "Method not found", {
+        code: "server_error",
+        jsonRpcCode: -32601,
+        jsonRpcData: { a: 1 },
+      }),
+    );
+    expect(exitCode).toBe(EXIT_CODES.TOOL_ERROR);
+    expect(envelope).toEqual({
+      code: "server_error",
+      message: "Method not found",
+      jsonRpcCode: -32601,
+      jsonRpcData: { a: 1 },
+    });
+  });
+});
+
+describe("server_exited classification (#3070)", () => {
+  it("classifies a missing stdio binary as server_exited, exit 14", () => {
+    const { exitCode, envelope } = classifyError(
+      spawnError("ENOENT", "no-such-binary"),
+    );
+    expect(exitCode).toBe(EXIT_CODES.SERVER_EXITED);
+    expect(envelope).toEqual({
+      code: "server_exited",
+      message: "spawn no-such-binary ENOENT",
+    });
+  });
+
+  it("classifies a non-executable stdio command as server_exited", () => {
+    expect(classifyError(spawnError("EACCES", "./server")).exitCode).toBe(
+      EXIT_CODES.SERVER_EXITED,
+    );
+  });
+
+  it("classifies a server that exited before answering as server_exited", () => {
+    const { exitCode, envelope } = classifyError(
+      new SdkError(SdkErrorCode.ConnectionClosed, "Connection closed"),
+      { url: "https://api.example/mcp" },
+    );
+    expect(exitCode).toBe(EXIT_CODES.SERVER_EXITED);
+    expect(envelope).toEqual({
+      code: "server_exited",
+      message: "Connection closed",
+      url: "https://api.example/mcp",
+    });
+  });
+
+  it("finds a closed connection in the cause chain", () => {
+    const err = new Error("handshake failed", {
+      cause: new SdkError(SdkErrorCode.ConnectionClosed, "Connection closed"),
+    });
+    const { exitCode, envelope } = classifyError(err);
+    expect(exitCode).toBe(EXIT_CODES.SERVER_EXITED);
+    expect(envelope.cause).toBe("Connection closed");
+  });
+
+  it("leaves another SdkError to the rest of the classifier", () => {
+    expect(
+      classifyError(
+        new SdkError(SdkErrorCode.CapabilityNotSupported, "not supported"),
+      ).exitCode,
+    ).toBe(EXIT_CODES.USAGE);
+  });
+
+  it("keeps a non-spawn errno a network fault", () => {
+    const err: NodeJS.ErrnoException = new Error("connect ECONNREFUSED");
+    err.code = "ECONNREFUSED";
+    err.syscall = "connect";
+    expect(classifyError(err).exitCode).toBe(EXIT_CODES.UNREACHABLE);
+  });
+
+  it("ignores a spawn syscall without an errno code", () => {
+    const err: NodeJS.ErrnoException = new Error("odd");
+    err.syscall = "spawn x";
+    expect(classifyError(err).exitCode).toBe(EXIT_CODES.USAGE);
+  });
+
+  it("terminates on a self-referential cause chain", () => {
+    const err = new Error("loop");
+    (err as { cause?: unknown }).cause = err;
+    expect(classifyError(err).exitCode).toBe(EXIT_CODES.USAGE);
+  });
+
+  it("derives server_exited from the exit code when no envelope is given", () => {
+    expect(
+      classifyError(new CliExitCodeError(EXIT_CODES.SERVER_EXITED, "gone"))
+        .envelope.code,
+    ).toBe("server_exited");
+  });
+});
+
+describe("mapJsonStrings (#3070)", () => {
+  const upper = (text: string) => text.toUpperCase();
+
+  it("maps every string, keys included, and keeps other JSON values", () => {
+    expect(
+      mapJsonStrings({ a: "x", b: [1, true, null, "y"], c: { d: "z" } }, upper),
+    ).toEqual({ A: "X", B: [1, true, null, "Y"], C: { D: "Z" } });
+  });
+
+  it("drops what JSON cannot carry, as JSON.stringify would", () => {
+    expect(
+      mapJsonStrings(
+        { big: 1n, fn: () => 1, nan: Number.NaN, keep: 1, list: [1n] },
+        upper,
+      ),
+    ).toEqual({ KEEP: 1, LIST: [null] });
+    expect(mapJsonStrings(Symbol("s"), upper)).toBeUndefined();
+  });
+
+  it("stops at the depth cap, so a self-referential value still serializes", () => {
+    const cyclic: Record<string, unknown> = {};
+    cyclic.self = cyclic;
+    expect(() => JSON.stringify(mapJsonStrings(cyclic, upper))).not.toThrow();
   });
 });
 

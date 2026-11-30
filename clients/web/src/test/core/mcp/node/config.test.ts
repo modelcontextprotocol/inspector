@@ -552,6 +552,12 @@ describe("resolveServerConfigs — single mode", () => {
     ).toThrow(/Cannot combine a positional target/);
   });
 
+  it("rejects a --server-url with a scheme no transport speaks (#3070)", () => {
+    expect(() =>
+      resolveServerConfigs({ serverUrl: "ftp://x/mcp" }, "single"),
+    ).toThrow(/Unsupported server URL scheme: ftp:/);
+  });
+
   it("rejects --transport stdio with a --server-url ending in /mcp", () => {
     expect(() =>
       resolveServerConfigs(

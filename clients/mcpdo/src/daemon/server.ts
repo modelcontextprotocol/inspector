@@ -1340,6 +1340,12 @@ function relayedEnvelopeFields(
     ...(envelope?.oauthErrorDescription !== undefined && {
       oauthErrorDescription: envelope.oauthErrorDescription,
     }),
+    ...(envelope?.jsonRpcCode !== undefined && {
+      jsonRpcCode: envelope.jsonRpcCode,
+    }),
+    ...(envelope?.jsonRpcData !== undefined && {
+      jsonRpcData: envelope.jsonRpcData,
+    }),
   };
 }
 

@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
+  assertServerUrlScheme,
   getOAuthServerUrl,
   getServerType,
   isOAuthCapableServerType,
@@ -38,5 +39,22 @@ describe("getOAuthServerUrl", () => {
     expect(
       getOAuthServerUrl({ type: "stdio", command: "node", args: [] }),
     ).toBeUndefined();
+  });
+});
+
+describe("assertServerUrlScheme (#3070)", () => {
+  it("accepts http and https URLs", () => {
+    expect(() => assertServerUrlScheme("http://localhost/mcp")).not.toThrow();
+    expect(() => assertServerUrlScheme("HTTPS://x.example/mcp")).not.toThrow();
+  });
+
+  it("refuses another scheme, naming the scheme but not the URL", () => {
+    expect(() => assertServerUrlScheme("ftp://x/mcp?token=SECRET")).toThrow(
+      "Unsupported server URL scheme: ftp:. Use an http:// or https:// URL.",
+    );
+  });
+
+  it("leaves a URL that does not parse to the caller", () => {
+    expect(() => assertServerUrlScheme("not a url")).not.toThrow();
   });
 });
