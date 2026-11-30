@@ -1,4 +1,8 @@
 import type { JsonValue } from "@inspector/core/mcp/index.js";
+import {
+  ImpreciseJsonIntegerError,
+  parseJsonExact,
+} from "@inspector/core/cli/utils/exact-json.js";
 
 /**
  * `JSON.parse` accepts numbers JSON cannot represent (`1e999` → `Infinity`);
@@ -46,8 +50,9 @@ export function parseToolCallPositionals(
     }
     let parsed: unknown;
     try {
-      parsed = JSON.parse(first);
+      parsed = parseJsonExact(first);
     } catch (e) {
+      rethrowImprecise(e, `inline JSON ${subject} arguments`);
       throw new Error(
         `Invalid JSON ${subject} arguments: ${e instanceof Error ? e.message : String(e)}`,
         { cause: e },
@@ -85,16 +90,30 @@ export function parseToolCallPositionals(
         `Invalid ${subject} argument "${pair}" — missing key before :=`,
       );
     }
-    out[key] = autoParseValue(rawValue, `${subject} argument "${pair}"`);
+    out[key] = autoParseValue(rawValue, `${subject} argument "${pair}"`, key);
   }
   return out;
 }
 
-function autoParseValue(raw: string, context: string): JsonValue {
+/**
+ * Turn {@link ImpreciseJsonIntegerError} (#3068) into the usage error for
+ * `context`, naming the key but never the value; any other error is left for
+ * the caller to handle. Valid JSON whose integer a double would round is
+ * refused rather than sent changed — or sent as the raw string, which is not
+ * what was typed either.
+ */
+function rethrowImprecise(e: unknown, context: string): void {
+  if (e instanceof ImpreciseJsonIntegerError) {
+    throw new Error(`Invalid ${context}: ${e.message}`, { cause: e });
+  }
+}
+
+function autoParseValue(raw: string, context: string, key: string): JsonValue {
   let parsed: unknown;
   try {
-    parsed = JSON.parse(raw) as JsonValue;
-  } catch {
+    parsed = parseJsonExact(raw) as JsonValue;
+  } catch (e) {
+    rethrowImprecise(e, `value for "${key}"`);
     return raw;
   }
   assertJsonRoundTrips(parsed, context);
@@ -156,8 +175,9 @@ export function resolveToolCallArgs(input: ResolveToolCallArgsInput): {
 function parseJsonObject(raw: string, flag: string): Record<string, JsonValue> {
   let parsed: unknown;
   try {
-    parsed = JSON.parse(raw);
+    parsed = parseJsonExact(raw);
   } catch (e) {
+    rethrowImprecise(e, flag);
     throw new Error(
       `${flag} is not valid JSON: ${e instanceof Error ? e.message : String(e)}`,
       { cause: e },

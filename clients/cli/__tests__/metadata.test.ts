@@ -980,6 +980,76 @@ describe("Metadata Tests", () => {
       }
     });
 
+    it.each([
+      ["--metadata", "trace=12345678901234567890"],
+      ["--metadata", 'trace={"span":[1,9007199254740993]}'],
+      ["--tool-metadata", "trace=-12345678901234567890"],
+      ["--tool-arg", "trace=12345678901234567890"],
+    ])(
+      "rejects %s %s rather than rounding the integer (#3068)",
+      async (flag, pair) => {
+        const server = createTestServerHttp({
+          serverInfo: createTestServerInfo(),
+          tools: [createEchoTool()],
+        });
+        try {
+          await server.start();
+          const result = await runCli([
+            server.url,
+            "--cli",
+            "--method",
+            "tools/call",
+            "--tool-name",
+            "echo",
+            flag,
+            pair,
+            "--transport",
+            "http",
+          ]);
+          const output = `${result.stderr}${result.stdout}`;
+          expect(result.exitCode).not.toBe(0);
+          // The error envelope is JSON, so the quotes arrive escaped.
+          expect(output).toMatch(/Invalid value for \\?"trace\\?"/);
+          expect(output).toMatch(/too large to send exactly/);
+          // Names the key, never the value.
+          expect(output).not.toContain("1234567890123");
+          expect(output).not.toContain("9007199254740993");
+          expect(
+            server.getRecordedRequests().some((r) => r.method === "tools/call"),
+          ).toBe(false);
+        } finally {
+          await server.stop();
+        }
+      },
+    );
+
+    it("still sends an integer a double holds exactly", async () => {
+      const server = createTestServerHttp({
+        serverInfo: createTestServerInfo(),
+        tools: [createEchoTool()],
+      });
+      try {
+        await server.start();
+        const result = await runCli([
+          server.url,
+          "--cli",
+          "--method",
+          "tools/list",
+          "--metadata",
+          "n=9007199254740991",
+          "--transport",
+          "http",
+        ]);
+        expectCliSuccess(result);
+        const listRequest = server
+          .getRecordedRequests()
+          .find((r) => r.method === "tools/list");
+        expect(listRequest?.metadata).toEqual({ n: 9007199254740991 });
+      } finally {
+        await server.stop();
+      }
+    });
+
     it("should handle metadata parsing validation", async () => {
       const server = createTestServerHttp({
         serverInfo: createTestServerInfo(),

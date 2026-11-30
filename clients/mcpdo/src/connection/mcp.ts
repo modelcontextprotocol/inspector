@@ -30,6 +30,10 @@ import {
 import { readInspectorVersion } from "@inspector/core/node/version.js";
 import { parsePromptArgPair } from "@inspector/core/cli/utils/prompt-args.js";
 import {
+  ImpreciseJsonIntegerError,
+  parseJsonExact,
+} from "@inspector/core/cli/utils/exact-json.js";
+import {
   getSecretStorageInfo,
   warnAboutSecretStorage,
 } from "@inspector/core/auth/node/secret-store-selection.js";
@@ -2036,8 +2040,12 @@ function parseKeyValue(
   }
   let parsedValue: JsonValue;
   try {
-    parsedValue = JSON.parse(val) as JsonValue;
-  } catch {
+    parsedValue = parseJsonExact(val) as JsonValue;
+  } catch (e) {
+    // An integer a double would round (#3068): refused, naming only the key.
+    if (e instanceof ImpreciseJsonIntegerError) {
+      throw new Error(`Invalid value for "${key}": ${e.message}`, { cause: e });
+    }
     parsedValue = val;
   }
   assertJsonRoundTrips(parsedValue, `parameter "${value}"`);

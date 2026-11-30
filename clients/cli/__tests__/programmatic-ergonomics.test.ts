@@ -128,6 +128,26 @@ describe("--tool-args-json", () => {
     expectOutputContains(result, "not valid JSON");
   });
 
+  it("rejects an integer a double would round, naming only its key (#3068)", async () => {
+    const { command, args } = getTestMcpServerCommand();
+    const result = await runCli([
+      command,
+      ...args,
+      "--method",
+      "tools/call",
+      "--tool-name",
+      "echo",
+      "--tool-args-json",
+      '{"message":"x","id":12345678901234567890}',
+    ]);
+    expectCliFailure(result);
+    // The error envelope is JSON, so the quotes arrive escaped.
+    expect(`${result.stderr}${result.stdout}`).toMatch(
+      /Invalid --tool-args-json: the integer at \\?"id\\?" is too large/,
+    );
+    expect(`${result.stderr}${result.stdout}`).not.toContain("1234567890123");
+  });
+
   it("rejects a non-object value", async () => {
     const { command, args } = getTestMcpServerCommand();
     const result = await runCli([

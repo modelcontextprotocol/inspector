@@ -11,6 +11,10 @@ import {
   awaitableLog,
 } from "@inspector/core/cli/utils/awaitable-log.js";
 import { parsePromptArgPair } from "@inspector/core/cli/utils/prompt-args.js";
+import {
+  ImpreciseJsonIntegerError,
+  parseJsonExact,
+} from "@inspector/core/cli/utils/exact-json.js";
 import type {
   InspectorServerSettings,
   MCPServerConfig,
@@ -1093,8 +1097,13 @@ function parseKeyValuePair(
   // become `_meta`, which must reach the wire exactly as written (#1910).
   let parsedValue: StrictJsonValue;
   try {
-    parsedValue = JSON.parse(val) as StrictJsonValue;
-  } catch {
+    parsedValue = parseJsonExact(val) as StrictJsonValue;
+  } catch (e) {
+    // An integer a double would round (#3068) is valid JSON the CLI refuses
+    // rather than sends changed. Names the key, never the value.
+    if (e instanceof ImpreciseJsonIntegerError) {
+      throw new Error(`Invalid value for "${key}": ${e.message}`, { cause: e });
+    }
     // Not JSON at all — a bare word or an unquoted string. Sent as a string,
     // which is what the user plainly meant.
     parsedValue = val;
@@ -2255,8 +2264,12 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
     }
     let parsed: unknown;
     try {
-      parsed = JSON.parse(options.toolArgsJson);
+      parsed = parseJsonExact(options.toolArgsJson);
     } catch (e) {
+      // "Passed verbatim" includes the digits of an integer (#3068).
+      if (e instanceof ImpreciseJsonIntegerError) {
+        throw new Error(`Invalid --tool-args-json: ${e.message}`, { cause: e });
+      }
       throw new Error(
         `--tool-args-json is not valid JSON: ${e instanceof Error ? e.message : String(e)}`,
         { cause: e },
