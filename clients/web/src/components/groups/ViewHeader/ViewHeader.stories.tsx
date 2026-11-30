@@ -43,7 +43,7 @@ export const Connected: Story = {
   },
 };
 
-/** Connected over HTTP: the Clear OAuth icon sits beside Disconnect (#3065). */
+/** Connected over HTTP: the Clear OAuth icon sits to the right of Disconnect (#3065, #3101). */
 export const ConnectedWithOAuth: Story = {
   args: {
     ...Connected.args,

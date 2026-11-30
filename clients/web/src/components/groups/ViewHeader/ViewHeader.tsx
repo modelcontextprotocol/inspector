@@ -203,7 +203,10 @@ const RightSection = Group.withProps({
 });
 
 // The status indicator + Disconnect control animate as one unit on
-// connect/disconnect (the theme toggle stays put outside it).
+// connect/disconnect (the theme toggle stays put outside it). Disconnect sits
+// immediately beside the indicator, whatever else the group holds: the
+// optional Clear OAuth icon goes after it (#3101), so Disconnect never moves
+// with the server.
 const RightConnectedGroup = Group.withProps({
   className: "header-anim",
   gap: "sm",
@@ -479,6 +482,11 @@ export function ViewHeader(props: ViewHeaderProps) {
                   status={headerData.status}
                   latencyMs={headerData.latencyMs}
                 />
+                <Tooltip label="Disconnect from server">
+                  <DisconnectIcon onClick={handleDisconnect}>
+                    <VscDebugDisconnect size={20} />
+                  </DisconnectIcon>
+                </Tooltip>
                 {handleClearOAuth && (
                   <Tooltip label="Clear OAuth">
                     <ClearOAuthIcon
@@ -488,11 +496,6 @@ export function ViewHeader(props: ViewHeaderProps) {
                     </ClearOAuthIcon>
                   </Tooltip>
                 )}
-                <Tooltip label="Disconnect from server">
-                  <DisconnectIcon onClick={handleDisconnect}>
-                    <VscDebugDisconnect size={20} />
-                  </DisconnectIcon>
-                </Tooltip>
               </RightConnectedGroup>
             ) : (
               /* v8 ignore next -- unreachable: this Transition only mounts

@@ -407,7 +407,7 @@ describe("ViewHeader", () => {
       expect(onClearOAuth).not.toHaveBeenCalled();
     });
 
-    it("places the Clear OAuth icon beside the disconnect icon (#3065)", () => {
+    it("places Clear OAuth after Disconnect, which stays beside the status indicator (#3101)", () => {
       renderWithMantine(
         <ViewHeader {...connectedProps} onClearOAuth={vi.fn()} />,
       );
@@ -415,10 +415,18 @@ describe("ViewHeader", () => {
       const disconnect = screen.getByRole("button", {
         name: "Disconnect from server",
       });
-      expect(clear.parentElement).toBe(disconnect.parentElement);
-      expect(clear.compareDocumentPosition(disconnect)).toBe(
-        Node.DOCUMENT_POSITION_FOLLOWING,
-      );
+      // One group: [status indicator] [Disconnect] [Clear OAuth].
+      const group = Array.from(disconnect.parentElement?.children ?? []);
+      expect(group).toEqual([expect.anything(), disconnect, clear]);
+    });
+
+    it("keeps Disconnect beside the status indicator with no Clear OAuth icon (#3101)", () => {
+      renderWithMantine(<ViewHeader {...connectedProps} />);
+      const disconnect = screen.getByRole("button", {
+        name: "Disconnect from server",
+      });
+      const group = Array.from(disconnect.parentElement?.children ?? []);
+      expect(group).toEqual([expect.anything(), disconnect]);
     });
 
     it("shows no Clear OAuth icon when there is nothing to clear (#3065)", () => {
