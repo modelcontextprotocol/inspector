@@ -2300,6 +2300,15 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
     ) {
       throw new Error("--tool-args-json must be a JSON object.");
     }
+    // Valid JSON syntax is not sendable JSON: `1e400` parses to `Infinity`,
+    // which `JSON.stringify` writes as `null`, so the tool would receive a
+    // value the user never typed (#3067). Worded after mcpdo's message and,
+    // like `--tool-arg`'s, never echoes the value — it can carry a credential.
+    if (!isSerializableJson(parsed)) {
+      throw new Error(
+        "Invalid --tool-args-json: numbers must be finite. A literal like 1e400 overflows to Infinity, which has no JSON representation (it would silently reach the tool as null).",
+      );
+    }
     toolArg = parsed as Record<string, JsonValue>;
   }
 
