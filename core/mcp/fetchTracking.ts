@@ -491,12 +491,50 @@ function recordableBody(
   read: CappedBodyRead,
   contentType: string | null,
 ): string {
-  if (!read.truncated) return redactWebhookSecrets(read.text);
+  if (!read.truncated) return maskCapturedWebhookSecrets(read.text);
   const looksLikeJson =
     (contentType ?? "").toLowerCase().includes("json") ||
     /^\s*[{[]/.test(read.text);
   if (looksLikeJson) return WITHHELD_TRUNCATED_JSON_BODY;
   return redactWebhookSecrets(read.text) + TRUNCATED_BODY_SUFFIX;
+}
+
+/**
+ * `body` with every `whsec_` webhook signing secret masked, and nothing else —
+ * the capture-time pass (#3031, #3077). A JSON body is matched on its
+ * *decoded* string values: a server may escape `/` as `\/` or any character
+ * as `\u…`, and the raw-text matcher stops at the first escape, leaving the
+ * rest of the secret in the preview. The body is re-serialized only when a
+ * secret was found, so an ordinary body is recorded byte for byte. Anything
+ * that is not a JSON object or array is matched as text.
+ */
+function maskCapturedWebhookSecrets(body: string): string {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(body);
+  } catch {
+    return redactWebhookSecrets(body);
+  }
+  if (parsed === null || typeof parsed !== "object") {
+    return redactWebhookSecrets(body);
+  }
+  let changed = false;
+  const walk = (value: unknown): unknown => {
+    if (typeof value === "string") {
+      const masked = redactWebhookSecrets(value);
+      if (masked !== value) changed = true;
+      return masked;
+    }
+    if (Array.isArray(value)) return value.map(walk);
+    if (value !== null && typeof value === "object") {
+      return Object.fromEntries(
+        Object.entries(value).map(([key, inner]) => [key, walk(inner)]),
+      );
+    }
+    return value;
+  };
+  const masked = walk(parsed);
+  return changed ? JSON.stringify(masked) : body;
 }
 
 /**
@@ -1012,7 +1050,9 @@ export function createFetchTracker(
     // The recorded request body keeps its fields (#3023) — only a webhook
     // signing secret, which no field-name mask can find, is masked here.
     const redactedRequestBody =
-      requestBody === undefined ? undefined : redactWebhookSecrets(requestBody);
+      requestBody === undefined
+        ? undefined
+        : maskCapturedWebhookSecrets(requestBody);
 
     // Make the actual fetch request
     let response: Response;

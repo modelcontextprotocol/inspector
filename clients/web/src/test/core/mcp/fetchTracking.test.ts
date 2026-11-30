@@ -1491,6 +1491,55 @@ describe("createFetchTracker — what capture still masks (#3023)", () => {
     expect(tracked[0]!.requestBody).not.toContain(secret);
     expect(tracked[0]!.requestBody).toContain("whsec_[REDACTED]");
   });
+
+  it("masks a JSON-escaped webhook secret in request and response bodies", async () => {
+    // `/` is base64 alphabet; a server may write it `\/`, and a `\u` escape
+    // can stand for any character — both cut a raw-text match short.
+    const secret = `whsec_${btoa("\xff".repeat(32))}`;
+    expect(secret).toContain("/");
+    const escaped = `{"delivery":{"secret":"${secret
+      .replaceAll("/", "\\/")
+      .replace("whsec_", "\\u0077hsec_")}"},"keep":"x"}`;
+    const tracked: FetchRequestEntryBase[] = [];
+    const bodies: string[] = [];
+    const fetcher = createFetchTracker(
+      vi.fn(
+        async () =>
+          new Response(escaped, {
+            headers: { "content-type": "application/json" },
+          }),
+      ) as typeof fetch,
+      {
+        trackRequest: (e) => tracked.push(e),
+        updateResponseBody: (_id, body) => bodies.push(body),
+      },
+    );
+    await fetcher("https://mcp.example/mcp", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: escaped,
+    });
+    await flush();
+    const tail = secret.slice(-12);
+    for (const recorded of [tracked[0]!.requestBody!, bodies[0]!]) {
+      expect(JSON.parse(recorded)).toEqual({
+        delivery: { secret: "whsec_[REDACTED]" },
+        keep: "x",
+      });
+      expect(recorded).not.toContain(tail);
+    }
+  });
+
+  it("records a JSON body with no webhook secret byte for byte", async () => {
+    const tracked: FetchRequestEntryBase[] = [];
+    const fetcher = createFetchTracker(
+      vi.fn(async () => new Response("ok")) as typeof fetch,
+      { trackRequest: (e) => tracked.push(e) },
+    );
+    const body = '{ "a" : "x\\/y" ,\n "n": [1, null] }';
+    await fetcher("https://mcp.example/mcp", { method: "POST", body });
+    expect(tracked[0]!.requestBody).toBe(body);
+  });
 });
 
 describe("findHeader", () => {
