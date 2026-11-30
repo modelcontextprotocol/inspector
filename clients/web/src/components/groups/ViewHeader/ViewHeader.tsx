@@ -44,7 +44,8 @@ interface ConnectedProps {
    * Clears the connected server's stored OAuth state (#3065) — the same action
    * as Settings → Authorization → "Clear stored OAuth state", reachable from
    * anywhere in a session. The icon asks for confirmation first, then calls
-   * this. Omit it (a stdio session has no OAuth state) and no icon shows.
+   * this. Omit it when the session has no stored OAuth credentials to clear
+   * and no icon shows.
    */
   onClearOAuth?: () => void;
   onToggleTheme: () => void;
