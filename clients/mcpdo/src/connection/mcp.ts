@@ -29,10 +29,7 @@ import {
 } from "@inspector/core/cli/error-handler.js";
 import { readInspectorVersion } from "@inspector/core/node/version.js";
 import { parsePromptArgPair } from "@inspector/core/cli/utils/prompt-args.js";
-import {
-  ImpreciseJsonIntegerError,
-  parseJsonExact,
-} from "@inspector/core/cli/utils/exact-json.js";
+import { parseJsonOrString } from "@inspector/core/cli/utils/exact-json.js";
 import {
   getSecretStorageInfo,
   warnAboutSecretStorage,
@@ -2038,16 +2035,8 @@ function parseKeyValue(
       `Invalid parameter format: ${value}. Use key=value format.`,
     );
   }
-  let parsedValue: JsonValue;
-  try {
-    parsedValue = parseJsonExact(val) as JsonValue;
-  } catch (e) {
-    // An integer a double would round (#3068): refused, naming only the key.
-    if (e instanceof ImpreciseJsonIntegerError) {
-      throw new Error(`Invalid value for "${key}": ${e.message}`, { cause: e });
-    }
-    parsedValue = val;
-  }
+  // An integer a double would round (#3068): refused, naming only the key.
+  const parsedValue = parseJsonOrString(val, `value for "${key}"`) as JsonValue;
   assertJsonRoundTrips(parsedValue, `parameter "${value}"`);
   return { ...previous, [key]: parsedValue };
 }

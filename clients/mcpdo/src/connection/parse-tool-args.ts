@@ -2,6 +2,7 @@ import type { JsonValue } from "@inspector/core/mcp/index.js";
 import {
   ImpreciseJsonIntegerError,
   parseJsonExact,
+  parseJsonOrString,
 } from "@inspector/core/cli/utils/exact-json.js";
 
 /**
@@ -109,13 +110,7 @@ function rethrowImprecise(e: unknown, context: string): void {
 }
 
 function autoParseValue(raw: string, context: string, key: string): JsonValue {
-  let parsed: unknown;
-  try {
-    parsed = parseJsonExact(raw) as JsonValue;
-  } catch (e) {
-    rethrowImprecise(e, `value for "${key}"`);
-    return raw;
-  }
+  const parsed = parseJsonOrString(raw, `value for "${key}"`);
   assertJsonRoundTrips(parsed, context);
   return parsed as JsonValue;
 }

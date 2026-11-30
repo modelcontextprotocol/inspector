@@ -14,6 +14,7 @@ import { parsePromptArgPair } from "@inspector/core/cli/utils/prompt-args.js";
 import {
   ImpreciseJsonIntegerError,
   parseJsonExact,
+  parseJsonOrString,
 } from "@inspector/core/cli/utils/exact-json.js";
 import type {
   InspectorServerSettings,
@@ -1095,19 +1096,14 @@ function parseKeyValuePair(
 
   // `StrictJsonValue`: `JSON.parse` cannot produce `undefined`, and these values
   // become `_meta`, which must reach the wire exactly as written (#1910).
-  let parsedValue: StrictJsonValue;
-  try {
-    parsedValue = parseJsonExact(val) as StrictJsonValue;
-  } catch (e) {
-    // An integer a double would round (#3068) is valid JSON the CLI refuses
-    // rather than sends changed. Names the key, never the value.
-    if (e instanceof ImpreciseJsonIntegerError) {
-      throw new Error(`Invalid value for "${key}": ${e.message}`, { cause: e });
-    }
-    // Not JSON at all — a bare word or an unquoted string. Sent as a string,
-    // which is what the user plainly meant.
-    parsedValue = val;
-  }
+  // Not JSON at all — a bare word or an unquoted string — is sent as a
+  // string, which is what the user plainly meant. An integer a double would
+  // round (#3068) is valid JSON the CLI refuses rather than sends changed,
+  // naming the key, never the value.
+  const parsedValue = parseJsonOrString(
+    val,
+    `value for "${key}"`,
+  ) as StrictJsonValue;
 
   // Valid JSON syntax is not the same as sendable JSON: `1e400` parses to
   // `Infinity`, which `JSON.stringify` writes as `null`. Rejecting is better

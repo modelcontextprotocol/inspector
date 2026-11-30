@@ -8,6 +8,7 @@ import { describe, it, expect } from "vitest";
 import {
   ImpreciseJsonIntegerError,
   parseJsonExact,
+  parseJsonOrString,
 } from "@inspector/core/cli/utils/exact-json.js";
 
 function keyOf(text: string): string | undefined {
@@ -105,5 +106,25 @@ describe("parseJsonExact", () => {
 
   it("still throws a SyntaxError for malformed JSON", () => {
     expect(() => parseJsonExact("{not json}")).toThrow(SyntaxError);
+  });
+});
+
+describe("parseJsonOrString", () => {
+  it("parses JSON and keeps non-JSON text as the literal string", () => {
+    expect(parseJsonOrString('{"a":1}', "x")).toEqual({ a: 1 });
+    expect(parseJsonOrString("hello world", "x")).toBe("hello world");
+  });
+
+  it("turns an inexact integer into a usage error naming the label", () => {
+    expect(() =>
+      parseJsonOrString("12345678901234567890", 'value for "id"'),
+    ).toThrow(/^Invalid value for "id": the integer is too large/);
+  });
+
+  it("propagates a non-syntax failure instead of sending the text as a string", () => {
+    // The reviver walk recurses, so nesting this deep overflows the stack
+    // even though a plain JSON.parse accepts it.
+    const deep = "[".repeat(200_000) + "]".repeat(200_000);
+    expect(() => parseJsonOrString(deep, "x")).toThrow(RangeError);
   });
 });

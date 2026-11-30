@@ -99,3 +99,25 @@ function rejectImpreciseInteger(
 export function parseJsonExact(text: string): unknown {
   return JSON.parse(text, rejectImpreciseInteger);
 }
+
+/**
+ * The `key=value` flavour: parse `text` with {@link parseJsonExact}, or keep
+ * it as the literal string when it is not JSON at all (a bare word, which is
+ * plainly what the user meant). Only a `SyntaxError` takes that fallback.
+ * An integer a double would round is a usage error, `Invalid <label>: …`,
+ * which names whatever `label` names and never the value. Any other failure
+ * propagates. The reviver walk recurses, unlike a plain `JSON.parse`, so very
+ * deep nesting throws `RangeError`, and sending that valid JSON as a string
+ * would be a different value as surely as rounding it.
+ */
+export function parseJsonOrString(text: string, label: string): unknown {
+  try {
+    return parseJsonExact(text);
+  } catch (e) {
+    if (e instanceof SyntaxError) return text;
+    if (e instanceof ImpreciseJsonIntegerError) {
+      throw new Error(`Invalid ${label}: ${e.message}`, { cause: e });
+    }
+    throw e;
+  }
+}
