@@ -183,9 +183,12 @@ export const OAUTH_CALLBACK_PATH_ROOT_ERROR =
 /** Field-level error when a callback path is not already in canonical form. */
 export const OAUTH_CALLBACK_PATH_CANONICAL_ERROR =
   "Must be a plain path: no query, fragment, spaces, or . / .. segments";
-/** Field-level error when a callback path falls under the backend's API. */
-export const OAUTH_CALLBACK_PATH_API_ERROR =
-  "Must not be under /api — the backend answers those, not the app";
+/** Field-level error when a callback path is one the backend answers itself. */
+export const OAUTH_CALLBACK_PATH_RESERVED_ERROR =
+  "Must not start with /api or be /healthz — the backend answers those, not the app";
+
+/** Paths the web backend answers before its SPA fallback (see `health.ts`). */
+const RESERVED_CALLBACK_PATHS = new Set(["/healthz"]);
 
 /**
  * Validation for the web client's OAuth callback path (#3024). Returns
@@ -198,9 +201,11 @@ export const OAUTH_CALLBACK_PATH_API_ERROR =
  * anything not starting with `/` (and a protocol-relative `//host`, which would
  * leave the origin); `/` itself, where every ordinary load would be taken for
  * a callback; a value `URL` would rewrite (`/a/../b`, `/a b`, `?x`, `#y`),
- * since the landing pathname would then never equal the stored string; and
- * `/api` or anything under `/api/`, which the backend 404s instead of serving
- * the SPA (`isApiPath` in the web server).
+ * since the landing pathname would then never equal the stored string (or
+ * that `URL` refuses outright, like `/\\[`); and any path the backend answers
+ * itself instead of serving the SPA: anything starting with `/api` — the dev
+ * middleware claims the whole prefix, not only `/api` and `/api/`, so the
+ * stricter of the two servers' rules is the one that holds — and `/healthz`.
  */
 export function getOAuthCallbackPathError(value: string): string | undefined {
   const trimmed = value.trim();
@@ -209,12 +214,17 @@ export function getOAuthCallbackPathError(value: string): string | undefined {
     return OAUTH_CALLBACK_PATH_ABSOLUTE_ERROR;
   }
   if (trimmed === "/") return OAUTH_CALLBACK_PATH_ROOT_ERROR;
-  const parsed = new URL(trimmed, "http://localhost");
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed, "http://localhost");
+  } catch {
+    return OAUTH_CALLBACK_PATH_CANONICAL_ERROR;
+  }
   if (parsed.pathname !== trimmed || parsed.search || parsed.hash) {
     return OAUTH_CALLBACK_PATH_CANONICAL_ERROR;
   }
-  if (trimmed === "/api" || trimmed.startsWith("/api/")) {
-    return OAUTH_CALLBACK_PATH_API_ERROR;
+  if (trimmed.startsWith("/api") || RESERVED_CALLBACK_PATHS.has(trimmed)) {
+    return OAUTH_CALLBACK_PATH_RESERVED_ERROR;
   }
   return undefined;
 }

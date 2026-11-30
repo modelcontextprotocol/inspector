@@ -270,6 +270,11 @@ function App() {
   });
 
   const [clientConfig, setClientConfig] = useState<ClientConfig>({});
+  // Whether the first client.json read has finished, either way. A connect
+  // waits on it alongside the initial config (below), so a deep-link
+  // auto-connect in a fresh tab cannot start an OAuth flow on the default
+  // callback path while client.json naming another is still in flight (#3024).
+  const [clientConfigSettled, setClientConfigSettled] = useState(false);
   useEffect(() => {
     if (typeof window === "undefined") return;
     void loadClientConfigRemote({
@@ -282,9 +287,11 @@ function App() {
         // to state. A failed load leaves the module's cached value alone (#3024).
         setOAuthCallbackPath(config.oauthCallbackPath);
         setClientConfig(config);
+        setClientConfigSettled(true);
       })
       .catch((err) => {
         setClientConfig({});
+        setClientConfigSettled(true);
         notifications.show({
           id: CLIENT_CONFIG_LOAD_ERROR_NOTIFICATION_ID,
           title: "Could not load Client Settings",
@@ -300,7 +307,8 @@ function App() {
   // for it rather than guessing: guessing "available" over-claims a capability
   // we may not have, and guessing "unavailable" strands the whole session on
   // the native form despite having a sandbox. The wait is a local fetch already
-  // in flight since mount.
+  // in flight since mount. It also waits for client.json, whose OAuth callback
+  // path a flow started by that connect would send (#3024).
   const initialConfigSettledRef = useRef<{
     promise: Promise<void>;
     resolve: () => void;
@@ -311,8 +319,10 @@ function App() {
     return { promise, resolve };
   })();
   useEffect(() => {
-    if (!initialConfigLoading) initialConfigSettledRef.current?.resolve();
-  }, [initialConfigLoading]);
+    if (!initialConfigLoading && clientConfigSettled) {
+      initialConfigSettledRef.current?.resolve();
+    }
+  }, [initialConfigLoading, clientConfigSettled]);
 
   // Optimistic log level — `logging/setLevel` has no echo notification, so
   // the parent keeps the current value locally.

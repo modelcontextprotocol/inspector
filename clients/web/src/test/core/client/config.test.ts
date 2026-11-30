@@ -25,7 +25,7 @@ import {
   CIMD_METADATA_URL_PATH_ERROR,
   DEFAULT_OAUTH_CALLBACK_PATH,
   OAUTH_CALLBACK_PATH_ABSOLUTE_ERROR,
-  OAUTH_CALLBACK_PATH_API_ERROR,
+  OAUTH_CALLBACK_PATH_RESERVED_ERROR,
   OAUTH_CALLBACK_PATH_CANONICAL_ERROR,
   OAUTH_CALLBACK_PATH_ROOT_ERROR,
   formatClientConfigLoadError,
@@ -465,8 +465,8 @@ describe("oauthCallbackPath (#3024)", () => {
       "/callback",
       "/oauth/cb",
       "/callback/",
-      "/api-cb",
-      "/apixyz",
+      "/healthz/cb",
+      "/my/api",
       "/cb.html",
     ]) {
       expect(getOAuthCallbackPathError(ok)).toBeUndefined();
@@ -498,6 +498,10 @@ describe("oauthCallbackPath (#3024)", () => {
       "/cb#y",
       "/a\\b",
       "/cb?",
+      // `URL` throws on these rather than rewriting them; the validator runs
+      // per keystroke, so it must report, not throw.
+      "/\\",
+      "/\\[",
     ]) {
       expect(getOAuthCallbackPathError(bad)).toBe(
         OAUTH_CALLBACK_PATH_CANONICAL_ERROR,
@@ -505,10 +509,17 @@ describe("oauthCallbackPath (#3024)", () => {
     }
   });
 
-  it("rejects paths the backend answers as API routes", () => {
-    for (const bad of ["/api", "/api/", "/api/callback"]) {
+  it("rejects paths the backend answers itself", () => {
+    for (const bad of [
+      "/api",
+      "/api/",
+      "/api/callback",
+      "/api-cb",
+      "/apixyz",
+      "/healthz",
+    ]) {
       expect(getOAuthCallbackPathError(bad)).toBe(
-        OAUTH_CALLBACK_PATH_API_ERROR,
+        OAUTH_CALLBACK_PATH_RESERVED_ERROR,
       );
     }
   });
