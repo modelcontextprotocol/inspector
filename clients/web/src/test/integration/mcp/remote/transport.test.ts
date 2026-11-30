@@ -1039,7 +1039,13 @@ describe("Remote transport e2e", () => {
         fetchFn: fetch,
       });
       const client = new InspectorClient(
-        { type: "sse", url: mcpHttpServer!.url },
+        {
+          type: "sse",
+          url: mcpHttpServer!.url,
+          // The live fetch log keeps this value for the Network tab's Reveal;
+          // the log line, which reaches a file, must not (#3023).
+          requestInit: { headers: { "X-Auth-Token": "live-gateway-key" } },
+        },
         {
           environment: {
             transport: createTransport,
@@ -1063,6 +1069,8 @@ describe("Remote transport e2e", () => {
       expect(logContent).toContain("InspectorClient");
       expect(logContent).toContain("component");
       expect(logContent).toContain("category");
+      expect(logContent.toLowerCase()).toContain("x-auth-token");
+      expect(logContent).not.toContain("live-gateway-key");
 
       await client.disconnect();
     });

@@ -17,7 +17,7 @@ import {
   parseOAuthCallbackParams,
   parseOAuthState,
 } from "@inspector/core/auth/index.js";
-import { RemoteInspectorClientStorage } from "@inspector/core/mcp/remote/index.js";
+import type { InspectorClientStorage } from "@inspector/core/mcp/sessionStorage.js";
 import { AuthRecoveryRequiredError } from "@inspector/core/auth/challenge.js";
 import type { TokenRevocationOutcome } from "@inspector/core/auth/revocation.js";
 import type {
@@ -39,6 +39,7 @@ import { getWebProxiedFetch } from "../lib/webProxiedFetch";
 import { clearServerOAuthState } from "../lib/clearServerOAuthState";
 import { resolveOAuthClearIdentity } from "../utils/oauthClearKey";
 import { getAuthToken } from "../lib/authToken";
+import { BrowserSessionFetchLogStorage } from "../lib/fetchLogSessionStorage";
 import {
   isBrowserTabVisible,
   onBrowserTabVisible,
@@ -211,7 +212,7 @@ export interface OAuthRecovery {
   /** Shared OAuth runtime store (`oauth.json` via `/api/storage/oauth`). */
   webOAuthStorage: ReturnType<typeof getWebRemoteOAuthStorage>;
   /** Backend session storage carrying the Network log across the redirect. */
-  sessionStorageAdapter: RemoteInspectorClientStorage;
+  sessionStorageAdapter: InspectorClientStorage;
   onBeforeOAuthRedirect: (authorizationUrl: URL) => void;
   prepareOAuthRedirect: (args: PrepareOAuthRedirectArgs) => void;
   reAuthBanner: ReAuthBannerState | null;
@@ -551,32 +552,27 @@ export function useOAuthRecovery({
     [],
   );
 
-  // Backend-backed session storage used to carry the fetch (Network) log
-  // across the OAuth full-page redirect. The auth handshake's first half —
+  // Tab-scoped `sessionStorage` used to carry the fetch (Network) log across
+  // the OAuth full-page redirect — never the backend's disk (#3023; the
+  // reasoning is on `BrowserSessionFetchLogStorage`). The auth handshake's first half —
   // protected-resource + auth-server discovery and Dynamic Client
   // Registration — happens on the pre-redirect page; without persisting it
   // those `auth` entries would vanish when the browser navigates to the
   // authorization server. `FetchRequestLogState` saves to this on the
   // client's `saveSession` event (fired in `onBeforeOAuthRedirect`) keyed by
   // the OAuth authId, and restores from it when rebuilt on `/oauth/callback`.
-  // Created once; `getAuthToken()` is stable for the page's lifetime.
+  // Created once.
   const sessionStorageAdapter = useMemo(
-    () =>
-      new RemoteInspectorClientStorage({
-        baseUrl:
-          typeof window !== "undefined"
-            ? window.location.origin
-            : "http://localhost",
-        authToken: getAuthToken(),
-      }),
+    () => new BrowserSessionFetchLogStorage(),
     [],
   );
 
-  // Flush the pre-redirect Network log to backend storage, keyed by the OAuth
-  // authId carried in the authorization URL's `state`. Runs synchronously from
-  // `BrowserNavigation` right before `window.location.href`, so the keepalive
-  // POST it kicks off outlives the unloading page. The `/oauth/callback`
-  // rebuild restores these entries via `FetchRequestLogState`'s `sessionId`.
+  // Flush the pre-redirect Network log to the tab's `sessionStorage`, keyed by
+  // the OAuth authId carried in the authorization URL's `state`. Runs
+  // synchronously from `BrowserNavigation` right before `window.location.href`,
+  // and the write is synchronous, so it completes before the page unloads. The
+  // `/oauth/callback` rebuild restores these entries via
+  // `FetchRequestLogState`'s `sessionId`, which then deletes them.
   // Stable identity: it reads mutable refs, so it never needs to be rebuilt.
   const onBeforeOAuthRedirect = useCallback(
     (authorizationUrl: URL) => {
@@ -588,8 +584,8 @@ export function useOAuthRecovery({
       const fetchRequests = fetchLogRef.current?.getFetchRequests() ?? [];
       if (fetchRequests.length === 0) return;
       const now = Date.now();
-      // Fire-and-forget: the keepalive request inside `saveSession` is
-      // dispatched synchronously here, before navigation commits.
+      // Fire-and-forget: `saveSession` writes `sessionStorage` synchronously,
+      // so the log is stored before navigation commits.
       void sessionStorageAdapter
         .saveSession(authId, {
           fetchRequests,
