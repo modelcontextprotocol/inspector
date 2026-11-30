@@ -187,13 +187,13 @@ Two ways to pass arguments, and the difference matters in a script:
 
 | Flag | Behavior |
 | --- | --- |
-| `--tool-arg key=value` | Repeatable. Each value is **JSON-parsed when it parses**, so `count=1` sends the number `1` and `zip=10001` sends the number `10001`; anything that is not valid JSON is sent as the literal string (`zip=012` stays `"012"`, because `012` is not valid JSON). |
+| `--tool-arg key=value` | Repeatable. Each value is **typed by the tool's `inputSchema`** (#3075): a property declared `"type": "string"` gets the text as typed, so `zip=10001` sends `"10001"`; a `number` / `integer` / `boolean` / `object` / `array` property is JSON-parsed (`count=1` sends `1`) and must parse to that type, or the call fails with a usage error naming the key. A key the schema does not declare, or one with a union type, is JSON-parsed when it parses (`n=10001` sends the number) and sent as the literal string when it does not. |
 | `--tool-args-json '{…}'` | One JSON object, passed **verbatim** — no `key=value` coercion, so `{"zip":"10001"}` sends the string. Mutually exclusive with `--tool-arg`. |
 
-That coercion is the trap: a zip code, an order number, or an ID that happens to
-be all digits arrives at the server as a **number** through `--tool-arg`, and a
-schema expecting a string rejects it. Prefer `--tool-args-json` for anything
-typed — it says exactly what you mean. Then assert on the payload:
+The remaining trap is a key the schema leaves untyped (undeclared, or a union
+such as `string | number`): an all-digit value there still arrives as a
+**number** through `--tool-arg`. Prefer `--tool-args-json` when the schema
+leaves the type open — it says exactly what you mean. Then assert on the payload:
 
 ```bash
 # Structured output: assert a field

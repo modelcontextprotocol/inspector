@@ -52,6 +52,11 @@ export const LOAD_ARGS_INVALID = "load_args_invalid";
 const PLACEHOLDER = /\{\{(seq|worker|uuid|rand:(-?\d+)-(-?\d+))\}\}/g;
 const WHOLE_NUMERIC = /^\{\{(seq|worker|rand:(-?\d+)-(-?\d+))\}\}$/;
 
+/** Whether `value` holds a placeholder a load run substitutes per call. */
+export function hasLoadPlaceholder(value: string): boolean {
+  return new RegExp(PLACEHOLDER.source).test(value);
+}
+
 /**
  * Throw on a `{{rand:a-b}}` whose bounds are not safe integers with
  * `a <= b`, so a reversed range fails before the run rather than on every

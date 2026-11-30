@@ -29,6 +29,7 @@ import {
 } from "@inspector/core/cli/error-handler.js";
 import { readInspectorVersion } from "@inspector/core/node/version.js";
 import { parsePromptArgPair } from "@inspector/core/cli/utils/prompt-args.js";
+import { collectToolArgText } from "@inspector/core/cli/utils/tool-arg-types.js";
 import { parseJsonOrString } from "@inspector/core/cli/utils/exact-json.js";
 import {
   getSecretStorageInfo,
@@ -1434,8 +1435,8 @@ function registerRpcCommands(program: CommandType): void {
           .option("--tool-name <name>", "Tool name")
           .option(
             "--tool-arg <pairs...>",
-            "Tool argument as key=value pair (alternative to key:=value positionals)",
-            parseKeyValue,
+            "Tool argument as key=value pair (alternative to key:=value positionals); typed by the tool's inputSchema like them",
+            collectToolArgText,
             {},
           )
           .option(
@@ -1610,17 +1611,19 @@ function registerRpcCommands(program: CommandType): void {
             toolArgsPos: string[] | undefined,
             o,
           ) => {
-            const { toolName, toolArg } = resolveToolCallArgs({
+            const { toolName, toolArg, toolArgText } = resolveToolCallArgs({
               toolNameFlag: o.toolName as string | undefined,
               toolNamePos,
               toolArgsPos,
-              toolArgFlag: (o.toolArg ?? {}) as Record<string, JsonValue>,
+              toolArgFlag: (o.toolArg ?? {}) as Record<string, string>,
               toolArgsJson: o.toolArgsJson as string | undefined,
             });
             const load = resolveLoadFlags({
               ...o,
               toolName,
-              toolArg,
+              // Only the keys and the placeholders are checked here, and
+              // both read the same from text as from typed values.
+              toolArg: { ...toolArg, ...toolArgText },
               toolMetadata: o.toolMetadata as
                 | Record<string, unknown>
                 | undefined,
@@ -1631,6 +1634,7 @@ function registerRpcCommands(program: CommandType): void {
               {
                 toolName,
                 toolArg,
+                ...(toolArgText && { toolArgText }),
                 toolMeta: o.toolMetadata,
                 metadata: o.metadata,
                 task: o.task === true,

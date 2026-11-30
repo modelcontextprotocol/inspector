@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { z } from "zod";
 import { runCli } from "./helpers/cli-runner.js";
 import {
   expectCliSuccess,
@@ -11,6 +12,47 @@ import {
   createTestServerInfo,
   createSimpleTaskTool,
 } from "@modelcontextprotocol/inspector-test-server";
+
+/** Echoes its arguments back as JSON, so a test can read the wire types. */
+function typedEchoTool() {
+  return {
+    name: "echo_typed",
+    description: "Echo typed arguments",
+    inputSchema: {
+      zip: z.string().optional(),
+      version: z.string().optional(),
+      count: z.number().int().optional(),
+      loose: z.union([z.string(), z.number()]).optional(),
+    },
+    handler: async (params: Record<string, unknown>) => ({
+      content: [{ type: "text" as const, text: JSON.stringify(params) }],
+    }),
+  };
+}
+
+async function callTypedEcho(...pairs: string[]) {
+  const server = createTestServerHttp({
+    serverInfo: createTestServerInfo("typed-echo", "1.0.0"),
+    tools: [typedEchoTool()],
+  });
+  try {
+    await server.start();
+    return await runCli([
+      server.url,
+      "--cli",
+      "--transport",
+      "http",
+      "--method",
+      "tools/call",
+      "--tool-name",
+      "echo_typed",
+      "--tool-arg",
+      ...pairs,
+    ]);
+  } finally {
+    await server.stop();
+  }
+}
 
 describe("Tool Tests", () => {
   describe("Tool Discovery", () => {
@@ -651,6 +693,33 @@ describe("Tool Tests", () => {
       } finally {
         await server.stop();
       }
+    });
+  });
+  describe("Schema-typed --tool-arg (#3075)", () => {
+    it("keeps a string-typed value as typed and still parses the others", async () => {
+      const result = await callTypedEcho(
+        "zip=10001",
+        "version=1.10",
+        "count=3",
+        "loose=7",
+      );
+      expectCliSuccess(result);
+      const json = expectValidJson(result);
+      expect(JSON.parse(json.content[0].text)).toEqual({
+        zip: "10001",
+        version: "1.10",
+        count: 3,
+        loose: 7,
+      });
+    });
+
+    it("refuses a value that does not parse to the declared type", async () => {
+      const result = await callTypedEcho("count=many");
+      expectCliFailure(result);
+      expect(result.exitCode).toBe(1);
+      expect(`${result.stderr}${result.stdout}`).toMatch(
+        /tool argument \\?"count\\?".*an integer/,
+      );
     });
   });
 });
