@@ -18,7 +18,10 @@ import {
   getDaemonTokenPath,
 } from "./paths.js";
 import { sanitizeText } from "../connection/sanitize.js";
-import type { ErrorEnvelope } from "@inspector/core/cli/error-handler.js";
+import {
+  mapJsonStrings,
+  type ErrorEnvelope,
+} from "@inspector/core/cli/error-handler.js";
 import type {
   DaemonErrorBody,
   DaemonOp,
@@ -123,8 +126,9 @@ export function resolveDaemonToken(options: DaemonClientOptions): {
 /**
  * The envelope a daemon error is rebuilt into on this side: its `code` plus
  * whatever structured fields the daemon relayed (#2772), so the connection
- * CLI's JSON error matches the one-shot CLI's. `retryAfter` and the OAuth
- * fields are the servers' own text, so they are sanitized like the message.
+ * CLI's JSON error matches the one-shot CLI's. `retryAfter`, the OAuth
+ * fields and `jsonRpcData` are the servers' own text, so they are sanitized
+ * like the message.
  */
 export function relayedEnvelope(
   error: DaemonErrorBody,
@@ -145,6 +149,14 @@ export function relayedEnvelope(
     }),
     ...(error.oauthErrorDescription !== undefined && {
       oauthErrorDescription: sanitizeText(error.oauthErrorDescription),
+    }),
+    // A JSON-RPC error response's (#3070); its data is server-chosen JSON, so
+    // every string in it is sanitized too.
+    ...(typeof error.jsonRpcCode === "number" && {
+      jsonRpcCode: error.jsonRpcCode,
+    }),
+    ...(error.jsonRpcData !== undefined && {
+      jsonRpcData: mapJsonStrings(error.jsonRpcData, sanitizeText),
     }),
   };
 }

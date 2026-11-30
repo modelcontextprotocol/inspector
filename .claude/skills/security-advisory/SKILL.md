@@ -111,6 +111,13 @@ a real GitHub issue".
   `[GHSA-` drafts, so a half-made card no longer trips it; the audit carries a
   narrow replacement check (see `/issue-triage`) and it is the only thing
   looking.
+  ⚠️ **Don't read the card back after each write.** Creating it and setting
+  its two fields is three writes; a verify read after each, or a
+  `board:find-draft` (a full board listing) straight after the last, is what
+  tripped the secondary rate limit on #3045. Keep the item id the create
+  printed, feed it to both `item-edit` calls, and trust their exit codes. If
+  you want a read-back, do it once, later, with `/board-ops`'s single-item
+  `node` query rather than a listing.
 
 The card is made **by hand**. There is no `PROJECT_TOKEN` in this org and
 `organization projects: write` is a permission `GITHUB_TOKEN` structurally

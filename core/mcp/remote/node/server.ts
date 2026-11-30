@@ -30,6 +30,13 @@ import { watch as chokidarWatch, type FSWatcher } from "chokidar";
 import { createTransportNode } from "../../node/transport.js";
 import { declaresOversizeBody, readCappedText } from "./cappedBody.js";
 import {
+  createWebhookReceiverApp,
+  resolveWebhookReceiverUrl,
+  WebhookReceiver,
+  type WebhookReceiverEvent,
+} from "./webhookReceiver.js";
+import { WEBHOOK_RECEIVER_PATH } from "../constants.js";
+import {
   findFetchTargetError,
   guardedFetch,
   normalizeFetchHeaders,
@@ -118,6 +125,7 @@ import {
 import { formatClientConfigLoadError } from "../../../client/config-parse.js";
 import {
   envSecretField,
+  SECRET_FIELD_OAUTH_CLIENT_PRIVATE_KEY,
   SECRET_FIELD_OAUTH_CLIENT_SECRET,
 } from "../../../auth/secret-fields.js";
 import type { SecretStorageInfo } from "../../../auth/secret-storage-info.js";
@@ -143,6 +151,16 @@ import { ZodError } from "zod";
  * resolves. The delay is not MIME sniffing.
  */
 const SSE_PRIMING_COMMENT = ":\n\n";
+
+/**
+ * The per-server OAuth keychain slots. Unlike a stdio `env:` field, neither is
+ * implied by the entry's shape, so the PUT reconcile retires one only when the
+ * caller actually spoke about settings (see the reconcile in the PUT handler).
+ */
+const OAUTH_SECRET_FIELDS: ReadonlySet<string> = new Set([
+  SECRET_FIELD_OAUTH_CLIENT_SECRET,
+  SECRET_FIELD_OAUTH_CLIENT_PRIVATE_KEY,
+]);
 
 /**
  * Close an SSE stream from inside an `onAbort` listener, discarding the
@@ -282,6 +300,15 @@ export interface InitialConfigPayload {
    * guessing "keychain", since a wrong answer here is worse than none.
    */
   secretStorage?: SecretStorageInfo;
+  /**
+   * The callback URL the Events webhook receiver is reached at (#3064): the
+   * public address the user configured, or the bind-derived default. Set by
+   * `/api/config` from the backend's current value, which Settings can change
+   * for the life of the process.
+   */
+  webhookReceiverUrl?: string;
+  /** The value {@link webhookReceiverUrl} returns to when the override is cleared. */
+  webhookReceiverDefaultUrl?: string;
 }
 
 export interface RemoteServerOptions {
@@ -378,6 +405,17 @@ export interface RemoteServerOptions {
    * tests and any embedder that doesn't care get.
    */
   secretStorageResolver?: () => Promise<SecretStorageInfo | undefined>;
+
+  /**
+   * The Events webhook receiver's callback URL at startup (#3064): the
+   * configured public address, else the bind-derived default. When set, the
+   * `/api/events/webhook/*` routes are served and {@link
+   * CreateRemoteAppResult.webhookReceiverApp} answers deliveries; when
+   * absent, neither exists.
+   */
+  webhookReceiverUrl?: string;
+  /** The URL a cleared Settings override falls back to. Default: {@link webhookReceiverUrl}. */
+  webhookReceiverDefaultUrl?: string;
 }
 
 /**
@@ -494,6 +532,14 @@ export interface CreateRemoteAppResult {
    * server) should call `httpServer.closeAllConnections()` *after* this.
    */
   close: () => Promise<void>;
+  /**
+   * The unauthenticated Events webhook receiver route (`POST
+   * WEBHOOK_RECEIVER_PATH`, #3064), present when the app was given a
+   * `webhookReceiverUrl`. Separate from {@link app} because it must be
+   * mounted outside `/api/*` and ahead of the Host allow-list: its caller is
+   * an MCP server, which holds no API token.
+   */
+  webhookReceiverApp?: Hono;
 }
 
 /**
@@ -909,6 +955,20 @@ export function createRemoteApp(
     }
   };
 
+  // --- Events webhook receiver (#3064) -----------------------------------
+  //
+  // One receiver per backend process, shared by every tab: a webhook grant is
+  // the server's, not a tab's, so a reload must not lose the secrets the
+  // receiver verifies with. The callback URL is mutable for the life of the
+  // process (Settings re-points it at a new tunnel without a restart); a
+  // restart returns it to the flag / env / bind-derived value.
+  const webhookReceiver = options.webhookReceiverUrl
+    ? new WebhookReceiver()
+    : undefined;
+  const webhookReceiverDefaultUrl =
+    options.webhookReceiverDefaultUrl ?? options.webhookReceiverUrl;
+  let webhookReceiverUrl = options.webhookReceiverUrl;
+
   // Apply origin validation middleware first (before auth)
   // This prevents DNS rebinding attacks by validating Origin header
   app.use("*", createOriginMiddleware(allowedOrigins));
@@ -941,9 +1001,25 @@ export function createRemoteApp(
       // it to `undefined` is what clears it; `c.json` omits the key.
       secretStorage,
       ...(options.sandboxUrl ? { sandboxUrl: options.sandboxUrl } : {}),
+      ...(webhookReceiver
+        ? {
+            webhookReceiverUrl,
+            webhookReceiverDefaultUrl,
+          }
+        : {}),
     };
     return c.json(payload);
   });
+
+  if (webhookReceiver) {
+    registerWebhookRoutes(app, webhookReceiver, {
+      get: () => webhookReceiverUrl,
+      set: (url) => {
+        webhookReceiverUrl = url ?? webhookReceiverDefaultUrl;
+        return webhookReceiverUrl;
+      },
+    });
+  }
 
   /**
    * Hand the backend a wrapped MCP App document and get back the URL its
@@ -1947,6 +2023,7 @@ export function createRemoteApp(
   ): v is {
     clientId?: string;
     clientSecret?: string;
+    clientPrivateKey?: string;
     scopes?: string;
     authorizationParams?: Record<string, string>;
     authorizationUrl?: string;
@@ -1962,6 +2039,7 @@ export function createRemoteApp(
     for (const k of [
       "clientId",
       "clientSecret",
+      "clientPrivateKey",
       "scopes",
       // #1906 — shape only; the values are validated as absolute http(s) URLs
       // where they're applied (core/auth/endpointOverrides.ts), so a typo drops
@@ -2148,7 +2226,7 @@ export function createRemoteApp(
       if ("oauth" in valObj && !isOauthObject(valObj.oauth)) {
         logWarn(
           { route: "/api/servers", id, droppedKey: "oauth" },
-          "Dropping malformed `oauth` field — expected `{ clientId?, clientSecret?, scopes?, authorizationParams?, authorizationUrl?, tokenUrl?, enterpriseManaged?, onInsufficientScope?, requestRefreshToken?, scopeOnRefresh?, skipIssuerMetadataValidation?, revokeOnClear? }`.",
+          "Dropping malformed `oauth` field — expected `{ clientId?, clientSecret?, clientPrivateKey?, scopes?, authorizationParams?, authorizationUrl?, tokenUrl?, enterpriseManaged?, onInsufficientScope?, requestRefreshToken?, scopeOnRefresh?, skipIssuerMetadataValidation?, revokeOnClear? }`.",
         );
         delete valObj.oauth;
       }
@@ -2449,6 +2527,7 @@ export function createRemoteApp(
     for (const optional of [
       "oauthClientId",
       "oauthClientSecret",
+      "oauthClientPrivateKey",
       "oauthScopes",
       // #1906 — string-shaped on the wire; URL validity is checked where the
       // override is applied, not here.
@@ -2631,6 +2710,13 @@ export function createRemoteApp(
       obj.oauthClientSecret !== ""
     ) {
       value.oauthClientSecret = obj.oauthClientSecret;
+    }
+    // #2989 — same coercion as the secret: the form's cleared input is `""`.
+    if (
+      typeof obj.oauthClientPrivateKey === "string" &&
+      obj.oauthClientPrivateKey !== ""
+    ) {
+      value.oauthClientPrivateKey = obj.oauthClientPrivateKey;
     }
     if (typeof obj.oauthScopes === "string" && obj.oauthScopes !== "") {
       value.oauthScopes = obj.oauthScopes;
@@ -3519,7 +3605,19 @@ export function createRemoteApp(
           );
           const keychainSecrets: Record<string, string> = {};
           for (const { field, value } of originalPrior) {
-            if (value !== null) setOwnEntry(keychainSecrets, field, value);
+            if (value === null) continue;
+            // Same rule as the in-place reconcile below: an OAuth slot the
+            // caller's settings left out was cleared, so it is not carried to
+            // the new id — only a `preserve` (config-only) rename keeps it.
+            // Carrying it would let the next GET restore a cleared private
+            // key, which then outranks a configured client secret. (#2989)
+            if (
+              settingsIntent.kind !== "preserve" &&
+              OAUTH_SECRET_FIELDS.has(field)
+            ) {
+              continue;
+            }
+            setOwnEntry(keychainSecrets, field, value);
           }
           const secretsToWrite = mergeRenameKeychainSecrets(
             stripped,
@@ -3589,8 +3687,9 @@ export function createRemoteApp(
           // has retired that secret, and the new entry no longer expecting it
           // is the proof.
           //
-          // The OAuth slot is not implied by anything —
-          // `expectedSecretFields` always lists it — so its absence from the
+          // The OAuth slots (the client secret and, since #2989, the
+          // private key) are not implied by anything —
+          // `expectedSecretFields` always lists them — so absence from the
           // submitted set means "the caller cleared it" only when the caller
           // spoke about settings at all. On a `preserve` intent (the
           // config-only PUT the Add/Edit modal sends) the settings were
@@ -3601,7 +3700,7 @@ export function createRemoteApp(
           const previousFields = new Set(expectedSecretFields(existing));
           const stillExpected = new Set(expectedSecretFields(built));
           const obsolete = [...previousFields].filter((field) =>
-            field === SECRET_FIELD_OAUTH_CLIENT_SECRET
+            OAUTH_SECRET_FIELDS.has(field)
               ? settingsIntent.kind !== "preserve" && !(field in secrets)
               : !stillExpected.has(field),
           );
@@ -3741,7 +3840,103 @@ export function createRemoteApp(
     authToken,
     close: async () => {
       serverEventSubscribers.clear();
+      webhookReceiver?.close();
       await maybeStopWatcher();
     },
+    ...(webhookReceiver && {
+      webhookReceiverApp: createWebhookReceiverApp(
+        webhookReceiver,
+        WEBHOOK_RECEIVER_PATH,
+      ),
+    }),
   };
+}
+
+/** Upper bound on a `POST /api/events/webhook/*` body: a secret or a URL. */
+const MAX_WEBHOOK_API_BODY_BYTES = 16 * 1024;
+
+/**
+ * The authenticated half of the webhook receiver (#3064), under the app's
+ * origin and token middleware like every other `/api/*` route:
+ *
+ * - `POST /api/events/webhook/secrets` `{ secret, subscriptionId? }` — accept
+ *   deliveries signed with it. The browser calls this before each webhook
+ *   subscribe, since the server's verification challenge arrives during the
+ *   subscribe; `subscriptionId` is the id a previous grant of the same
+ *   subscription returned, which re-binds it to this (possibly new) secret.
+ * - `GET /api/events/webhook/deliveries` — an SSE stream of every verified
+ *   delivery (`delivery`) and every refused POST (`rejected`).
+ * - `PUT /api/events/webhook/receiver-url` `{ url }` — re-point the callback
+ *   URL at a new public address; `null` restores the default.
+ */
+function registerWebhookRoutes(
+  app: Hono<Env>,
+  receiver: WebhookReceiver,
+  url: {
+    get: () => string | undefined;
+    set: (value: string | null) => string | undefined;
+  },
+): void {
+  const limit = bodyLimit({
+    maxSize: MAX_WEBHOOK_API_BODY_BYTES,
+    onError: (c) => c.json({ error: "Request body too large" }, 413),
+  });
+
+  app.post("/api/events/webhook/secrets", limit, async (c) => {
+    let body: { secret?: unknown; subscriptionId?: unknown };
+    try {
+      body = (await c.req.json()) as {
+        secret?: unknown;
+        subscriptionId?: unknown;
+      };
+    } catch {
+      return c.json({ error: "Invalid JSON body" }, 400);
+    }
+    if (
+      body.subscriptionId !== undefined &&
+      typeof body.subscriptionId !== "string"
+    ) {
+      return c.json({ error: "subscriptionId must be a string" }, 400);
+    }
+    if (
+      typeof body.secret !== "string" ||
+      !receiver.register(body.secret, body.subscriptionId)
+    ) {
+      return c.json({ error: "secret must be a whsec_ webhook secret" }, 400);
+    }
+    return c.body(null, 204);
+  });
+
+  app.put("/api/events/webhook/receiver-url", limit, async (c) => {
+    let body: { url?: unknown };
+    try {
+      body = (await c.req.json()) as { url?: unknown };
+    } catch {
+      return c.json({ error: "Invalid JSON body" }, 400);
+    }
+    if (body.url === null) return c.json({ url: url.set(null) });
+    if (typeof body.url !== "string") {
+      return c.json({ error: "url must be a string or null" }, 400);
+    }
+    const resolved = resolveWebhookReceiverUrl(body.url, WEBHOOK_RECEIVER_PATH);
+    if ("reason" in resolved) {
+      return c.json({ error: `Invalid address: ${resolved.reason}` }, 400);
+    }
+    return c.json({ url: url.set(resolved.url) });
+  });
+
+  // Prime the stream the instant it opens — see SSE_PRIMING_COMMENT.
+  app.get("/api/events/webhook/deliveries", async (c) => {
+    return streamSSE(c, async (stream) => {
+      // Returns the write, so the receiver acknowledges a delivery only once
+      // a tab actually took it; a failed write (the tab is gone, and its
+      // abort handler unsubscribes it) leaves the server to retry.
+      const unsubscribe = receiver.subscribe((event: WebhookReceiverEvent) =>
+        stream.writeSSE({ event: event.type, data: JSON.stringify(event) }),
+      );
+      // Subscribed before priming, so the first bytes the tab sees are proof
+      // a delivery arriving next will reach it.
+      await primeAndHoldSseStream(stream, unsubscribe);
+    });
+  });
 }

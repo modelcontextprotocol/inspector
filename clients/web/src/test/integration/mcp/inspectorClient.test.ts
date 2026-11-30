@@ -6,7 +6,10 @@ import {
   InspectorClient,
   connectionTimeoutMessage,
 } from "@inspector/core/mcp/inspectorClient.js";
-import { DEFAULT_CONNECTION_TIMEOUT_MS } from "@inspector/core/mcp/types.js";
+import {
+  DEFAULT_CONNECTION_TIMEOUT_MS,
+  MAX_CONNECTION_TIMEOUT_MS,
+} from "@inspector/core/mcp/types.js";
 import {
   MessageLogState,
   FetchRequestLogState,
@@ -576,6 +579,73 @@ describe("InspectorClient", () => {
       } finally {
         vi.useRealTimers();
       }
+    });
+
+    it("clamps a connectionTimeout setTimeout would overflow instead of firing after 1 ms (#3071)", async () => {
+      // A config file, catalog or Server Settings value is not validated at
+      // read time, so the client clamps it. Unclamped, 2^31 ms overflows the
+      // timer and connect() rejects almost at once with "Connection timed out
+      // after 2147483648 ms". Real timers: the overflow is Node's behaviour,
+      // which a fake clock would not reproduce.
+      //
+      // The transport's close() rejects its pending start(), so teardown
+      // settles connect() and runs the finally that clears the (real, ~24.8
+      // day) timer instead of leaving it armed in the worker.
+      let rejectStart: ((err: Error) => void) | undefined;
+      const closableHangingTransport: Transport = {
+        start: () =>
+          new Promise<void>((_, reject) => {
+            rejectStart = reject;
+          }),
+        send: async () => {},
+        close: async () => {
+          rejectStart?.(new Error("closed"));
+        },
+      };
+      const warn = vi
+        .spyOn(process, "emitWarning")
+        .mockImplementation(() => {});
+      let settled = false;
+      let pending: Promise<unknown> | undefined;
+      try {
+        client = new InspectorClient(
+          { type: "streamable-http", url: "http://localhost:1/never" },
+          {
+            environment: {
+              transport: () => ({ transport: closableHangingTransport }),
+            },
+            serverSettings: {
+              headers: [],
+              env: [],
+              metadata: {},
+              connectionTimeout: MAX_CONNECTION_TIMEOUT_MS + 1,
+              requestTimeout: 0,
+              taskTtl: 0,
+              maxFetchRequests: 1000,
+              roots: [],
+            },
+          },
+        );
+        pending = client
+          .connect()
+          .finally(() => {
+            settled = true;
+          })
+          .catch(() => {});
+        await new Promise((r) => setTimeout(r, 50));
+        expect(settled).toBe(false);
+        expect(client.getStatus()).toBe("connecting");
+        expect(warn).not.toHaveBeenCalledWith(
+          expect.anything(),
+          "TimeoutOverflowWarning",
+        );
+      } finally {
+        await client?.disconnect();
+        client = null;
+        await pending;
+        warn.mockRestore();
+      }
+      expect(settled).toBe(true);
     });
 
     it("holds status at connecting when connect fails with a recoverable 401", async () => {

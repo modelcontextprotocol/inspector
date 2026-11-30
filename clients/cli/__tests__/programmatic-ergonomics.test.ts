@@ -8,7 +8,11 @@ import {
 } from "@modelcontextprotocol/inspector-test-server";
 import { runCli } from "./helpers/cli-runner.js";
 import { DEFAULT_CONNECT_TIMEOUT_MS, withConnectTimeout } from "../src/cli.js";
-import { CLI_CONNECTION_TIMEOUT_REMEDY } from "@inspector/core/cli/handlers/connect-timeout.js";
+import {
+  CLI_CONNECTION_TIMEOUT_REMEDY,
+  CONNECT_TIMEOUT_TOO_LARGE_MESSAGE,
+  MAX_CONNECTION_TIMEOUT_MS,
+} from "@inspector/core/cli/handlers/connect-timeout.js";
 import {
   MODERN_PROTOCOL_VERSION,
   type InspectorServerSettings,
@@ -162,6 +166,49 @@ describe("--tool-args-json", () => {
     ]);
     expectCliFailure(result);
     expectOutputContains(result, "must be a JSON object");
+  });
+
+  it.each([
+    ["an overflowing literal", '{"v":1e400}'],
+    ["a negative overflow", '{"v":-1e400}'],
+    ["one nested in an array", '{"o":{"a":[1,1e400]}}'],
+  ])("rejects %s rather than sending null (#3067)", async (_label, json) => {
+    // `JSON.parse` yields ±Infinity, which `JSON.stringify` writes as `null`,
+    // so accepting the flag would call the tool with a different value.
+    const { command, args } = getTestMcpServerCommand();
+    const result = await runCli([
+      command,
+      ...args,
+      "--method",
+      "tools/call",
+      "--tool-name",
+      "echo",
+      "--tool-args-json",
+      json,
+    ]);
+    expectCliFailure(result);
+    expectOutputContains(
+      result,
+      "Invalid --tool-args-json: numbers must be finite",
+    );
+  });
+
+  it("never echoes the rejected value", async () => {
+    // The arguments can carry a credential, and this message reaches stderr
+    // and CI logs.
+    const { command, args } = getTestMcpServerCommand();
+    const result = await runCli([
+      command,
+      ...args,
+      "--method",
+      "tools/call",
+      "--tool-name",
+      "echo",
+      "--tool-args-json",
+      '{"token":"sk-live-nope","n":1e400}',
+    ]);
+    expectCliFailure(result);
+    expect(`${result.stderr}${result.stdout}`).not.toContain("sk-live");
   });
 });
 
@@ -486,6 +533,23 @@ describe("--connect-timeout", () => {
     expectOutputContains(result, "non-negative number");
   });
 
+  it.each(["", "   "])(
+    "rejects a blank value (%j) rather than disabling the timeout (#3072)",
+    async (value) => {
+      const { command, args } = getTestMcpServerCommand();
+      const result = await runCli([
+        command,
+        ...args,
+        "--connect-timeout",
+        value,
+        "--method",
+        "tools/list",
+      ]);
+      expectCliFailure(result);
+      expectOutputContains(result, "non-negative number");
+    },
+  );
+
   it("rejects a non-numeric value", async () => {
     const { command, args } = getTestMcpServerCommand();
     const result = await runCli([
@@ -498,5 +562,34 @@ describe("--connect-timeout", () => {
     ]);
     expectCliFailure(result);
     expectOutputContains(result, "non-negative number");
+  });
+
+  it("accepts the largest value setTimeout can schedule (#3071)", async () => {
+    const { command, args } = getTestMcpServerCommand();
+    const result = await runCli([
+      command,
+      ...args,
+      "--connect-timeout",
+      String(MAX_CONNECTION_TIMEOUT_MS),
+      "--method",
+      "tools/list",
+    ]);
+    expectCliSuccess(result);
+  });
+
+  it("rejects a value setTimeout would overflow to 1 ms as a usage error (#3071)", async () => {
+    const { command, args } = getTestMcpServerCommand();
+    const result = await runCli([
+      command,
+      ...args,
+      "--connect-timeout",
+      String(MAX_CONNECTION_TIMEOUT_MS + 1),
+      "--method",
+      "tools/list",
+    ]);
+    expectCliFailure(result);
+    expectOutputContains(result, CONNECT_TIMEOUT_TOO_LARGE_MESSAGE);
+    // Rejected before any timer is armed, so Node never warns.
+    expect(result.stderr).not.toContain("TimeoutOverflowWarning");
   });
 });

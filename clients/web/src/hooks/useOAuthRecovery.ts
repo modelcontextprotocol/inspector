@@ -55,7 +55,7 @@ import {
   writeOAuthResumeSnapshot,
   type OAuthResumeAuthKind,
 } from "../lib/oauthResume";
-import { OAUTH_CALLBACK_PATH } from "../utils/oauthFlow";
+import { isOAuthCallbackPathname } from "../lib/oauthCallbackPath";
 import { INSPECTOR_SERVERS_TAB } from "../utils/inspectorTabs";
 import type { PendingReauth } from "../utils/pendingReauth";
 import { useValueChange } from "./useValueChange";
@@ -474,14 +474,24 @@ export function useOAuthRecovery({
     setActiveTab(INSPECTOR_SERVERS_TAB);
   }, [clearOAuthResumeOnExplicitDisconnect, setActiveTab]);
 
+  // Keyed by the client the read was made through, so a new session never
+  // shows the previous one's details while its own first read is still in
+  // flight: until it settles the answer is "unknown", which reads as
+  // undefined. That matters beyond the panel — the header offers Clear OAuth
+  // on this value, and a stale access token would offer it for a server with
+  // nothing stored (#3065, Copilot).
   const [
     connectionInfoOAuthWhenConnected,
     setConnectionInfoOAuthWhenConnected,
-  ] = useState<OAuthDetails | undefined>(undefined);
+  ] = useState<
+    { client: InspectorClient; details: OAuthDetails | undefined } | undefined
+  >(undefined);
 
   const connectionInfoOAuth =
-    connectionStatus === "connected" && inspectorClient
-      ? connectionInfoOAuthWhenConnected
+    connectionStatus === "connected" &&
+    inspectorClient &&
+    connectionInfoOAuthWhenConnected?.client === inspectorClient
+      ? connectionInfoOAuthWhenConnected.details
       : undefined;
 
   useEffect(() => {
@@ -504,16 +514,20 @@ export function useOAuthRecovery({
         .getOAuthState()
         .then((state) => {
           if (cancelled || seq !== latest) return;
-          setConnectionInfoOAuthWhenConnected(
-            state ? oauthDetailsFromConnectionState(state) : undefined,
-          );
+          setConnectionInfoOAuthWhenConnected({
+            client: inspectorClient,
+            details: state ? oauthDetailsFromConnectionState(state) : undefined,
+          });
         })
         .catch(() => {
           // The read failed (backend down, 401 on the API token, malformed
           // stored state). Clear rather than keep the last successful read —
           // a stale answer is indistinguishable from a fresh one in the panel.
           if (cancelled || seq !== latest) return;
-          setConnectionInfoOAuthWhenConnected(undefined);
+          setConnectionInfoOAuthWhenConnected({
+            client: inspectorClient,
+            details: undefined,
+          });
         });
     };
 
@@ -1201,7 +1215,7 @@ export function useOAuthRecovery({
   useEffect(() => {
     if (staleOAuthCheckedRef.current) return;
     if (typeof window === "undefined") return;
-    if (window.location.pathname === OAUTH_CALLBACK_PATH) return;
+    if (isOAuthCallbackPathname(window.location.pathname)) return;
     if (servers.length === 0) return;
     staleOAuthCheckedRef.current = true;
 
@@ -1239,7 +1253,7 @@ export function useOAuthRecovery({
   // in-memory state machine.
   useEffect(() => {
     if (typeof window === "undefined") return;
-    if (window.location.pathname !== OAUTH_CALLBACK_PATH) return;
+    if (!isOAuthCallbackPathname(window.location.pathname)) return;
     if (oauthCallbackHandledRef.current) return;
     // `useServers` returns [] until the first fetch resolves; defer until the
     // list is populated so `find` can resolve the pending server.

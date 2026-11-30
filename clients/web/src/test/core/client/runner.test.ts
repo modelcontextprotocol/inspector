@@ -267,6 +267,27 @@ describe("runner client auth options", () => {
     const opts = buildRunnerClientAuthOptions({}, settings);
     expect(opts.oauth?.clientSecret).toBe("resource-secret");
     expect(opts.oauth?.scope).toBe("read write");
+    expect(opts.oauth).not.toHaveProperty("clientPrivateKey");
+  });
+
+  it("buildRunnerClientAuthOptions carries the EMA leg 3 private key from server settings (#2989)", () => {
+    const settings: InspectorServerSettings = {
+      oauthClientId: "resource-client",
+      oauthClientPrivateKey: "resource-private-key",
+      enterpriseManaged: true,
+      requestTimeout: 0,
+      connectionTimeout: 0,
+      taskTtl: 60000,
+      maxFetchRequests: 10,
+      autoRefreshOnListChanged: false,
+      metadata: {},
+      headers: [],
+      env: [],
+      roots: [],
+    };
+    const opts = buildRunnerClientAuthOptions({}, settings);
+    expect(opts.oauth?.clientPrivateKey).toBe("resource-private-key");
+    expect(opts.oauth?.enterpriseManaged).toBe(true);
   });
 });
 

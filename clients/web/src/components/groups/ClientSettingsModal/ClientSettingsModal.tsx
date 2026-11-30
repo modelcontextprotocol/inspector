@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { CloseButton, Group, Modal, ScrollArea } from "@mantine/core";
+import { CloseButton, Group, Modal, ScrollArea, Stack } from "@mantine/core";
 import { ListToggle } from "../../elements/ListToggle/ListToggle";
 import { SecretStorageFooter } from "../../elements/SecretStorageFooter/SecretStorageFooter";
 import type { SecretStorageInfo } from "@inspector/core/auth/secret-storage-info.js";
@@ -12,8 +12,12 @@ import {
   validateClientSettings,
   type ClientSettingsFormValues,
 } from "../ClientSettingsForm/clientSettingsValues.js";
+import {
+  WebhookReceiverSettings,
+  type WebhookReceiverSettingsProps,
+} from "../WebhookReceiverSettings/WebhookReceiverSettings";
 
-const ALL_SECTIONS: ClientSettingsSection[] = ["ema", "cimd"];
+const ALL_SECTIONS: ClientSettingsSection[] = ["ema", "cimd", "redirect"];
 
 const AppModalLg = Modal.Root.withProps({
   size: "lg",
@@ -50,6 +54,12 @@ export interface ClientSettingsModalProps {
    * doesn't report a store; the footer then renders nothing.
    */
   secretStorage?: SecretStorageInfo;
+  /**
+   * The Events webhook receiver's public address (#3064), when the backend
+   * runs a receiver. Not part of `settings`: it is held by the backend for
+   * the process, never written to `client.json`.
+   */
+  webhookReceiver?: WebhookReceiverSettingsProps;
 }
 
 export function ClientSettingsModal({
@@ -60,6 +70,7 @@ export function ClientSettingsModal({
   emaIdpLoginState,
   onEmaIdpLogout,
   secretStorage,
+  webhookReceiver,
 }: ClientSettingsModalProps) {
   const [expandedSections, setExpandedSections] = useState<
     ClientSettingsSection[]
@@ -109,15 +120,20 @@ export function ClientSettingsModal({
           </ModalHeaderRow>
         </Modal.Header>
         <Modal.Body>
-          <ClientSettingsForm
-            settings={settings}
-            expandedSections={expandedSections}
-            onExpandedSectionsChange={setExpandedSections}
-            onSettingsChange={onSettingsChange}
-            emaIdpLoginState={emaIdpLoginState}
-            onEmaIdpLogout={onEmaIdpLogout}
-            revealErrors={revealErrors}
-          />
+          <Stack gap="md">
+            <ClientSettingsForm
+              settings={settings}
+              expandedSections={expandedSections}
+              onExpandedSectionsChange={setExpandedSections}
+              onSettingsChange={onSettingsChange}
+              emaIdpLoginState={emaIdpLoginState}
+              onEmaIdpLogout={onEmaIdpLogout}
+              revealErrors={revealErrors}
+            />
+            {webhookReceiver && (
+              <WebhookReceiverSettings {...webhookReceiver} />
+            )}
+          </Stack>
         </Modal.Body>
         <SecretStorageFooter info={secretStorage} />
       </Modal.Content>

@@ -27,7 +27,9 @@ import type {
 import { eraToVersionNegotiation } from "@inspector/core/mcp/types.js";
 import {
   CLI_CONNECTION_TIMEOUT_REMEDY,
+  CONNECT_TIMEOUT_TOO_LARGE_MESSAGE,
   DEFAULT_CONNECT_TIMEOUT_MS,
+  MAX_CONNECTION_TIMEOUT_MS,
   withConnectTimeout,
 } from "@inspector/core/cli/handlers/connect-timeout.js";
 import {
@@ -76,6 +78,7 @@ import {
 import { getStateFilePath } from "@inspector/core/auth/node/storage-node.js";
 import { SecretFileLockHeldError } from "@inspector/core/auth/node/secret-store.js";
 import { consumeMethodOutcome } from "./handlers/consume-outcome.js";
+import { assertMethodFlagsApply } from "./method-flags.js";
 import {
   positiveIntegerParser,
   positiveNumberParser,
@@ -1591,9 +1594,14 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
       "--connect-timeout <ms>",
       `Connection timeout in ms (default ${DEFAULT_CONNECT_TIMEOUT_MS} for ad-hoc --server-url / target invocations; 0 = no timeout).`,
       (v: string) => {
-        const n = Number(v);
+        // A blank value (an unset shell variable) is NaN, not Number("")'s 0,
+        // which would silently mean "no timeout" (#3072).
+        const n = v.trim() === "" ? NaN : Number(v);
         if (!Number.isFinite(n) || n < 0) {
           throw new Error(`--connect-timeout must be a non-negative number.`);
+        }
+        if (n > MAX_CONNECTION_TIMEOUT_MS) {
+          throw new Error(CONNECT_TIMEOUT_TOO_LARGE_MESSAGE);
         }
         return n;
       },
@@ -1688,6 +1696,13 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
         if (!Number.isFinite(n) || n <= 0) {
           throw new Error(
             `--wait-for-auth must be a positive number of seconds.`,
+          );
+        }
+        // The wait is one `setTimeout` race, which overflows to 1 ms past
+        // 2^31-1 ms and floods stderr with TimeoutOverflowWarning (#3071).
+        if (n * 1000 > MAX_CONNECTION_TIMEOUT_MS) {
+          throw new Error(
+            `--wait-for-auth must be at most ${MAX_CONNECTION_TIMEOUT_MS / 1000} seconds (about 24.8 days).`,
           );
         }
         return n;
@@ -2037,6 +2052,13 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
     );
   }
 
+  // Method-specific inputs (`--tool-name`, `--uri`, `--cursor`, …) are
+  // checked here, ahead of the short-circuit returns, for the same reason as
+  // `--strict` above: a flag the selected method does not read must fail, not
+  // be accepted and ignored (#3073). After the `--load` checks, so a load run
+  // keeps its own, more specific conflict messages.
+  assertMethodFlagsApply(options);
+
   // State-path precedence (getStateFilePath): MCP_INSPECTOR_OAUTH_STATE_PATH →
   // <MCP_STORAGE_DIR>/oauth.json → ~/.mcp-inspector/storage/oauth.json — the
   // same file the web backend writes, so tokens are shared across surfaces.
@@ -2297,6 +2319,15 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
       Array.isArray(parsed)
     ) {
       throw new Error("--tool-args-json must be a JSON object.");
+    }
+    // Valid JSON syntax is not sendable JSON: `1e400` parses to `Infinity`,
+    // which `JSON.stringify` writes as `null`, so the tool would receive a
+    // value the user never typed (#3067). Worded after mcpdo's message and,
+    // like `--tool-arg`'s, never echoes the value — it can carry a credential.
+    if (!isSerializableJson(parsed)) {
+      throw new Error(
+        "Invalid --tool-args-json: numbers must be finite. A literal like 1e400 overflows to Infinity, which has no JSON representation (it would silently reach the tool as null).",
+      );
     }
     toolArg = parsed as Record<string, JsonValue>;
   }

@@ -215,16 +215,17 @@ one-line `ErrorEnvelope` to **stderr**:
 | Code | Meaning |
 | --- | --- |
 | `0` | Success |
-| `1` | Usage / unexpected error (the catch-all) |
+| `1` | Usage / unexpected error (the catch-all), including an unsupported server URL scheme |
 | `2` | No MCP App found on the tool (`--app-info` probe) |
 | `3` | Authentication failed or is required (`auth_required`, `oauth_error`, `oauth_timeout`, `step_up_declined`, `insufficient_scope`) |
 | `4` | Server unreachable (DNS, connection refused, timeout, `fetch failed`) |
-| `5` | Tool error (`isError:true`, or the tool was not found) |
+| `5` | The server said no: a tool error (`isError:true`, or the tool was not found), or a JSON-RPC error response (`server_error`) |
 | `6` | `--strict` found an error-severity schema portability problem |
 | `7`–`10` | `--verify` and `--load` verdicts — see the CLI README |
 | `11` | The server rate limited the request (HTTP 429) |
 | `12` | The OAuth destination guard refused a URL (`fetch_refused`) |
 | `13` | `--verify` had nothing to verify: `skills/list` returned no skills |
+| `14` | A stdio server never came up: its command could not be spawned, or it exited before answering (`server_exited`) |
 
 [`clients/cli/README.md`](../clients/cli/README.md#exit-codes--error-envelopes)
 owns this table; treat it as the source of truth if the two ever disagree.
@@ -270,6 +271,8 @@ if [ "$status" -ne 0 ]; then
   case "$status" in
     3) echo "::error::server needs auth — no usable token in the store" ;;
     4) echo "::error::server unreachable" ;;
+    5) echo "::error::the server answered with an error" ;;
+    14) echo "::error::the server process failed to start" ;;
     *) echo "::error::CLI failed with exit $status" ;;
   esac
   exit "$status"

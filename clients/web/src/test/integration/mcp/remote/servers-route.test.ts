@@ -24,6 +24,7 @@ import {
   InMemorySecretStore,
   KeychainUnavailableError,
   SessionSecretStore,
+  SECRET_FIELD_OAUTH_CLIENT_PRIVATE_KEY,
   SECRET_FIELD_OAUTH_CLIENT_SECRET,
   envSecretField,
   type SecretStore,
@@ -2968,6 +2969,167 @@ describe("a config-only PUT must not delete stored secrets (#2083)", () => {
     );
     expect(res.status).toBe(200);
     expect(await store.get("srv", SECRET_FIELD_OAUTH_CLIENT_SECRET)).toBe(null);
+  });
+});
+
+describe("the EMA leg 3 private key is held like the client secret (#2989)", () => {
+  const KEY = "-----BEGIN PRIVATE KEY-----\nMIGH\n-----END PRIVATE KEY-----";
+  let tempDir: string;
+  let configPath: string;
+
+  beforeEach(() => {
+    tempDir = mkdtempSync(join(tmpdir(), "inspector-private-key-"));
+    configPath = join(tempDir, "mcp.json");
+    writeFileSync(configPath, JSON.stringify({ mcpServers: {} }));
+  });
+
+  afterEach(() => {
+    rmSync(tempDir, { recursive: true, force: true });
+  });
+
+  const baseSettings = {
+    headers: [],
+    env: [],
+    metadata: {},
+    connectionTimeout: 30000,
+    requestTimeout: 60000,
+    taskTtl: 60000,
+    maxFetchRequests: 1000,
+    roots: [],
+    oauthClientId: "cid",
+    enterpriseManaged: true,
+  };
+
+  const makeApp = () => {
+    const store = new InMemorySecretStore();
+    const { app } = createRemoteApp({
+      dangerouslyOmitAuth: true,
+      mcpConfigPath: configPath,
+      initialConfig: { defaultEnvironment: {} },
+      secretStore: store,
+    });
+    return { app, store };
+  };
+
+  const put = (
+    app: ReturnType<typeof createRemoteApp>["app"],
+    body: Record<string, unknown>,
+  ) =>
+    app.request(
+      new Request("http://test/api/servers/srv", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ id: "srv", ...body }),
+      }),
+    );
+
+  const seed = (app: ReturnType<typeof createRemoteApp>["app"]) =>
+    app.request(
+      new Request("http://test/api/servers", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          id: "srv",
+          config: { type: "streamable-http", url: "https://a.test/mcp" },
+          settings: { ...baseSettings, oauthClientPrivateKey: KEY },
+        }),
+      }),
+    );
+
+  it("keeps the key in the keychain, out of mcp.json, and rehydrates it on GET", async () => {
+    const { app, store } = makeApp();
+    expect((await seed(app)).ok).toBe(true);
+    expect(await store.get("srv", SECRET_FIELD_OAUTH_CLIENT_PRIVATE_KEY)).toBe(
+      KEY,
+    );
+    expect(readFileSync(configPath, "utf-8")).not.toContain("PRIVATE KEY");
+
+    const res = await app.request(new Request("http://test/api/servers"));
+    const body = (await res.json()) as {
+      mcpServers: Record<string, { oauth?: { clientPrivateKey?: string } }>;
+    };
+    expect(body.mcpServers.srv?.oauth?.clientPrivateKey).toBe(KEY);
+  });
+
+  it("keeps the key on a config-only save", async () => {
+    const { app, store } = makeApp();
+    await seed(app);
+    const res = await put(app, {
+      config: { type: "streamable-http", url: "https://b.test/mcp" },
+    });
+    expect(res.status).toBe(200);
+    expect(await store.get("srv", SECRET_FIELD_OAUTH_CLIENT_PRIVATE_KEY)).toBe(
+      KEY,
+    );
+  });
+
+  it("clears the key the user actually cleared", async () => {
+    const { app, store } = makeApp();
+    await seed(app);
+    const res = await put(app, {
+      settings: { ...baseSettings, oauthClientPrivateKey: "" },
+    });
+    expect(res.status).toBe(200);
+    expect(await store.get("srv", SECRET_FIELD_OAUTH_CLIENT_PRIVATE_KEY)).toBe(
+      null,
+    );
+  });
+
+  it("does not carry a cleared key to the new id on a rename", async () => {
+    const { app, store } = makeApp();
+    await seed(app);
+    const res = await app.request(
+      new Request("http://test/api/servers/srv", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          id: "renamed",
+          settings: {
+            ...baseSettings,
+            oauthClientSecret: "new-secret",
+            oauthClientPrivateKey: "",
+          },
+        }),
+      }),
+    );
+    expect(res.status).toBe(200);
+    expect(
+      await store.get("renamed", SECRET_FIELD_OAUTH_CLIENT_PRIVATE_KEY),
+    ).toBe(null);
+    expect(await store.get("renamed", SECRET_FIELD_OAUTH_CLIENT_SECRET)).toBe(
+      "new-secret",
+    );
+    expect(await store.get("srv", SECRET_FIELD_OAUTH_CLIENT_PRIVATE_KEY)).toBe(
+      null,
+    );
+  });
+
+  it("carries the key to the new id on a config-only rename", async () => {
+    const { app, store } = makeApp();
+    await seed(app);
+    const res = await app.request(
+      new Request("http://test/api/servers/srv", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          id: "renamed",
+          config: { type: "streamable-http", url: "https://a.test/mcp" },
+        }),
+      }),
+    );
+    expect(res.status).toBe(200);
+    expect(
+      await store.get("renamed", SECRET_FIELD_OAUTH_CLIENT_PRIVATE_KEY),
+    ).toBe(KEY);
+  });
+
+  it("rejects a non-string key in settings", async () => {
+    const { app } = makeApp();
+    await seed(app);
+    const res = await put(app, {
+      settings: { ...baseSettings, oauthClientPrivateKey: 42 },
+    });
+    expect(res.status).toBe(400);
   });
 });
 

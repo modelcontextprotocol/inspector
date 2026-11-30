@@ -25,6 +25,15 @@ export interface ClientConfig {
     idp: EnterpriseManagedAuthIdpConfig;
   };
   cimd?: CimdConfig;
+  /**
+   * Same-origin path the **web** client's OAuth redirect URI uses, in place of
+   * the default `/oauth/callback` (#3024). For a client registration — a CIMD
+   * document, a pre-registered client — that lists a different loopback path.
+   * Only the web UI reads it; the CLI and TUI take a whole URL from
+   * `--callback-url` instead, since they run their own callback listener.
+   * Absent (or empty) means the default.
+   */
+  oauthCallbackPath?: string;
 }
 
 /** True when install-level EMA IdP config is active (not just stored). */

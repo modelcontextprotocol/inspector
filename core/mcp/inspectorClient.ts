@@ -106,7 +106,10 @@ import type {
   CreateTransportOptions,
   ServerType,
 } from "./types.js";
-import { DEFAULT_CONNECTION_TIMEOUT_MS } from "./types.js";
+import {
+  DEFAULT_CONNECTION_TIMEOUT_MS,
+  MAX_CONNECTION_TIMEOUT_MS,
+} from "./types.js";
 import {
   MessageTrackingTransport,
   type MessageTrackingCallbacks,
@@ -269,7 +272,10 @@ import {
   PromptSchema,
 } from "@modelcontextprotocol/core";
 import { z } from "zod/v4";
-import { validateToolOutput } from "./toolOutputValidation.js";
+import {
+  ToolOutputValidationError,
+  validateToolOutput,
+} from "./toolOutputValidation.js";
 import { LinearPatternJsonSchemaValidator } from "./linearPatternValidator.js";
 import {
   LIST_MAX_PAGES,
@@ -2166,8 +2172,14 @@ export class InspectorClient extends InspectorClientEventTarget {
       // about a JSON-RPC request, not a connection. An explicit `0` is still
       // "no timeout": that is what the CLI's `--connect-timeout 0` documents
       // and what a user who cleared the field asked for.
-      const connectTimeoutMs =
-        this.serverSettings?.connectionTimeout ?? DEFAULT_CONNECTION_TIMEOUT_MS;
+      //
+      // Clamped to what `setTimeout` can schedule: a larger value from a config
+      // file, a catalog or Server Settings would otherwise overflow and fire
+      // after 1 ms (#3071).
+      const connectTimeoutMs = Math.min(
+        this.serverSettings?.connectionTimeout ?? DEFAULT_CONNECTION_TIMEOUT_MS,
+        MAX_CONNECTION_TIMEOUT_MS,
+      );
       // Set only by the timer below, so the teardown in the catch runs for a
       // timeout and nothing else. Gating it on `connectTimeoutMs > 0` instead
       // would tear down *every* failed connect once the default is non-zero —
@@ -4470,10 +4482,7 @@ export class InspectorClient extends InspectorClientEventTarget {
 
     const outputValidationError = this.validateToolOutput(tool, result);
     if (outputValidationError && !options?.skipOutputValidation) {
-      throw new ProtocolError(
-        ProtocolErrorCode.InvalidParams,
-        outputValidationError,
-      );
+      throw new ToolOutputValidationError(outputValidationError);
     }
     const invocation: ToolCallInvocation = {
       toolName: tool.name,
@@ -4810,10 +4819,7 @@ export class InspectorClient extends InspectorClientEventTarget {
       );
       const outputValidationError = this.validateToolOutput(tool, result);
       if (outputValidationError && !options?.skipOutputValidation) {
-        throw new ProtocolError(
-          ProtocolErrorCode.InvalidParams,
-          outputValidationError,
-        );
+        throw new ToolOutputValidationError(outputValidationError);
       }
       const invocation: ToolCallInvocation = {
         toolName: tool.name,
@@ -6835,6 +6841,8 @@ export class InspectorClient extends InspectorClientEventTarget {
   setOAuthConfig(config: {
     clientId?: string;
     clientSecret?: string;
+    /** EMA leg 3 `private_key_jwt` key (#2989). */
+    clientPrivateKey?: string;
     clientMetadataUrl?: string;
     scope?: string;
     /** Custom authorization-request parameters (#2018). Authorize URL only. */

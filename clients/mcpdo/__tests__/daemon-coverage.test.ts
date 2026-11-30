@@ -1389,6 +1389,15 @@ describe("mcp connection coverage", () => {
     );
     expectCliFailure(badTimeout);
 
+    // A blank value (an unset shell variable) is a usage error, not 0 = no
+    // timeout (#3072).
+    const blankTimeout = await runMcp(
+      ["connect", "x", "--connect-timeout", ""],
+      { env: e },
+    );
+    expectCliFailure(blankTimeout);
+    expect(blankTimeout.stderr).toContain("non-negative number");
+
     const emptyUse = await runMcp(["connections/use", ""], { env: e });
     expectCliFailure(emptyUse);
   });

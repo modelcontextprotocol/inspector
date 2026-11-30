@@ -171,6 +171,100 @@ function refineCimdMetadataUrl(
   }
 }
 
+/** Default path of the web client's OAuth redirect URI. */
+export const DEFAULT_OAUTH_CALLBACK_PATH = "/oauth/callback";
+
+/** Field-level error when a callback path is not an absolute path. */
+export const OAUTH_CALLBACK_PATH_ABSOLUTE_ERROR =
+  "Must be a path on this origin starting with /, like /callback";
+/** Field-level error when a callback path is the app root. */
+export const OAUTH_CALLBACK_PATH_ROOT_ERROR =
+  "Must not be / — the app itself loads there";
+/** Field-level error when a callback path is not already in canonical form. */
+export const OAUTH_CALLBACK_PATH_CANONICAL_ERROR =
+  "Must be a plain path: no query, fragment, spaces, or . / .. segments";
+/** Field-level error when a callback path looks like a static file. */
+export const OAUTH_CALLBACK_PATH_FILE_ERROR =
+  "Must not end in a file name with an extension — the server serves static files at those paths";
+
+/** Field-level error when a callback path is one the backend answers itself. */
+export const OAUTH_CALLBACK_PATH_RESERVED_ERROR =
+  "Must not start with /api or be /healthz — the backend answers those, not the app";
+
+/** Paths the web backend answers before its SPA fallback (see `health.ts`). */
+const RESERVED_CALLBACK_PATHS = new Set(["/healthz"]);
+
+/**
+ * Validation for the web client's OAuth callback path (#3024). Returns
+ * undefined for a valid path; an empty value is not flagged here, since empty
+ * means "use the default".
+ *
+ * The redirect URI is `${origin}${path}`, and the authorization server sends
+ * the browser back to exactly that string, so the path has to be one the app
+ * will actually be served at *and* recognize when it lands. That rules out:
+ * anything not starting with `/` (and a protocol-relative `//host`, which would
+ * leave the origin); `/` itself, where every ordinary load would be taken for
+ * a callback; a value `URL` would rewrite (`/a/../b`, `/a b`, `?x`, `#y`),
+ * since the landing pathname would then never equal the stored string (or
+ * that `URL` refuses outright, like `/\\[`); and any path the backend answers
+ * itself instead of serving the SPA — a final segment with an extension,
+ * which production may answer with a static file, and anything starting with `/api` — the dev
+ * middleware claims the whole prefix, not only `/api` and `/api/`, so the
+ * stricter of the two servers' rules is the one that holds — and `/healthz`.
+ */
+export function getOAuthCallbackPathError(value: string): string | undefined {
+  const trimmed = value.trim();
+  if (trimmed === "") return undefined;
+  if (!trimmed.startsWith("/") || trimmed.startsWith("//")) {
+    return OAUTH_CALLBACK_PATH_ABSOLUTE_ERROR;
+  }
+  if (trimmed === "/") return OAUTH_CALLBACK_PATH_ROOT_ERROR;
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed, "http://localhost");
+  } catch {
+    return OAUTH_CALLBACK_PATH_CANONICAL_ERROR;
+  }
+  if (parsed.pathname !== trimmed || parsed.search || parsed.hash) {
+    return OAUTH_CALLBACK_PATH_CANONICAL_ERROR;
+  }
+  if (trimmed.startsWith("/api") || RESERVED_CALLBACK_PATHS.has(trimmed)) {
+    return OAUTH_CALLBACK_PATH_RESERVED_ERROR;
+  }
+  // The production server tries a static file before its SPA fallback, so a
+  // path naming a built asset (`/icons.svg`, `/index.html`) would render that
+  // file instead of the app. A final segment with an extension is the shape
+  // of every such asset, and rejecting the shape needs no list of what a
+  // given build happens to contain.
+  const lastSegment = trimmed.slice(trimmed.lastIndexOf("/") + 1);
+  if (lastSegment.includes(".")) {
+    return OAUTH_CALLBACK_PATH_FILE_ERROR;
+  }
+  return undefined;
+}
+
+/**
+ * The callback path a client config resolves to: its `oauthCallbackPath` when
+ * set to a valid path, otherwise {@link DEFAULT_OAUTH_CALLBACK_PATH}. An
+ * invalid stored value falls back rather than throwing, so a config that
+ * reached memory without passing the schema still yields a path the app can
+ * serve.
+ */
+export function resolveOAuthCallbackPath(config: ClientConfig): string {
+  const path = config.oauthCallbackPath?.trim();
+  if (!path || getOAuthCallbackPathError(path)) {
+    return DEFAULT_OAUTH_CALLBACK_PATH;
+  }
+  return path;
+}
+
+const OAuthCallbackPathSchema = z.string().superRefine((val, ctx) => {
+  const error = getOAuthCallbackPathError(val);
+  if (error) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message: error });
+  }
+});
+
 const CimdConfigSchema = z
   .object({
     enabled: z.boolean(),
@@ -194,6 +288,7 @@ const ClientConfigSchema = z.object({
     })
     .optional(),
   cimd: CimdConfigSchema.optional(),
+  oauthCallbackPath: OAuthCallbackPathSchema.optional(),
 });
 
 /**

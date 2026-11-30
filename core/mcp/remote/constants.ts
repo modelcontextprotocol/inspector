@@ -23,3 +23,20 @@ export const API_SERVER_ENV_VARS = {
  * fallbacks. See `clients/web/server/inject-auth-token.ts`.
  */
 export const INSPECTOR_API_TOKEN_GLOBAL = "__INSPECTOR_API_TOKEN__";
+
+/**
+ * The path the web backend receives Events webhook deliveries on (#3064). One
+ * shared path for every subscription: each delivery names its subscription in
+ * `X-MCP-Subscription-Id`, which the receiver demuxes by. It lives outside
+ * `/api/*` because the MCP server POSTing to it cannot hold the API token —
+ * the Standard Webhooks signature is that route's trust boundary instead.
+ */
+export const WEBHOOK_RECEIVER_PATH = "/webhooks/events";
+
+/**
+ * The env var that sets the public base URL webhook deliveries reach the
+ * receiver at (a tunnel or reverse proxy the user runs). The launcher flag
+ * `--webhook-public-address` takes precedence; unset, the address is derived
+ * from the bind. See `clients/web/server/public-address.ts`.
+ */
+export const WEBHOOK_PUBLIC_ADDRESS_ENV = "MCP_WEBHOOK_PUBLIC_ADDRESS";

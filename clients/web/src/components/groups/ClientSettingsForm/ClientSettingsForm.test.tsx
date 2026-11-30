@@ -6,9 +6,11 @@ import { ClientSettingsForm } from "./ClientSettingsForm";
 import {
   CIMD_METADATA_URL_HTTPS_ERROR,
   CIMD_METADATA_URL_INVALID_ERROR,
+  OAUTH_CALLBACK_PATH_ABSOLUTE_ERROR,
 } from "@inspector/core/client/config-parse.js";
 import {
   EMPTY_CLIENT_SETTINGS,
+  formRedirectUri,
   ISSUER_URL_ERROR,
   ISSUER_REQUIRED_ERROR,
   CLIENT_ID_REQUIRED_ERROR,
@@ -44,7 +46,7 @@ function ClientSettingsFormHarness({
   );
 }
 
-type ClientSettingsSection = "ema" | "cimd";
+type ClientSettingsSection = "ema" | "cimd" | "redirect";
 
 describe("ClientSettingsForm EMA IdP session", () => {
   it("shows signed-in state and sign out", async () => {
@@ -735,5 +737,82 @@ describe("ClientSettingsForm SEP-837 registration UX", () => {
       />,
     );
     expect(screen.getByText(/deprecated in favor of/i)).toBeInTheDocument();
+  });
+});
+
+describe("ClientSettingsForm OAuth redirect (#3024)", () => {
+  it("formRedirectUri uses the typed path, the default when blank, and the applied path when invalid", () => {
+    const origin = "http://localhost:6274";
+    expect(
+      formRedirectUri(EMPTY_CLIENT_SETTINGS, undefined, origin, "/saved"),
+    ).toBe(`${origin}/oauth/callback`);
+    expect(
+      formRedirectUri(
+        { ...EMPTY_CLIENT_SETTINGS, oauthCallbackPath: " /callback " },
+        undefined,
+        origin,
+        "/saved",
+      ),
+    ).toBe(`${origin}/callback`);
+    expect(
+      formRedirectUri(
+        { ...EMPTY_CLIENT_SETTINGS, oauthCallbackPath: "callback" },
+        "bad",
+        origin,
+        "/saved",
+      ),
+    ).toBe(`${origin}/saved`);
+  });
+
+  it("edits the callback path and shows the resulting redirect URI", async () => {
+    const user = userEvent.setup();
+    renderWithMantine(
+      <ClientSettingsFormHarness
+        initial={EMPTY_CLIENT_SETTINGS}
+        expandedSections={["redirect"]}
+      />,
+    );
+    const origin = window.location.origin;
+    expect(
+      screen.getByText(`Redirect URI: ${origin}/oauth/callback`),
+    ).toBeInTheDocument();
+    const input = screen.getByLabelText("Callback path");
+    await user.type(input, "callback");
+    expect(
+      screen.getByText(OAUTH_CALLBACK_PATH_ABSOLUTE_ERROR),
+    ).toBeInTheDocument();
+    await user.clear(input);
+    await user.type(input, "/callback");
+    expect(
+      screen.queryByText(OAUTH_CALLBACK_PATH_ABSOLUTE_ERROR),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByText(`Redirect URI: ${origin}/callback`),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /clear/i }));
+    expect(input).toHaveValue("");
+  });
+
+  it("shows the configured redirect URI in the CIMD and EMA hints", () => {
+    renderWithMantine(
+      <ClientSettingsForm
+        settings={{
+          ...EMPTY_CLIENT_SETTINGS,
+          emaEnabled: true,
+          cimdEnabled: true,
+          oauthCallbackPath: "/callback",
+        }}
+        expandedSections={["ema", "cimd"]}
+        onExpandedSectionsChange={vi.fn()}
+        onSettingsChange={vi.fn()}
+      />,
+    );
+    const uri = `${window.location.origin}/callback`;
+    expect(
+      screen.getByText(`Register this redirect URI with your IdP: ${uri}`),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(new RegExp(`list this redirect URI: ${uri}$`)),
+    ).toBeInTheDocument();
   });
 });

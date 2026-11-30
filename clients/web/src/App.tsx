@@ -31,6 +31,7 @@ import {
   saveClientConfigRemote,
 } from "@inspector/core/client/remote.js";
 import { formatClientConfigLoadError } from "@inspector/core/client/config-parse.js";
+import { setOAuthCallbackPath } from "./lib/oauthCallbackPath";
 import type { FetchRequestLogStateEventMap } from "@inspector/core/mcp/state/fetchRequestLogState.js";
 import { useInspectorClient } from "@inspector/core/react/useInspectorClient.js";
 import { animationFrameScheduler } from "@inspector/core/react/notifyScheduler.js";
@@ -130,7 +131,14 @@ import {
   bodyDroppedToastId,
   CLIENT_CONFIG_LOAD_ERROR_NOTIFICATION_ID,
   headersReconnectToastId,
+  WEBHOOK_REJECTED_NOTIFICATION_ID,
+  WEBHOOK_STREAM_ERROR_NOTIFICATION_ID,
 } from "./utils/toasts/toastIds";
+import { useWebhookDeliveries } from "./hooks/useWebhookDeliveries";
+import {
+  registerWebhookSecret,
+  setWebhookReceiverUrl,
+} from "./lib/webhookReceiver";
 import { customHeadersChanged } from "./utils/transportHeaders";
 import { FetchBodyDroppedToastMessage } from "./components/elements/Toasts/FetchBodyDroppedToastMessage";
 import { HeadersReconnectToastMessage } from "./components/elements/Toasts/HeadersReconnectToastMessage";
@@ -261,6 +269,8 @@ function App() {
     writable: serverListWritable,
     version: inspectorVersion,
     secretStorage,
+    webhookReceiverUrl,
+    webhookReceiverDefaultUrl,
     refresh: refreshInitialConfig,
     loading: initialConfigLoading,
   } = useInitialConfig({
@@ -269,15 +279,28 @@ function App() {
   });
 
   const [clientConfig, setClientConfig] = useState<ClientConfig>({});
+  // Whether the first client.json read has finished, either way. A connect
+  // waits on it alongside the initial config (below), so a deep-link
+  // auto-connect in a fresh tab cannot start an OAuth flow on the default
+  // callback path while client.json naming another is still in flight (#3024).
+  const [clientConfigSettled, setClientConfigSettled] = useState(false);
   useEffect(() => {
     if (typeof window === "undefined") return;
     void loadClientConfigRemote({
       baseUrl: configBaseUrl,
       authToken: getAuthToken(),
     })
-      .then(setClientConfig)
+      .then((config) => {
+        // The callback path is read outside React (the redirect URL provider,
+        // the callback-load check), so it is applied to its module as well as
+        // to state. A failed load leaves the module's cached value alone (#3024).
+        setOAuthCallbackPath(config.oauthCallbackPath);
+        setClientConfig(config);
+        setClientConfigSettled(true);
+      })
       .catch((err) => {
         setClientConfig({});
+        setClientConfigSettled(true);
         notifications.show({
           id: CLIENT_CONFIG_LOAD_ERROR_NOTIFICATION_ID,
           title: "Could not load Client Settings",
@@ -293,7 +316,8 @@ function App() {
   // for it rather than guessing: guessing "available" over-claims a capability
   // we may not have, and guessing "unavailable" strands the whole session on
   // the native form despite having a sandbox. The wait is a local fetch already
-  // in flight since mount.
+  // in flight since mount. It also waits for client.json, whose OAuth callback
+  // path a flow started by that connect would send (#3024).
   const initialConfigSettledRef = useRef<{
     promise: Promise<void>;
     resolve: () => void;
@@ -304,8 +328,10 @@ function App() {
     return { promise, resolve };
   })();
   useEffect(() => {
-    if (!initialConfigLoading) initialConfigSettledRef.current?.resolve();
-  }, [initialConfigLoading]);
+    if (!initialConfigLoading && clientConfigSettled) {
+      initialConfigSettledRef.current?.resolve();
+    }
+  }, [initialConfigLoading, clientConfigSettled]);
 
   // Optimistic log level — `logging/setLevel` has no echo notification, so
   // the parent keeps the current value locally.
@@ -778,6 +804,32 @@ function App() {
       );
     };
   }, [stores, activeServerId]);
+
+  // Verified Events webhook deliveries from the backend's receiver (#3064),
+  // routed into the session's subscriptions. A refused POST that names no
+  // live subscription has nowhere to be logged, so it is a toast instead.
+  useWebhookDeliveries({
+    store: stores?.eventSubscriptionsState ?? null,
+    enabled: webhookReceiverUrl !== undefined,
+    baseUrl: configBaseUrl,
+    authToken: getAuthToken(),
+    onUnroutedRejection: (event) => {
+      notifications.show({
+        id: WEBHOOK_REJECTED_NOTIFICATION_ID,
+        title: "Webhook delivery refused",
+        message: `The Inspector's webhook receiver answered ${event.status}: ${event.reason}.`,
+        color: "red",
+      });
+    },
+    onStreamError: (err) => {
+      notifications.show({
+        id: WEBHOOK_STREAM_ERROR_NOTIFICATION_ID,
+        title: "Not receiving webhook deliveries",
+        message: `${err instanceof Error ? err.message : String(err)} Retrying.`,
+        color: "yellow",
+      });
+    },
+  });
 
   // Server-initiated sampling / elicitation requests. These arrive while a call
   // (e.g. a tool execution) is in flight and block it until the user responds.
@@ -1457,6 +1509,7 @@ function App() {
         baseUrl: configBaseUrl,
         authToken: getAuthToken(),
       });
+      setOAuthCallbackPath(next.oauthCallbackPath);
       setClientConfig(next);
     }, refreshInitialConfig),
     onError: (err) => {
@@ -1896,6 +1949,15 @@ function App() {
     completionsSupported: capabilities?.completions !== undefined,
     onToggleConnection: dispatchToggleConnection,
     onDisconnect: dispatchDisconnect,
+    // The header's one-click clear (#3065): the same handler as Connection
+    // Info's, and its gate (connected over HTTP, with a live client) narrowed
+    // to a session that actually has stored credentials — an access token in
+    // the stored OAuth state Connection Info reads. A server that never asked
+    // for OAuth, or one whose state was just cleared, shows no icon.
+    onClearOAuth:
+      connectionInfoCanClearOAuth && connectionInfoOAuth?.accessToken
+        ? handleClearConnectionOAuth
+        : undefined,
   };
 
   const serverListProps: ServerListProps = {
@@ -2006,6 +2068,20 @@ function App() {
   // actions read the live one; with none (between sessions) a subscribe has
   // nothing to run on and says so, and the rest have nothing to act on.
   const eventSubscriptionsState = stores?.eventSubscriptionsState ?? null;
+  // The backend's webhook receiver (#3064): a secret is registered before
+  // each webhook subscribe or resume, since the server verifies the endpoint
+  // during it; registration is skipped on a backend with no receiver.
+  const webhookApi = { baseUrl: configBaseUrl, authToken: getAuthToken() };
+  // `previousId` is the server id an earlier grant of the same subscription
+  // returned, re-bound to this secret (it may have been regenerated).
+  const withWebhookSecret = (
+    secret: string | undefined,
+    previousId: string | undefined,
+    run: () => void,
+  ): void | Promise<void> =>
+    webhookReceiverUrl && secret
+      ? registerWebhookSecret(secret, webhookApi, previousId).then(run)
+      : run();
   const eventsPanelProps: EventsPanelProps = {
     eventTypes: eventsPagination.items,
     excludedEventTypes,
@@ -2018,12 +2094,27 @@ function App() {
     onEventsUiChange: setUi.setEventsUi,
     onRefreshEvents,
     onSubscribeEvent: (eventType, options) => {
-      if (!eventSubscriptionsState) throw new Error("Not connected.");
-      eventSubscriptionsState.subscribe(eventType, options);
+      const state = eventSubscriptionsState;
+      if (!state) throw new Error("Not connected.");
+      return withWebhookSecret(
+        options.mode === "webhook" ? options.webhook?.secret : undefined,
+        state.previousWebhookId(eventType.name, options),
+        () => {
+          state.subscribe(eventType, options);
+        },
+      );
     },
     onStopEventSubscription: (id) => eventSubscriptionsState?.stop(id),
     onResumeEventSubscription: (id) => {
-      eventSubscriptionsState?.resubscribe(id);
+      const state = eventSubscriptionsState;
+      if (!state) return;
+      return withWebhookSecret(
+        state.getWebhookSecret(id),
+        state.getSubscription(id)?.webhook?.id,
+        () => {
+          state.resubscribe(id);
+        },
+      );
     },
     onRemoveEventSubscription: (id) => eventSubscriptionsState?.remove(id),
     onClearEventLog: () => eventSubscriptionsState?.clearLog(),
@@ -2033,6 +2124,7 @@ function App() {
     onRefreshWebhook: (id) => {
       eventSubscriptionsState?.refreshWebhook(id);
     },
+    webhookReceiverUrl,
   };
 
   const tasksPanelProps: TasksPanelProps = {
@@ -2205,6 +2297,18 @@ function App() {
         emaIdpLoginState={emaIdpLoginState}
         onEmaIdpLogout={logoutEmaIdp}
         secretStorage={secretStorage}
+        webhookReceiver={
+          webhookReceiverUrl !== undefined
+            ? {
+                url: webhookReceiverUrl,
+                defaultUrl: webhookReceiverDefaultUrl,
+                onChange: async (address) => {
+                  await setWebhookReceiverUrl(address, webhookApi);
+                  refreshInitialConfig();
+                },
+              }
+            : undefined
+        }
       />
       <ActiveSessionsModal
         opened={activeSessions.opened}
