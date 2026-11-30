@@ -1688,6 +1688,35 @@ function App() {
     setClearOAuthTargetId(undefined);
   }, []);
 
+  // The selected server (#3099): the card last clicked, or the server last
+  // connected to, which stays selected after it disconnects. While
+  // disconnected, the header's Clear OAuth acts on it.
+  const [selectedServerId, setSelectedServerId] = useState<string | undefined>(
+    undefined,
+  );
+  // Connecting selects the server. Adjusted during render (see
+  // `useValueChange`), so the card never paints unselected for a frame.
+  useValueChange(activeServerId, (id) => {
+    if (id !== undefined) setSelectedServerId(id);
+  });
+  const selectedServer = servers.find((s) => s.id === selectedServerId);
+  // Removed from the catalog: nothing is selected any more.
+  if (selectedServerId !== undefined && !selectedServer) {
+    setSelectedServerId(undefined);
+  }
+  // The disconnected header's Clear OAuth: only for a selected server with
+  // stored credentials. Same confirm-then-`runClear` path as the card's.
+  const clearSelectedOAuth = useMemo(
+    () =>
+      selectedServer && clearableOAuthServerIds.includes(selectedServer.id)
+        ? {
+            serverName: selectedServer.name,
+            onClear: () => runClear(selectedServer),
+          }
+        : undefined,
+    [selectedServer, clearableOAuthServerIds, runClear],
+  );
+
   const handleClearStoredOAuthFromSettings = useCallback(() => {
     if (!settingsModalTarget) return;
     // Clear from *inside* the settings modal, so the draft is what the user is
@@ -2028,6 +2057,7 @@ function App() {
       connectionInfoCanClearOAuth && connectionInfoOAuth?.accessToken
         ? handleClearConnectionOAuth
         : undefined,
+    clearSelectedOAuth,
   };
 
   const serverListProps: ServerListProps = {
@@ -2046,6 +2076,8 @@ function App() {
     onServerRemove,
     clearableOAuthServerIds,
     onServerClearOAuth: setClearOAuthTargetId,
+    selectedServerId,
+    onServerSelect: setSelectedServerId,
     onServerReorder: onServerReorderFromList,
   };
 

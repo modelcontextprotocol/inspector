@@ -77,6 +77,13 @@ export interface ServerCardProps extends ServerEntry {
   scrollOnHighlight?: boolean;
   /** Called when a highlighted card is clicked, to dismiss the green border. */
   onClearHighlight?: () => void;
+  /**
+   * When true, this is the selected server (#3099): the card draws a blue
+   * border, and while disconnected the header's Clear OAuth acts on it.
+   */
+  selected?: boolean;
+  /** Called with this card's id when anywhere on the card is clicked. */
+  onSelect?: (id: string) => void;
 }
 
 const HeaderRow = Group.withProps({
@@ -199,6 +206,8 @@ export function ServerCard({
   justConnected = false,
   scrollOnHighlight = true,
   onClearHighlight,
+  selected = false,
+  onSelect,
 }: ServerCardProps) {
   const isDimmed = activeServer !== undefined && activeServer !== id;
   const rootRef = useRef<HTMLDivElement>(null);
@@ -250,21 +259,33 @@ export function ServerCard({
 
   // A dimmed card (another server is active) is inert, so the disabled variant
   // wins; otherwise a failed-connection card draws the red error border, then a
-  // freshly-added or just-connected card draws the highlighted green border.
+  // freshly-added or just-connected card draws the highlighted green border,
+  // then the selected card draws the blue one (#3099).
   const variant = isDimmed
     ? "disabled"
     : errored
       ? "errored"
       : highlighted || justConnected
         ? "highlighted"
-        : undefined;
+        : selected
+          ? "selected"
+          : undefined;
+
+  // Any click on the card selects it (#3099) — including one on its own
+  // buttons, which is what makes "the server I just acted on" the selected
+  // one — and dismisses a freshly-added highlight.
+  const handleCardClick = (): void => {
+    if (highlighted) onClearHighlight?.();
+    onSelect?.(id);
+  };
 
   return (
     <Card
       ref={rootRef}
       variant={variant}
       styles={CARD_STYLES}
-      onClick={highlighted ? onClearHighlight : undefined}
+      onClick={handleCardClick}
+      data-selected={selected || undefined}
       {...(isDimmed ? { "aria-disabled": true, inert: true } : {})}
     >
       <Stack gap="sm">

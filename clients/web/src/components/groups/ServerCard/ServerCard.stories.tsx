@@ -166,6 +166,7 @@ export const DisconnectedWithStoredOAuth: Story = {
     info: { name: "Remote API Server", version: "2.0.0" },
     connection: disconnected,
     onClearOAuth: fn(),
+    selected: true,
   },
 };
 

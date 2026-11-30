@@ -94,6 +94,27 @@ describe("ServerListScreen", () => {
     });
   });
 
+  describe("selection (#3099)", () => {
+    it("marks only the selected server's card", () => {
+      const { container } = renderWithMantine(
+        <ServerListScreen {...baseProps} selectedServerId="beta" />,
+      );
+      const selected = container.querySelectorAll("[data-selected]");
+      expect(selected).toHaveLength(1);
+      expect(selected[0]).toHaveTextContent("Beta");
+    });
+
+    it("selects a server when its card is clicked", async () => {
+      const user = userEvent.setup();
+      const onSelect = vi.fn();
+      renderWithMantine(
+        <ServerListScreen {...baseProps} onSelect={onSelect} />,
+      );
+      await user.click(screen.getByText("Alpha"));
+      expect(onSelect).toHaveBeenCalledWith("alpha");
+    });
+  });
+
   describe("reorder affordances", () => {
     it("renders a labelled drag handle per card when onReorder is provided", () => {
       renderWithMantine(<ServerListScreen {...baseProps} />);

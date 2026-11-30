@@ -299,6 +299,50 @@ describe("ServerCard", () => {
     });
   });
 
+  describe("selection (#3099)", () => {
+    it("draws the selected border when selected", () => {
+      const { container } = renderWithMantine(
+        <ServerCard {...baseProps} selected />,
+      );
+      expect(
+        container.querySelector('[data-variant="selected"][data-selected]'),
+      ).not.toBeNull();
+    });
+
+    it("lets the highlight border win over the selected one", () => {
+      const { container } = renderWithMantine(
+        <ServerCard {...baseProps} selected highlighted />,
+      );
+      expect(
+        container.querySelector('[data-variant="highlighted"]'),
+      ).not.toBeNull();
+    });
+
+    it("selects the card on a click anywhere on it", async () => {
+      const user = userEvent.setup();
+      const onSelect = vi.fn();
+      renderWithMantine(<ServerCard {...baseProps} onSelect={onSelect} />);
+      await user.click(screen.getByText("My MCP Server"));
+      expect(onSelect).toHaveBeenCalledWith("srv-1");
+    });
+
+    it("selects the card when one of its buttons is clicked", async () => {
+      const user = userEvent.setup();
+      const onSelect = vi.fn();
+      const onSettings = vi.fn();
+      renderWithMantine(
+        <ServerCard
+          {...baseProps}
+          onSelect={onSelect}
+          onSettings={onSettings}
+        />,
+      );
+      await user.click(screen.getByRole("button", { name: "Settings" }));
+      expect(onSettings).toHaveBeenCalledWith("srv-1");
+      expect(onSelect).toHaveBeenCalledWith("srv-1");
+    });
+  });
+
   describe("read-only (writable=false)", () => {
     it("hides Clone/Edit/Remove/Settings but keeps connect + Connection Info", () => {
       renderWithMantine(<ServerCard {...baseProps} writable={false} />);

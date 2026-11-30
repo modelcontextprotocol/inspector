@@ -77,6 +77,10 @@ export interface ServerListScreenProps {
   clearableOAuthServerIds?: readonly string[];
   /** Clears a server's stored OAuth state; the parent confirms first. */
   onClearOAuth?: (id: string) => void;
+  /** Id of the selected server (#3099); its card draws the selected border. */
+  selectedServerId?: string;
+  /** Selects a server — called when anywhere on its card is clicked. */
+  onSelect?: (id: string) => void;
   /**
    * Persist a new server ordering. Receives the complete set of server ids in
    * the desired order. Omit to render the list without reorder affordances.
@@ -217,6 +221,8 @@ export function ServerListScreen({
   onRemove,
   clearableOAuthServerIds,
   onClearOAuth,
+  selectedServerId,
+  onSelect,
   onReorder,
   highlightedServerIds,
   onClearHighlight,
@@ -269,6 +275,8 @@ export function ServerListScreen({
     onClearOAuth: clearableOAuthServerIds?.includes(server.id)
       ? onClearOAuth
       : undefined,
+    selected: server.id === selectedServerId,
+    onSelect,
     highlighted: highlightedServerIds?.includes(server.id) ?? false,
     errored: server.id === erroredServerId,
     errorMessage:

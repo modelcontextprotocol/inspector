@@ -64,6 +64,59 @@ describe("ViewHeader", () => {
   });
 
   describe("when not connected", () => {
+    const idleProps = {
+      connected: false as const,
+      onToggleTheme: vi.fn(),
+      onOpenClientSettings: vi.fn(),
+      onOpenActiveSessions: vi.fn(),
+    };
+
+    it("shows no Clear OAuth icon when nothing is selected (#3099)", () => {
+      renderWithMantine(<ViewHeader {...idleProps} />);
+      expect(
+        screen.queryByRole("button", { name: "Clear OAuth" }),
+      ).not.toBeInTheDocument();
+    });
+
+    it("confirms, then clears the selected server's OAuth (#3099)", async () => {
+      const user = userEvent.setup();
+      const onClear = vi.fn();
+      renderWithMantine(
+        <ViewHeader
+          {...idleProps}
+          clearSelectedOAuth={{ serverName: "remote-api", onClear }}
+        />,
+      );
+      await user.click(screen.getByRole("button", { name: "Clear OAuth" }));
+      const dialog = await screen.findByRole("dialog", { name: "Clear OAuth" });
+      expect(onClear).not.toHaveBeenCalled();
+      expect(dialog).toHaveTextContent("remote-api");
+      // Nothing is connected, so the prompt promises no disconnect.
+      expect(dialog).not.toHaveTextContent(/disconnect/);
+      await user.click(
+        within(dialog).getByRole("button", { name: "Clear OAuth" }),
+      );
+      expect(onClear).toHaveBeenCalledTimes(1);
+    });
+
+    it("drops an open confirmation when the selection stops offering a clear (#3099)", async () => {
+      const user = userEvent.setup();
+      const onClear = vi.fn();
+      const { rerender } = renderWithMantine(
+        <ViewHeader
+          {...idleProps}
+          clearSelectedOAuth={{ serverName: "remote-api", onClear }}
+        />,
+      );
+      await user.click(screen.getByRole("button", { name: "Clear OAuth" }));
+      await screen.findByRole("dialog", { name: "Clear OAuth" });
+      rerender(<ViewHeader {...idleProps} />);
+      expect(
+        screen.queryByRole("dialog", { name: "Clear OAuth" }),
+      ).not.toBeInTheDocument();
+      expect(onClear).not.toHaveBeenCalled();
+    });
+
     it("renders the title and theme toggle", () => {
       renderWithMantine(
         <ViewHeader
