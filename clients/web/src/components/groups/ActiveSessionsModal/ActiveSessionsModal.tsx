@@ -11,7 +11,7 @@ import {
   Tooltip,
   VisuallyHidden,
 } from "@mantine/core";
-import { MdRefresh } from "react-icons/md";
+import { MdOpenInNew, MdRefresh } from "react-icons/md";
 import type { RemoteSessionSummary } from "@inspector/core/mcp/remote/index.js";
 import { TransportBadge } from "../../elements/TransportBadge/TransportBadge";
 import { useTickingClock } from "../../../hooks/useTickingClock";
@@ -36,6 +36,12 @@ export interface ActiveSessionsModalProps {
   currentSessionId?: string;
   onRefresh: () => void;
   onTerminate: (sessionId: string) => void;
+  /**
+   * Open a new Inspector tab on the full launch URL, so it can run a session
+   * of its own (#3105) — the address bar loses the launch query string after
+   * an OAuth redirect, so copying it into a new tab is not enough.
+   */
+  onOpenNewTab: () => void;
   onClose: () => void;
 }
 
@@ -52,6 +58,14 @@ const HeaderRow = Group.withProps({
 });
 
 const HintText = Text.withProps({ size: "sm", c: "dimmed" });
+
+const HeaderActions = Group.withProps({ gap: "xs", wrap: "nowrap" });
+
+const NewTabButton = Button.withProps({
+  size: "xs",
+  variant: "light",
+  leftSection: <MdOpenInNew size={16} />,
+});
 
 const RefreshIcon = ActionIcon.withProps({
   variant: "subtle",
@@ -114,6 +128,7 @@ export function ActiveSessionsModal({
   currentSessionId,
   onRefresh,
   onTerminate,
+  onOpenNewTab,
   onClose,
 }: ActiveSessionsModalProps) {
   // Ages keep moving while the modal is open; a closed one runs no timer.
@@ -128,11 +143,16 @@ export function ActiveSessionsModal({
             Terminating one closes its connection and ends a STDIO server
             process.
           </HintText>
-          <Tooltip label="Refresh">
-            <RefreshIcon onClick={onRefresh} loading={loading}>
-              <MdRefresh size={20} />
-            </RefreshIcon>
-          </Tooltip>
+          <HeaderActions>
+            <Tooltip label="Open a new Inspector tab with its own session">
+              <NewTabButton onClick={onOpenNewTab}>New tab</NewTabButton>
+            </Tooltip>
+            <Tooltip label="Refresh">
+              <RefreshIcon onClick={onRefresh} loading={loading}>
+                <MdRefresh size={20} />
+              </RefreshIcon>
+            </Tooltip>
+          </HeaderActions>
         </HeaderRow>
         {error && (
           <Alert color="red" title="Session list">
