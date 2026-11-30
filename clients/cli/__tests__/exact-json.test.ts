@@ -29,8 +29,11 @@ describe("parseJsonExact", () => {
     ["-9007199254740991"],
     // 2^53 is not a *safe* integer, but it is exactly representable.
     ["9007199254740992"],
-    // An exact power of two far past 2^53.
-    ["18446744073709551616"],
+    // Past 2^53, still sent digit for digit.
+    ["1000000000000000000"],
+    // Past 1e21, where the wire form switches to exponent notation.
+    ["100000000000000000000000"],
+    ["-100000000000000000000000"],
     ["1.5"],
     ['"12345678901234567890"'],
     ["true"],
@@ -57,6 +60,12 @@ describe("parseJsonExact", () => {
     ["12345678901234567890", ""],
     ["-12345678901234567890", ""],
     ["9007199254740993", ""],
+    // Exactly representable as a double, but serialized as its shortest
+    // round-trip form (1000000000000000100), which a server parsing integers
+    // exactly reads as a different number.
+    ["1000000000000000128", ""],
+    ["18446744073709551616", ""],
+    ["123456789012345678901234", ""],
     ['{"id":12345678901234567890}', "id"],
     ['{"a":{"b":[1,9007199254740993]}}', "1"],
   ])("rejects %s, reporting key %j", (text, key) => {
@@ -76,6 +85,22 @@ describe("parseJsonExact", () => {
       expect(String(e)).not.toContain("1234567890");
       expect((e as Error).name).toBe("ImpreciseJsonIntegerError");
     }
+  });
+
+  it.each([
+    ["9007199254740992"],
+    ["1000000000000000000"],
+    ["100000000000000000000000"],
+  ])("sends the accepted %s as the same integer on the wire", (text) => {
+    // `JSON.stringify` is what the transports write. Compare as integers
+    // because a token past 1e21 is written in exponent notation.
+    const wire = JSON.stringify(parseJsonExact(text));
+    const match = /^(\d+)(?:\.(\d+))?(?:e\+(\d+))?$/.exec(wire)!;
+    const [, whole, fraction = "", exponent = "0"] = match;
+    expect(
+      BigInt(`${whole}${fraction}`) *
+        10n ** BigInt(Number(exponent) - fraction.length),
+    ).toBe(BigInt(text));
   });
 
   it("still throws a SyntaxError for malformed JSON", () => {
