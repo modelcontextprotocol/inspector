@@ -16,6 +16,7 @@ import {
   type LoadScenarioStep,
 } from "./load-scenario.js";
 import {
+  assertLoadArgsTemplate,
   hasLoadPlaceholder,
   loadArgsTemplate,
   loadTemplateOrConstant,
@@ -2236,6 +2237,10 @@ export async function runToolLoad(
     extra.parseToolArgValue,
     { skipTypeCheck: hasLoadPlaceholder },
   ) as LoadArgsRow;
+  // The clients check placeholders on the raw text before connecting; a JSON
+  // escape (`"{{rand:9\u002d1}}"`) only spells one once decoded here, so the
+  // typed values are checked again rather than evaluated unchecked.
+  assertLoadArgsTemplate(flagArgs, "--tool-arg");
   const call = toolCaller(
     tool!,
     loadArgsTemplate(flagArgs, options.argRows),
