@@ -327,6 +327,19 @@ describe("runWeb", () => {
     expect(startHonoServer).not.toHaveBeenCalled();
   });
 
+  it("plumbs --webhook-public-address into the receiver URL (#3064)", async () => {
+    void runWeb([
+      "node",
+      "run-web",
+      "--webhook-public-address",
+      "https://abc.ngrok.app",
+    ]);
+    await expectServerStarted(startHonoServer);
+    expect(startHonoServer.mock.calls[0]?.[0]?.webhookReceiverUrl).toBe(
+      "https://abc.ngrok.app/webhooks/events",
+    );
+  });
+
   it("plumbs --protocol-era onto the seeded ad-hoc HTTP server", async () => {
     void runWeb([
       "node",

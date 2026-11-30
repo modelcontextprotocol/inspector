@@ -54,6 +54,14 @@ export interface UseInitialConfigResult {
   writable: boolean;
   /** Where this session's secrets are stored, or undefined when unknown. */
   secretStorage: SecretStorageInfo | undefined;
+  /**
+   * The Events webhook receiver's callback URL (#3064), or undefined on a
+   * backend with no receiver. Changes when Settings re-points it; `refresh`
+   * reads the new value.
+   */
+  webhookReceiverUrl: string | undefined;
+  /** The configured receiver URL a cleared Settings override returns to. */
+  webhookReceiverDefaultUrl: string | undefined;
   /** True while the initial fetch is in flight. */
   loading: boolean;
   /**
@@ -83,6 +91,8 @@ interface ConfigPayload {
   sandboxUrl?: unknown;
   writable?: unknown;
   secretStorage?: unknown;
+  webhookReceiverUrl?: unknown;
+  webhookReceiverDefaultUrl?: unknown;
 }
 
 /**
@@ -181,6 +191,12 @@ export function useInitialConfig(
   const [secretStorage, setSecretStorage] = useState<
     SecretStorageInfo | undefined
   >(undefined);
+  const [webhookReceiverUrl, setWebhookReceiverUrl] = useState<
+    string | undefined
+  >(undefined);
+  const [webhookReceiverDefaultUrl, setWebhookReceiverDefaultUrl] = useState<
+    string | undefined
+  >(undefined);
   const [loading, setLoading] = useState<boolean>(true);
 
   /**
@@ -236,6 +252,10 @@ export function useInitialConfig(
       // (legacy backend) stays writable.
       setWritable(body.writable !== false);
       setSecretStorage(usableSecretStorage(body.secretStorage));
+      setWebhookReceiverUrl(usableString(body.webhookReceiverUrl));
+      setWebhookReceiverDefaultUrl(
+        usableString(body.webhookReceiverDefaultUrl),
+      );
     } catch {
       // Network error / aborted fetch: leave every field at its default
       // (version/sandboxUrl undefined, writable true).
@@ -277,5 +297,14 @@ export function useInitialConfig(
     void load();
   }, [load]);
 
-  return { version, sandboxUrl, writable, secretStorage, loading, refresh };
+  return {
+    version,
+    sandboxUrl,
+    writable,
+    secretStorage,
+    webhookReceiverUrl,
+    webhookReceiverDefaultUrl,
+    loading,
+    refresh,
+  };
 }

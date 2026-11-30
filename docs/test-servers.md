@@ -470,6 +470,37 @@ healthy delivery on **Refresh now**, a path containing `/failing` or
 real server gives an unauthenticated caller, arm `inject_event_failure` with
 `preset: "error_forbidden"` and `method: "events/subscribe"` first.
 
+To exercise **webhook receipt** in the Events tab
+([#3064](https://github.com/modelcontextprotocol/inspector/issues/3064))
+without a tunnel, sign a delivery by hand and POST it to the Inspector's own
+receiver. The fixture never POSTs anything, but the Inspector registers every
+webhook subscription's secret with its receiver, so: subscribe as above with
+`https://hooks.example.com/in`, copy the **signing secret** and the
+**subscription id** off the card, then run
+
+```sh
+SECRET='whsec_…' SUB='…' node -e '
+const { createHmac } = require("node:crypto");
+const body = JSON.stringify({ eventId: "evt_1", name: "incident.created",
+  timestamp: new Date().toISOString(), cursor: null,
+  data: { incidentId: "INC-1", title: "by hand", severity: "P1", service: "db" } });
+const id = "msg_" + Date.now(), ts = String(Math.floor(Date.now() / 1000));
+const key = Buffer.from(process.env.SECRET.slice(6), "base64");
+const sig = createHmac("sha256", key).update(`${id}.${ts}.${body}`).digest("base64");
+fetch("http://localhost:6274/webhooks/events", { method: "POST", body, headers: {
+  "content-type": "application/json", "webhook-id": id, "webhook-timestamp": ts,
+  "webhook-signature": `v1,${sig}`, "x-mcp-subscription-id": process.env.SUB } })
+  .then((r) => console.log(r.status));'
+```
+
+A `204` and a new occurrence in the log mean it verified and was routed; change
+one byte of the secret to see the `401` logged as an error on that
+subscription. A real server needs an `https` tunnel to the receiver instead:
+start the Inspector with `--webhook-public-address https://<tunnel host>` (or
+set it in **Client Settings**), forward `<tunnel>/webhooks/events` to
+`http://localhost:6274/webhooks/events`, and use **Use the Inspector's
+receiver** on the subscribe form.
+
 ## Skills (SEP-2640)
 
 `skills-http.json` sets `"skills": true` and serves eight skills over four

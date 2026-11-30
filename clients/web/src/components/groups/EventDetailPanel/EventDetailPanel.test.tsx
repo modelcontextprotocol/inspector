@@ -268,5 +268,25 @@ describe("EventDetailPanel", () => {
       );
       expect(screen.queryByText("Signing secret")).not.toBeInTheDocument();
     });
+
+    it("offers the Inspector's receiver as the callback URL (#3064)", async () => {
+      const receiver = "https://t.example/webhooks/events";
+      renderWithMantine(
+        <Stateful
+          eventType={webhookOnlyType}
+          mode="webhook"
+          webhookReceiverUrl={receiver}
+        />,
+      );
+      expect(screen.getByText(receiver)).toBeVisible();
+      expect(screen.getByText(/shown in the occurrence log/)).toBeVisible();
+      const use = screen.getByRole("button", {
+        name: "Use the Inspector's receiver",
+      });
+      await userEvent.click(use);
+      expect(state().tuning.callbackUrl).toBe(receiver);
+      expect(screen.getByLabelText("Callback URL")).toHaveValue(receiver);
+      expect(use).toBeDisabled();
+    });
   });
 });
