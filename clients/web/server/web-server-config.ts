@@ -25,8 +25,11 @@ import {
   APP_ORIGIN_FULL_ADDRESS_ENV,
   resolveAppOriginPublicOrigin,
   resolveSandboxPublicUrl,
+  resolveWebhookReceiverPublicUrl,
   SANDBOX_FULL_ADDRESS_ENV,
+  WEBHOOK_PUBLIC_ADDRESS_ENV,
 } from "./public-address.js";
+import { WEBHOOK_RECEIVER_PATH } from "../../../core/mcp/remote/constants.ts";
 import {
   canonicalUrlHost,
   formatHostForUrl,
@@ -101,6 +104,15 @@ export interface WebServerConfig {
    * (`MCP_APP_ORIGIN_FULL_ADDRESS`, #1862), or undefined when unset or refused.
    */
   appOriginPublicOrigin?: string;
+  /**
+   * The Events webhook receiver's callback URL (#3064): the configured public
+   * address (`--webhook-public-address` > `MCP_WEBHOOK_PUBLIC_ADDRESS`), else
+   * the bind-derived one on this listener's own address. Settings can
+   * re-point it for the life of the process, and a reset returns here.
+   * `buildWebServerConfig` always sets it; absent (a hand-built config), the
+   * receiver is not mounted.
+   */
+  webhookReceiverUrl?: string;
   logger: Logger | undefined;
   /** When true, open browser after server starts. */
   autoOpen: boolean;
@@ -277,6 +289,9 @@ export function printServerBanner(
   if (sandboxUrl) {
     console.log(`   Sandbox (MCP Apps): ${sandboxUrl}\n`);
   }
+  if (config.webhookReceiverUrl) {
+    console.log(`   Webhook receiver (Events): ${config.webhookReceiverUrl}\n`);
+  }
   if (config.dangerouslyOmitAuth) {
     console.log("   Auth: disabled (DANGEROUSLY_OMIT_AUTH)\n");
   } else {
@@ -352,6 +367,8 @@ export interface BuildWebServerConfigOptions {
   writable?: boolean;
   /** In-memory ad-hoc list; see {@link WebServerConfig.initialServers}. */
   initialServers?: MCPConfig | null;
+  /** `--webhook-public-address`; wins over `MCP_WEBHOOK_PUBLIC_ADDRESS`. */
+  webhookPublicAddress?: string;
 }
 
 /**
@@ -489,6 +506,7 @@ export function buildWebServerConfig(
     mcpConfigPath,
     writable = true,
     initialServers = null,
+    webhookPublicAddress,
   } = options;
   // Treat an empty CLIENT_PORT as unset (matches resolveSandboxPort's handling
   // of MCP_SANDBOX_PORT / SERVER_PORT), then require a fixed port: the origin
@@ -624,6 +642,20 @@ export function buildWebServerConfig(
     sandboxPublicUrl,
   );
 
+  // The receiver is a route on this listener, so its default address is the
+  // banner's: `localhost` for a wildcard bind, else the canonical bind host.
+  const canonicalHost = canonicalUrlHost(hostname);
+  const bindReceiverUrl = `${webOrigin(
+    webScheme(tls),
+    isAllInterfacesHost(canonicalHost) ? "localhost" : canonicalHost,
+    port,
+  )}${WEBHOOK_RECEIVER_PATH}`;
+  const webhookReceiverUrl = resolveWebhookReceiverPublicUrl(
+    webhookPublicAddress,
+    process.env[WEBHOOK_PUBLIC_ADDRESS_ENV],
+    bindReceiverUrl,
+  );
+
   return {
     port,
     hostname,
@@ -641,6 +673,7 @@ export function buildWebServerConfig(
     appOriginPort,
     sandboxPublicUrl,
     appOriginPublicOrigin,
+    webhookReceiverUrl,
     logger,
     autoOpen: resolveAutoOpen(),
     ...(tls ? { tls } : {}),

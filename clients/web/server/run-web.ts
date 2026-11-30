@@ -92,6 +92,10 @@ export async function runWeb(argv: string[]): Promise<number> {
       "protocol era for the ad-hoc server: legacy, auto, or modern (default legacy)",
       parseProtocolEra,
     )
+    .option(
+      "--webhook-public-address <url>",
+      "public base URL (a tunnel you run) MCP servers reach the Events webhook receiver at; overrides MCP_WEBHOOK_PUBLIC_ADDRESS",
+    )
     .option("--dev", "run in development mode (Vite)")
     .parse(preArgs);
 
@@ -105,6 +109,7 @@ export async function runWeb(argv: string[]): Promise<number> {
     cwd?: string;
     header?: Record<string, string>;
     protocolEra?: ServerProtocolEra;
+    webhookPublicAddress?: string;
     dev?: boolean;
   };
 
@@ -269,6 +274,7 @@ export async function runWeb(argv: string[]): Promise<number> {
       mcpConfigPath,
       writable,
       initialServers,
+      webhookPublicAddress: opts.webhookPublicAddress,
     });
   } catch (err) {
     // e.g. the bind-host guard refusing HOST=0.0.0.0 — surface the actionable

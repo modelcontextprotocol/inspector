@@ -15,16 +15,20 @@
  * than opening a second stream; a different mode for the same event and
  * arguments is a different subscription.
  *
- * **Webhook is management only (#3031).** The server POSTs deliveries to a
- * callback URL the user supplies, which the Inspector does not receive; what
- * this store runs is the subscribe-and-refresh loop (`WebhookRunner`), the
+ * **Webhook (#3031, #3064).** The server POSTs deliveries to a callback URL
+ * the user supplies. This store runs the subscribe-and-refresh loop
+ * (`WebhookRunner`), the
  * `deliveryStatus` each refresh reports, and `events/unsubscribe` on stop or
  * remove. The signing secret is generated here unless the caller supplies one,
  * is held on the private entry, and appears in a snapshot only masked —
  * {@link EventSubscriptionsState.getWebhookSecret} is the one way to read it,
  * for copying into the receiver. A webhook subscription is not unsubscribed on
  * disconnect (there is no connection left to send it on): a finite grant
- * lapses at its TTL, and a no-expiry one stays until unsubscribed.
+ * lapses at its TTL, and a no-expiry one stays until unsubscribed. When the
+ * callback is a receiver the host runs (the web backend's, #3064), the host
+ * hands each verified delivery to {@link EventSubscriptionsState.receiveWebhookDelivery},
+ * which routes it by the `id` the subscribe returned and logs it exactly as a
+ * poll or push occurrence is — dedup, payload validation and all.
  *
  * **What the store adds over the runners** (`subscriptionRunners.ts`, which own
  * the wire timing):
@@ -62,7 +66,10 @@ import {
 } from "../typedEventTarget.js";
 import { LinearPatternJsonSchemaValidator } from "../linearPatternValidator.js";
 import {
+  EventOccurrenceSchema,
+  EventsErrorObjectSchema,
   knownDeliveryModes,
+  normalizeCursor,
   subscriptionIdOf,
   type EventOccurrence,
   type EventType,
@@ -302,6 +309,12 @@ export interface EventSubscriptionsStateOptions extends RunnerTiming {
 }
 
 export const DEFAULT_MAX_EVENT_LOG_ENTRIES = 1000;
+/**
+ * Webhook deliveries held for a subscription id no live subscription carries
+ * yet (#3064): a server may deliver before its `events/subscribe` answer has
+ * reached the client. Replayed when a subscribe reports that id.
+ */
+export const MAX_PENDING_WEBHOOK_DELIVERIES = 100;
 export const DEFAULT_EVENT_DEDUP_WINDOW = 10_000;
 
 /** The live, mutable half of a registry entry. */
@@ -326,6 +339,8 @@ export class EventSubscriptionsState extends TypedEventTarget<EventSubscriptions
    */
   private readonly tearingDown = new Set<string>();
   private log: EventLogEntry[] = [];
+  /** Deliveries for an id no subscription has reported yet, oldest first. */
+  private pendingWebhook: { subscriptionId: string; body: unknown }[] = [];
   private seq = 0;
   private client: InspectorClientProtocol | null;
   private unsubscribe: (() => void) | null = null;
@@ -605,6 +620,84 @@ export class EventSubscriptionsState extends TypedEventTarget<EventSubscriptions
     return this.entries.get(id)?.secret;
   }
 
+  /**
+   * The server id an earlier grant of the webhook subscription `options`
+   * would address returned, if the registry holds it stopped or ended
+   * (#3064). The
+   * server derives the id from the subscription key, so a resubscribe — even
+   * with a regenerated secret — gets the same one; a host receiver re-binds
+   * it to the new secret before the subscribe.
+   */
+  previousWebhookId(
+    name: string,
+    options: EventSubscribeOptions,
+  ): string | undefined {
+    if (options.mode !== "webhook" || !options.webhook?.url) return undefined;
+    let url: string;
+    try {
+      url = new URL(options.webhook.url).href;
+    } catch {
+      return undefined;
+    }
+    const key = eventSubscriptionKey(
+      name,
+      options.arguments ?? {},
+      "webhook",
+      url,
+    );
+    const entry = this.entries.get(key);
+    // A live one is not resubscribed (`subscribe` returns it as is), so it
+    // keeps its secret and its binding must not move.
+    return entry?.runner ? undefined : entry?.snapshot.webhook?.id;
+  }
+
+  /**
+   * A verified webhook delivery the host's receiver forwarded (#3064):
+   * `subscriptionId` is its `X-MCP-Subscription-Id`, `body` the parsed POST
+   * body — an occurrence, or a `gap` or `terminated` control envelope. Routed
+   * to the live webhook subscription whose subscribe returned that id; one
+   * for an id no subscription has reported yet is held (a server may deliver
+   * before its subscribe answer arrives) and replayed when one does. Returns
+   * whether it was routed now.
+   */
+  receiveWebhookDelivery(subscriptionId: string, body: unknown): boolean {
+    const entry = this.webhookEntryFor(subscriptionId);
+    if (!entry) {
+      this.pendingWebhook.push({ subscriptionId, body });
+      if (this.pendingWebhook.length > MAX_PENDING_WEBHOOK_DELIVERIES) {
+        this.pendingWebhook.shift();
+      }
+      return false;
+    }
+    this.applyWebhookDelivery(entry, body);
+    return true;
+  }
+
+  /**
+   * A POST the host's receiver refused (bad or missing signature, a stale
+   * timestamp, a body that is not JSON), logged as an error on the webhook
+   * subscription it claimed to be for, so a misconfigured sender is visible.
+   * The claim is unverified, which is why the refusal happened; it is used
+   * only to choose where to show it. Returns whether a live subscription
+   * matched; the host reports an unmatched one itself.
+   */
+  receiveWebhookRejection(
+    subscriptionId: string | undefined,
+    status: number,
+    reason: string,
+  ): boolean {
+    const entry =
+      subscriptionId === undefined
+        ? undefined
+        : this.webhookEntryFor(subscriptionId);
+    if (!entry) return false;
+    this.logError(entry, {
+      code: status,
+      message: `Webhook delivery refused by the Inspector receiver: ${reason}`,
+    });
+    return true;
+  }
+
   /** Stop everything and drop the client. The store is unusable after. */
   destroy(): void {
     this.reset();
@@ -663,6 +756,106 @@ export class EventSubscriptionsState extends TypedEventTarget<EventSubscriptions
     );
   }
 
+  /** The live webhook subscription the server knows by `subscriptionId`. */
+  private webhookEntryFor(subscriptionId: string): Entry | undefined {
+    for (const entry of this.entries.values()) {
+      if (
+        entry.runner instanceof WebhookRunner &&
+        entry.snapshot.webhook?.id === subscriptionId
+      ) {
+        return entry;
+      }
+    }
+    return undefined;
+  }
+
+  /** Replay the held deliveries for an id a subscribe just reported. */
+  private drainPendingWebhook(entry: Entry, subscriptionId: string): void {
+    const held = this.pendingWebhook.filter(
+      (d) => d.subscriptionId === subscriptionId,
+    );
+    if (held.length === 0) return;
+    this.pendingWebhook = this.pendingWebhook.filter(
+      (d) => d.subscriptionId !== subscriptionId,
+    );
+    for (const { body } of held) {
+      if (!this.isLive(entry)) return;
+      this.applyWebhookDelivery(entry, body);
+    }
+  }
+
+  /**
+   * One delivery body, as the spec defines them: a top-level `type` makes it
+   * a control envelope (`gap`, `terminated`), anything else an occurrence.
+   * A body that is neither is logged as an error, not dropped.
+   */
+  private applyWebhookDelivery(entry: Entry, body: unknown): void {
+    const runner = entry.runner;
+    /* v8 ignore next -- callers pass only live webhook entries */
+    if (!(runner instanceof WebhookRunner)) return;
+    const type =
+      body !== null && typeof body === "object"
+        ? (body as { type?: unknown }).type
+        : undefined;
+    if (type === "gap") {
+      const raw = (body as { cursor?: unknown }).cursor;
+      const cursor = normalizeCursor(typeof raw === "string" ? raw : null);
+      runner.cursor = cursor;
+      this.patch(entry, { cursor });
+      if (!this.isLive(entry)) return;
+      this.bump(entry, "gaps");
+      if (this.isLive(entry)) this.append(entry, { kind: "gap", cursor });
+      return;
+    }
+    if (type === "terminated") {
+      const parsed = EventsErrorObjectSchema.safeParse(
+        (body as { error?: unknown }).error,
+      );
+      runner.stop();
+      this.terminate(
+        entry,
+        parsed.success
+          ? parsed.data
+          : {
+              code: EVENTS_ERROR_CODES.NotFound,
+              message: "The server ended the webhook subscription.",
+            },
+      );
+      return;
+    }
+    if (type !== undefined) {
+      this.logError(entry, {
+        code: 400,
+        // Untrusted JSON: serialized, never coerced (an object's own
+        // `toString` could be anything, or not callable at all).
+        message: `Webhook delivery with an unknown control type: ${typeof type === "string" ? type : JSON.stringify(type)}`,
+      });
+      return;
+    }
+    const occurrence = EventOccurrenceSchema.safeParse(body);
+    if (!occurrence.success) {
+      this.logError(entry, {
+        code: 400,
+        message: "Webhook delivery body is not an event occurrence.",
+      });
+      return;
+    }
+    if (occurrence.data.cursor !== undefined) {
+      const cursor = normalizeCursor(occurrence.data.cursor);
+      runner.cursor = cursor;
+      this.patch(entry, { cursor, lastMessageAt: new Date() });
+    } else {
+      this.patch(entry, { lastMessageAt: new Date() });
+    }
+    this.deliver(entry, [occurrence.data]);
+  }
+
+  /** Count and log an error against a live entry. */
+  private logError(entry: Entry, error: EventsErrorInfo): void {
+    this.bump(entry, "errors", { lastError: error });
+    if (this.isLive(entry)) this.append(entry, { kind: "error", error });
+  }
+
   private requireClient(): InspectorClientProtocol {
     if (!this.client) throw new Error("EventSubscriptionsState is destroyed");
     return this.client;
@@ -676,6 +869,7 @@ export class EventSubscriptionsState extends TypedEventTarget<EventSubscriptions
     this.entries.clear();
     this.routes.clear();
     this.tearingDown.clear();
+    this.pendingWebhook = [];
     this.log = [];
     if (hadEntries) this.dispatchSubscriptions();
     if (hadLog) this.dispatchTypedEvent("logChange", []);
@@ -790,7 +984,11 @@ export class EventSubscriptionsState extends TypedEventTarget<EventSubscriptions
   private callbacksFor(entry: Entry): RunnerCallbacks {
     return {
       update: (update) => {
-        if (this.isLive(entry)) this.patch(entry, update);
+        if (!this.isLive(entry)) return;
+        this.patch(entry, update);
+        // A subscribe that reports the id a held delivery was sent to.
+        const id = update.webhook?.id;
+        if (id !== undefined) this.drainPendingWebhook(entry, id);
       },
       occurrences: (occurrences) => this.deliver(entry, occurrences),
       gap: (cursor) => {

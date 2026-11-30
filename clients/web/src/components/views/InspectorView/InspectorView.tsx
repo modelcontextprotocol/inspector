@@ -1347,6 +1347,7 @@ export function InspectorView({
                   }
                   getWebhookSecret={eventsPanel.getWebhookSecret}
                   onRefreshWebhook={eventsPanel.onRefreshWebhook}
+                  webhookReceiverUrl={eventsPanel.webhookReceiverUrl}
                 />
               </ScreenStage>
             )}

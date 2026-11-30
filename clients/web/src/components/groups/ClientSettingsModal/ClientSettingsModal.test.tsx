@@ -513,4 +513,32 @@ describe("ClientSettingsModal", () => {
       expect(screen.queryByTestId("secret-storage-footer")).toBeNull();
     });
   });
+
+  it("shows the webhook receiver section only when given one (#3064)", () => {
+    const { unmount } = renderWithMantine(
+      <ClientSettingsModal
+        opened
+        settings={EMPTY_CLIENT_SETTINGS}
+        onClose={vi.fn()}
+        onSettingsChange={vi.fn()}
+      />,
+    );
+    expect(
+      screen.queryByText("Webhook receiver (Events)"),
+    ).not.toBeInTheDocument();
+    unmount();
+    renderWithMantine(
+      <ClientSettingsModal
+        opened
+        settings={EMPTY_CLIENT_SETTINGS}
+        onClose={vi.fn()}
+        onSettingsChange={vi.fn()}
+        webhookReceiver={{
+          url: "http://localhost:6274/webhooks/events",
+          onChange: vi.fn(),
+        }}
+      />,
+    );
+    expect(screen.getByText("Webhook receiver (Events)")).toBeInTheDocument();
+  });
 });

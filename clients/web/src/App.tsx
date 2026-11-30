@@ -131,7 +131,14 @@ import {
   bodyDroppedToastId,
   CLIENT_CONFIG_LOAD_ERROR_NOTIFICATION_ID,
   headersReconnectToastId,
+  WEBHOOK_REJECTED_NOTIFICATION_ID,
+  WEBHOOK_STREAM_ERROR_NOTIFICATION_ID,
 } from "./utils/toasts/toastIds";
+import { useWebhookDeliveries } from "./hooks/useWebhookDeliveries";
+import {
+  registerWebhookSecret,
+  setWebhookReceiverUrl,
+} from "./lib/webhookReceiver";
 import { customHeadersChanged } from "./utils/transportHeaders";
 import { FetchBodyDroppedToastMessage } from "./components/elements/Toasts/FetchBodyDroppedToastMessage";
 import { HeadersReconnectToastMessage } from "./components/elements/Toasts/HeadersReconnectToastMessage";
@@ -262,6 +269,8 @@ function App() {
     writable: serverListWritable,
     version: inspectorVersion,
     secretStorage,
+    webhookReceiverUrl,
+    webhookReceiverDefaultUrl,
     refresh: refreshInitialConfig,
     loading: initialConfigLoading,
   } = useInitialConfig({
@@ -795,6 +804,32 @@ function App() {
       );
     };
   }, [stores, activeServerId]);
+
+  // Verified Events webhook deliveries from the backend's receiver (#3064),
+  // routed into the session's subscriptions. A refused POST that names no
+  // live subscription has nowhere to be logged, so it is a toast instead.
+  useWebhookDeliveries({
+    store: stores?.eventSubscriptionsState ?? null,
+    enabled: webhookReceiverUrl !== undefined,
+    baseUrl: configBaseUrl,
+    authToken: getAuthToken(),
+    onUnroutedRejection: (event) => {
+      notifications.show({
+        id: WEBHOOK_REJECTED_NOTIFICATION_ID,
+        title: "Webhook delivery refused",
+        message: `The Inspector's webhook receiver answered ${event.status}: ${event.reason}.`,
+        color: "red",
+      });
+    },
+    onStreamError: (err) => {
+      notifications.show({
+        id: WEBHOOK_STREAM_ERROR_NOTIFICATION_ID,
+        title: "Not receiving webhook deliveries",
+        message: `${err instanceof Error ? err.message : String(err)} Retrying.`,
+        color: "yellow",
+      });
+    },
+  });
 
   // Server-initiated sampling / elicitation requests. These arrive while a call
   // (e.g. a tool execution) is in flight and block it until the user responds.
@@ -2033,6 +2068,20 @@ function App() {
   // actions read the live one; with none (between sessions) a subscribe has
   // nothing to run on and says so, and the rest have nothing to act on.
   const eventSubscriptionsState = stores?.eventSubscriptionsState ?? null;
+  // The backend's webhook receiver (#3064): a secret is registered before
+  // each webhook subscribe or resume, since the server verifies the endpoint
+  // during it; registration is skipped on a backend with no receiver.
+  const webhookApi = { baseUrl: configBaseUrl, authToken: getAuthToken() };
+  // `previousId` is the server id an earlier grant of the same subscription
+  // returned, re-bound to this secret (it may have been regenerated).
+  const withWebhookSecret = (
+    secret: string | undefined,
+    previousId: string | undefined,
+    run: () => void,
+  ): void | Promise<void> =>
+    webhookReceiverUrl && secret
+      ? registerWebhookSecret(secret, webhookApi, previousId).then(run)
+      : run();
   const eventsPanelProps: EventsPanelProps = {
     eventTypes: eventsPagination.items,
     excludedEventTypes,
@@ -2045,12 +2094,27 @@ function App() {
     onEventsUiChange: setUi.setEventsUi,
     onRefreshEvents,
     onSubscribeEvent: (eventType, options) => {
-      if (!eventSubscriptionsState) throw new Error("Not connected.");
-      eventSubscriptionsState.subscribe(eventType, options);
+      const state = eventSubscriptionsState;
+      if (!state) throw new Error("Not connected.");
+      return withWebhookSecret(
+        options.mode === "webhook" ? options.webhook?.secret : undefined,
+        state.previousWebhookId(eventType.name, options),
+        () => {
+          state.subscribe(eventType, options);
+        },
+      );
     },
     onStopEventSubscription: (id) => eventSubscriptionsState?.stop(id),
     onResumeEventSubscription: (id) => {
-      eventSubscriptionsState?.resubscribe(id);
+      const state = eventSubscriptionsState;
+      if (!state) return;
+      return withWebhookSecret(
+        state.getWebhookSecret(id),
+        state.getSubscription(id)?.webhook?.id,
+        () => {
+          state.resubscribe(id);
+        },
+      );
     },
     onRemoveEventSubscription: (id) => eventSubscriptionsState?.remove(id),
     onClearEventLog: () => eventSubscriptionsState?.clearLog(),
@@ -2060,6 +2124,7 @@ function App() {
     onRefreshWebhook: (id) => {
       eventSubscriptionsState?.refreshWebhook(id);
     },
+    webhookReceiverUrl,
   };
 
   const tasksPanelProps: TasksPanelProps = {
@@ -2232,6 +2297,18 @@ function App() {
         emaIdpLoginState={emaIdpLoginState}
         onEmaIdpLogout={logoutEmaIdp}
         secretStorage={secretStorage}
+        webhookReceiver={
+          webhookReceiverUrl !== undefined
+            ? {
+                url: webhookReceiverUrl,
+                defaultUrl: webhookReceiverDefaultUrl,
+                onChange: async (address) => {
+                  await setWebhookReceiverUrl(address, webhookApi);
+                  refreshInitialConfig();
+                },
+              }
+            : undefined
+        }
       />
       <ActiveSessionsModal
         opened={activeSessions.opened}
