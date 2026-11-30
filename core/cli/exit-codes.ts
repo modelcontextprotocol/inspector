@@ -17,7 +17,9 @@
  *       OAuth protocol error, an OAuth callback timeout, a declined or
  *       insufficient step-up)
  *  - 4: server unreachable (DNS, connect refused, timeout, fetch failure)
- *  - 5: tool error (`tools/call` returned `isError:true`, or tool not found)
+ *  - 5: the server said no: a tool error (`tools/call` returned
+ *       `isError:true`, or tool not found) or a JSON-RPC error response
+ *       (`server_error`)
  *  - 6: `--strict` found an error-severity tool-schema portability finding
  *  - 7: `--verify` found a SEP-2640 violation
  *  - 8: `--verify` could not check the whole catalog within the read bounds
@@ -26,6 +28,8 @@
  *  - 11: the server rate limited the request (HTTP 429)
  *  - 12: the OAuth destination guard refused to fetch a URL
  *  - 13: `--verify` had nothing to verify: `skills/list` returned no skills
+ *  - 14: the stdio server process could not be started, or exited before
+ *        answering (`server_exited`)
  *  - 130: a `--load` run was interrupted by Ctrl+C / SIGTERM
  *
  * Note 6 is `SCHEMA_UNPORTABLE`, not "invalid": the whole premise of the lint
@@ -39,6 +43,18 @@ export const EXIT_CODES = {
   NO_APP: 2,
   AUTH_REQUIRED: 3,
   UNREACHABLE: 4,
+  /**
+   * The server answered, and the answer was no (#3070): a `tools/call` result
+   * carrying `isError:true` or a tool that does not exist (`tool_error` /
+   * `tool_not_found`), or any JSON-RPC error response — an unknown prompt
+   * (`-32602`), a method the server lacks (`-32601`) — whose envelope `code`
+   * is `server_error` and carries the JSON-RPC `jsonRpcCode` / `jsonRpcData`.
+   *
+   * One exit for all of them because the caller's question is the same: the
+   * command line was understood and the server was up, so neither a fix to the
+   * flags (1) nor a retry (4) is the remedy. The envelope `code` tells the
+   * kinds apart. The constant keeps its original name for its importers.
+   */
   TOOL_ERROR: 5,
   SCHEMA_UNPORTABLE: 6,
   /**
@@ -126,6 +142,20 @@ export const EXIT_CODES = {
    */
   SKILL_CATALOG_EMPTY: 13,
   /**
+   * A stdio server never came up (#3070): its command could not be spawned
+   * (`ENOENT`, `EACCES`), or the process exited — closing the connection —
+   * before it answered. The envelope `code` is `server_exited`.
+   *
+   * Not `USAGE` (1), which is what both used to exit with: the command line
+   * parsed fine, and a CI job has to tell "the job is misconfigured" apart
+   * from "the server under test crashed". Not `UNREACHABLE` (4) either: that
+   * says the network failed and a retry or a proxy may help, while a missing
+   * binary or a server that exits on startup fails the same way every time.
+   * The server's own stderr is the diagnosis; it is inherited by default, so
+   * it is already on the terminal above the envelope (`--quiet` discards it).
+   */
+  SERVER_EXITED: 14,
+  /**
    * A `--load` run was interrupted by SIGINT or SIGTERM (#2834). The partial
    * summary has already been printed, marked `stoppedEarly.reason:
    * "interrupted"`; the envelope `code` is `interrupted`. 130 is the shell's
@@ -171,6 +201,59 @@ export interface ErrorEnvelope {
   oauthError?: string;
   /** The server's `error_description`, beside `oauthError`, when it sent one. */
   oauthErrorDescription?: string;
+  /**
+   * The JSON-RPC error `code` the server answered with (#3070) — `-32602`
+   * for an unknown prompt, `-32601` for a method it lacks. Present only on a
+   * `server_error` envelope. Prefixed so it does not read as the envelope's
+   * own `code`, which names the failure class.
+   */
+  jsonRpcCode?: number;
+  /**
+   * The JSON-RPC error's `data`, when the server sent one, as a JSON value.
+   * Present only on a `server_error` envelope.
+   */
+  jsonRpcData?: unknown;
+}
+
+/** Depth cap for {@link mapJsonStrings}. */
+const MAX_JSON_DEPTH = 16;
+
+/**
+ * Copy a JSON value with `fn` applied to every string in it (#3070), for the
+ * envelope's `jsonRpcData` — the one field whose shape the server chooses —
+ * so it gets the same redaction and terminal sanitizing as `message`.
+ *
+ * The copy is always serializable: anything that is not JSON (a function, a
+ * `bigint`, a symbol) is dropped, and so is everything below
+ * {@link MAX_JSON_DEPTH}, which also bounds a self-referential value. Without
+ * that, one odd `data` would make `JSON.stringify` throw from inside the
+ * error sink, and the envelope would be lost along with it.
+ */
+export function mapJsonStrings(
+  value: unknown,
+  fn: (text: string) => string,
+  depth = 0,
+): unknown {
+  if (typeof value === "string") return fn(value);
+  if (
+    value === null ||
+    typeof value === "boolean" ||
+    (typeof value === "number" && Number.isFinite(value))
+  ) {
+    return value;
+  }
+  if (typeof value !== "object" || depth >= MAX_JSON_DEPTH) return undefined;
+  if (Array.isArray(value)) {
+    return value.map((item) => mapJsonStrings(item, fn, depth + 1) ?? null);
+  }
+  // Null-prototype, so an own `__proto__` key in the server's JSON is copied
+  // as a field rather than handed to the inherited prototype setter.
+  const out: Record<string, unknown> = Object.create(null);
+  for (const [key, item] of Object.entries(value)) {
+    const mapped = mapJsonStrings(item, fn, depth + 1);
+    if (mapped !== undefined) out[fn(key)] = mapped;
+  }
+  return out;
 }
 
 /**

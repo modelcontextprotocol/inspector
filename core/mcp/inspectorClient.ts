@@ -272,7 +272,10 @@ import {
   PromptSchema,
 } from "@modelcontextprotocol/core";
 import { z } from "zod/v4";
-import { validateToolOutput } from "./toolOutputValidation.js";
+import {
+  ToolOutputValidationError,
+  validateToolOutput,
+} from "./toolOutputValidation.js";
 import { LinearPatternJsonSchemaValidator } from "./linearPatternValidator.js";
 import {
   LIST_MAX_PAGES,
@@ -4479,10 +4482,7 @@ export class InspectorClient extends InspectorClientEventTarget {
 
     const outputValidationError = this.validateToolOutput(tool, result);
     if (outputValidationError && !options?.skipOutputValidation) {
-      throw new ProtocolError(
-        ProtocolErrorCode.InvalidParams,
-        outputValidationError,
-      );
+      throw new ToolOutputValidationError(outputValidationError);
     }
     const invocation: ToolCallInvocation = {
       toolName: tool.name,
@@ -4819,10 +4819,7 @@ export class InspectorClient extends InspectorClientEventTarget {
       );
       const outputValidationError = this.validateToolOutput(tool, result);
       if (outputValidationError && !options?.skipOutputValidation) {
-        throw new ProtocolError(
-          ProtocolErrorCode.InvalidParams,
-          outputValidationError,
-        );
+        throw new ToolOutputValidationError(outputValidationError);
       }
       const invocation: ToolCallInvocation = {
         toolName: tool.name,

@@ -1,4 +1,4 @@
-import { getServerType } from "../config.js";
+import { assertServerUrlScheme, getServerType } from "../config.js";
 import type {
   MCPServerConfig,
   StdioServerConfig,
@@ -185,6 +185,8 @@ export function createTransportNode(
     return { transport: transport };
   } else if (serverType === "sse") {
     const sseConfig = config as SseServerConfig;
+    // A catalog or config entry never passes the ad-hoc check (#3070).
+    assertServerUrlScheme(sseConfig.url);
     const url = new URL(sseConfig.url);
 
     // A caller-supplied eventSourceInit.fetch wins as-is (explicit fetch is not
@@ -237,6 +239,7 @@ export function createTransportNode(
   } else {
     // streamable-http
     const httpConfig = config as StreamableHttpServerConfig;
+    assertServerUrlScheme(httpConfig.url);
     const url = new URL(httpConfig.url);
 
     const headers = headersFromSettings(settings);
