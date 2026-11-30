@@ -23,7 +23,6 @@ import type {
   CallToolResult,
 } from "@modelcontextprotocol/client";
 import { InspectorClient } from "@inspector/core/mcp/index.js";
-import { redactFetchRequestEntry } from "@inspector/core/mcp/fetchTracking.js";
 import { cleanRoots } from "@inspector/core/mcp/serverList.js";
 import { eraToVersionNegotiation } from "@inspector/core/mcp/types.js";
 import {
@@ -123,6 +122,7 @@ import { PendingRequestModal } from "./components/PendingRequestModal.js";
 import { BodyLines } from "./components/BodyLines.js";
 import type { TuiServer } from "./tui-servers.js";
 import { errorMessage, redactErrorText } from "./utils/errorText.js";
+import { redactedFetchRequests } from "./utils/redactedFetchRequests.js";
 
 // Header branding. The version is the single source of truth — the root
 // package.json — read via the shared core reader; the name/description are the
@@ -759,11 +759,10 @@ function App({
   const { fetchRequests: recordedFetchRequests } = useFetchRequestLog(
     selectedFetchRequestLogState,
   );
-  // The fetch log keeps real header and body values so the web Network tab can
-  // mask them and reveal them on request (#3023). The TUI has no reveal
-  // control, so it shows — and copies — the redacted copy.
+  // The TUI has no reveal control, so it shows — and copies — redacted
+  // entries, each computed once (#3077; see `redactedFetchRequests`).
   const inspectorFetchRequests = useMemo(
-    () => recordedFetchRequests.map(redactFetchRequestEntry),
+    () => redactedFetchRequests(recordedFetchRequests),
     [recordedFetchRequests],
   );
   const { stderrLogs: inspectorStderrLogs } = useStderrLog(

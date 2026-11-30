@@ -72,9 +72,25 @@ describe("BrowserSessionFetchLogStorage (#3023)", () => {
         throw "blocked";
       },
     };
-    const storage = new BrowserSessionFetchLogStorage(failing);
+    const storage = new BrowserSessionFetchLogStorage(() => failing);
     await expect(storage.saveSession("x", state())).rejects.toThrow("full");
     await expect(storage.loadSession("x")).rejects.toThrow();
     await expect(storage.deleteSession("x")).rejects.toThrow("blocked");
+  });
+
+  it("constructs without touching storage, so a blocked store never throws during render", async () => {
+    const blocked = () => {
+      throw new DOMException("storage is blocked", "SecurityError");
+    };
+    const storage = new BrowserSessionFetchLogStorage(blocked);
+    await expect(storage.saveSession("x", state())).rejects.toThrow(
+      "storage is blocked",
+    );
+    await expect(storage.loadSession("x")).rejects.toThrow(
+      "storage is blocked",
+    );
+    await expect(storage.deleteSession("x")).rejects.toThrow(
+      "storage is blocked",
+    );
   });
 });

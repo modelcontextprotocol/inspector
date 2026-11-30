@@ -77,10 +77,16 @@ function settle<T>(run: () => T): Promise<T> {
 
 /** {@link InspectorClientStorage} over a tab's `sessionStorage`. */
 export class BrowserSessionFetchLogStorage implements InspectorClientStorage {
-  private readonly storage: Storage;
+  private readonly getStorage: () => Storage;
 
-  constructor(storage: Storage = window.sessionStorage) {
-    this.storage = storage;
+  /**
+   * Takes a getter, not the store: merely *reading* `window.sessionStorage`
+   * throws a `SecurityError` where the browser blocks storage, and this is
+   * constructed during render. Resolved inside each settled call, a blocked
+   * store costs the best-effort log, never the page.
+   */
+  constructor(getStorage: () => Storage = () => window.sessionStorage) {
+    this.getStorage = getStorage;
   }
 
   /**
@@ -93,7 +99,7 @@ export class BrowserSessionFetchLogStorage implements InspectorClientStorage {
     state: InspectorClientSessionState,
   ): Promise<void> {
     return settle(() =>
-      this.storage.setItem(
+      this.getStorage().setItem(
         fetchLogSessionKey(sessionId),
         JSON.stringify(state),
       ),
@@ -104,13 +110,15 @@ export class BrowserSessionFetchLogStorage implements InspectorClientStorage {
     sessionId: string,
   ): Promise<InspectorClientSessionState | undefined> {
     return settle(() => {
-      const raw = this.storage.getItem(fetchLogSessionKey(sessionId));
+      const raw = this.getStorage().getItem(fetchLogSessionKey(sessionId));
       if (raw === null) return undefined;
       return reviveSessionState(JSON.parse(raw) as InspectorClientSessionState);
     });
   }
 
   deleteSession(sessionId: string): Promise<void> {
-    return settle(() => this.storage.removeItem(fetchLogSessionKey(sessionId)));
+    return settle(() =>
+      this.getStorage().removeItem(fetchLogSessionKey(sessionId)),
+    );
   }
 }
