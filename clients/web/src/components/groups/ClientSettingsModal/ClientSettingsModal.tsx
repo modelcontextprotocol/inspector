@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { CloseButton, Group, Modal, ScrollArea, Stack } from "@mantine/core";
+import { CloseButton, Group, Modal, ScrollArea } from "@mantine/core";
 import { ListToggle } from "../../elements/ListToggle/ListToggle";
 import { SecretStorageFooter } from "../../elements/SecretStorageFooter/SecretStorageFooter";
 import type { SecretStorageInfo } from "@inspector/core/auth/secret-storage-info.js";
@@ -12,12 +12,15 @@ import {
   validateClientSettings,
   type ClientSettingsFormValues,
 } from "../ClientSettingsForm/clientSettingsValues.js";
-import {
-  WebhookReceiverSettings,
-  type WebhookReceiverSettingsProps,
-} from "../WebhookReceiverSettings/WebhookReceiverSettings";
+import type { WebhookReceiverSettingsProps } from "../WebhookReceiverSettings/WebhookReceiverSettings";
 
-const ALL_SECTIONS: ClientSettingsSection[] = ["ema", "cimd", "redirect"];
+const FORM_SECTIONS: ClientSettingsSection[] = ["ema", "cimd", "redirect"];
+// The webhook receiver is a section only when the backend offers one (#3103),
+// so expand/collapse-all counts it only then.
+const WITH_WEBHOOK_SECTIONS: ClientSettingsSection[] = [
+  ...FORM_SECTIONS,
+  "webhook",
+];
 
 const AppModalLg = Modal.Root.withProps({
   size: "lg",
@@ -77,10 +80,13 @@ export function ClientSettingsModal({
   >(["ema"]);
   const [revealErrors, setRevealErrors] = useState(false);
 
-  const allExpanded = expandedSections.length === ALL_SECTIONS.length;
+  const allSections = webhookReceiver ? WITH_WEBHOOK_SECTIONS : FORM_SECTIONS;
+  const allExpanded = allSections.every((section) =>
+    expandedSections.includes(section),
+  );
 
   function handleToggleAll() {
-    setExpandedSections(allExpanded ? [] : ALL_SECTIONS);
+    setExpandedSections(allExpanded ? [] : allSections);
   }
 
   // modal — the parent flushes the debounced persist on close. A client config
@@ -120,20 +126,16 @@ export function ClientSettingsModal({
           </ModalHeaderRow>
         </Modal.Header>
         <Modal.Body>
-          <Stack gap="md">
-            <ClientSettingsForm
-              settings={settings}
-              expandedSections={expandedSections}
-              onExpandedSectionsChange={setExpandedSections}
-              onSettingsChange={onSettingsChange}
-              emaIdpLoginState={emaIdpLoginState}
-              onEmaIdpLogout={onEmaIdpLogout}
-              revealErrors={revealErrors}
-            />
-            {webhookReceiver && (
-              <WebhookReceiverSettings {...webhookReceiver} />
-            )}
-          </Stack>
+          <ClientSettingsForm
+            settings={settings}
+            expandedSections={expandedSections}
+            onExpandedSectionsChange={setExpandedSections}
+            onSettingsChange={onSettingsChange}
+            emaIdpLoginState={emaIdpLoginState}
+            onEmaIdpLogout={onEmaIdpLogout}
+            revealErrors={revealErrors}
+            webhookReceiver={webhookReceiver}
+          />
         </Modal.Body>
         <SecretStorageFooter info={secretStorage} />
       </Modal.Content>

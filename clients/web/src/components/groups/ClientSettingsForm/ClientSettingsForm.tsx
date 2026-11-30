@@ -21,7 +21,12 @@ import {
 import { getOAuthCallbackPath } from "../../../lib/oauthCallbackPath";
 import { DEFAULT_OAUTH_CALLBACK_PATH } from "@inspector/core/client/config-parse.js";
 
-export type ClientSettingsSection = "ema" | "cimd" | "redirect";
+import {
+  WebhookReceiverSettings,
+  type WebhookReceiverSettingsProps,
+} from "../WebhookReceiverSettings/WebhookReceiverSettings";
+
+export type ClientSettingsSection = "ema" | "cimd" | "redirect" | "webhook";
 
 export interface ClientSettingsFormProps {
   settings: ClientSettingsFormValues;
@@ -47,6 +52,11 @@ export interface ClientSettingsFormProps {
    * to CIMD, fix the redirect URI). Cleared by the parent on the next attempt.
    */
   registrationError?: OAuthRegistrationError;
+  /**
+   * The Events webhook receiver (#3064), shown as its own collapsible section
+   * (`"webhook"`, #3103) only when the backend offers one.
+   */
+  webhookReceiver?: WebhookReceiverSettingsProps;
 }
 
 const HintText = Text.withProps({
@@ -122,6 +132,7 @@ export function ClientSettingsForm({
   onEmaIdpLogout,
   revealErrors = false,
   registrationError,
+  webhookReceiver,
 }: ClientSettingsFormProps) {
   function patch(partial: Partial<ClientSettingsFormValues>) {
     onSettingsChange((prev) => ({ ...prev, ...partial }));
@@ -376,6 +387,14 @@ export function ClientSettingsForm({
             </Stack>
           </Accordion.Panel>
         </Accordion.Item>
+        {webhookReceiver && (
+          <Accordion.Item value="webhook">
+            <Accordion.Control>Webhook receiver (Events)</Accordion.Control>
+            <Accordion.Panel>
+              <WebhookReceiverSettings {...webhookReceiver} />
+            </Accordion.Panel>
+          </Accordion.Item>
+        )}
       </Accordion>
     </Stack>
   );
