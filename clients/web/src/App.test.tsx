@@ -266,18 +266,6 @@ vi.mock("@inspector/core/mcp/state/stderrLogState.js", () => ({
   }),
 }));
 
-vi.mock("@inspector/core/mcp/remote/index.js", async (importOriginal) => ({
-  // Partial: `getWebProxiedFetch` (the OAuth clear's revocation fetch, #2144)
-  // reaches for `createRemoteFetch` from this module, and a bare stub would
-  // throw a missing-export error before the clear under test ever ran.
-  ...(await importOriginal<
-    typeof import("@inspector/core/mcp/remote/index.js")
-  >()),
-  RemoteInspectorClientStorage: vi.fn(function () {
-    return { saveSession: vi.fn() };
-  }),
-}));
-
 vi.mock("./lib/environmentFactory", () => ({
   createWebEnvironment: vi.fn(() => ({ environment: {} })),
 }));

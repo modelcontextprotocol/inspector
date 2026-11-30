@@ -183,6 +183,40 @@ export const AuthSuccess: Story = {
   },
 };
 
+// A token request carrying a gateway credential header (#3076) beside its
+// bearer token: both are credentials by the shared name rule, so both are
+// masked behind the headers table's own Reveal (#3077).
+const credentialHeadersEntry: FetchRequestEntry = {
+  ...authEntry,
+  id: "n-2b",
+  requestHeaders: {
+    "content-type": "application/x-www-form-urlencoded",
+    authorization: "Basic Y2xpZW50OnNlY3JldA==",
+    "x-auth-token": "gw_live_51Hb3kQ9",
+  },
+  responseHeaders: {
+    "content-type": "application/json",
+    "www-authenticate":
+      'Bearer resource_metadata="https://example.com/.well-known/oauth-protected-resource"',
+  },
+};
+
+export const CredentialHeaders: Story = {
+  args: { entry: credentialHeadersEntry, isListExpanded: true },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.queryByText("gw_live_51Hb3kQ9")).toBeNull();
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Reveal secrets in headers" }),
+    );
+    await expect(canvas.getByText("gw_live_51Hb3kQ9")).toBeInTheDocument();
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Hide secrets in headers" }),
+    );
+    await expect(canvas.queryByText("gw_live_51Hb3kQ9")).toBeNull();
+  },
+};
+
 export const HttpError: Story = {
   args: { entry: errorEntry, isListExpanded: true },
 };

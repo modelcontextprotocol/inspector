@@ -3,6 +3,7 @@ import { notifications } from "@mantine/notifications";
 import type { InspectorClient } from "@inspector/core/mcp/index.js";
 import type { MessageLogState } from "@inspector/core/mcp/state/messageLogState.js";
 import type { FetchRequestLogState } from "@inspector/core/mcp/state/fetchRequestLogState.js";
+import { redactFetchRequestEntry } from "@inspector/core/mcp/fetchTracking.js";
 import type { StderrLogState } from "@inspector/core/mcp/state/stderrLogState.js";
 import type { Tool } from "@modelcontextprotocol/client";
 import type {
@@ -120,9 +121,11 @@ export function useExportActions({
 
   const onExportNetwork = useCallback(() => {
     if (fetchRequests.length === 0) return;
+    // The live log keeps real values for the Network tab's Reveal; a file
+    // leaves memory, so it gets the redacted copy (#3023).
     downloadJsonFile(
       buildExportFilename("network", activeServerId),
-      JSON.stringify(fetchRequests, null, 2),
+      JSON.stringify(fetchRequests.map(redactFetchRequestEntry), null, 2),
     );
   }, [fetchRequests, activeServerId]);
 

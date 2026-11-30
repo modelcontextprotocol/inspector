@@ -1,5 +1,9 @@
 import { describe, it, expect } from "vitest";
-import { maskSecretsInBody, MASK_PLACEHOLDER } from "./maskSecrets";
+import {
+  maskSecretsInBody,
+  maskSecretsInHeaders,
+  MASK_PLACEHOLDER,
+} from "./maskSecrets";
 
 describe("maskSecretsInBody", () => {
   it("masks token fields in a token-exchange response and flags secrets", () => {
@@ -138,13 +142,20 @@ describe("maskSecretsInBody", () => {
     expect(masked).not.toContain("CSVAL");
   });
 
-  it("does NOT mask a JSON `code` field (e.g. a JSON-RPC error code)", () => {
-    // `code` is form-only sensitive; in JSON it's usually an error/status code.
+  it("does NOT mask a numeric JSON `code` field (a JSON-RPC error code)", () => {
     const { masked, hasSecrets } = maskSecretsInBody(
-      JSON.stringify({ code: "some-string-code", message: "boom" }),
+      JSON.stringify({ error: { code: -32602, message: "boom" } }),
     );
     expect(hasSecrets).toBe(false);
-    expect(JSON.parse(masked).code).toBe("some-string-code");
+    expect(JSON.parse(masked).error.code).toBe(-32602);
+  });
+
+  it("masks a string JSON `code`, as the shared list and core's redaction do (#3023)", () => {
+    const { masked, hasSecrets } = maskSecretsInBody(
+      JSON.stringify({ code: "auth-code-123", message: "ok" }),
+    );
+    expect(hasSecrets).toBe(true);
+    expect(JSON.parse(masked).code).toBe(MASK_PLACEHOLDER);
   });
 
   it("does not treat pure reformatting as masking", () => {
@@ -235,5 +246,79 @@ describe("maskSecretsInBody", () => {
     );
     expect(hasSecrets).toBe(true);
     expect(masked).toBe(`refresh_token=${MASK_PLACEHOLDER}`);
+  });
+});
+
+describe("values already redacted are not offered for reveal (#3023)", () => {
+  it("does not count a JSON `[REDACTED]` as a secret", () => {
+    const { hasSecrets } = maskSecretsInBody(
+      JSON.stringify({ access_token: "[REDACTED]" }),
+      "application/json",
+    );
+    expect(hasSecrets).toBe(false);
+  });
+
+  it("does not count a form `%5BREDACTED%5D` as a secret", () => {
+    const { hasSecrets } = maskSecretsInBody(
+      "code=%5BREDACTED%5D&state=x",
+      "application/x-www-form-urlencoded",
+    );
+    expect(hasSecrets).toBe(false);
+  });
+});
+
+describe("maskSecretsInBody — declared non-JSON types", () => {
+  it("masks a JSON body mislabeled text/plain, as core's redaction does", () => {
+    const { masked, hasSecrets } = maskSecretsInBody(
+      JSON.stringify({ access_token: "live" }),
+      "text/plain",
+    );
+    expect(hasSecrets).toBe(true);
+    expect(JSON.parse(masked).access_token).toBe(MASK_PLACEHOLDER);
+  });
+
+  it("leaves a non-JSON text body alone", () => {
+    const { hasSecrets } = maskSecretsInBody("code=abc", "text/html");
+    expect(hasSecrets).toBe(false);
+  });
+});
+
+describe("maskSecretsInHeaders (#3023, #3076)", () => {
+  it("masks credential headers by the shared rule and keeps the rest", () => {
+    const { masked, hasSecrets } = maskSecretsInHeaders({
+      Authorization: "Bearer live",
+      "X-Auth-Token": "gateway",
+      "WWW-Authenticate": "Bearer",
+      "Content-Type": "application/json",
+    });
+    expect(hasSecrets).toBe(true);
+    expect(masked).toEqual({
+      Authorization: MASK_PLACEHOLDER,
+      "X-Auth-Token": MASK_PLACEHOLDER,
+      "WWW-Authenticate": "Bearer",
+      "Content-Type": "application/json",
+    });
+  });
+
+  it("reports no secrets when there are none, or only redacted/empty values", () => {
+    expect(maskSecretsInHeaders({ Accept: "*/*" }).hasSecrets).toBe(false);
+    expect(
+      maskSecretsInHeaders({ Authorization: "[REDACTED]", Cookie: "" })
+        .hasSecrets,
+    ).toBe(false);
+  });
+});
+
+describe("duplicate JSON keys (#3077)", () => {
+  it("never shows the raw text of a body whose sensitive key resolved to nothing", () => {
+    const body = '{"access_token":"hidden-first","access_token":""}';
+    const { masked, hasSecrets } = maskSecretsInBody(body, "application/json");
+    expect(hasSecrets).toBe(false);
+    expect(masked).not.toContain("hidden-first");
+  });
+
+  it("shows an ordinary JSON body exactly as received", () => {
+    const body = '{"a":1,"nested":{"b":[2,3]}}';
+    expect(maskSecretsInBody(body, "application/json").masked).toBe(body);
   });
 });

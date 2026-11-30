@@ -122,6 +122,7 @@ import { PendingRequestModal } from "./components/PendingRequestModal.js";
 import { BodyLines } from "./components/BodyLines.js";
 import type { TuiServer } from "./tui-servers.js";
 import { errorMessage, redactErrorText } from "./utils/errorText.js";
+import { redactedFetchRequests } from "./utils/redactedFetchRequests.js";
 
 // Header branding. The version is the single source of truth — the root
 // package.json — read via the shared core reader; the name/description are the
@@ -755,8 +756,14 @@ function App({
   const { messages: inspectorMessages } = useMessageLog(
     selectedMessageLogState,
   );
-  const { fetchRequests: inspectorFetchRequests } = useFetchRequestLog(
+  const { fetchRequests: recordedFetchRequests } = useFetchRequestLog(
     selectedFetchRequestLogState,
+  );
+  // The TUI has no reveal control, so it shows — and copies — redacted
+  // entries, each computed once (#3077; see `redactedFetchRequests`).
+  const inspectorFetchRequests = useMemo(
+    () => redactedFetchRequests(recordedFetchRequests),
+    [recordedFetchRequests],
   );
   const { stderrLogs: inspectorStderrLogs } = useStderrLog(
     selectedStderrLogState,

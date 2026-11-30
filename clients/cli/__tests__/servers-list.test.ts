@@ -339,6 +339,30 @@ describe("showServerEntry / servers/show", () => {
     ]);
   });
 
+  it("redacts headers by the shared credential rule (#3023)", () => {
+    const sanitized = sanitizeServerSettings({
+      headers: [
+        { key: "DPoP", value: "proof" },
+        { key: "Ocp-Apim-Subscription-Key", value: "azure" },
+        { key: "X-Auth-Token", value: "gw" },
+        { key: "Accept", value: "application/json" },
+      ],
+      metadata: {},
+      env: [],
+      connectionTimeout: 0,
+      requestTimeout: 0,
+      taskTtl: 60_000,
+      maxFetchRequests: 100,
+      roots: [],
+    });
+    expect(sanitized.headers).toEqual([
+      { key: "DPoP", value: "[redacted]" },
+      { key: "Ocp-Apim-Subscription-Key", value: "[redacted]" },
+      { key: "X-Auth-Token", value: "[redacted]" },
+      { key: "Accept", value: "application/json" },
+    ]);
+  });
+
   it("shows one resolved entry without connecting", async () => {
     configPath = createSampleTestConfig();
     const entry = await showServerEntry("test-stdio", {

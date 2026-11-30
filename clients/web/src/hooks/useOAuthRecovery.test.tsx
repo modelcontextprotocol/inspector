@@ -56,10 +56,12 @@ vi.mock("../lib/clearServerOAuthState", () => ({
 }));
 
 const { saveSessionMock } = vi.hoisted(() => ({ saveSessionMock: vi.fn() }));
-vi.mock("@inspector/core/mcp/remote/index.js", () => ({
-  RemoteInspectorClientStorage: class {
+vi.mock("../lib/fetchLogSessionStorage", () => ({
+  BrowserSessionFetchLogStorage: class {
     saveSession = saveSessionMock;
   },
+}));
+vi.mock("@inspector/core/mcp/remote/index.js", () => ({
   // #2144: `clearServerOAuthAndDisconnect` builds the backend-proxied fetch the
   // revocation POST would travel on. Nothing here exercises a real request, so
   // this only has to exist.
