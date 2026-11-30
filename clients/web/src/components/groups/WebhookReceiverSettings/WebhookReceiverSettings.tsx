@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Button, Group, Paper, Stack, Text, TextInput } from "@mantine/core";
+import { Button, Group, Stack, Text, TextInput } from "@mantine/core";
 import { useValueChange } from "../../../hooks/useValueChange";
 
 export interface WebhookReceiverSettingsProps {
@@ -14,18 +14,8 @@ export interface WebhookReceiverSettingsProps {
   onChange: (address: string | null) => Promise<void>;
 }
 
-const SectionPaper = Paper.withProps({
-  withBorder: true,
-  p: "md",
-});
-
 const SectionStack = Stack.withProps({
   gap: "xs",
-});
-
-const SectionTitle = Text.withProps({
-  size: "sm",
-  fw: 600,
 });
 
 const HintText = Text.withProps({
@@ -66,6 +56,10 @@ function errorMessage(err: unknown): string {
  * restart. It is deliberately not written to `client.json`: a tunnel's
  * address rarely survives a restart, and a stale one saved there would
  * outrank the `--webhook-public-address` flag on the next launch.
+ *
+ * It renders only the section's body: the heading is the collapsible
+ * section's control in `ClientSettingsForm` (#3103), alongside the other
+ * Client Settings sections.
  */
 export function WebhookReceiverSettings({
   url,
@@ -95,41 +89,38 @@ export function WebhookReceiverSettings({
   };
 
   return (
-    <SectionPaper>
-      <SectionStack>
-        <SectionTitle>Webhook receiver (Events)</SectionTitle>
-        <HintText>
-          The public address MCP servers deliver webhook events to: a tunnel or
-          reverse proxy you run that forwards to this Inspector. Held until the
-          Inspector restarts.
-        </HintText>
-        <TextInput
-          label="Public address"
-          placeholder="https://your-tunnel.example.com"
-          value={draft}
-          error={error}
-          onChange={(event) => setDraft(event.currentTarget.value)}
-        />
-        <CurrentText title={url}>Receiving at {url}</CurrentText>
-        <ActionRow>
-          {defaultUrl !== undefined && (
-            <ResetButton
-              disabled={saving || url === defaultUrl}
-              // void: `submit` catches and shows its own failure.
-              onClick={() => void submit(null)}
-            >
-              Reset
-            </ResetButton>
-          )}
-          <ApplyButton
-            disabled={saving || draft.trim() === "" || draft === url}
+    <SectionStack>
+      <HintText>
+        The public address MCP servers deliver webhook events to: a tunnel or
+        reverse proxy you run that forwards to this Inspector. Held until the
+        Inspector restarts.
+      </HintText>
+      <TextInput
+        label="Public address"
+        placeholder="https://your-tunnel.example.com"
+        value={draft}
+        error={error}
+        onChange={(event) => setDraft(event.currentTarget.value)}
+      />
+      <CurrentText title={url}>Receiving at {url}</CurrentText>
+      <ActionRow>
+        {defaultUrl !== undefined && (
+          <ResetButton
+            disabled={saving || url === defaultUrl}
             // void: `submit` catches and shows its own failure.
-            onClick={() => void submit(draft)}
+            onClick={() => void submit(null)}
           >
-            Apply
-          </ApplyButton>
-        </ActionRow>
-      </SectionStack>
-    </SectionPaper>
+            Reset
+          </ResetButton>
+        )}
+        <ApplyButton
+          disabled={saving || draft.trim() === "" || draft === url}
+          // void: `submit` catches and shows its own failure.
+          onClick={() => void submit(draft)}
+        >
+          Apply
+        </ApplyButton>
+      </ActionRow>
+    </SectionStack>
   );
 }

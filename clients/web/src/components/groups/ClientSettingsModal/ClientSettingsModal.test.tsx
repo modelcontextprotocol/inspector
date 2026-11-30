@@ -541,4 +541,48 @@ describe("ClientSettingsModal", () => {
     );
     expect(screen.getByText("Webhook receiver (Events)")).toBeInTheDocument();
   });
+
+  it("makes the webhook receiver a collapsible section the toggle-all covers (#3103)", async () => {
+    const user = userEvent.setup();
+    renderWithMantine(
+      <ClientSettingsModal
+        opened
+        settings={EMPTY_CLIENT_SETTINGS}
+        onClose={vi.fn()}
+        onSettingsChange={vi.fn()}
+        webhookReceiver={{
+          url: "http://localhost:6274/webhooks/events",
+          onChange: vi.fn(),
+        }}
+      />,
+    );
+    const control = screen.getByRole("button", {
+      name: "Webhook receiver (Events)",
+    });
+    // Collapsed by default, like CIMD and Redirect.
+    expect(control).toHaveAttribute("aria-expanded", "false");
+    await user.click(control);
+    expect(control).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByLabelText("Public address")).toBeInTheDocument();
+    await user.click(control);
+    expect(control).toHaveAttribute("aria-expanded", "false");
+
+    // "Expand all" opens it with the others, and only then offers "Collapse all".
+    await user.click(screen.getByRole("button", { name: "Expand all" }));
+    expect(control).toHaveAttribute("aria-expanded", "true");
+    await user.click(screen.getByRole("button", { name: "Collapse all" }));
+    expect(control).toHaveAttribute("aria-expanded", "false");
+
+    // Opening the three form sections alone is not "all" while it is closed.
+    for (const name of [
+      "OAuth Client ID Metadata Document",
+      "OAuth Redirect",
+      "Enterprise-Managed Authorization",
+    ]) {
+      await user.click(screen.getByRole("button", { name }));
+    }
+    expect(
+      screen.getByRole("button", { name: "Expand all" }),
+    ).toBeInTheDocument();
+  });
 });
