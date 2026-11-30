@@ -53,13 +53,17 @@ export interface EventsScreenProps {
   onRefreshList: () => void;
   /**
    * Start a subscription. Throws when the engine refuses it (the connection
-   * no longer offers Events, or the type does not advertise the mode); the
-   * screen shows the message beside the form.
+   * no longer offers Events, or the type does not advertise the mode), or
+   * returns a promise that rejects (a webhook secret the receiver refused);
+   * the screen shows the message beside the form either way.
    */
-  onSubscribe: (eventType: EventType, options: EventSubscribeOptions) => void;
+  onSubscribe: (
+    eventType: EventType,
+    options: EventSubscribeOptions,
+  ) => void | Promise<void>;
   onStopSubscription: (id: string) => void;
-  /** Start a stopped or resumable terminated subscription; may throw. */
-  onResumeSubscription: (id: string) => void;
+  /** Start a stopped or resumable terminated subscription; may refuse as above. */
+  onResumeSubscription: (id: string) => void | Promise<void>;
   onRemoveSubscription: (id: string) => void;
   onClearLog: () => void;
   /**
@@ -73,6 +77,11 @@ export interface EventsScreenProps {
   getWebhookSecret?: (id: string) => string | undefined;
   /** Refresh a live webhook subscription now. */
   onRefreshWebhook?: (id: string) => void;
+  /**
+   * The Inspector's own webhook receiver URL (#3064), offered as the callback
+   * URL; absent on a backend that runs none.
+   */
+  webhookReceiverUrl?: string;
 }
 
 // Each column caps at the screen's height so its card scrolls inside rather
@@ -198,6 +207,7 @@ export function EventsScreen({
   onRegenerateWebhookSecret,
   getWebhookSecret,
   onRefreshWebhook,
+  webhookReceiverUrl,
 }: EventsScreenProps) {
   const selected = eventTypes.find((e) => e.name === ui.selectedEventName);
   const mode = selected ? resolveSubscribeMode(selected, ui.mode) : undefined;
@@ -216,6 +226,17 @@ export function EventsScreen({
         )
       : undefined;
   const entries = filterEventLog(log, filtered?.id);
+
+  // A refusal is either thrown or a rejection; both land beside the form.
+  const reportRefusal = (attempt: () => void | Promise<void>) => {
+    const refuse = (err: unknown) => setSubscribeError(errorMessage(err));
+    try {
+      const pending = attempt();
+      if (pending instanceof Promise) pending.catch(refuse);
+    } catch (err) {
+      refuse(err);
+    }
+  };
 
   const handleSelect = (name: string) => {
     const eventType = eventTypes.find((e) => e.name === name);
@@ -237,7 +258,7 @@ export function EventsScreen({
     /* v8 ignore next -- Subscribe is disabled without a type and a mode */
     if (!selected || !mode) return;
     setSubscribeError(undefined);
-    try {
+    reportRefusal(() =>
       onSubscribe(
         selected,
         buildSubscribeOptions(
@@ -246,18 +267,12 @@ export function EventsScreen({
           ui.tuning,
           webhookSecret,
         ),
-      );
-    } catch (err) {
-      setSubscribeError(errorMessage(err));
-    }
+      ),
+    );
   };
 
   const handleResume = (id: string) => {
-    try {
-      onResumeSubscription(id);
-    } catch (err) {
-      setSubscribeError(errorMessage(err));
-    }
+    reportRefusal(() => onResumeSubscription(id));
   };
 
   const handleRemove = (id: string) => {
@@ -310,6 +325,7 @@ export function EventsScreen({
               subscribeError={subscribeError}
               webhookSecret={webhookSecret}
               onRegenerateWebhookSecret={onRegenerateWebhookSecret}
+              webhookReceiverUrl={webhookReceiverUrl}
             />
           </ContentCard>
         ) : (

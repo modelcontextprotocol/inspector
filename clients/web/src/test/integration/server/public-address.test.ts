@@ -15,6 +15,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import {
   resolveAppOriginPublicOrigin,
   resolveSandboxPublicUrl,
+  resolveWebhookReceiverPublicUrl,
 } from "../../../../server/public-address.js";
 
 const UI = ["http://localhost:6274", "http://127.0.0.1:6274"];
@@ -192,5 +193,60 @@ describe("public addresses (#1862)", () => {
       ).toBe("http://apps.example.com");
       expect(warned()).toContain("mixed content");
     });
+  });
+});
+
+describe("webhook receiver public address (#3064)", () => {
+  const FALLBACK = "http://localhost:6274/webhooks/events";
+  let warnSpy: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    warnSpy.mockRestore();
+  });
+
+  it("falls back to the bind-derived URL when unset or blank", () => {
+    expect(
+      resolveWebhookReceiverPublicUrl(undefined, undefined, FALLBACK),
+    ).toBe(FALLBACK);
+    expect(resolveWebhookReceiverPublicUrl(" ", " ", FALLBACK)).toBe(FALLBACK);
+    expect(warnSpy).not.toHaveBeenCalled();
+  });
+
+  it("prefers the flag over the env var", () => {
+    expect(
+      resolveWebhookReceiverPublicUrl(
+        "https://flag.example",
+        "https://env.example",
+        FALLBACK,
+      ),
+    ).toBe("https://flag.example/webhooks/events");
+    expect(
+      resolveWebhookReceiverPublicUrl(
+        undefined,
+        "https://env.example",
+        FALLBACK,
+      ),
+    ).toBe("https://env.example/webhooks/events");
+  });
+
+  it("warns and falls back on a refused value, naming its source but not its secret", () => {
+    expect(
+      resolveWebhookReceiverPublicUrl(
+        undefined,
+        "https://u:hunter2@env.example",
+        FALLBACK,
+      ),
+    ).toBe(FALLBACK);
+    const line = String(warnSpy.mock.calls[0]![0]);
+    expect(line).toContain("MCP_WEBHOOK_PUBLIC_ADDRESS");
+    expect(line).not.toContain("hunter2");
+    resolveWebhookReceiverPublicUrl("ftp://x", undefined, FALLBACK);
+    expect(String(warnSpy.mock.calls[1]![0])).toContain(
+      "--webhook-public-address",
+    );
   });
 });

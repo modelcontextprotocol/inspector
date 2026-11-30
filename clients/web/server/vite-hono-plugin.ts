@@ -15,6 +15,7 @@ import type { Plugin } from "vite";
 // `pino/browser.js` import) into Vite's config-time module graph and produce
 // spurious "could not resolve" warnings during build.
 import { createRemoteApp } from "../../../core/mcp/remote/node/server.ts";
+import { WEBHOOK_RECEIVER_PATH } from "../../../core/mcp/remote/constants.ts";
 import { createSandboxController } from "./sandbox-controller.js";
 import {
   createAppOriginController,
@@ -101,6 +102,7 @@ export function honoMiddlewarePlugin(config: WebServerConfig): Plugin {
         app: honoApp,
         authToken: resolvedToken,
         close: closeApi,
+        webhookReceiverApp,
       } = createRemoteApp({
         authToken: config.dangerouslyOmitAuth ? undefined : config.authToken,
         dangerouslyOmitAuth: config.dangerouslyOmitAuth,
@@ -118,6 +120,7 @@ export function honoMiddlewarePlugin(config: WebServerConfig): Plugin {
         // passphrase encrypts a pre-existing plaintext file and a captured
         // descriptor would keep reporting the old state until a restart.
         secretStorageResolver: getSecretStorageInfo,
+        webhookReceiverUrl: config.webhookReceiverUrl,
       });
 
       // Expose the resolved token to `transformIndexHtml`. Left empty when
@@ -183,7 +186,17 @@ export function honoMiddlewarePlugin(config: WebServerConfig): Plugin {
           if (handleNodeHealthRequest(req, res)) {
             return;
           }
-          if (!pathname.startsWith("/api")) {
+          // The Events webhook receiver (#3064) is answered by its own app,
+          // which carries no API-token middleware; see webhookReceiver.ts.
+          const target =
+            webhookReceiverApp &&
+            req.method === "POST" &&
+            pathname.split("?")[0] === WEBHOOK_RECEIVER_PATH
+              ? webhookReceiverApp
+              : pathname.startsWith("/api")
+                ? honoApp
+                : undefined;
+          if (!target) {
             return next();
           }
           // Over TLS Vite serves HTTP/2, whose requests carry pseudo-headers
@@ -213,7 +226,7 @@ export function honoMiddlewarePlugin(config: WebServerConfig): Plugin {
               init.body = Buffer.concat(chunks);
             }
           }
-          const response = await honoApp.fetch(new Request(url, init));
+          const response = await target.fetch(new Request(url, init));
           res.statusCode = response.status;
           response.headers.forEach((value, key) => {
             if (isResponseHeaderAllowed(key, req.httpVersionMajor)) {

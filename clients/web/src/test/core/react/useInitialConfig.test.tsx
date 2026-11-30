@@ -38,6 +38,8 @@ describe("useInitialConfig", () => {
         version: "2.0.0",
         sandboxUrl: "http://localhost:6299/sandbox",
         writable: false,
+        webhookReceiverUrl: "https://t.example/webhooks/events",
+        webhookReceiverDefaultUrl: "http://localhost:6274/webhooks/events",
       }),
     );
 
@@ -56,6 +58,12 @@ describe("useInitialConfig", () => {
     expect(result.current.version).toBe("2.0.0");
     expect(result.current.sandboxUrl).toBe("http://localhost:6299/sandbox");
     expect(result.current.writable).toBe(false);
+    expect(result.current.webhookReceiverUrl).toBe(
+      "https://t.example/webhooks/events",
+    );
+    expect(result.current.webhookReceiverDefaultUrl).toBe(
+      "http://localhost:6274/webhooks/events",
+    );
     // One static payload, one request.
     expect(fetchFn).toHaveBeenCalledTimes(1);
   });

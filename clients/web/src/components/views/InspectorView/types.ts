@@ -380,14 +380,17 @@ export interface EventsPanelProps {
   eventsUi: EventsUiState;
   onEventsUiChange: (next: EventsUiState) => void;
   onRefreshEvents: () => void;
-  /** Start a subscription; throws when the engine refuses it. */
+  /**
+   * Start a subscription; throws, or returns a promise that rejects, when it
+   * is refused (a webhook one first registers its secret with the receiver).
+   */
   onSubscribeEvent: (
     eventType: EventType,
     options: EventSubscribeOptions,
-  ) => void;
+  ) => void | Promise<void>;
   onStopEventSubscription: (id: string) => void;
-  /** Resume a stopped or resumable subscription; throws when refused. */
-  onResumeEventSubscription: (id: string) => void;
+  /** Resume a stopped or resumable subscription; refuses as above. */
+  onResumeEventSubscription: (id: string) => void | Promise<void>;
   onRemoveEventSubscription: (id: string) => void;
   onClearEventLog: () => void;
   /** The secret the next webhook subscribe sends; see `EventsScreenProps`. */
@@ -395,6 +398,8 @@ export interface EventsPanelProps {
   onRegenerateWebhookSecret?: () => void;
   getWebhookSecret?: (id: string) => string | undefined;
   onRefreshWebhook?: (id: string) => void;
+  /** The backend's webhook receiver URL (#3064), when it runs one. */
+  webhookReceiverUrl?: string;
 }
 
 /** The Tasks monitor: the task list, its progress map, and actions. */
