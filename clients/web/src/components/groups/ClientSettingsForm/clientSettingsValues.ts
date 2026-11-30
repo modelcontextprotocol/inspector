@@ -1,6 +1,8 @@
 import type { ClientConfig } from "@inspector/core/client/types.js";
 import {
+  DEFAULT_OAUTH_CALLBACK_PATH,
   getCimdClientMetadataUrlError,
+  getOAuthCallbackPathError,
   isAbsoluteHttpUrl,
 } from "@inspector/core/client/config-parse.js";
 
@@ -20,6 +22,7 @@ export interface ClientSettingsErrors {
   issuer?: string;
   clientId?: string;
   clientMetadataUrl?: string;
+  oauthCallbackPath?: string;
 }
 
 /**
@@ -90,6 +93,12 @@ export function validateClientSettings(
     }
   }
 
+  // Optional, so never required: blank means the default path.
+  const callbackPathError = getOAuthCallbackPathError(values.oauthCallbackPath);
+  if (callbackPathError) {
+    errors.oauthCallbackPath = callbackPathError;
+  }
+
   return errors;
 }
 
@@ -101,6 +110,8 @@ export interface ClientSettingsFormValues {
   clientSecret: string;
   cimdEnabled: boolean;
   clientMetadataUrl: string;
+  /** OAuth redirect path on this origin; blank means `/oauth/callback` (#3024). */
+  oauthCallbackPath: string;
 }
 
 export const EMPTY_CLIENT_SETTINGS: ClientSettingsFormValues = {
@@ -110,6 +121,7 @@ export const EMPTY_CLIENT_SETTINGS: ClientSettingsFormValues = {
   clientSecret: "",
   cimdEnabled: false,
   clientMetadataUrl: "",
+  oauthCallbackPath: "",
 };
 
 export function clientConfigToFormValues(
@@ -126,6 +138,7 @@ export function clientConfigToFormValues(
     clientSecret: idp?.clientSecret ?? "",
     cimdEnabled: cimd?.enabled === true,
     clientMetadataUrl: cimd?.clientMetadataUrl ?? "",
+    oauthCallbackPath: config.oauthCallbackPath ?? "",
   };
 }
 
@@ -148,6 +161,13 @@ export function formValuesToClientConfig(
     },
   };
 
+  // Omitted when blank rather than written as "", so client.json only names a
+  // path someone chose and the default stays the code's to change.
+  const callbackPath = values.oauthCallbackPath.trim();
+  if (callbackPath !== "") {
+    result.oauthCallbackPath = callbackPath;
+  }
+
   if (hasStoredIdpFields(values) || values.emaEnabled) {
     result.enterpriseManagedAuth = {
       enabled: values.emaEnabled,
@@ -164,7 +184,8 @@ export function formValuesToClientConfig(
 
 /**
  * Skip the debounced persist while an enabled feature's required fields are
- * blank or invalid (EMA's issuer/clientId, CIMD's metadata URL). Defers to
+ * blank or invalid (EMA's issuer/clientId, CIMD's metadata URL), or the
+ * callback path is invalid. Defers to
  * {@link validateClientSettings} in `requireComplete` mode so the persist gate
  * and the close-time field errors can never drift: the same condition that
  * blocks the write also surfaces the field-level errors that explain why.
@@ -176,4 +197,21 @@ export function canPersistClientSettingsDraft(
     Object.keys(validateClientSettings(values, { requireComplete: true }))
       .length === 0
   );
+}
+
+/**
+ * The redirect URI the form's current values would send: `origin` plus the
+ * typed callback path, or the default path while the field is blank or
+ * invalid — which is also what a flow started now would use, since an invalid
+ * path is never persisted (#3024).
+ */
+export function formRedirectUri(
+  values: ClientSettingsFormValues,
+  callbackPathError: string | undefined,
+  origin: string,
+): string {
+  const typed = values.oauthCallbackPath.trim();
+  const path =
+    typed === "" || callbackPathError ? DEFAULT_OAUTH_CALLBACK_PATH : typed;
+  return `${origin}${path}`;
 }

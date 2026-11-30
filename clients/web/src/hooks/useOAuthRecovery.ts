@@ -54,7 +54,7 @@ import {
   writeOAuthResumeSnapshot,
   type OAuthResumeAuthKind,
 } from "../lib/oauthResume";
-import { OAUTH_CALLBACK_PATH } from "../utils/oauthFlow";
+import { isOAuthCallbackPathname } from "../lib/oauthCallbackPath";
 import { INSPECTOR_SERVERS_TAB } from "../utils/inspectorTabs";
 import type { PendingReauth } from "../utils/pendingReauth";
 import { useValueChange } from "./useValueChange";
@@ -1205,7 +1205,7 @@ export function useOAuthRecovery({
   useEffect(() => {
     if (staleOAuthCheckedRef.current) return;
     if (typeof window === "undefined") return;
-    if (window.location.pathname === OAUTH_CALLBACK_PATH) return;
+    if (isOAuthCallbackPathname(window.location.pathname)) return;
     if (servers.length === 0) return;
     staleOAuthCheckedRef.current = true;
 
@@ -1243,7 +1243,7 @@ export function useOAuthRecovery({
   // in-memory state machine.
   useEffect(() => {
     if (typeof window === "undefined") return;
-    if (window.location.pathname !== OAUTH_CALLBACK_PATH) return;
+    if (!isOAuthCallbackPathname(window.location.pathname)) return;
     if (oauthCallbackHandledRef.current) return;
     // `useServers` returns [] until the first fetch resolves; defer until the
     // list is populated so `find` can resolve the pending server.

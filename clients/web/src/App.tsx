@@ -31,6 +31,7 @@ import {
   saveClientConfigRemote,
 } from "@inspector/core/client/remote.js";
 import { formatClientConfigLoadError } from "@inspector/core/client/config-parse.js";
+import { setOAuthCallbackPath } from "./lib/oauthCallbackPath";
 import type { FetchRequestLogStateEventMap } from "@inspector/core/mcp/state/fetchRequestLogState.js";
 import { useInspectorClient } from "@inspector/core/react/useInspectorClient.js";
 import { animationFrameScheduler } from "@inspector/core/react/notifyScheduler.js";
@@ -275,7 +276,13 @@ function App() {
       baseUrl: configBaseUrl,
       authToken: getAuthToken(),
     })
-      .then(setClientConfig)
+      .then((config) => {
+        // The callback path is read outside React (the redirect URL provider,
+        // the callback-load check), so it is applied to its module as well as
+        // to state. A failed load leaves the module's cached value alone (#3024).
+        setOAuthCallbackPath(config.oauthCallbackPath);
+        setClientConfig(config);
+      })
       .catch((err) => {
         setClientConfig({});
         notifications.show({
@@ -1457,6 +1464,7 @@ function App() {
         baseUrl: configBaseUrl,
         authToken: getAuthToken(),
       });
+      setOAuthCallbackPath(next.oauthCallbackPath);
       setClientConfig(next);
     }, refreshInitialConfig),
     onError: (err) => {
