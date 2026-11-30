@@ -5,6 +5,7 @@ import { SecretStoreUnavailableError } from "../auth/node/secret-store.js";
 import { OAuthStateFileUnrecognizedError } from "../auth/node/oauth-persist-file.js";
 import { HTTP_TOO_MANY_REQUESTS } from "../mcp/rateLimit.js";
 import { findFetchTargetError } from "../auth/fetchRefusal.js";
+import { UnsupportedServerUrlSchemeError } from "../mcp/config.js";
 import {
   OAuthCallbackError,
   OAuthCallbackTimeoutError,
@@ -112,33 +113,48 @@ function jsonRpcFieldsOf(error: unknown): JsonRpcErrorFields | undefined {
   };
 }
 
-/**
- * Whether `error` — or an error in its cause chain — says a stdio server never
- * came up (#3070): Node's spawn failure (`ENOENT` for a missing binary,
- * `EACCES` for one that is not executable; its `syscall` is `spawn <cmd>`), or
- * the SDK's `ConnectionClosed`, which is how a child that exits before
- * answering reaches the caller.
- *
- * `ConnectionClosed` is not stdio-specific in the SDK, but in practice it is:
- * the HTTP transports close only when the client closes them, so a run's
- * outcome is a closed connection only when the process on the other end of a
- * pipe went away — at startup, or mid-call when it crashed.
- */
-function isServerExit(error: unknown, depth = 0): boolean {
+/** Node's own failed-`spawn` error: `syscall` is `spawn <cmd>`, `code` the errno. */
+function isSpawnFailure(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  const { syscall, code } = error as NodeJS.ErrnoException;
+  return (
+    typeof syscall === "string" &&
+    syscall.startsWith("spawn") &&
+    typeof code === "string"
+  );
+}
+
+/** Whether a spawn failure is `error` or anywhere in its cause chain. */
+function hasSpawnFailure(error: unknown, depth = 0): boolean {
   if (depth >= MAX_CAUSE_DEPTH || !(error instanceof Error)) return false;
-  if (SdkError.isInstance(error)) {
-    if (error.code === SdkErrorCode.ConnectionClosed) return true;
-  } else {
-    const { syscall, code } = error as NodeJS.ErrnoException;
-    if (
-      typeof syscall === "string" &&
-      syscall.startsWith("spawn") &&
-      typeof code === "string"
-    ) {
-      return true;
-    }
+  if (isSpawnFailure(error)) return true;
+  return hasSpawnFailure((error as { cause?: unknown }).cause, depth + 1);
+}
+
+/**
+ * Whether `error` says a stdio server never came up, or went away (#3070):
+ * Node's spawn failure (`ENOENT` for a missing binary, `EACCES` for one that
+ * is not executable), found anywhere in the cause chain since only a stdio
+ * transport spawns; or the SDK's `ConnectionClosed`, which is how a child that
+ * exits before answering reaches the caller.
+ *
+ * `ConnectionClosed` counts only at the **top level**. The SDK raises it for
+ * other closes too — an HTTP `subscriptions/listen` stream that ends before
+ * its acknowledgement (`core/mcp/subscriptionAck.ts`) — and the Inspector
+ * wraps those (`Failed to subscribe to resource: …`, the closure as `cause`),
+ * so a buried one is that operation's detail and not a server exit. The one
+ * that reaches the CLI unwrapped is the handshake's or a request's own
+ * rejection, and the HTTP transports close only when the client closes them,
+ * so it means the process at the other end of the pipe went away.
+ */
+function isServerExit(error: unknown): boolean {
+  if (
+    SdkError.isInstance(error) &&
+    error.code === SdkErrorCode.ConnectionClosed
+  ) {
+    return true;
   }
-  return isServerExit((error as { cause?: unknown }).cause, depth + 1);
+  return hasSpawnFailure(error);
 }
 
 /** Depth cap for {@link causeOf} — bounds a pathological/self-referential
@@ -294,6 +310,21 @@ function classifyUnredacted(
     };
   }
 
+  // An unsupported server URL scheme (#3070) is a usage error. Checked before
+  // the unreachable pattern, which the scheme itself could match
+  // (`aborted://`) and turn into the retryable exit 4 this check exists to
+  // avoid.
+  if (error instanceof UnsupportedServerUrlSchemeError) {
+    return {
+      exitCode: EXIT_CODES.USAGE,
+      envelope: {
+        code: "error",
+        message,
+        ...(url !== undefined && { url }),
+      },
+    };
+  }
+
   // Secret-store / OAuth-state-lock failures are operational, not auth: the
   // credentials may well exist but could not be read (keychain unreachable,
   // state file locked by another Inspector process, unreadable secrets
@@ -323,6 +354,26 @@ function classifyUnredacted(
         message,
         ...(cause !== undefined && { cause }),
         ...(url !== undefined && { url }),
+      },
+    };
+  }
+
+  // The server answered the request with a JSON-RPC error (#3070) — exit 5,
+  // the server said no, with its code and data lifted out of `message`.
+  // Checked before every HTTP, auth and network test below: a JSON-RPC code
+  // is the server's own choice, so an application-defined `401` or `429`
+  // would otherwise read as an HTTP status, and the message is the server's
+  // own text, which could match the auth wording or the unreachable pattern.
+  const jsonRpcFields = jsonRpcFieldsOf(error);
+  if (jsonRpcFields !== undefined) {
+    return {
+      exitCode: EXIT_CODES.TOOL_ERROR,
+      envelope: {
+        code: "server_error",
+        message,
+        ...(cause !== undefined && { cause }),
+        ...(url !== undefined && { url }),
+        ...jsonRpcFields,
       },
     };
   }
@@ -436,24 +487,6 @@ function classifyUnredacted(
         message,
         ...(cause !== undefined && { cause }),
         ...(url !== undefined && { url }),
-      },
-    };
-  }
-
-  // The server answered the request with a JSON-RPC error (#3070) — exit 5,
-  // the server said no, with its code and data lifted out of `message`.
-  // Checked before the unreachable pattern for the reason the 429 is: the
-  // message is the server's own text, which could match it by accident.
-  const jsonRpcFields = jsonRpcFieldsOf(error);
-  if (jsonRpcFields !== undefined) {
-    return {
-      exitCode: EXIT_CODES.TOOL_ERROR,
-      envelope: {
-        code: "server_error",
-        message,
-        ...(cause !== undefined && { cause }),
-        ...(url !== undefined && { url }),
-        ...jsonRpcFields,
       },
     };
   }

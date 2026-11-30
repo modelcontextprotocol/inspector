@@ -21,6 +21,7 @@ import {
   OAuthCallbackTimeoutError,
 } from "@inspector/core/auth/node/runner-interactive-oauth.js";
 import { FetchTargetError } from "@inspector/core/auth/fetchRefusal.js";
+import { UnsupportedServerUrlSchemeError } from "@inspector/core/mcp/config.js";
 import { annotateRateLimit } from "@inspector/core/mcp/rateLimit.js";
 import {
   SecretFileLockHeldError,
@@ -687,6 +688,27 @@ describe("server_error classification (#3070)", () => {
     ).toBe("server_error");
   });
 
+  it("wins over the HTTP-status reading of an application-defined 401 or 429 code", () => {
+    for (const code of [401, 403, 429]) {
+      const { exitCode, envelope } = classifyError(
+        new ProtocolError(code, "app said no"),
+      );
+      expect(exitCode).toBe(EXIT_CODES.TOOL_ERROR);
+      expect(envelope).toEqual({
+        code: "server_error",
+        message: "app said no",
+        jsonRpcCode: code,
+      });
+    }
+  });
+
+  it("wins over auth wording in the server's message", () => {
+    expect(
+      classifyError(new ProtocolError(-32603, "failed upstream (401)"))
+        .exitCode,
+    ).toBe(EXIT_CODES.TOOL_ERROR);
+  });
+
   it("redacts a secret-bearing URL anywhere in the data", () => {
     const { envelope } = classifyError(
       new ProtocolError(-32603, "boom", {
@@ -746,13 +768,23 @@ describe("server_exited classification (#3070)", () => {
     });
   });
 
-  it("finds a closed connection in the cause chain", () => {
-    const err = new Error("handshake failed", {
+  it("does not read a wrapped closed connection as a server exit", () => {
+    // An HTTP subscription stream that closes before its acknowledgement is
+    // also ConnectionClosed, and the Inspector wraps it with the closure as
+    // the cause (Copilot, #3086).
+    const err = new Error("Failed to subscribe to resource: closed", {
       cause: new SdkError(SdkErrorCode.ConnectionClosed, "Connection closed"),
+    });
+    expect(classifyError(err).exitCode).toBe(EXIT_CODES.USAGE);
+  });
+
+  it("finds a spawn failure in the cause chain", () => {
+    const err = new Error("connect failed", {
+      cause: spawnError("ENOENT", "no-such-binary"),
     });
     const { exitCode, envelope } = classifyError(err);
     expect(exitCode).toBe(EXIT_CODES.SERVER_EXITED);
-    expect(envelope.cause).toBe("Connection closed");
+    expect(envelope.cause).toBe("spawn no-such-binary ENOENT");
   });
 
   it("leaves another SdkError to the rest of the classifier", () => {
@@ -790,8 +822,31 @@ describe("server_exited classification (#3070)", () => {
   });
 });
 
+describe("unsupported URL scheme classification (#3070)", () => {
+  it("is a usage error even when the scheme matches the unreachable pattern", () => {
+    const { exitCode, envelope } = classifyError(
+      new UnsupportedServerUrlSchemeError("aborted:"),
+      { url: "aborted://x/mcp" },
+    );
+    expect(exitCode).toBe(EXIT_CODES.USAGE);
+    expect(envelope).toEqual({
+      code: "error",
+      message:
+        "Unsupported server URL scheme: aborted:. Use an http:// or https:// URL.",
+      url: "aborted://x/mcp",
+    });
+  });
+});
+
 describe("mapJsonStrings (#3070)", () => {
   const upper = (text: string) => text.toUpperCase();
+
+  it("keeps an own __proto__ key as a field", () => {
+    const mapped = mapJsonStrings(JSON.parse('{"__proto__":"x"}'), upper);
+    expect(Object.keys(mapped as object)).toEqual(["__PROTO__"]);
+    const own = mapJsonStrings(JSON.parse('{"__proto__":{"a":1}}'), (t) => t);
+    expect(JSON.stringify(own)).toBe('{"__proto__":{"a":1}}');
+  });
 
   it("maps every string, keys included, and keeps other JSON values", () => {
     expect(

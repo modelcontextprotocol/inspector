@@ -246,7 +246,9 @@ export function mapJsonStrings(
   if (Array.isArray(value)) {
     return value.map((item) => mapJsonStrings(item, fn, depth + 1) ?? null);
   }
-  const out: Record<string, unknown> = {};
+  // Null-prototype, so an own `__proto__` key in the server's JSON is copied
+  // as a field rather than handed to the inherited prototype setter.
+  const out: Record<string, unknown> = Object.create(null);
   for (const [key, item] of Object.entries(value)) {
     const mapped = mapJsonStrings(item, fn, depth + 1);
     if (mapped !== undefined) out[fn(key)] = mapped;

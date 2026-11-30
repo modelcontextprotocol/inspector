@@ -43,6 +43,23 @@ export function getOAuthServerUrl(config: MCPServerConfig): string | undefined {
 const SERVER_URL_SCHEMES: ReadonlySet<string> = new Set(["http:", "https:"]);
 
 /**
+ * Thrown by {@link assertServerUrlScheme}. Its own type so the CLI's
+ * classifier can recognize it before its message heuristics, which a scheme
+ * such as `aborted:` would otherwise match.
+ */
+export class UnsupportedServerUrlSchemeError extends Error {
+  readonly scheme: string;
+
+  constructor(scheme: string) {
+    super(
+      `Unsupported server URL scheme: ${scheme}. Use an http:// or https:// URL.`,
+    );
+    this.name = "UnsupportedServerUrlSchemeError";
+    this.scheme = scheme;
+  }
+}
+
+/**
  * Refuse a server URL whose scheme no transport speaks (#3070), before any
  * request is made. An `ftp://` URL used to reach `fetch`, which rejected it
  * as `fetch failed` (cause `unknown scheme`) — and the CLI classified that as
@@ -63,8 +80,6 @@ export function assertServerUrlScheme(url: string): void {
     return;
   }
   if (!SERVER_URL_SCHEMES.has(protocol)) {
-    throw new Error(
-      `Unsupported server URL scheme: ${protocol}. Use an http:// or https:// URL.`,
-    );
+    throw new UnsupportedServerUrlSchemeError(protocol);
   }
 }
