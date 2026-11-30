@@ -149,7 +149,9 @@ export type DaemonRequest = {
  * and `retryAfterMs` only exist on a `rate_limited` failure, where they are
  * the structured retry timing a script schedules on; `oauthError` and
  * `oauthErrorDescription` only on an `oauth_error` (#2842) — a refresh the
- * daemon runs can be refused by the authorization server too.
+ * daemon runs can be refused by the authorization server too; and
+ * `jsonRpcCode` and `jsonRpcData` only on a `server_error` (#3070), the
+ * JSON-RPC error a server answered a relayed call with.
  */
 export type RelayedEnvelopeFields = Pick<
   ErrorEnvelope,
@@ -159,6 +161,8 @@ export type RelayedEnvelopeFields = Pick<
   | "retryAfterMs"
   | "oauthError"
   | "oauthErrorDescription"
+  | "jsonRpcCode"
+  | "jsonRpcData"
 >;
 
 export type DaemonErrorBody = {

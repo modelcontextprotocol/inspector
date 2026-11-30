@@ -5,21 +5,29 @@ import { SecretStoreUnavailableError } from "../auth/node/secret-store.js";
 import { OAuthStateFileUnrecognizedError } from "../auth/node/oauth-persist-file.js";
 import { HTTP_TOO_MANY_REQUESTS } from "../mcp/rateLimit.js";
 import { findFetchTargetError } from "../auth/fetchRefusal.js";
+import { UnsupportedServerUrlSchemeError } from "../mcp/config.js";
+import { isToolOutputValidationError } from "../mcp/toolOutputValidation.js";
 import {
   OAuthCallbackError,
   OAuthCallbackTimeoutError,
 } from "../auth/node/runner-interactive-oauth.js";
-import { OAuthError } from "@modelcontextprotocol/client";
+import {
+  OAuthError,
+  ProtocolError,
+  SdkError,
+  SdkErrorCode,
+} from "@modelcontextprotocol/client";
 
 import {
   CliExitCodeError,
   EXIT_CODES,
+  mapJsonStrings,
   type ErrorEnvelope,
 } from "./exit-codes.js";
 
 // Moved to `exit-codes.ts` (#2911); re-exported so every existing importer
 // keeps working.
-export { CliExitCodeError, EXIT_CODES, type ErrorEnvelope };
+export { CliExitCodeError, EXIT_CODES, mapJsonStrings, type ErrorEnvelope };
 
 /** The envelope fields that only a rate-limited failure carries. */
 type RateLimitFields = Pick<
@@ -83,6 +91,77 @@ function oauthProtocolFieldsOf(error: unknown): OAuthErrorFields | undefined {
     };
   }
   return undefined;
+}
+
+/** The envelope fields that only a JSON-RPC error response carries. */
+type JsonRpcErrorFields = Pick<ErrorEnvelope, "jsonRpcCode" | "jsonRpcData">;
+
+/**
+ * The JSON-RPC `code` / `data` of a server's error response (#3070), when
+ * `error` is one: the SDK raises every JSON-RPC error the server answers with
+ * as a `ProtocolError` (or a branded subclass, such as `ResourceNotFoundError`).
+ * Its local failures — a timeout, a closed connection, an unsupported
+ * capability — are `SdkError`s instead, so they never land here.
+ *
+ * Top level only: a `ProtocolError` buried in another error's cause chain (an
+ * era-negotiation probe's, say) is that error's detail, not the run's outcome.
+ */
+function jsonRpcFieldsOf(error: unknown): JsonRpcErrorFields | undefined {
+  // A result that failed its outputSchema is raised locally as a
+  // `ProtocolError`, but the server sent a result and no error code, so it
+  // must not be reported as one (Copilot, #3086). It keeps its earlier
+  // classification.
+  if (!ProtocolError.isInstance(error) || isToolOutputValidationError(error)) {
+    return undefined;
+  }
+  return {
+    jsonRpcCode: error.code,
+    ...(error.data !== undefined && { jsonRpcData: error.data }),
+  };
+}
+
+/** Node's own failed-`spawn` error: `syscall` is `spawn <cmd>`, `code` the errno. */
+function isSpawnFailure(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  const { syscall, code } = error as NodeJS.ErrnoException;
+  return (
+    typeof syscall === "string" &&
+    syscall.startsWith("spawn") &&
+    typeof code === "string"
+  );
+}
+
+/** Whether a spawn failure is `error` or anywhere in its cause chain. */
+function hasSpawnFailure(error: unknown, depth = 0): boolean {
+  if (depth >= MAX_CAUSE_DEPTH || !(error instanceof Error)) return false;
+  if (isSpawnFailure(error)) return true;
+  return hasSpawnFailure((error as { cause?: unknown }).cause, depth + 1);
+}
+
+/**
+ * Whether `error` says a stdio server never came up, or went away (#3070):
+ * Node's spawn failure (`ENOENT` for a missing binary, `EACCES` for one that
+ * is not executable), found anywhere in the cause chain since only a stdio
+ * transport spawns; or the SDK's `ConnectionClosed`, which is how a child that
+ * exits before answering reaches the caller.
+ *
+ * `ConnectionClosed` counts only at the **top level**. The SDK raises it for
+ * other closes too — an HTTP `subscriptions/listen` stream that ends before
+ * its acknowledgement (`core/mcp/subscriptionAck.ts`) — and the Inspector
+ * wraps those (`Failed to subscribe to resource: …`, the closure as `cause`),
+ * so a buried one is that operation's detail and not a server exit. The one
+ * that reaches the CLI unwrapped is the handshake's or a request's own
+ * rejection, and the HTTP transports close only when the client closes them,
+ * so it means the process at the other end of the pipe went away.
+ */
+function isServerExit(error: unknown): boolean {
+  if (
+    SdkError.isInstance(error) &&
+    error.code === SdkErrorCode.ConnectionClosed
+  ) {
+    return true;
+  }
+  return hasSpawnFailure(error);
 }
 
 /** Depth cap for {@link causeOf} — bounds a pathological/self-referential
@@ -159,6 +238,10 @@ function redactEnvelope(envelope: ErrorEnvelope): ErrorEnvelope {
     ...(envelope.oauthErrorDescription !== undefined && {
       oauthErrorDescription: redactUrlsInText(envelope.oauthErrorDescription),
     }),
+    // Server-chosen JSON, so every string in it, like `message` (#3070).
+    ...(envelope.jsonRpcData !== undefined && {
+      jsonRpcData: mapJsonStrings(envelope.jsonRpcData, redactUrlsInText),
+    }),
   };
 }
 
@@ -223,6 +306,28 @@ function classifyUnredacted(
         ...(error.envelope?.oauthErrorDescription !== undefined && {
           oauthErrorDescription: error.envelope.oauthErrorDescription,
         }),
+        // And a JSON-RPC error response's (#3070).
+        ...(error.envelope?.jsonRpcCode !== undefined && {
+          jsonRpcCode: error.envelope.jsonRpcCode,
+        }),
+        ...(error.envelope?.jsonRpcData !== undefined && {
+          jsonRpcData: error.envelope.jsonRpcData,
+        }),
+      },
+    };
+  }
+
+  // An unsupported server URL scheme (#3070) is a usage error. Checked before
+  // the unreachable pattern, which the scheme itself could match
+  // (`aborted://`) and turn into the retryable exit 4 this check exists to
+  // avoid.
+  if (error instanceof UnsupportedServerUrlSchemeError) {
+    return {
+      exitCode: EXIT_CODES.USAGE,
+      envelope: {
+        code: "error",
+        message,
+        ...(url !== undefined && { url }),
       },
     };
   }
@@ -256,6 +361,26 @@ function classifyUnredacted(
         message,
         ...(cause !== undefined && { cause }),
         ...(url !== undefined && { url }),
+      },
+    };
+  }
+
+  // The server answered the request with a JSON-RPC error (#3070) — exit 5,
+  // the server said no, with its code and data lifted out of `message`.
+  // Checked before every HTTP, auth and network test below: a JSON-RPC code
+  // is the server's own choice, so an application-defined `401` or `429`
+  // would otherwise read as an HTTP status, and the message is the server's
+  // own text, which could match the auth wording or the unreachable pattern.
+  const jsonRpcFields = jsonRpcFieldsOf(error);
+  if (jsonRpcFields !== undefined) {
+    return {
+      exitCode: EXIT_CODES.TOOL_ERROR,
+      envelope: {
+        code: "server_error",
+        message,
+        ...(cause !== undefined && { cause }),
+        ...(url !== undefined && { url }),
+        ...jsonRpcFields,
       },
     };
   }
@@ -358,6 +483,21 @@ function classifyUnredacted(
     };
   }
 
+  // The stdio server never came up, or went away (#3070). Checked before the
+  // unreachable pattern so a spawn failure can never read as a network fault:
+  // a missing binary fails identically on every retry.
+  if (isServerExit(error)) {
+    return {
+      exitCode: EXIT_CODES.SERVER_EXITED,
+      envelope: {
+        code: "server_exited",
+        message,
+        ...(cause !== undefined && { cause }),
+        ...(url !== undefined && { url }),
+      },
+    };
+  }
+
   // Network-layer failure → UNREACHABLE so the caller can retry via a proxy.
   if (UNREACHABLE_PATTERN.test(message + " " + (cause ?? ""))) {
     return {
@@ -400,6 +540,8 @@ function codeForExit(exitCode: number): string {
       return "rate_limited";
     case EXIT_CODES.FETCH_REFUSED:
       return "fetch_refused";
+    case EXIT_CODES.SERVER_EXITED:
+      return "server_exited";
     default:
       return "error";
   }

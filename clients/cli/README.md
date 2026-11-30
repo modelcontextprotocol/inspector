@@ -1310,11 +1310,11 @@ prose from stderr:
 | Code | Meaning                                                                       |
 | ---- | ----------------------------------------------------------------------------- |
 | `0`  | Success.                                                                      |
-| `1`  | Usage / unexpected error (the catch-all).                                     |
+| `1`  | Usage / unexpected error (the catch-all). An unsupported server URL scheme (`ftp://`, `ws://`) is refused here, before any request. |
 | `2`  | No MCP App found on the tool (`--app-info` probe).                            |
 | `3`  | Authentication failed or is required: a 401/403 or typed SDK auth error (`auth_required`), an OAuth protocol error from the authorization server (`oauth_error` — a declined consent, a token-endpoint `invalid_grant`), no OAuth callback before the deadline (`oauth_timeout`), a step-up answered **N** (`step_up_declined`), or a re-authorization that still lacks the required scopes (`insufficient_scope`). |
 | `4`  | Server unreachable (DNS, connection refused, timeout, `fetch failed`).        |
-| `5`  | Tool error (`tools/call` returned `isError:true`, or the tool was not found). |
+| `5`  | The server said no: a tool error (`tools/call` returned `isError:true`, or the tool was not found), or a JSON-RPC error response (`server_error` — an unknown prompt, a method the server lacks). The envelope carries the server's `jsonRpcCode` and `jsonRpcData`; see below. |
 | `6`  | `--strict` found an error-severity tool-schema portability problem (`schema_unportable` — the schema is valid JSON Schema, just not portable). |
 | `7`  | `--verify` found a SEP-2640 violation (`skills_nonconformant` — a conformance error, a digest or size mismatch, or an unreadable manifest file). |
 | `8`  | `--verify` could not check the whole catalog (`skills_incomplete` — the read bounds stopped the walk). The server broke no **MUST**: the 512-entry and 16 MiB limits are `SHOULD NOT`, and hosts may support more. A job that tolerates oversized catalogs can allow `8` and still fail on `7`. |
@@ -1323,6 +1323,7 @@ prose from stderr:
 | `10` | A `--load` run breached a threshold (`load_error_rate_exceeded` for `--load-max-error-rate`, `load_p50_exceeded` / `load_p95_exceeded` / `load_p99_exceeded` for `--load-max-p50` / `-p95` / `-p99`, `load_throughput_below` for `--load-min-throughput`, `load_regression` for `--load-max-regression`). The summary is still printed on stdout first. See [Thresholds for CI](#thresholds-for-ci). |
 | `11` | The server rate limited the request (`rate_limited` — HTTP 429). The envelope carries the server's retry timing; see below. |
 | `12` | The OAuth destination guard refused a URL (`fetch_refused` — a link-local or cloud-metadata address, a non-http(s) scheme, or a redirect it will not follow). A policy refusal rather than a network failure, so unlike `4` a retry repeats it. |
+| `14` | A stdio server never came up (`server_exited` — its command could not be spawned, such as `ENOENT` for a missing binary, or the process exited before answering). Unlike `4` a retry repeats it; the server's own stderr, printed above the envelope unless `--quiet`, is the diagnosis. |
 | `130` | A `--load` run was interrupted by Ctrl+C or SIGTERM (`interrupted`). The partial summary is printed on stdout first. See [Load testing a tool](#load-testing-a-tool---load). |
 
 On any non-zero exit the CLI also writes a single JSON line to **stderr** — the
@@ -1383,6 +1384,24 @@ out of `message`, so a script can branch on the server's verdict:
 `error_description`; each is present only when the server sent it. They are
 prefixed so they do not read as the envelope's own `error` key. `mcpdo` writes
 the same fields.
+
+A `server_error` envelope (exit `5`) lifts the JSON-RPC error the server
+answered with out of `message`:
+
+```json
+{
+  "error": {
+    "code": "server_error",
+    "message": "Prompt nope not found",
+    "jsonRpcCode": -32602
+  }
+}
+```
+
+`jsonRpcCode` is the error's `code` (`-32602` invalid params, `-32601` method
+not found, …) and `jsonRpcData` its `data`, present only when the server sent
+one. They are prefixed so they do not read as the envelope's own `code`, which
+names the failure class. `mcpdo` writes the same fields.
 
 ## Why use the CLI?
 

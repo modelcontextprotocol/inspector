@@ -13,6 +13,7 @@ import { isSkillCatalogLimit } from "../../extension/skills/conformance.js";
 import type { ServerProtocolEra } from "../types.js";
 import { toRecord } from "../../json/jsonUtils.js";
 import { getOwnEntry } from "../../storage/own-entry.js";
+import { assertServerUrlScheme } from "../config.js";
 
 /**
  * Options object passed to resolveServerConfigs by runners (parsed from argv).
@@ -259,6 +260,7 @@ function buildConfigFromOptions(options: ServerConfigOptions): MCPServerConfig {
   const url = urlFromTarget ?? options.serverUrl ?? null;
 
   if (url) {
+    assertServerUrlScheme(url);
     if (rest.length > 0) {
       throw new Error("Arguments cannot be passed to a URL-based MCP server.");
     }
