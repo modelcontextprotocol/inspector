@@ -496,10 +496,13 @@ fetch("http://localhost:6274/webhooks/events", { method: "POST", body, headers: 
 A `204` and a new occurrence in the log mean it verified and was routed; change
 one byte of the secret to see the `401` logged as an error on that
 subscription. A real server needs an `https` tunnel to the receiver instead:
-start the Inspector with `--webhook-public-address https://<tunnel host>` (or
-set it in **Client Settings**), forward `<tunnel>/webhooks/events` to
-`http://localhost:6274/webhooks/events`, and use **Use the Inspector's
-receiver** on the subscribe form.
+tunnel the UI listener's port (`ngrok http 127.0.0.1:6274`, or
+`cloudflared tunnel --url http://127.0.0.1:6274`), give the Inspector the
+tunnel's URL with `--webhook-public-address https://<tunnel host>` (or set it
+in **Client Settings → Webhook receiver (Events)**), and use **Use the
+Inspector's receiver** on the subscribe form. The full steps, and what a tunnel
+exposes, are in the web client README under
+[Setting up a tunnel to the receiver](../clients/web/README.md#the-events-tab).
 
 ## Skills (SEP-2640)
 
