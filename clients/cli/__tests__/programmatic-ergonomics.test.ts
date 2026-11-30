@@ -466,6 +466,23 @@ describe("--connect-timeout", () => {
     expectOutputContains(result, "non-negative number");
   });
 
+  it.each(["", "   "])(
+    "rejects a blank value (%j) rather than disabling the timeout (#3072)",
+    async (value) => {
+      const { command, args } = getTestMcpServerCommand();
+      const result = await runCli([
+        command,
+        ...args,
+        "--connect-timeout",
+        value,
+        "--method",
+        "tools/list",
+      ]);
+      expectCliFailure(result);
+      expectOutputContains(result, "non-negative number");
+    },
+  );
+
   it("rejects a non-numeric value", async () => {
     const { command, args } = getTestMcpServerCommand();
     const result = await runCli([
