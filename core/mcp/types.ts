@@ -235,6 +235,13 @@ export type StoredMCPServer = MCPServerConfig & {
   oauth?: {
     clientId?: string;
     clientSecret?: string;
+    /**
+     * Private key (PKCS#8 PEM or private JWK) for `private_key_jwt` client
+     * authentication at the resource authorization server in EMA leg 3
+     * (#2989). A secret like `clientSecret`: lifted into the keychain and
+     * never written to `mcp.json` by the Inspector.
+     */
+    clientPrivateKey?: string;
     scopes?: string;
     /** When true, connect via enterprise IdP (EMA) instead of standard resource OAuth. */
     enterpriseManaged?: boolean;
@@ -716,6 +723,11 @@ export interface InspectorRequestHistoryItem {
 export interface OAuthSettings {
   clientId: string;
   clientSecret: string;
+  /**
+   * EMA leg 3 `private_key_jwt` key (#2989). Optional so callers building an
+   * `OAuthSettings` for the other fields need not supply it.
+   */
+  clientPrivateKey?: string;
   scopes: string;
   /**
    * Custom authorization-request parameters as controlled key/value rows.
@@ -941,6 +953,12 @@ export interface InspectorServerSettings {
   taskTtl: number;
   oauthClientId?: string;
   oauthClientSecret?: string;
+  /**
+   * EMA leg 3 `private_key_jwt` key (PKCS#8 PEM or private JWK), persisted as
+   * `oauth.clientPrivateKey` and held in the keychain like the client secret.
+   * Used only when `enterpriseManaged` is on; wins over the secret. (#2989)
+   */
+  oauthClientPrivateKey?: string;
   oauthScopes?: string;
   /**
    * Custom authorization-request parameters, edited as controlled key/value
@@ -1532,6 +1550,11 @@ export interface InspectorClientOptions {
   oauth?: {
     clientId?: string;
     clientSecret?: string;
+    /**
+     * EMA leg 3 `private_key_jwt` key (PKCS#8 PEM or private JWK). When set,
+     * leg 3 sends a signed client assertion instead of `clientSecret` (#2989).
+     */
+    clientPrivateKey?: string;
     clientMetadataUrl?: string;
     scope?: string;
     /** Route to EMA flow when true (resource AS creds in clientId/clientSecret). */

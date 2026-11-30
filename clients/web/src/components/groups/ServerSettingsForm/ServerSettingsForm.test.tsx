@@ -981,6 +981,7 @@ describe("ServerSettingsForm", () => {
     expect(onOAuthChange).toHaveBeenCalledWith({
       clientId: "a",
       clientSecret: "",
+      clientPrivateKey: "",
       scopes: "",
       authorizationParams: [],
       authorizationUrl: "",
@@ -1666,6 +1667,7 @@ describe("ServerSettingsForm", () => {
     expect(onOAuthChange).toHaveBeenCalledWith({
       clientId: "",
       clientSecret: "",
+      clientPrivateKey: "",
       scopes: "",
       authorizationParams: [],
       authorizationUrl: "",
@@ -1716,6 +1718,76 @@ describe("ServerSettingsForm", () => {
     expect(
       screen.getAllByText(/Leave it empty for a public client/i),
     ).toHaveLength(1);
+  });
+
+  it("hides the Resource AS Client Private Key while EMA is off (#2989)", () => {
+    renderWithMantine(
+      <ServerSettingsForm
+        {...baseHandlers}
+        settings={{ ...emptySettings, oauthClientPrivateKey: "kept" }}
+        expandedSections={["oauth"]}
+      />,
+    );
+    expect(
+      screen.queryByLabelText("Resource AS Client Private Key"),
+    ).toBeNull();
+  });
+
+  it("edits the Resource AS Client Private Key while EMA is on (#2989)", async () => {
+    const user = userEvent.setup();
+    const onOAuthChange = vi.fn();
+    renderWithMantine(
+      <ServerSettingsForm
+        {...baseHandlers}
+        onOAuthChange={onOAuthChange}
+        settings={{ ...emptySettings, enterpriseManaged: true }}
+        expandedSections={["oauth"]}
+      />,
+    );
+    const input = screen.getByLabelText("Resource AS Client Private Key");
+    // Masked like the secret it sits beside.
+    expect(input).toHaveAttribute("type", "password");
+    expect(
+      screen.getByText(/authenticates with private_key_jwt/i),
+    ).toBeVisible();
+    // No clear button while the field is empty.
+    expect(
+      screen.queryByRole("button", {
+        name: "Clear Resource AS Client Private Key",
+      }),
+    ).toBeNull();
+    await user.type(input, "k");
+    expect(onOAuthChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        clientPrivateKey: "k",
+        enterpriseManaged: true,
+      }),
+    );
+  });
+
+  it("clears the Resource AS Client Private Key (#2989)", async () => {
+    const user = userEvent.setup();
+    const onOAuthChange = vi.fn();
+    renderWithMantine(
+      <ServerSettingsForm
+        {...baseHandlers}
+        onOAuthChange={onOAuthChange}
+        settings={{
+          ...emptySettings,
+          enterpriseManaged: true,
+          oauthClientPrivateKey: "-----BEGIN PRIVATE KEY-----",
+        }}
+        expandedSections={["oauth"]}
+      />,
+    );
+    await user.click(
+      screen.getByRole("button", {
+        name: "Clear Resource AS Client Private Key",
+      }),
+    );
+    expect(onOAuthChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ clientPrivateKey: "" }),
+    );
   });
 
   it("documents the space-separated Scopes delimiter (#1692)", () => {
@@ -1830,6 +1902,7 @@ describe("ServerSettingsForm", () => {
     expect(onOAuthChange).toHaveBeenCalledWith({
       clientId: "",
       clientSecret: "z",
+      clientPrivateKey: "",
       scopes: "",
       authorizationParams: [],
       authorizationUrl: "",

@@ -1094,6 +1094,28 @@ describe("OAuthManager", () => {
       spy.mockRestore();
     });
 
+    it("hands the resource AS client credentials, private key included, to the EMA flow (#2989)", async () => {
+      const manager = emaManager();
+      manager.setOAuthConfig({
+        enterpriseManaged: true,
+        clientId: "resource-client",
+        clientSecret: "resource-secret",
+        clientPrivateKey: "resource-private-key",
+      });
+      const spy = vi
+        .spyOn(emaFlow, "trySilentEmaAuth")
+        .mockResolvedValue({ status: "success" });
+      await manager.trySilentEnterpriseManagedAuth();
+      expect(spy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          resourceClientId: "resource-client",
+          resourceClientSecret: "resource-secret",
+          resourceClientPrivateKey: "resource-private-key",
+        }),
+      );
+      spy.mockRestore();
+    });
+
     it("returns false when there is no cached IdP session", async () => {
       const spy = vi
         .spyOn(emaFlow, "trySilentEmaAuth")
