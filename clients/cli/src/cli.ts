@@ -1581,7 +1581,9 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
       "--connect-timeout <ms>",
       `Connection timeout in ms (default ${DEFAULT_CONNECT_TIMEOUT_MS} for ad-hoc --server-url / target invocations; 0 = no timeout).`,
       (v: string) => {
-        const n = Number(v);
+        // A blank value (an unset shell variable) is NaN, not Number("")'s 0,
+        // which would silently mean "no timeout" (#3072).
+        const n = v.trim() === "" ? NaN : Number(v);
         if (!Number.isFinite(n) || n < 0) {
           throw new Error(`--connect-timeout must be a non-negative number.`);
         }
