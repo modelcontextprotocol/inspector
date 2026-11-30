@@ -18,6 +18,7 @@ import {
   type ClientSettingsFormValues,
   type OAuthRegistrationError,
 } from "./clientSettingsValues.js";
+import { getOAuthCallbackPath } from "../../../lib/oauthCallbackPath";
 import { DEFAULT_OAUTH_CALLBACK_PATH } from "@inspector/core/client/config-parse.js";
 
 export type ClientSettingsSection = "ema" | "cimd" | "redirect";
@@ -163,6 +164,7 @@ export function ClientSettingsForm({
     settings,
     showCallbackPathError,
     pageOrigin(),
+    getOAuthCallbackPath(),
   );
 
   const showIdpSession =

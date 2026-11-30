@@ -25,6 +25,7 @@ import {
   CIMD_METADATA_URL_PATH_ERROR,
   DEFAULT_OAUTH_CALLBACK_PATH,
   OAUTH_CALLBACK_PATH_ABSOLUTE_ERROR,
+  OAUTH_CALLBACK_PATH_FILE_ERROR,
   OAUTH_CALLBACK_PATH_RESERVED_ERROR,
   OAUTH_CALLBACK_PATH_CANONICAL_ERROR,
   OAUTH_CALLBACK_PATH_ROOT_ERROR,
@@ -467,7 +468,7 @@ describe("oauthCallbackPath (#3024)", () => {
       "/callback/",
       "/healthz/cb",
       "/my/api",
-      "/cb.html",
+      "/v1.2/callback",
     ]) {
       expect(getOAuthCallbackPathError(ok)).toBeUndefined();
     }
@@ -505,6 +506,14 @@ describe("oauthCallbackPath (#3024)", () => {
     ]) {
       expect(getOAuthCallbackPathError(bad)).toBe(
         OAUTH_CALLBACK_PATH_CANONICAL_ERROR,
+      );
+    }
+  });
+
+  it("rejects paths that name a static file", () => {
+    for (const bad of ["/icons.svg", "/index.html", "/cb.html", "/a/b.js"]) {
+      expect(getOAuthCallbackPathError(bad)).toBe(
+        OAUTH_CALLBACK_PATH_FILE_ERROR,
       );
     }
   });

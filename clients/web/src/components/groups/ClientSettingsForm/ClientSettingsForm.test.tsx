@@ -741,16 +741,17 @@ describe("ClientSettingsForm SEP-837 registration UX", () => {
 });
 
 describe("ClientSettingsForm OAuth redirect (#3024)", () => {
-  it("formRedirectUri uses the typed path, or the default when blank or invalid", () => {
+  it("formRedirectUri uses the typed path, the default when blank, and the applied path when invalid", () => {
     const origin = "http://localhost:6274";
-    expect(formRedirectUri(EMPTY_CLIENT_SETTINGS, undefined, origin)).toBe(
-      `${origin}/oauth/callback`,
-    );
+    expect(
+      formRedirectUri(EMPTY_CLIENT_SETTINGS, undefined, origin, "/saved"),
+    ).toBe(`${origin}/oauth/callback`);
     expect(
       formRedirectUri(
         { ...EMPTY_CLIENT_SETTINGS, oauthCallbackPath: " /callback " },
         undefined,
         origin,
+        "/saved",
       ),
     ).toBe(`${origin}/callback`);
     expect(
@@ -758,8 +759,9 @@ describe("ClientSettingsForm OAuth redirect (#3024)", () => {
         { ...EMPTY_CLIENT_SETTINGS, oauthCallbackPath: "callback" },
         "bad",
         origin,
+        "/saved",
       ),
-    ).toBe(`${origin}/oauth/callback`);
+    ).toBe(`${origin}/saved`);
   });
 
   it("edits the callback path and shows the resulting redirect URI", async () => {

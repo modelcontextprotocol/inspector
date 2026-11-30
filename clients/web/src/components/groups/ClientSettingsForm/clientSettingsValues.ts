@@ -200,18 +200,23 @@ export function canPersistClientSettingsDraft(
 }
 
 /**
- * The redirect URI the form's current values would send: `origin` plus the
- * typed callback path, or the default path while the field is blank or
- * invalid — which is also what a flow started now would use, since an invalid
- * path is never persisted (#3024).
+ * The redirect URI a flow started from the form's current values would send:
+ * `origin` plus the typed callback path, or the default path while the field
+ * is blank. While the typed path is invalid it is never persisted, so the path
+ * in effect is still `appliedPath` — the one the app last applied — and that
+ * is what the hints must show, not the default (#3024).
  */
 export function formRedirectUri(
   values: ClientSettingsFormValues,
   callbackPathError: string | undefined,
   origin: string,
+  appliedPath: string,
 ): string {
   const typed = values.oauthCallbackPath.trim();
-  const path =
-    typed === "" || callbackPathError ? DEFAULT_OAUTH_CALLBACK_PATH : typed;
+  const path = callbackPathError
+    ? appliedPath
+    : typed === ""
+      ? DEFAULT_OAUTH_CALLBACK_PATH
+      : typed;
   return `${origin}${path}`;
 }

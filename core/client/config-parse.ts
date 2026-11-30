@@ -183,6 +183,10 @@ export const OAUTH_CALLBACK_PATH_ROOT_ERROR =
 /** Field-level error when a callback path is not already in canonical form. */
 export const OAUTH_CALLBACK_PATH_CANONICAL_ERROR =
   "Must be a plain path: no query, fragment, spaces, or . / .. segments";
+/** Field-level error when a callback path looks like a static file. */
+export const OAUTH_CALLBACK_PATH_FILE_ERROR =
+  "Must not end in a file name with an extension — the server serves static files at those paths";
+
 /** Field-level error when a callback path is one the backend answers itself. */
 export const OAUTH_CALLBACK_PATH_RESERVED_ERROR =
   "Must not start with /api or be /healthz — the backend answers those, not the app";
@@ -203,7 +207,8 @@ const RESERVED_CALLBACK_PATHS = new Set(["/healthz"]);
  * a callback; a value `URL` would rewrite (`/a/../b`, `/a b`, `?x`, `#y`),
  * since the landing pathname would then never equal the stored string (or
  * that `URL` refuses outright, like `/\\[`); and any path the backend answers
- * itself instead of serving the SPA: anything starting with `/api` — the dev
+ * itself instead of serving the SPA — a final segment with an extension,
+ * which production may answer with a static file, and anything starting with `/api` — the dev
  * middleware claims the whole prefix, not only `/api` and `/api/`, so the
  * stricter of the two servers' rules is the one that holds — and `/healthz`.
  */
@@ -225,6 +230,15 @@ export function getOAuthCallbackPathError(value: string): string | undefined {
   }
   if (trimmed.startsWith("/api") || RESERVED_CALLBACK_PATHS.has(trimmed)) {
     return OAUTH_CALLBACK_PATH_RESERVED_ERROR;
+  }
+  // The production server tries a static file before its SPA fallback, so a
+  // path naming a built asset (`/icons.svg`, `/index.html`) would render that
+  // file instead of the app. A final segment with an extension is the shape
+  // of every such asset, and rejecting the shape needs no list of what a
+  // given build happens to contain.
+  const lastSegment = trimmed.slice(trimmed.lastIndexOf("/") + 1);
+  if (lastSegment.includes(".")) {
+    return OAUTH_CALLBACK_PATH_FILE_ERROR;
   }
   return undefined;
 }
