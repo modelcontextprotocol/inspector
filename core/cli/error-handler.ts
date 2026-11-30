@@ -6,6 +6,7 @@ import { OAuthStateFileUnrecognizedError } from "../auth/node/oauth-persist-file
 import { HTTP_TOO_MANY_REQUESTS } from "../mcp/rateLimit.js";
 import { findFetchTargetError } from "../auth/fetchRefusal.js";
 import { UnsupportedServerUrlSchemeError } from "../mcp/config.js";
+import { isToolOutputValidationError } from "../mcp/toolOutputValidation.js";
 import {
   OAuthCallbackError,
   OAuthCallbackTimeoutError,
@@ -106,7 +107,13 @@ type JsonRpcErrorFields = Pick<ErrorEnvelope, "jsonRpcCode" | "jsonRpcData">;
  * era-negotiation probe's, say) is that error's detail, not the run's outcome.
  */
 function jsonRpcFieldsOf(error: unknown): JsonRpcErrorFields | undefined {
-  if (!ProtocolError.isInstance(error)) return undefined;
+  // A result that failed its outputSchema is raised locally as a
+  // `ProtocolError`, but the server sent a result and no error code, so it
+  // must not be reported as one (Copilot, #3086). It keeps its earlier
+  // classification.
+  if (!ProtocolError.isInstance(error) || isToolOutputValidationError(error)) {
+    return undefined;
+  }
   return {
     jsonRpcCode: error.code,
     ...(error.data !== undefined && { jsonRpcData: error.data }),

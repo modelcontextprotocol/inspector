@@ -22,6 +22,7 @@ import {
 } from "@inspector/core/auth/node/runner-interactive-oauth.js";
 import { FetchTargetError } from "@inspector/core/auth/fetchRefusal.js";
 import { UnsupportedServerUrlSchemeError } from "@inspector/core/mcp/config.js";
+import { ToolOutputValidationError } from "@inspector/core/mcp/toolOutputValidation.js";
 import { annotateRateLimit } from "@inspector/core/mcp/rateLimit.js";
 import {
   SecretFileLockHeldError,
@@ -700,6 +701,16 @@ describe("server_error classification (#3070)", () => {
         jsonRpcCode: code,
       });
     }
+  });
+
+  it("does not report a local outputSchema failure as the server's error", () => {
+    // The server returned a result; the Inspector raised -32602 itself.
+    const { exitCode, envelope } = classifyError(
+      new ToolOutputValidationError("Structured content does not match"),
+    );
+    expect(exitCode).toBe(EXIT_CODES.USAGE);
+    expect(envelope.code).toBe("error");
+    expect(envelope.jsonRpcCode).toBeUndefined();
   });
 
   it("wins over auth wording in the server's message", () => {
