@@ -39,12 +39,20 @@ describe("parseKeyValuePair", () => {
     expect(parseKeyValuePair("token=abc=def")).toEqual({ token: "abc=def" });
   });
 
-  it("throws when the format is invalid", () => {
+  // `-e KEY=` on every client sets KEY to "" — the same value a config file's
+  // `"env": { "KEY": "" }` already delivers (#3069, #3066). This used to throw.
+  it("accepts an empty value as the empty string", () => {
+    expect(parseKeyValuePair("EMPTY_VAR=")).toEqual({ EMPTY_VAR: "" });
+    expect(parseKeyValuePair("b=", { a: "1" })).toEqual({ a: "1", b: "" });
+  });
+
+  it("throws on a missing '=' or an empty key", () => {
     expect(() => parseKeyValuePair("nope")).toThrow(/Invalid parameter format/);
     expect(() => parseKeyValuePair("=value")).toThrow(
       /Invalid parameter format/,
     );
-    expect(() => parseKeyValuePair("key=")).toThrow(/Invalid parameter format/);
+    expect(() => parseKeyValuePair("=")).toThrow(/Invalid parameter format/);
+    expect(() => parseKeyValuePair("")).toThrow(/Invalid parameter format/);
   });
 });
 
@@ -99,10 +107,17 @@ describe("parseHeaderPair", () => {
     expect(r2).toEqual({ X: "1", Y: "2" });
   });
 
-  it("throws on missing colon or empty key/value", () => {
+  // An empty field value is valid HTTP (RFC 9110 §5.5), so only the name has
+  // to be non-empty (#3069). `X:` used to throw.
+  it("accepts an empty value", () => {
+    expect(parseHeaderPair("X-Empty:")).toEqual({ "X-Empty": "" });
+    expect(parseHeaderPair("X-Empty:   ")).toEqual({ "X-Empty": "" });
+  });
+
+  it("throws on a missing colon or an empty name", () => {
     expect(() => parseHeaderPair("X-Test")).toThrow(/Invalid header format/);
     expect(() => parseHeaderPair(": value")).toThrow(/Invalid header format/);
-    expect(() => parseHeaderPair("X:")).toThrow(/Invalid header format/);
+    expect(() => parseHeaderPair(":")).toThrow(/Invalid header format/);
   });
 });
 

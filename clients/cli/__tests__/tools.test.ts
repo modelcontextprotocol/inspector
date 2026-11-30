@@ -310,6 +310,44 @@ describe("Tool Tests", () => {
       expect(json.content[0].text).toBe("Echo: ");
     });
 
+    // `k=` is the empty string, as `--prompt-args q=` already is (#3069).
+    // It used to be rejected, leaving `k='""'` as the only spelling.
+    it("treats an empty value (message=) as the empty string", async () => {
+      const { command, args } = getTestMcpServerCommand();
+      const result = await runCli([
+        command,
+        ...args,
+        "--cli",
+        "--method",
+        "tools/call",
+        "--tool-name",
+        "echo",
+        "--tool-arg",
+        "message=",
+      ]);
+
+      expectCliSuccess(result);
+      const json = expectValidJson(result);
+      expect(json.content[0].text).toBe("Echo: ");
+    });
+
+    it("still rejects an empty key (=value)", async () => {
+      const { command, args } = getTestMcpServerCommand();
+      const result = await runCli([
+        command,
+        ...args,
+        "--cli",
+        "--method",
+        "tools/call",
+        "--tool-name",
+        "echo",
+        "--tool-arg",
+        "=value",
+      ]);
+
+      expectCliFailure(result);
+    });
+
     it("should handle special characters in strings", async () => {
       const { command, args } = getTestMcpServerCommand();
       const result = await runCli([
