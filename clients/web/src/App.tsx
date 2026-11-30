@@ -1896,6 +1896,15 @@ function App() {
     completionsSupported: capabilities?.completions !== undefined,
     onToggleConnection: dispatchToggleConnection,
     onDisconnect: dispatchDisconnect,
+    // The header's one-click clear (#3065): the same handler as Connection
+    // Info's, and its gate (connected over HTTP, with a live client) narrowed
+    // to a session that actually has stored credentials — an access token in
+    // the stored OAuth state Connection Info reads. A server that never asked
+    // for OAuth, or one whose state was just cleared, shows no icon.
+    onClearOAuth:
+      connectionInfoCanClearOAuth && connectionInfoOAuth?.accessToken
+        ? handleClearConnectionOAuth
+        : undefined,
   };
 
   const serverListProps: ServerListProps = {

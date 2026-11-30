@@ -474,14 +474,24 @@ export function useOAuthRecovery({
     setActiveTab(INSPECTOR_SERVERS_TAB);
   }, [clearOAuthResumeOnExplicitDisconnect, setActiveTab]);
 
+  // Keyed by the client the read was made through, so a new session never
+  // shows the previous one's details while its own first read is still in
+  // flight: until it settles the answer is "unknown", which reads as
+  // undefined. That matters beyond the panel — the header offers Clear OAuth
+  // on this value, and a stale access token would offer it for a server with
+  // nothing stored (#3065, Copilot).
   const [
     connectionInfoOAuthWhenConnected,
     setConnectionInfoOAuthWhenConnected,
-  ] = useState<OAuthDetails | undefined>(undefined);
+  ] = useState<
+    { client: InspectorClient; details: OAuthDetails | undefined } | undefined
+  >(undefined);
 
   const connectionInfoOAuth =
-    connectionStatus === "connected" && inspectorClient
-      ? connectionInfoOAuthWhenConnected
+    connectionStatus === "connected" &&
+    inspectorClient &&
+    connectionInfoOAuthWhenConnected?.client === inspectorClient
+      ? connectionInfoOAuthWhenConnected.details
       : undefined;
 
   useEffect(() => {
@@ -504,16 +514,20 @@ export function useOAuthRecovery({
         .getOAuthState()
         .then((state) => {
           if (cancelled || seq !== latest) return;
-          setConnectionInfoOAuthWhenConnected(
-            state ? oauthDetailsFromConnectionState(state) : undefined,
-          );
+          setConnectionInfoOAuthWhenConnected({
+            client: inspectorClient,
+            details: state ? oauthDetailsFromConnectionState(state) : undefined,
+          });
         })
         .catch(() => {
           // The read failed (backend down, 401 on the API token, malformed
           // stored state). Clear rather than keep the last successful read —
           // a stale answer is indistinguishable from a fresh one in the panel.
           if (cancelled || seq !== latest) return;
-          setConnectionInfoOAuthWhenConnected(undefined);
+          setConnectionInfoOAuthWhenConnected({
+            client: inspectorClient,
+            details: undefined,
+          });
         });
     };
 
