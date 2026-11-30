@@ -320,6 +320,67 @@ describe("NetworkEntry", () => {
     expect(getAceText()).not.toContain("super-secret-token");
   });
 
+  it("masks credential headers until revealed, then shows the raw value (#3023, #3076)", async () => {
+    const user = userEvent.setup();
+    const entry: FetchRequestEntry = {
+      ...baseEntry,
+      requestHeaders: {
+        Authorization: "Bearer live-bearer",
+        "X-Auth-Token": "live-gateway-key",
+        "x-test": "hello",
+      },
+      responseHeaders: {
+        "content-type": "application/json",
+        "WWW-Authenticate": 'Bearer resource_metadata="https://rs/.well-known"',
+      },
+    };
+    renderWithMantine(<NetworkEntry entry={entry} isListExpanded={true} />);
+    expect(screen.queryByText("Bearer live-bearer")).not.toBeInTheDocument();
+    expect(screen.queryByText("live-gateway-key")).not.toBeInTheDocument();
+    expect(screen.getAllByText("••••••••")).toHaveLength(2);
+    // Non-credential headers, and the response's challenge, stay readable and
+    // earn no toggle of their own.
+    expect(screen.getByText("hello")).toBeInTheDocument();
+    expect(screen.getByText(/resource_metadata/)).toBeInTheDocument();
+    expect(
+      screen.getAllByRole("button", { name: "Reveal secrets in headers" }),
+    ).toHaveLength(1);
+
+    await user.click(
+      screen.getByRole("button", { name: "Reveal secrets in headers" }),
+    );
+    expect(screen.getByText("Bearer live-bearer")).toBeInTheDocument();
+    expect(screen.getByText("live-gateway-key")).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole("button", { name: "Hide secrets in headers" }),
+    );
+    expect(screen.queryByText("live-gateway-key")).not.toBeInTheDocument();
+  });
+
+  it("never offers Reveal over a value that was redacted before it was recorded", () => {
+    const entry: FetchRequestEntry = {
+      ...baseEntry,
+      requestHeaders: { Authorization: "[REDACTED]" },
+      responseBody: JSON.stringify({ access_token: "[REDACTED]" }),
+    };
+    renderWithMantine(<NetworkEntry entry={entry} isListExpanded={true} />);
+    expect(screen.queryByText("Secrets hidden")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Reveal secrets/ })).toBeNull();
+  });
+
+  it("does not decode or mismatch-flag a masked MCP header", () => {
+    const entry: FetchRequestEntry = {
+      ...baseEntry,
+      requestHeaders: {
+        "Mcp-Param-Token": "=?base64?c2VjcmV0?=",
+      },
+    };
+    renderWithMantine(<NetworkEntry entry={entry} isListExpanded={true} />);
+    expect(screen.getByText("••••••••")).toBeInTheDocument();
+    expect(screen.queryByText("base64")).not.toBeInTheDocument();
+  });
+
   it("masks a form-encoded request body (code/verifier) until revealed", async () => {
     const user = userEvent.setup();
     const authEntry: FetchRequestEntry = {

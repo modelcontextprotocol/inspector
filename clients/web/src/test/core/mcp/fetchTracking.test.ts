@@ -14,6 +14,7 @@ import {
   redactUrlQuery,
   redactUrlsInText,
   mapUrlsInText,
+  redactFetchRequestEntry,
   REDACTED_HEADER_VALUE,
   REDACTED_VALUE,
 } from "@inspector/core/mcp/fetchTracking.js";
@@ -308,7 +309,7 @@ describe("createFetchTracker", () => {
     expect(bodies).toHaveLength(0);
   });
 
-  it("redacts Authorization and Cookie request headers in the recorded entry", async () => {
+  it("records request headers as sent; the sink copy redacts Authorization and Cookie (#3023)", async () => {
     let outboundInit: RequestInit | undefined;
     const baseFetch = vi.fn(
       async (_input: RequestInfo | URL, init?: RequestInit) => {
@@ -330,15 +331,21 @@ describe("createFetchTracker", () => {
         "X-Custom": "kept",
       },
     });
-    const headers = lowerKeys(tracked[0]!.requestHeaders);
+    // The live log keeps the value so the Network tab can reveal it (#3023)…
+    expect(lowerKeys(tracked[0]!.requestHeaders)["authorization"]).toBe(
+      "Bearer live-access-token",
+    );
+    // …and the copy every sink writes has it redacted.
+    const redacted = redactFetchRequestEntry(tracked[0]!);
+    const headers = lowerKeys(redacted.requestHeaders);
     expect(headers["authorization"]).toBe(REDACTED_HEADER_VALUE);
     expect(headers["cookie"]).toBe(REDACTED_HEADER_VALUE);
     expect(headers["x-api-key"]).toBe(REDACTED_HEADER_VALUE);
     expect(headers["x-mcp-remote-auth"]).toBe(REDACTED_HEADER_VALUE);
     expect(headers["x-custom"]).toBe("kept");
-    expect(serializedWithoutId(tracked[0]!)).not.toContain("live-access-token");
-    expect(serializedWithoutId(tracked[0]!)).not.toContain("session=secret");
-    expect(serializedWithoutId(tracked[0]!)).not.toContain(
+    expect(serializedWithoutId(redacted)).not.toContain("live-access-token");
+    expect(serializedWithoutId(redacted)).not.toContain("session=secret");
+    expect(serializedWithoutId(redacted)).not.toContain(
       "inspector-backend-token",
     );
     // The actual outbound request still carries the live token — redaction is
@@ -348,7 +355,7 @@ describe("createFetchTracker", () => {
     );
   });
 
-  it("redacts Authorization on the error path too", async () => {
+  it("records Authorization on the error path too, redacted in the sink copy", async () => {
     const baseFetch = vi.fn(async () => {
       throw new Error("network down");
     });
@@ -362,12 +369,16 @@ describe("createFetchTracker", () => {
       }),
     ).rejects.toThrow("network down");
     expect(lowerKeys(tracked[0]!.requestHeaders)["authorization"]).toBe(
+      "Bearer leaked-on-error",
+    );
+    const redacted = redactFetchRequestEntry(tracked[0]!);
+    expect(lowerKeys(redacted.requestHeaders)["authorization"]).toBe(
       REDACTED_HEADER_VALUE,
     );
-    expect(serializedWithoutId(tracked[0]!)).not.toContain("leaked-on-error");
+    expect(serializedWithoutId(redacted)).not.toContain("leaked-on-error");
   });
 
-  it("redacts sensitive response headers in the recorded entry", async () => {
+  it("records response headers as received, redacted in the sink copy", async () => {
     // Set-Cookie is a forbidden response-header name in the Fetch API (the
     // browser strips it from a constructed Response), so exercise the
     // response-side redaction with x-api-key instead — it proves the same
@@ -386,13 +397,17 @@ describe("createFetchTracker", () => {
       trackRequest: (entry) => tracked.push(entry),
     });
     await fetcher("https://example.com/login");
-    const responseHeaders = lowerKeys(tracked[0]!.responseHeaders);
+    expect(lowerKeys(tracked[0]!.responseHeaders)["x-api-key"]).toBe(
+      "issued-secret",
+    );
+    const redacted = redactFetchRequestEntry(tracked[0]!);
+    const responseHeaders = lowerKeys(redacted.responseHeaders);
     expect(responseHeaders["x-api-key"]).toBe(REDACTED_HEADER_VALUE);
     expect(responseHeaders["content-type"]).toBe("text/plain");
-    expect(serializedWithoutId(tracked[0]!)).not.toContain("issued-secret");
+    expect(serializedWithoutId(redacted)).not.toContain("issued-secret");
   });
 
-  it("redacts a form-encoded OAuth token request body without touching the live request", async () => {
+  it("records a form-encoded OAuth token request body whole; the sink copy redacts it", async () => {
     let outboundInit: RequestInit | undefined;
     const baseFetch = vi.fn(
       async (_input: RequestInfo | URL, init?: RequestInit) => {
@@ -411,20 +426,22 @@ describe("createFetchTracker", () => {
       headers: { "content-type": "application/x-www-form-urlencoded" },
       body: liveBody,
     });
-    const recorded = new URLSearchParams(tracked[0]!.requestBody);
+    expect(tracked[0]!.requestBody).toBe(liveBody);
+    const redacted = redactFetchRequestEntry(tracked[0]!);
+    const recorded = new URLSearchParams(redacted.requestBody);
     expect(recorded.get("code")).toBe(REDACTED_VALUE);
     expect(recorded.get("client_secret")).toBe(REDACTED_VALUE);
     expect(recorded.get("code_verifier")).toBe(REDACTED_VALUE);
     expect(recorded.get("grant_type")).toBe("authorization_code");
     expect(recorded.get("client_id")).toBe("public");
-    expect(serializedWithoutId(tracked[0]!)).not.toContain("secret-auth-code");
-    expect(serializedWithoutId(tracked[0]!)).not.toContain("shh");
-    expect(serializedWithoutId(tracked[0]!)).not.toContain("pkce123");
+    expect(serializedWithoutId(redacted)).not.toContain("secret-auth-code");
+    expect(serializedWithoutId(redacted)).not.toContain("shh");
+    expect(serializedWithoutId(redacted)).not.toContain("pkce123");
     // The live outbound request body is byte-identical.
     expect(outboundInit?.body).toBe(liveBody);
   });
 
-  it("redacts a JSON token response body asynchronously", async () => {
+  it("records a JSON token response body whole; the sink copy redacts it", async () => {
     const baseFetch = vi.fn(
       async () =>
         new Response(
@@ -446,13 +463,21 @@ describe("createFetchTracker", () => {
     await fetcher("https://auth.example.com/token", { method: "POST" });
     await flush();
     expect(bodies).toHaveLength(1);
-    const parsed = JSON.parse(bodies[0]!.body) as Record<string, unknown>;
+    expect(bodies[0]!.body).toContain("live-access");
+    const redacted = redactFetchRequestEntry({
+      ...tracked[0]!,
+      responseBody: bodies[0]!.body,
+    });
+    const parsed = JSON.parse(redacted.responseBody!) as Record<
+      string,
+      unknown
+    >;
     expect(parsed.access_token).toBe(REDACTED_VALUE);
     expect(parsed.refresh_token).toBe(REDACTED_VALUE);
     expect(parsed.token_type).toBe("Bearer");
     expect(parsed.expires_in).toBe(3600);
-    expect(bodies[0]!.body).not.toContain("live-access");
-    expect(bodies[0]!.body).not.toContain("live-refresh");
+    expect(redacted.responseBody).not.toContain("live-access");
+    expect(redacted.responseBody).not.toContain("live-refresh");
   });
 
   it("redacts a recorded URL's sensitive value that is itself a URL (#2907)", async () => {
@@ -523,7 +548,7 @@ describe("createFetchTracker", () => {
     expect(bodies[0]!.body).toBe('{"tools":[]}');
   });
 
-  it("redacts a nested sensitive key in a JSON request body through the tracker", async () => {
+  it("redacts a nested sensitive key in a JSON request body in the sink copy", async () => {
     let outboundInit: RequestInit | undefined;
     const baseFetch = vi.fn(
       async (_input: RequestInfo | URL, init?: RequestInit) => {
@@ -543,11 +568,13 @@ describe("createFetchTracker", () => {
       headers: { "content-type": "application/json" },
       body: liveBody,
     });
-    // Recorded copy has the nested secret masked; non-sensitive siblings kept.
-    expect(JSON.parse(tracked[0]!.requestBody!)).toEqual({
+    expect(tracked[0]!.requestBody).toBe(liveBody);
+    // The sink copy has the nested secret masked; non-sensitive siblings kept.
+    const redacted = redactFetchRequestEntry(tracked[0]!);
+    expect(JSON.parse(redacted.requestBody!)).toEqual({
       params: { arguments: { access_token: REDACTED_VALUE, page: 2 } },
     });
-    expect(serializedWithoutId(tracked[0]!)).not.toContain("sekret");
+    expect(serializedWithoutId(redacted)).not.toContain("sekret");
     // The live outbound request body is byte-identical (unredacted).
     expect(outboundInit?.body).toBe(liveBody);
   });
@@ -780,7 +807,7 @@ describe("createFetchTracker — challenge body bounds and redaction (#2297)", (
     expect(tracked[0]?.responseBody).toBe(WITHHELD_TRUNCATED_JSON_BODY);
   });
 
-  it("still redacts a complete JSON challenge body", async () => {
+  it("records a complete JSON challenge body whole, redacted in the sink copy", async () => {
     const { fetcher, tracked } = trackOne(
       new Response(JSON.stringify({ error: "x", access_token: "live" }), {
         status: 401,
@@ -791,11 +818,14 @@ describe("createFetchTracker — challenge body bounds and redaction (#2297)", (
     await fetcher("https://mcp.example/token", { method: "POST" });
 
     expect(tracked[0]?.responseBody).toBe(
+      JSON.stringify({ error: "x", access_token: "live" }),
+    );
+    expect(redactFetchRequestEntry(tracked[0]!).responseBody).toBe(
       JSON.stringify({ error: "x", access_token: REDACTED_VALUE }),
     );
   });
 
-  it("redacts a cut-off form body field by field", async () => {
+  it("keeps a cut-off form body, which the sink copy still redacts field by field", async () => {
     const { fetcher, tracked } = trackOne(
       new Response(stalledBody("error=invalid&access_token=live&scope=re"), {
         status: 401,
@@ -807,7 +837,8 @@ describe("createFetchTracker — challenge body bounds and redaction (#2297)", (
       fetcher("https://mcp.example/token", { method: "POST" }),
     );
 
-    const recorded = tracked[0]?.responseBody ?? "";
+    expect(tracked[0]?.responseBody).toContain("access_token=live");
+    const recorded = redactFetchRequestEntry(tracked[0]!).responseBody ?? "";
     expect(recorded).not.toContain("live");
     expect(recorded.endsWith(TRUNCATED_BODY_SUFFIX)).toBe(true);
   });
@@ -1383,6 +1414,82 @@ describe("redactSensitiveHeaders", () => {
     const out = redactSensitiveHeaders(input);
     expect(out).not.toBe(input);
     expect(input.authorization).toBe("Bearer x");
+  });
+});
+
+describe("redactSensitiveHeaders — the shared header rule (#3023, #3076)", () => {
+  it("redacts the custom credential headers #3076 reported, keeps the challenge", () => {
+    const out = redactSensitiveHeaders({
+      "X-Auth-Token": "t1",
+      "Api-Key": "t2",
+      "X-Goog-Api-Key": "t3",
+      "Ocp-Apim-Subscription-Key": "t4",
+      "PRIVATE-TOKEN": "t5",
+      "X-Secret": "t6",
+      DPoP: "t7",
+      "WWW-Authenticate": 'Bearer resource_metadata="https://x/.well-known"',
+    });
+    expect(
+      Object.values(out).filter((v) => v === REDACTED_HEADER_VALUE),
+    ).toHaveLength(7);
+    expect(out["WWW-Authenticate"]).toContain("resource_metadata");
+  });
+});
+
+describe("redactFetchRequestEntry (#3023)", () => {
+  const entry: FetchRequestEntryBase = {
+    id: "1",
+    timestamp: new Date(0),
+    method: "POST",
+    url: "https://as.example/token?code=live-code",
+    requestHeaders: {
+      Authorization: "Bearer live",
+      "Content-Type": "application/x-www-form-urlencoded",
+    },
+    requestBody: "grant_type=authorization_code&code=live-code",
+  };
+
+  it("redacts the URL, headers and body, and never mutates the entry", () => {
+    const out = redactFetchRequestEntry(entry);
+    expect(out).not.toBe(entry);
+    expect(JSON.stringify(out)).not.toContain("live");
+    expect(entry.requestHeaders.Authorization).toBe("Bearer live");
+    expect(out).not.toHaveProperty("responseHeaders");
+    expect(out.responseBody).toBeUndefined();
+  });
+
+  it("redacts response headers and a JSON response body by its content type", () => {
+    const out = redactFetchRequestEntry({
+      ...entry,
+      responseHeaders: { "content-type": "application/json", "x-api-key": "k" },
+      responseBody: JSON.stringify({
+        access_token: "live",
+        token_type: "Bearer",
+      }),
+    });
+    expect(out.responseHeaders?.["x-api-key"]).toBe(REDACTED_HEADER_VALUE);
+    expect(JSON.parse(out.responseBody!)).toEqual({
+      access_token: REDACTED_VALUE,
+      token_type: "Bearer",
+    });
+  });
+});
+
+describe("createFetchTracker — what capture still masks (#3023)", () => {
+  it("masks a webhook signing secret in a recorded request body", async () => {
+    const tracked: FetchRequestEntryBase[] = [];
+    const fetcher = createFetchTracker(
+      vi.fn(async () => new Response("ok")) as typeof fetch,
+      { trackRequest: (e) => tracked.push(e) },
+    );
+    const secret = `whsec_${btoa("k".repeat(32))}`;
+    await fetcher("https://mcp.example/mcp", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ params: { delivery: { secret } } }),
+    });
+    expect(tracked[0]!.requestBody).not.toContain(secret);
+    expect(tracked[0]!.requestBody).toContain("whsec_[REDACTED]");
   });
 });
 

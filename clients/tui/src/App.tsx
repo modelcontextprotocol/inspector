@@ -23,6 +23,7 @@ import type {
   CallToolResult,
 } from "@modelcontextprotocol/client";
 import { InspectorClient } from "@inspector/core/mcp/index.js";
+import { redactFetchRequestEntry } from "@inspector/core/mcp/fetchTracking.js";
 import { cleanRoots } from "@inspector/core/mcp/serverList.js";
 import { eraToVersionNegotiation } from "@inspector/core/mcp/types.js";
 import {
@@ -755,8 +756,15 @@ function App({
   const { messages: inspectorMessages } = useMessageLog(
     selectedMessageLogState,
   );
-  const { fetchRequests: inspectorFetchRequests } = useFetchRequestLog(
+  const { fetchRequests: recordedFetchRequests } = useFetchRequestLog(
     selectedFetchRequestLogState,
+  );
+  // The fetch log keeps real header and body values so the web Network tab can
+  // mask them and reveal them on request (#3023). The TUI has no reveal
+  // control, so it shows — and copies — the redacted copy.
+  const inspectorFetchRequests = useMemo(
+    () => recordedFetchRequests.map(redactFetchRequestEntry),
+    [recordedFetchRequests],
   );
   const { stderrLogs: inspectorStderrLogs } = useStderrLog(
     selectedStderrLogState,

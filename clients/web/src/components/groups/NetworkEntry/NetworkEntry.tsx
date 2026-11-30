@@ -25,7 +25,10 @@ import { CopyButton } from "../../elements/CopyButton/CopyButton";
 import { ExpandToggle } from "../../elements/ExpandToggle/ExpandToggle";
 import { MethodBadge } from "../../elements/MethodBadge/MethodBadge";
 import { CategoryBadge } from "../../elements/CategoryBadge/CategoryBadge";
-import { maskSecretsInBody } from "../../../utils/maskSecrets";
+import {
+  maskSecretsInBody,
+  maskSecretsInHeaders,
+} from "../../../utils/maskSecrets";
 import { useValueChange } from "../../../hooks/useValueChange";
 import { useOpenedOnce } from "../../../hooks/useOpenedOnce";
 import { useKeepRowMounted } from "../../../hooks/useKeepRowMounted";
@@ -304,17 +307,25 @@ function HeaderValueCell({
   name,
   value,
   consistency,
+  masked = false,
 }: {
   name: string;
   value: string;
   consistency?: HeaderConsistency;
+  /**
+   * The value is a credential shown masked (#3023): rendered as given, never
+   * decoded, and with no mismatch tooltip — that tooltip quotes the value the
+   * body expected, which is the secret itself.
+   */
+  masked?: boolean;
 }) {
   // Only modern MCP headers carry sentinel-encoded values; a plain header is
   // shown verbatim (never re-interpreted as base64).
-  const decoded = isMcpHeader(name)
-    ? decodeMcpParamValue(value)
-    : { value, encoded: false, raw: value };
-  const mismatch = consistency !== undefined && !consistency.ok;
+  const decoded =
+    isMcpHeader(name) && !masked
+      ? decodeMcpParamValue(value)
+      : { value, encoded: false, raw: value };
+  const mismatch = consistency !== undefined && !consistency.ok && !masked;
 
   return (
     <ValueCellRow>
@@ -341,6 +352,11 @@ function HeaderValueCell({
   );
 }
 
+const RevealButton = Button.withProps({
+  variant: "subtle",
+  size: "compact-xs",
+});
+
 function HeadersTable({
   headers,
   consistency,
@@ -349,12 +365,22 @@ function HeadersTable({
   /** Header/body cross-checks (request side only) to flag mismatches. */
   consistency?: HeaderConsistency[];
 }) {
+  // Credential headers are masked behind the same Reveal toggle as bodies
+  // (#3023). The entry keeps the real values; only this view masks them.
+  const [revealed, setRevealed] = useState(false);
+  // A revealed table would be masked again if its lazy row unmounted on a
+  // scroll away (#2932), so the reveal keeps the row mounted.
+  useKeepRowMounted(revealed);
+  const { masked, hasSecrets } = useMemo(
+    () => maskSecretsInHeaders(headers),
+    [headers],
+  );
   const rows = Object.entries(headers);
   if (rows.length === 0) {
     return <DimmedNote>(none)</DimmedNote>;
   }
   const byHeader = new Map((consistency ?? []).map((row) => [row.header, row]));
-  return (
+  const table = (
     <HeadersGrid>
       <Table.Tbody>
         {rows.map(([name, value]) => (
@@ -369,7 +395,8 @@ function HeadersTable({
             <Table.Td>
               <HeaderValueCell
                 name={name}
-                value={value}
+                value={revealed ? value : masked[name]!}
+                masked={!revealed && masked[name] !== value}
                 consistency={byHeader.get(name.toLowerCase())}
               />
             </Table.Td>
@@ -378,6 +405,45 @@ function HeadersTable({
       </Table.Tbody>
     </HeadersGrid>
   );
+  if (!hasSecrets) return table;
+  return (
+    <Stack gap="xs">
+      <SecretsToggle
+        revealed={revealed}
+        onToggle={() => setRevealed((v) => !v)}
+        what="headers"
+      />
+      {table}
+    </Stack>
+  );
+}
+
+/** The "Secrets hidden · Reveal" line above a masked body or headers table. */
+function SecretsToggle({
+  revealed,
+  onToggle,
+  what,
+}: {
+  revealed: boolean;
+  onToggle: () => void;
+  /** What holds the secrets, for the button's accessible name. */
+  what: "body" | "headers";
+}) {
+  return (
+    <Group gap="xs">
+      <DimmedNote aria-live="polite">
+        {revealed ? "Secrets revealed" : "Secrets hidden"}
+      </DimmedNote>
+      <RevealButton
+        onClick={onToggle}
+        aria-label={
+          revealed ? `Hide secrets in ${what}` : `Reveal secrets in ${what}`
+        }
+      >
+        {revealed ? "Hide" : "Reveal"}
+      </RevealButton>
+    </Group>
+  );
 }
 
 const CancellationAlert = Alert.withProps({
@@ -385,11 +451,6 @@ const CancellationAlert = Alert.withProps({
   color: "gray",
   title: "Request cancelled",
   icon: <RiErrorWarningLine />,
-});
-
-const RevealButton = Button.withProps({
-  variant: "subtle",
-  size: "compact-xs",
 });
 
 function BodyPreview({
@@ -477,19 +538,11 @@ function BodyPreview({
   const shown = revealed ? body : masked;
   return (
     <Stack gap="xs">
-      <Group gap="xs">
-        <DimmedNote aria-live="polite">
-          {revealed ? "Secrets revealed" : "Secrets hidden"}
-        </DimmedNote>
-        <RevealButton
-          onClick={() => setRevealed((v) => !v)}
-          aria-label={
-            revealed ? "Hide secrets in body" : "Reveal secrets in body"
-          }
-        >
-          {revealed ? "Hide" : "Reveal"}
-        </RevealButton>
-      </Group>
+      <SecretsToggle
+        revealed={revealed}
+        onToggle={() => setRevealed((v) => !v)}
+        what="body"
+      />
       <ContentViewer
         block={{ type: "text", text: shown }}
         copyable

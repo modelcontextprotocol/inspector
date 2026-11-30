@@ -311,8 +311,8 @@ describe("URLs embedded in prose", () => {
         "https://as.example/token?client_secret=https://secret.example/private",
       ),
     ).toBe(`https://as.example/token?client_secret=${R}`);
-    // A key only the trace masks joins too: the matcher is keyed on this
-    // module's SENSITIVE_FIELDS, not the Network log's.
+    // A token-exchange key joins too: the matcher is keyed on the shared
+    // SENSITIVE_FIELD_NAMES (#3023).
     expect(
       redactUrlsInText(
         "at https://as.example/x?subject_token=https://s.example/private now",

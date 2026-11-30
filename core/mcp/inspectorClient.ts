@@ -336,6 +336,7 @@ import {
   createFetchTracker,
   findHeader,
   isLongLivedStreamResponse,
+  redactFetchRequestEntry,
 } from "./fetchTracking.js";
 import {
   annotateRequestTimeout,
@@ -1313,7 +1314,8 @@ export class InspectorClient extends InspectorClientEventTarget {
     // known secret fields) behind a click-to-reveal toggle so they aren't
     // surfaced at a glance during a screen-share. Masking is a display
     // concern, kept in the UI layer rather than mutating the captured entry,
-    // so the raw body stays available for the user who explicitly reveals it.
+    // so the raw body stays available for the user who explicitly reveals it;
+    // sinks that write an entry elsewhere redact it first (#3023).
     return createFetchTracker(base, {
       trackRequest: (entry) =>
         this.dispatchFetchRequest({ ...entry, category: "auth" }),
@@ -5962,23 +5964,27 @@ export class InspectorClient extends InspectorClientEventTarget {
   }
 
   private dispatchFetchRequest(entry: FetchRequestEntry): void {
+    // The event carries the entry as recorded — real values, masked for
+    // display by the Network tab — but a log line leaves memory, so it gets
+    // the redacted copy (#3023).
+    const logged = redactFetchRequestEntry(entry);
     this.logger.info(
       {
         component: "InspectorClient",
-        category: entry.category,
+        category: logged.category,
         fetchRequest: {
-          url: entry.url,
-          method: entry.method,
-          headers: entry.requestHeaders,
-          body: entry.requestBody ?? "[no body]",
+          url: logged.url,
+          method: logged.method,
+          headers: logged.requestHeaders,
+          body: logged.requestBody ?? "[no body]",
         },
-        fetchResponse: entry.error
-          ? { error: entry.error }
+        fetchResponse: logged.error
+          ? { error: logged.error }
           : {
-              status: entry.responseStatus,
-              statusText: entry.responseStatusText,
-              headers: entry.responseHeaders,
-              body: entry.responseBody,
+              status: logged.responseStatus,
+              statusText: logged.responseStatusText,
+              headers: logged.responseHeaders,
+              body: logged.responseBody,
             },
       },
       `${entry.category} fetch`,

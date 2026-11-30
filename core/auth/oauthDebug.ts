@@ -17,7 +17,7 @@
  *
  * Redaction is by field name, never by value shape: every credential the OAuth
  * wire carries — tokens, codes, verifiers, client secrets, assertions — travels
- * under a fixed, spec-defined key, so {@link SENSITIVE_FIELDS} is the whole
+ * under a fixed, spec-defined key, so {@link SENSITIVE_FIELD_NAMES} is the whole
  * list. A value under one of those keys is replaced with `[redacted]` in query
  * strings, form bodies and JSON bodies alike, and an `Authorization` header is
  * reduced to its scheme. Anything not on the list is printed, which is the
@@ -30,6 +30,7 @@
 
 import { requestHeadersOf, requestUrlOf } from "./requestTimeout.js";
 import { mapUrlsInText } from "../mcp/fetchTracking.js";
+import { SENSITIVE_FIELD_NAMES } from "../mcp/sensitiveNames.js";
 
 /** Where trace lines go. Each call is one complete line, newline included. */
 export type OAuthDebugWrite = (line: string) => void;
@@ -39,27 +40,6 @@ export const OAUTH_DEBUG_PREFIX = "[oauth]";
 
 /** What replaces a redacted value. */
 export const REDACTED = "[redacted]";
-
-/**
- * Keys whose values are credentials, across RFC 6749 (token + authorization
- * responses and requests), RFC 7636 (PKCE), RFC 7591/7592 (DCR), RFC 7521/7523
- * (assertions), RFC 8693 (token exchange) and RFC 7009 (revocation).
- */
-export const SENSITIVE_FIELDS: ReadonlySet<string> = new Set([
-  "access_token",
-  "refresh_token",
-  "id_token",
-  "code",
-  "code_verifier",
-  "client_secret",
-  "registration_access_token",
-  "assertion",
-  "client_assertion",
-  "subject_token",
-  "actor_token",
-  "token",
-  "password",
-]);
 
 /**
  * Metadata documents are long; these are the fields that answer "where does
@@ -167,7 +147,7 @@ export function redactUrl(url: string): string {
   }
   let changed = false;
   for (const key of [...parsed.searchParams.keys()]) {
-    if (SENSITIVE_FIELDS.has(key.toLowerCase())) {
+    if (SENSITIVE_FIELD_NAMES.has(key.toLowerCase())) {
       parsed.searchParams.set(key, REDACTED);
       changed = true;
     }
@@ -182,18 +162,17 @@ export function redactUrl(url: string): string {
  * by the matcher the Network log's error redaction uses (`mapUrlsInText`):
  * case-insensitive scheme, an apostrophe kept inside a query value, two
  * comma-joined URLs split apart, and a URL that opens a sensitive value kept
- * inside it — keyed on this file's {@link SENSITIVE_FIELDS}, so a key only the
- * trace masks (`subject_token`, …) is joined too (#2907).
+ * inside it — keyed on the shared {@link SENSITIVE_FIELD_NAMES} (#2907, #3023).
  */
 export function redactUrlsInText(text: string): string {
-  return mapUrlsInText(text, redactUrl, SENSITIVE_FIELDS);
+  return mapUrlsInText(text, redactUrl, SENSITIVE_FIELD_NAMES);
 }
 
 /** A form body rendered as `key=value` pairs, sensitive values redacted. */
 export function redactFormParams(params: URLSearchParams): string {
   return [...params.entries()]
     .map(([key, value]) =>
-      SENSITIVE_FIELDS.has(key.toLowerCase())
+      SENSITIVE_FIELD_NAMES.has(key.toLowerCase())
         ? `${key}=${REDACTED}`
         : `${key}=${redactUrlsInText(value)}`,
     )
@@ -209,7 +188,7 @@ export function redactJson(value: unknown): unknown {
   if (!isRecord(value)) return value;
   const out: Record<string, unknown> = {};
   for (const [key, inner] of Object.entries(value)) {
-    out[key] = SENSITIVE_FIELDS.has(key.toLowerCase())
+    out[key] = SENSITIVE_FIELD_NAMES.has(key.toLowerCase())
       ? REDACTED
       : redactJson(inner);
   }

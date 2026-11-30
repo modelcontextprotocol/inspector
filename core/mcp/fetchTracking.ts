@@ -1,46 +1,13 @@
 import type { FetchRequestEntryBase, FetchStreamState } from "./types.js";
 import { redactWebhookSecrets } from "../extension/events/webhookSecret.js";
-
-/**
- * Header names whose values are replaced with `REDACTED_HEADER_VALUE` before a
- * fetch entry is recorded. The recorded entry flows to the in-memory log, the
- * pino logger, and (via session storage) to disk — none of those sinks should
- * ever see a live bearer token or session cookie.
- */
-const SENSITIVE_HEADERS: ReadonlySet<string> = new Set([
-  "authorization",
-  "cookie",
-  "set-cookie",
-  "proxy-authorization",
-  "x-api-key",
-  // The inspector backend's own bearer (createRemoteFetch stamps this on every
-  // proxied request); same exposure as Authorization.
-  "x-mcp-remote-auth",
-]);
+import {
+  SENSITIVE_FIELD_NAMES,
+  isSensitiveFieldName,
+  isSensitiveHeaderName,
+} from "./sensitiveNames.js";
 
 /** Placeholder substituted for sensitive header values in recorded entries. */
 export const REDACTED_HEADER_VALUE = "[REDACTED]";
-
-/**
- * Field / query-parameter names whose values are masked in a recorded fetch
- * entry's request body, response body, and URL query string. These are the
- * credentials that ride in OAuth token exchanges (and similar flows): the
- * header slice masks `Authorization`, but the same secrets show up verbatim in
- * the form/JSON body (`client_secret`, `code`, `refresh_token`, …) and are
- * sometimes carried as URL query params. Matching is case-insensitive.
- */
-const SENSITIVE_BODY_FIELDS: ReadonlySet<string> = new Set([
-  "client_secret",
-  "code",
-  "refresh_token",
-  "access_token",
-  "id_token",
-  "code_verifier",
-  "client_assertion",
-  "assertion",
-  "password",
-  "token",
-]);
 
 /**
  * Placeholder substituted for sensitive body / URL values in recorded entries.
@@ -51,13 +18,11 @@ const SENSITIVE_BODY_FIELDS: ReadonlySet<string> = new Set([
 export const REDACTED_VALUE = "[REDACTED]";
 
 /** Whether `name` (any casing) is a known-sensitive field / query-param name. */
-function isSensitiveField(name: string): boolean {
-  return SENSITIVE_BODY_FIELDS.has(name.toLowerCase());
-}
+const isSensitiveField = isSensitiveFieldName;
 
 /**
- * Returns a copy of `headers` with every {@link SENSITIVE_HEADERS} value
- * replaced by {@link REDACTED_HEADER_VALUE}. Comparison is case-insensitive
+ * Returns a copy of `headers` with every credential header's value (by
+ * {@link isSensitiveHeaderName}) replaced by {@link REDACTED_HEADER_VALUE}. Comparison is case-insensitive
  * (HTTP header names are case-insensitive); the original casing of every key is
  * preserved so the recorded entry still shows what the client actually sent.
  */
@@ -66,15 +31,13 @@ export function redactSensitiveHeaders(
 ): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [key, value] of Object.entries(headers)) {
-    out[key] = SENSITIVE_HEADERS.has(key.toLowerCase())
-      ? REDACTED_HEADER_VALUE
-      : value;
+    out[key] = isSensitiveHeaderName(key) ? REDACTED_HEADER_VALUE : value;
   }
   return out;
 }
 
 /**
- * Returns `url` with every {@link SENSITIVE_BODY_FIELDS} query-parameter value
+ * Returns `url` with every {@link SENSITIVE_FIELD_NAMES} query-parameter value
  * replaced by {@link REDACTED_VALUE}. The path and non-sensitive params stay
  * readable. Best-effort: if the URL (or its query string) can't be parsed the
  * original string is returned unchanged. Only the recorded copy is redacted —
@@ -263,7 +226,7 @@ export function redactUrlsInText(text: string): string {
 export function mapUrlsInText(
   text: string,
   redact: (url: string) => string,
-  sensitiveNames: ReadonlySet<string> = SENSITIVE_BODY_FIELDS,
+  sensitiveNames: ReadonlySet<string> = SENSITIVE_FIELD_NAMES,
 ): string {
   let out = "";
   let copied = 0;
@@ -370,7 +333,7 @@ function joinSensitiveContinuations(body: string): string {
 }
 
 /**
- * Returns `body` with every {@link SENSITIVE_BODY_FIELDS} value masked, for
+ * Returns `body` with every {@link SENSITIVE_FIELD_NAMES} value masked, for
  * `application/x-www-form-urlencoded` and JSON payloads. The surrounding shape
  * (field order, non-sensitive fields, JSON structure) is preserved — only the
  * values change. Best-effort and never throws: an empty, non-string, or
@@ -514,21 +477,71 @@ interface CappedBodyRead {
 }
 
 /**
- * The recorded form of a body: redacted, marked when cut off, and never a
- * cut-off JSON prefix. Form-encoded bodies still redact when cut, since each
- * surviving `key=value` pair is parsed on its own; plain text (an SSE payload
- * included) has nothing to redact either way.
+ * The recorded form of a body: kept whole for the live log (#3023), marked
+ * when cut off, and never a cut-off JSON prefix. A truncated JSON body is
+ * withheld rather than recorded because neither the Network tab's display mask
+ * nor {@link redactFetchRequestEntry} can find fields in JSON that does not
+ * parse, so `{"access_token":"…",` would otherwise be shown and exported
+ * verbatim. A truncated form body is kept: each surviving `key=value` pair is
+ * still parsed, and so masked, on its own. A webhook signing secret is masked
+ * here regardless (#3031): it is recognised by its value, not by a field name,
+ * so no display mask would find it.
  */
 function recordableBody(
   read: CappedBodyRead,
   contentType: string | null,
 ): string {
-  if (!read.truncated) return redactBody(read.text, contentType);
+  if (!read.truncated) return redactWebhookSecrets(read.text);
   const looksLikeJson =
     (contentType ?? "").toLowerCase().includes("json") ||
     /^\s*[{[]/.test(read.text);
   if (looksLikeJson) return WITHHELD_TRUNCATED_JSON_BODY;
-  return redactBody(read.text, contentType) + TRUNCATED_BODY_SUFFIX;
+  return redactWebhookSecrets(read.text) + TRUNCATED_BODY_SUFFIX;
+}
+
+/**
+ * A copy of `entry` with every credential redacted, for a sink the data
+ * leaves memory through: a log line, an export file, a terminal with no
+ * reveal control (#3023).
+ *
+ * The live fetch log deliberately keeps real header and body values, so the
+ * Network tab can mask them for display and reveal them on request — redacting
+ * at capture is what made its Reveal button reveal `[REDACTED]`. Anything that
+ * writes an entry somewhere else calls this first. Header values are matched by
+ * {@link isSensitiveHeaderName}, bodies by {@link redactBody}, and the URL by
+ * {@link redactUrlQuery} (already applied at capture; idempotent here).
+ */
+export function redactFetchRequestEntry<T extends FetchRequestEntryBase>(
+  entry: T,
+): T {
+  const requestContentType = findHeader(entry.requestHeaders, "content-type");
+  const responseContentType = findHeader(entry.responseHeaders, "content-type");
+  return {
+    ...entry,
+    url: redactUrlQuery(entry.url),
+    requestHeaders: redactSensitiveHeaders(entry.requestHeaders),
+    requestBody: redactRecordedBody(entry.requestBody, requestContentType),
+    ...(entry.responseHeaders !== undefined && {
+      responseHeaders: redactSensitiveHeaders(entry.responseHeaders),
+    }),
+    responseBody: redactRecordedBody(entry.responseBody, responseContentType),
+  };
+}
+
+/**
+ * {@link redactBody} over a recorded body, keeping a truncation marker out of
+ * the parse: re-serializing a form body would otherwise percent-encode
+ * {@link TRUNCATED_BODY_SUFFIX} into its last value.
+ */
+function redactRecordedBody(
+  body: string | undefined,
+  contentType: string | undefined,
+): string | undefined {
+  if (body?.endsWith(TRUNCATED_BODY_SUFFIX)) {
+    const kept = body.slice(0, -TRUNCATED_BODY_SUFFIX.length);
+    return redactBody(kept, contentType) + TRUNCATED_BODY_SUFFIX;
+  }
+  return redactBody(body, contentType);
 }
 
 /**
@@ -949,25 +962,26 @@ export function createFetchTracker(
       init?.method ?? (input instanceof Request ? input.method : "GET")
     ).toUpperCase();
 
-    // Extract headers, redacting sensitive values BEFORE they reach any
-    // downstream sink (logger, in-memory list, persisted session storage).
-    const rawRequestHeaders: Record<string, string> = {};
+    // Extract headers. They are recorded as sent (#3023): the live log is
+    // masked for display, and every sink that writes an entry elsewhere runs
+    // it through `redactFetchRequestEntry` first.
+    const requestHeaders: Record<string, string> = {};
     if (input instanceof Request) {
       input.headers.forEach((value, key) => {
-        rawRequestHeaders[key] = value;
+        requestHeaders[key] = value;
       });
     }
     if (init?.headers) {
       const headers = new Headers(init.headers);
       headers.forEach((value, key) => {
-        rawRequestHeaders[key] = value;
+        requestHeaders[key] = value;
       });
     }
-    const requestHeaders = redactSensitiveHeaders(rawRequestHeaders);
-    const requestContentType = findHeader(rawRequestHeaders, "content-type");
 
     // Redact sensitive query params in the recorded URL (live `input` is
-    // untouched — only this logged copy is masked).
+    // untouched — only this logged copy is masked). Unlike headers and bodies
+    // the URL stays redacted at capture: it is shown in every collapsed
+    // Network row, where there is no reveal control to put behind it.
     const redactedUrl = redactUrlQuery(url);
 
     // Extract body (if present and readable)
@@ -995,9 +1009,10 @@ export function createFetchTracker(
       }
     }
 
-    // Redact sensitive fields in the recorded request body. The live request
-    // body (`init.body` / `input`) is never touched — only this logged string.
-    const redactedRequestBody = redactBody(requestBody, requestContentType);
+    // The recorded request body keeps its fields (#3023) — only a webhook
+    // signing secret, which no field-name mask can find, is masked here.
+    const redactedRequestBody =
+      requestBody === undefined ? undefined : redactWebhookSecrets(requestBody);
 
     // Make the actual fetch request
     let response: Response;
@@ -1025,12 +1040,11 @@ export function createFetchTracker(
     const responseStatus = response.status;
     const responseStatusText = response.statusText;
 
-    // Extract response headers (redacted — Set-Cookie etc. are credentials too)
-    const rawResponseHeaders: Record<string, string> = {};
+    // Extract response headers, recorded as received like the request's.
+    const responseHeaders: Record<string, string> = {};
     response.headers.forEach((value, key) => {
-      rawResponseHeaders[key] = value;
+      responseHeaders[key] = value;
     });
-    const responseHeaders = redactSensitiveHeaders(rawResponseHeaders);
 
     // Skip body reading only for *long-lived* streams. On streamable HTTP,
     // GET /mcp opens an unbounded SSE channel for server-to-client pushes
@@ -1113,8 +1127,6 @@ export function createFetchTracker(
       void readCappedBody(response, TRACKED_BODY_MAX_BYTES).then((read) => {
         if (read === undefined) return;
         try {
-          // Mask token-endpoint secrets (access_token, refresh_token, …)
-          // before the body reaches any sink.
           callbacks.updateResponseBody?.(
             id,
             recordableBody(read, responseContentType),

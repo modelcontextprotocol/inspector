@@ -391,6 +391,69 @@ describe("FetchRequestLogState", () => {
     hydrated.destroy();
   });
 
+  it("deletes the saved log once it has restored it — read once (#3023)", async () => {
+    const storage = makeStorage({
+      "sess-once": { fetchRequests: [entry("d")], createdAt: 0, updatedAt: 0 },
+    });
+    const hydrated = new FetchRequestLogState(client, {
+      sessionStorage: storage,
+      sessionId: "sess-once",
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(hydrated.getFetchRequests().map((e) => e.id)).toEqual(["d"]);
+    expect(await storage.loadSession("sess-once")).toBeUndefined();
+    hydrated.destroy();
+  });
+
+  it("still clears the slot when the saved log is missing or empty", async () => {
+    for (const saved of [
+      undefined,
+      { fetchRequests: [], createdAt: 0, updatedAt: 0 },
+    ]) {
+      const deleteSession = vi.fn(async () => undefined);
+      const hydrated = new FetchRequestLogState(client, {
+        sessionStorage: {
+          async saveSession() {},
+          loadSession: async () => saved,
+          deleteSession,
+        },
+        sessionId: "sess-empty",
+      });
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(hydrated.getFetchRequests()).toEqual([]);
+      expect(deleteSession).toHaveBeenCalledWith("sess-empty");
+      hydrated.destroy();
+    }
+  });
+
+  it("keeps the saved log when destroy() happens before it loads", async () => {
+    let resolveLoad:
+      | ((s: InspectorClientSessionState | undefined) => void)
+      | undefined;
+    const deleteSession = vi.fn(async () => undefined);
+    const hydrated = new FetchRequestLogState(client, {
+      sessionStorage: {
+        async saveSession() {},
+        loadSession: () =>
+          new Promise((resolve) => {
+            resolveLoad = resolve;
+          }),
+        deleteSession,
+      },
+      sessionId: "sess-kept",
+    });
+    // A StrictMode replay destroys the first instance; the second must still
+    // find the log, so the destroyed one does not delete it.
+    hydrated.destroy();
+    resolveLoad?.(undefined);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(deleteSession).not.toHaveBeenCalled();
+  });
+
   it("hydrate is a no-op when restored entries are all already present", async () => {
     const storage = makeStorage({
       "sess-dup": {
