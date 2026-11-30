@@ -45,3 +45,14 @@ export const OpenWhileDisconnected: Story = {
     ).toBeInTheDocument();
   },
 };
+
+/** A server whose `oauth.revokeOnClear` is off: issued tokens stay valid. */
+export const OpenWithoutRevocation: Story = {
+  args: { disconnects: false, revokes: false },
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    await expect(
+      await body.findByText(/tokens already issued stay valid/),
+    ).toBeInTheDocument();
+  },
+};

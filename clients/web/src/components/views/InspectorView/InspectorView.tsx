@@ -408,6 +408,7 @@ export function InspectorView({
     onDisconnect,
     onClearOAuth,
     clearSelectedOAuth,
+    clearOAuthRevokes,
   } = connection;
   const {
     servers: serversInput,
@@ -1202,6 +1203,7 @@ export function InspectorView({
             onTabChange={onActiveTabChange}
             onDisconnect={onDisconnect}
             onClearOAuth={onClearOAuth}
+            clearOAuthRevokes={clearOAuthRevokes}
             onToggleTheme={onToggleTheme}
             onOpenClientSettings={onOpenClientSettings}
             onOpenActiveSessions={onOpenActiveSessions}

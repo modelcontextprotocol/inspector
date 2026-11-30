@@ -49,6 +49,12 @@ interface ConnectedProps {
    * and no icon shows.
    */
   onClearOAuth?: () => void;
+  /**
+   * Whether that clear also revokes the grant (the server's
+   * `oauth.revokeOnClear`), so the confirmation can say so (#3099). Defaults
+   * to on.
+   */
+  clearOAuthRevokes?: boolean;
   onToggleTheme: () => void;
   onOpenClientSettings: () => void;
   /** Opens the backend's active session list (#2831). */
@@ -63,9 +69,14 @@ interface UnconnectedProps {
    * Clears the selected server's stored OAuth state while disconnected
    * (#3099). The icon asks for confirmation — naming `serverName` — then calls
    * `onClear`. Omit it when nothing is selected or the selected server has no
-   * stored OAuth credentials, and no icon shows.
+   * stored OAuth credentials, and no icon shows. `revokes` is the server's
+   * `oauth.revokeOnClear`, so the prompt can say whether the grant goes too.
    */
-  clearSelectedOAuth?: { serverName: string; onClear: () => void };
+  clearSelectedOAuth?: {
+    serverName: string;
+    revokes: boolean;
+    onClear: () => void;
+  };
   onToggleTheme: () => void;
   onOpenClientSettings: () => void;
   /** Opens the backend's active session list (#2831). */
@@ -317,6 +328,7 @@ export function ViewHeader(props: ViewHeaderProps) {
   const clearOAuth = props.connected
     ? handleClearOAuth && {
         serverName: props.serverInfo.name,
+        revokes: props.clearOAuthRevokes ?? true,
         onClear: handleClearOAuth,
       }
     : props.clearSelectedOAuth;
@@ -550,6 +562,7 @@ export function ViewHeader(props: ViewHeaderProps) {
           serverName={clearOAuth.serverName}
           // Disconnected, there is no session for the clear to end (#3099).
           disconnects={props.connected}
+          revokes={clearOAuth.revokes}
           onConfirm={() => {
             setClearOAuthConfirmOpen(false);
             clearOAuth.onClear();

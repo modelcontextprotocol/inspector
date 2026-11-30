@@ -22,6 +22,13 @@ export interface ClearOAuthConfirmModalProps {
    * only that the stored state goes (#3099). Defaults to on, the header's case.
    */
   disconnects?: boolean;
+  /**
+   * Whether the clear also revokes the grant at the authorization server — the
+   * server's `oauth.revokeOnClear`, on unless turned off (#2144). The prompt
+   * says which, because "removed" alone reads as a local delete that leaves
+   * the grant live (#3099). Defaults to on.
+   */
+  revokes?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 }
@@ -36,17 +43,29 @@ const BoldInline = Text.withProps({ component: "span", fw: 600 });
 const CancelButton = Button.withProps({ variant: "default" });
 const ConfirmButton = Button.withProps({ color: "red" });
 
-/** The rest of the prompt's sentence, which depends on whether a session ends. */
-function disconnectsCopy(disconnects: boolean): string {
-  return disconnects
-    ? " and the session will disconnect. Reconnect to run a fresh authorization flow."
-    : ". Connect to run a fresh authorization flow.";
+/**
+ * The rest of the prompt after the server's name: what happens to the grant,
+ * whether a session ends, and how to authorize again.
+ */
+function promptCopy(disconnects: boolean, revokes: boolean): string {
+  const grant = revokes
+    ? ", and the grant revoked at the authorization server if it supports revocation"
+    : "";
+  const session = disconnects ? ". The session will disconnect" : "";
+  const unrevoked = revokes
+    ? ""
+    : ". Revoke on clear is off for this server, so tokens already issued stay valid until they expire";
+  const next = disconnects
+    ? "Reconnect to run a fresh authorization flow."
+    : "Connect to run a fresh authorization flow.";
+  return `${grant}${session}${unrevoked}. ${next}`;
 }
 
 export function ClearOAuthConfirmModal({
   opened,
   serverName,
   disconnects = true,
+  revokes = true,
   onConfirm,
   onCancel,
 }: ClearOAuthConfirmModalProps) {
@@ -56,7 +75,7 @@ export function ClearOAuthConfirmModal({
         <Text size="sm">
           Are you sure? The stored OAuth tokens and client registration for{" "}
           <BoldInline>{serverName}</BoldInline> will be removed
-          {disconnectsCopy(disconnects)}
+          {promptCopy(disconnects, revokes)}
         </Text>
         <Actions>
           <CancelButton onClick={onCancel}>Cancel</CancelButton>

@@ -158,6 +158,16 @@ import { generateWebhookSecret } from "@inspector/core/extension/events/webhookS
  * `InspectorView` action wrappers below. Module scope because it closes over
  * nothing — the title is the only thing that varies per action.
  */
+/**
+ * Whether clearing this server's OAuth state also revokes the grant — the same
+ * test `clearServerOAuthAndDisconnect` applies (on unless the server's
+ * `oauth.revokeOnClear` is off), so the confirmation says what the clear will
+ * actually do (#3099).
+ */
+function revokesOnClear(server: ServerEntry): boolean {
+  return server.settings?.oauthRevokeOnClear !== false;
+}
+
 function reportDispatchFailure(title: string) {
   return (err: unknown) => {
     notifications.show({
@@ -1711,6 +1721,7 @@ function App() {
       selectedServer && clearableOAuthServerIds.includes(selectedServer.id)
         ? {
             serverName: selectedServer.name,
+            revokes: revokesOnClear(selectedServer),
             onClear: () => runClear(selectedServer),
           }
         : undefined,
@@ -2058,6 +2069,7 @@ function App() {
         ? handleClearConnectionOAuth
         : undefined,
     clearSelectedOAuth,
+    clearOAuthRevokes: activeServer ? revokesOnClear(activeServer) : true,
   };
 
   const serverListProps: ServerListProps = {
@@ -2464,6 +2476,7 @@ function App() {
           opened
           serverName={clearOAuthTarget.name}
           disconnects={clearOAuthTargetDisconnects}
+          revokes={revokesOnClear(clearOAuthTarget)}
           onConfirm={onConfirmClearServerOAuth}
           onCancel={onCancelClearServerOAuth}
         />

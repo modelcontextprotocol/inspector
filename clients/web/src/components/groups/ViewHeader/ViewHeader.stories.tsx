@@ -64,7 +64,11 @@ export const Unconnected: Story = {
 export const UnconnectedWithSelectedOAuth: Story = {
   args: {
     connected: false,
-    clearSelectedOAuth: { serverName: "oauth-revocation", onClear: fn() },
+    clearSelectedOAuth: {
+      serverName: "oauth-revocation",
+      revokes: true,
+      onClear: fn(),
+    },
     onToggleTheme: fn(),
     onOpenClientSettings: fn(),
     onOpenActiveSessions: fn(),

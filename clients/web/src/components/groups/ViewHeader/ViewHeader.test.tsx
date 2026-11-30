@@ -84,7 +84,11 @@ describe("ViewHeader", () => {
       renderWithMantine(
         <ViewHeader
           {...idleProps}
-          clearSelectedOAuth={{ serverName: "remote-api", onClear }}
+          clearSelectedOAuth={{
+            serverName: "remote-api",
+            revokes: true,
+            onClear,
+          }}
         />,
       );
       await user.click(screen.getByRole("button", { name: "Clear OAuth" }));
@@ -112,7 +116,11 @@ describe("ViewHeader", () => {
       rerender(
         <ViewHeader
           {...idleProps}
-          clearSelectedOAuth={{ serverName: "remote-api", onClear }}
+          clearSelectedOAuth={{
+            serverName: "remote-api",
+            revokes: true,
+            onClear,
+          }}
         />,
       );
       expect(
@@ -128,7 +136,11 @@ describe("ViewHeader", () => {
       const { rerender } = renderWithMantine(
         <ViewHeader
           {...idleProps}
-          clearSelectedOAuth={{ serverName: "remote-api", onClear }}
+          clearSelectedOAuth={{
+            serverName: "remote-api",
+            revokes: true,
+            onClear,
+          }}
         />,
       );
       await user.click(screen.getByRole("button", { name: "Clear OAuth" }));
@@ -335,6 +347,27 @@ describe("ViewHeader", () => {
           screen.queryByRole("dialog", { name: "Clear OAuth" }),
         ).not.toBeInTheDocument(),
       );
+    });
+
+    it("says the grant is revoked unless revoke on clear is off (#3099)", async () => {
+      const user = userEvent.setup();
+      const { rerender } = renderWithMantine(
+        <ViewHeader {...connectedProps} onClearOAuth={vi.fn()} />,
+      );
+      await user.click(screen.getByRole("button", { name: "Clear OAuth" }));
+      expect(
+        await screen.findByRole("dialog", { name: "Clear OAuth" }),
+      ).toHaveTextContent(/grant revoked/);
+      rerender(
+        <ViewHeader
+          {...connectedProps}
+          onClearOAuth={vi.fn()}
+          clearOAuthRevokes={false}
+        />,
+      );
+      expect(
+        screen.getByRole("dialog", { name: "Clear OAuth" }),
+      ).toHaveTextContent(/stay valid until they expire/);
     });
 
     it("clears nothing when the confirmation is cancelled (#3065)", async () => {

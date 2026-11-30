@@ -192,7 +192,16 @@ export interface ConnectionProps {
    * selected or the selected server has no stored OAuth credentials, and the
    * header shows no icon.
    */
-  clearSelectedOAuth?: { serverName: string; onClear: () => void };
+  clearSelectedOAuth?: {
+    serverName: string;
+    revokes: boolean;
+    onClear: () => void;
+  };
+  /**
+   * Whether the connected header's clear also revokes the grant (the active
+   * server's `oauth.revokeOnClear`), for its confirmation (#3099).
+   */
+  clearOAuthRevokes?: boolean;
 }
 
 /**
