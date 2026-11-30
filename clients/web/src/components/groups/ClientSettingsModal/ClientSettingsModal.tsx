@@ -13,7 +13,7 @@ import {
   type ClientSettingsFormValues,
 } from "../ClientSettingsForm/clientSettingsValues.js";
 
-const ALL_SECTIONS: ClientSettingsSection[] = ["ema", "cimd"];
+const ALL_SECTIONS: ClientSettingsSection[] = ["ema", "cimd", "redirect"];
 
 const AppModalLg = Modal.Root.withProps({
   size: "lg",

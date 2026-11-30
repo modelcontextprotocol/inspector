@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { setOAuthCallbackPath } from "../lib/oauthCallbackPath";
 import { AuthorizationServerMismatchError } from "@modelcontextprotocol/client";
 import { InspectorClient } from "@inspector/core/mcp/index.js";
 import type {
@@ -1790,6 +1791,38 @@ describe("useOAuthRecovery", () => {
         setupClient: () => client,
       });
       await waitFor(() => expect(client.resumeAfterOAuth).toHaveBeenCalled());
+    });
+
+    it("finishes the flow on a configured callback path (#3024)", async () => {
+      setOAuthCallbackPath("/callback");
+      try {
+        snapshot();
+        const client = fakeClient();
+        window.history.replaceState(
+          {},
+          "",
+          `/callback?code=abc&state=${AUTH_ID}`,
+        );
+        harness({ servers: [entry("a")], setupClient: () => client });
+        await waitFor(() => expect(client.resumeAfterOAuth).toHaveBeenCalled());
+      } finally {
+        setOAuthCallbackPath(undefined);
+      }
+    });
+
+    it("ignores the default path once another is configured (#3024)", async () => {
+      setOAuthCallbackPath("/callback");
+      try {
+        snapshot();
+        const client = fakeClient();
+        const h = callbackHarness(`?code=abc&state=${AUTH_ID}`, {}, client);
+        // Not a callback load here, so the stale-redirect check runs instead
+        // and consumes the snapshot; nothing is exchanged.
+        await waitFor(() => expect(h.api().reAuthBanner?.serverId).toBe("a"));
+        expect(client.resumeAfterOAuth).not.toHaveBeenCalled();
+      } finally {
+        setOAuthCallbackPath(undefined);
+      }
     });
 
     it("exchanges the single-use code exactly once", async () => {

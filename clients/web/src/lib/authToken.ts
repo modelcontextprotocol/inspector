@@ -4,14 +4,15 @@ import {
   API_SERVER_ENV_VARS,
   INSPECTOR_API_TOKEN_GLOBAL,
 } from "@inspector/core/mcp/remote/constants.js";
-import { OAUTH_CALLBACK_PATH } from "../utils/oauthFlow";
+import { getOAuthCallbackPath } from "./oauthCallbackPath";
 
-// OAuth redirect URL provider — points at the dev backend's `/oauth/callback`
-// handler. The InspectorClient only consults this when the active server
+// OAuth redirect URL provider — points at this origin's configured callback
+// path (`/oauth/callback` unless Client Settings names another, #3024), read
+// per call so a saved change applies to the next flow. The InspectorClient only consults this when the active server
 // requires OAuth; for stdio MCP servers it's never used. Created once and
 // reused so `BrowserOAuthClientProvider` doesn't re-instantiate per render.
 export const redirectUrlProvider: RedirectUrlProvider = {
-  getRedirectUrl: () => `${window.location.origin}${OAUTH_CALLBACK_PATH}`,
+  getRedirectUrl: () => `${window.location.origin}${getOAuthCallbackPath()}`,
 };
 
 // Recover the backend's auth token. Every browser request to /api/* needs it

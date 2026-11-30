@@ -23,8 +23,16 @@ import {
   CIMD_METADATA_URL_HTTPS_ERROR,
   CIMD_METADATA_URL_INVALID_ERROR,
   CIMD_METADATA_URL_PATH_ERROR,
+  DEFAULT_OAUTH_CALLBACK_PATH,
+  OAUTH_CALLBACK_PATH_ABSOLUTE_ERROR,
+  OAUTH_CALLBACK_PATH_FILE_ERROR,
+  OAUTH_CALLBACK_PATH_RESERVED_ERROR,
+  OAUTH_CALLBACK_PATH_CANONICAL_ERROR,
+  OAUTH_CALLBACK_PATH_ROOT_ERROR,
   formatClientConfigLoadError,
   getCimdClientMetadataUrlError,
+  getOAuthCallbackPathError,
+  resolveOAuthCallbackPath,
   isAbsoluteHttpUrl,
   serializeClientConfig,
 } from "@inspector/core/client/config-parse.js";
@@ -447,5 +455,103 @@ describe("client config", () => {
     expect(
       await secretStore.get(CLIENT_KEYCHAIN_ID, SECRET_FIELD_IDP_CLIENT_SECRET),
     ).toBe("shh");
+  });
+});
+
+describe("oauthCallbackPath (#3024)", () => {
+  it("accepts plain same-origin paths and empty", () => {
+    for (const ok of [
+      "",
+      "  ",
+      "/callback",
+      "/oauth/cb",
+      "/callback/",
+      "/healthz/cb",
+      "/my/api",
+      "/v1.2/callback",
+    ]) {
+      expect(getOAuthCallbackPathError(ok)).toBeUndefined();
+    }
+  });
+
+  it("rejects values that are not an absolute path on this origin", () => {
+    for (const bad of [
+      "callback",
+      "https://evil.example/cb",
+      "//evil.example/cb",
+    ]) {
+      expect(getOAuthCallbackPathError(bad)).toBe(
+        OAUTH_CALLBACK_PATH_ABSOLUTE_ERROR,
+      );
+    }
+  });
+
+  it("rejects the app root", () => {
+    expect(getOAuthCallbackPathError("/")).toBe(OAUTH_CALLBACK_PATH_ROOT_ERROR);
+  });
+
+  it("rejects values the URL parser would rewrite", () => {
+    for (const bad of [
+      "/a/../cb",
+      "/./cb",
+      "/c b",
+      "/cb?x=1",
+      "/cb#y",
+      "/a\\b",
+      "/cb?",
+      // `URL` throws on these rather than rewriting them; the validator runs
+      // per keystroke, so it must report, not throw.
+      "/\\",
+      "/\\[",
+    ]) {
+      expect(getOAuthCallbackPathError(bad)).toBe(
+        OAUTH_CALLBACK_PATH_CANONICAL_ERROR,
+      );
+    }
+  });
+
+  it("rejects paths that name a static file", () => {
+    for (const bad of ["/icons.svg", "/index.html", "/cb.html", "/a/b.js"]) {
+      expect(getOAuthCallbackPathError(bad)).toBe(
+        OAUTH_CALLBACK_PATH_FILE_ERROR,
+      );
+    }
+  });
+
+  it("rejects paths the backend answers itself", () => {
+    for (const bad of [
+      "/api",
+      "/api/",
+      "/api/callback",
+      "/api-cb",
+      "/apixyz",
+      "/healthz",
+    ]) {
+      expect(getOAuthCallbackPathError(bad)).toBe(
+        OAUTH_CALLBACK_PATH_RESERVED_ERROR,
+      );
+    }
+  });
+
+  it("resolves a config to its path or the default", () => {
+    expect(resolveOAuthCallbackPath({})).toBe(DEFAULT_OAUTH_CALLBACK_PATH);
+    expect(resolveOAuthCallbackPath({ oauthCallbackPath: " " })).toBe(
+      DEFAULT_OAUTH_CALLBACK_PATH,
+    );
+    expect(resolveOAuthCallbackPath({ oauthCallbackPath: "/api/x" })).toBe(
+      DEFAULT_OAUTH_CALLBACK_PATH,
+    );
+    expect(resolveOAuthCallbackPath({ oauthCallbackPath: " /callback " })).toBe(
+      "/callback",
+    );
+  });
+
+  it("parseClientConfig keeps a valid path and rejects an invalid one", () => {
+    expect(parseClientConfig({ oauthCallbackPath: "/callback" })).toEqual({
+      oauthCallbackPath: "/callback",
+    });
+    expect(() => parseClientConfig({ oauthCallbackPath: "callback" })).toThrow(
+      OAUTH_CALLBACK_PATH_ABSOLUTE_ERROR,
+    );
   });
 });
