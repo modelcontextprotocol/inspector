@@ -47,6 +47,21 @@ size; don't make the recipes depend on it being right.
   neither key. Where a later step reads the dump from a file, an incomplete dump
   is deleted, so that step fails on the missing file rather than running on
   partial data.
+- **A card whose item id you already hold** (one that `item-add`,
+  `item-create --format json` or a lookup just printed) is read with one `node`
+  query, never by listing the board to find it again. AGENTS.md's pacing rule
+  counts reads, and a full listing is many paged requests where this is one:
+
+  ```sh
+  gh api graphql -f id="$ITEM_ID" -f query='query($id:ID!){node(id:$id){
+    ... on ProjectV2Item{
+      status:fieldValueByName(name:"Status"){... on ProjectV2ItemFieldSingleSelectValue{name}}
+      priority:fieldValueByName(name:"Priority"){... on ProjectV2ItemFieldSingleSelectValue{name}}}}}' \
+    --jq '.data.node | "\(.status.name // "-")\t\(.priority.name // "-")"'
+  ```
+
+  Don't run it straight after the write it would check: the write's exit code
+  already reports success, so read back once, later, if at all.
 
 **Only issues go on a board — never PRs, never draft cards.** A PR is tracked
 through the card of the issue it closes.
