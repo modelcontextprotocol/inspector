@@ -1896,6 +1896,11 @@ function App() {
     completionsSupported: capabilities?.completions !== undefined,
     onToggleConnection: dispatchToggleConnection,
     onDisconnect: dispatchDisconnect,
+    // The header's one-click clear (#3065): the same handler, and the same
+    // gate, as Connection Info's — connected over HTTP, with a live client.
+    onClearOAuth: connectionInfoCanClearOAuth
+      ? handleClearConnectionOAuth
+      : undefined,
   };
 
   const serverListProps: ServerListProps = {
