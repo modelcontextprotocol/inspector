@@ -11,6 +11,7 @@ import {
   awaitableLog,
 } from "@inspector/core/cli/utils/awaitable-log.js";
 import { parsePromptArgPair } from "@inspector/core/cli/utils/prompt-args.js";
+import { misspelledFlagWarnings } from "@inspector/core/cli/suggest-flag.js";
 import type {
   InspectorServerSettings,
   MCPServerConfig,
@@ -1730,6 +1731,20 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
   // `--strict` report, the OAuth URL and step-up prompt — is written to the
   // streams directly, never through `console.warn`.
   if (program.opts().quiet === true) console.warn = discardWarning;
+
+  // A forwarded flag one or two edits from an Inspector option was most likely
+  // meant as one (#3074): `--tool-agr a=1` reaches the server and the tool is
+  // called on `{}`, exit 0. Forwarding stays as is; this only says so. Only
+  // the tokens Commander left over are checked — what sits on the far side of
+  // a `--` was handed to the server verbatim, on purpose. Through
+  // `console.warn`, so `--quiet` mutes it like every other advisory.
+  const knownFlags = program.options
+    .filter((option) => !option.hidden)
+    .map((option) => option.long)
+    .filter((flag): flag is string => flag !== undefined);
+  for (const warning of misspelledFlagWarnings(parsedTarget, knownFlags)) {
+    console.warn(warning);
+  }
 
   const options = program.opts() as {
     catalog?: string;
