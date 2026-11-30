@@ -97,3 +97,31 @@ export function resolveOAuthClearIdentity({
         : oauthClearKey(server.config, server.id),
   };
 }
+
+/**
+ * The configs whose stored OAuth state the server cards look up (#3099) —
+ * each entry's own, except the live session's, which is the client's.
+ *
+ * A card can be edited while connected without rebuilding the client, so the
+ * active entry may read URL Y while its session authorized, and a clear will
+ * delete, at URL X (see `activeClientConfig` above). Looking the entry up at Y
+ * would hide Clear OAuth when only X holds tokens, or offer it on tokens at Y
+ * the clear would not touch. Same rule as {@link resolveOAuthClearIdentity}:
+ * the client counts only while there is a session.
+ */
+export function oauthLookupTargets<
+  T extends { id: string; config: MCPServerConfig },
+>(
+  servers: readonly T[],
+  activeServerId: string | undefined,
+  activeClientConfig: MCPServerConfig | undefined,
+): readonly T[] {
+  if (activeServerId === undefined || activeClientConfig === undefined) {
+    return servers;
+  }
+  return servers.map((server) =>
+    server.id === activeServerId
+      ? { ...server, config: activeClientConfig }
+      : server,
+  );
+}

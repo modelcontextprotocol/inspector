@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { oauthClearKey, resolveOAuthClearIdentity } from "./oauthClearKey";
+import {
+  oauthClearKey,
+  oauthLookupTargets,
+  resolveOAuthClearIdentity,
+} from "./oauthClearKey";
 
 describe("oauthClearKey", () => {
   // #2217 — the whole point: two entries against one URL share one OAuth blob,
@@ -163,5 +167,36 @@ describe("resolveOAuthClearIdentity", () => {
         activeEntryConfig: stdio,
       }).inFlightKey,
     ).toBe("id:A");
+  });
+});
+
+describe("oauthLookupTargets", () => {
+  const X = {
+    type: "streamable-http",
+    url: "https://x.example/mcp",
+  } as const;
+  const Y = {
+    type: "streamable-http",
+    url: "https://y.example/mcp",
+  } as const;
+  const servers = [
+    { id: "A", config: Y },
+    { id: "B", config: Y },
+  ];
+
+  // A connected entry edited from X to Y: its session still authorizes at X,
+  // and that is what a clear would delete, so the card looks it up there.
+  it("looks the live session up at its client's config", () => {
+    const targets = oauthLookupTargets(servers, "A", X);
+    expect(targets[0]).toEqual({ id: "A", config: X });
+    expect(targets[1]).toBe(servers[1]);
+  });
+
+  it("uses each entry's own config with no session", () => {
+    expect(oauthLookupTargets(servers, undefined, X)).toBe(servers);
+  });
+
+  it("uses each entry's own config when there is no client yet", () => {
+    expect(oauthLookupTargets(servers, "A", undefined)).toBe(servers);
   });
 });

@@ -128,7 +128,10 @@ import { useActiveSessions } from "./hooks/useActiveSessions";
 import { ActiveSessionsModal } from "./components/groups/ActiveSessionsModal/ActiveSessionsModal";
 import { messagesToLogEntries } from "./lib/protocolReplay";
 import { EMPTY_SETTINGS } from "./utils/serverSettingsDefaults";
-import { resolveOAuthClearIdentity } from "./utils/oauthClearKey";
+import {
+  oauthLookupTargets,
+  resolveOAuthClearIdentity,
+} from "./utils/oauthClearKey";
 import {
   bodyDroppedToastId,
   CLIENT_CONFIG_LOAD_ERROR_NOTIFICATION_ID,
@@ -1632,9 +1635,21 @@ function App() {
   // their cards offer Clear OAuth. Re-read when a clear settles, and when the
   // session changes — a connect that authorized stores tokens, and the
   // session's own OAuth read (`oauthComplete`) flips once it has them.
+  //
+  // The live session is looked up at its client's URL, not its entry's: the
+  // entry can be edited while connected, and the clear targets the client.
+  const oauthLookupServers = useMemo(
+    () =>
+      oauthLookupTargets(
+        servers,
+        activeServerId,
+        inspectorClient?.getTransportConfig(),
+      ),
+    [servers, activeServerId, inspectorClient],
+  );
   const clearableOAuthServerIds = useStoredOAuthServerIds(
     webOAuthStorage,
-    servers,
+    oauthLookupServers,
     `${oauthClearRevision}:${connectionStatus}:${connectionInfoOAuth?.accessToken ? 1 : 0}`,
   );
 
