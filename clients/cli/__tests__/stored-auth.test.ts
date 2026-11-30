@@ -1075,6 +1075,22 @@ describe("--wait-for-auth", () => {
     expect(result.stderr).toContain("positive number of seconds");
   });
 
+  it("rejects a timeout setTimeout would overflow to 1 ms (#3071)", async () => {
+    const result = await runCli([
+      "--server-url",
+      "https://x.example/mcp",
+      "--wait-for-auth",
+      "2147484",
+      "--method",
+      "tools/list",
+    ]);
+    expectCliFailure(result);
+    expect(result.stderr).toContain(
+      "--wait-for-auth must be at most 2147483.647 seconds",
+    );
+    expect(result.stderr).not.toContain("TimeoutOverflowWarning");
+  });
+
   it("rethrows a persistent read failure at the deadline instead of masking it as a timeout", async () => {
     // Polling races the browser flow *writing* the same state file under the
     // same lock, so lock contention is tolerated (see the waitForStoredToken
