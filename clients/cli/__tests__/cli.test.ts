@@ -248,6 +248,28 @@ describe("CLI Tests", () => {
       expectCliFailure(result);
     });
 
+    // `-e KEY=` sets KEY to "" — the value a config file's
+    // `"env": { "KEY": "" }` already delivers (#3069, #3066).
+    it("should accept an empty environment variable value", async () => {
+      const { command, args } = getTestMcpServerCommand();
+      const result = await runCli([
+        command,
+        ...args,
+        "-e",
+        "EMPTY_VAR=",
+        "--cli",
+        "--method",
+        "resources/read",
+        "--uri",
+        "test://env",
+      ]);
+
+      expectCliSuccess(result);
+      const json = expectValidJson(result);
+      const envVars = JSON.parse(json.contents[0].text);
+      expect(envVars).toHaveProperty("EMPTY_VAR", "");
+    });
+
     it("should handle environment variable with equals sign in value", async () => {
       const { command, args } = getTestMcpServerCommand();
       const result = await runCli([

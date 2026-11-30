@@ -2036,7 +2036,10 @@ function parseKeyValue(
   const parts = value.split("=");
   const key = parts[0];
   const val = parts.slice(1).join("=");
-  if (!key || val === undefined || val === "") {
+  // Only the key must be non-empty: `k=` is the empty string, as
+  // `--prompt-args q=` already is (#3069). `JSON.parse("")` throws, so the
+  // fallback below keeps it a string.
+  if (!key || parts.length < 2) {
     throw new Error(
       `Invalid parameter format: ${value}. Use key=value format.`,
     );
