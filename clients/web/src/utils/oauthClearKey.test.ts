@@ -192,6 +192,17 @@ describe("oauthLookupTargets", () => {
     expect(targets[1]).toBe(servers[1]);
   });
 
+  // Edited to stdio while connected: the clear would reject the entry's
+  // config, so the card must not be offered on the client's credentials.
+  it("keeps an entry edited to a non-OAuth transport on its own config", () => {
+    const stdio = {
+      id: "A",
+      config: { type: "stdio", command: "node" } as const,
+    };
+    const list = [stdio];
+    expect(oauthLookupTargets(list, "A", X)[0]).toBe(stdio);
+  });
+
   it("uses each entry's own config with no session", () => {
     expect(oauthLookupTargets(servers, undefined, X)).toBe(servers);
   });

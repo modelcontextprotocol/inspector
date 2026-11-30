@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useValueChange } from "../../../hooks/useValueChange";
 import {
   ActionIcon,
   Anchor,
@@ -328,6 +329,10 @@ export function ViewHeader(props: ViewHeaderProps) {
   if (!clearOAuth && clearOAuthConfirmOpen) {
     setClearOAuthConfirmOpen(false);
   }
+  // A prompt opened in one state never carries into the other (#3099): the
+  // connected prompt clears the live client's credentials, the disconnected
+  // one the selected entry's, and those can be different URLs.
+  useValueChange(props.connected, () => setClearOAuthConfirmOpen(false));
 
   // The glow only arms once the connection has settled (GLOW_GRACE_MS after
   // connect), so tabs whose lists resolve asynchronously just after the

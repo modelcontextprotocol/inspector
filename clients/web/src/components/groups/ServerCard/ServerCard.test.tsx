@@ -326,6 +326,35 @@ describe("ServerCard", () => {
       expect(onSelect).toHaveBeenCalledWith("srv-1");
     });
 
+    it("selects from the keyboard via the server name, without connecting", async () => {
+      const user = userEvent.setup();
+      const onSelect = vi.fn();
+      const onToggleConnection = vi.fn();
+      renderWithMantine(
+        <ServerCard
+          {...baseProps}
+          compact
+          onSelect={onSelect}
+          onToggleConnection={onToggleConnection}
+        />,
+      );
+      const nameButton = screen.getByRole("button", { name: "My MCP Server" });
+      expect(nameButton).toHaveAttribute("aria-pressed", "false");
+      nameButton.focus();
+      await user.keyboard("{Enter}");
+      expect(onSelect).toHaveBeenCalledWith("srv-1");
+      expect(onToggleConnection).not.toHaveBeenCalled();
+    });
+
+    it("exposes the selected state on the name button", () => {
+      renderWithMantine(
+        <ServerCard {...baseProps} selected onSelect={vi.fn()} />,
+      );
+      expect(
+        screen.getByRole("button", { name: "My MCP Server" }),
+      ).toHaveAttribute("aria-pressed", "true");
+    });
+
     it("selects the card when one of its buttons is clicked", async () => {
       const user = userEvent.setup();
       const onSelect = vi.fn();

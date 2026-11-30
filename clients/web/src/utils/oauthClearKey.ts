@@ -120,7 +120,10 @@ export function oauthLookupTargets<
     return servers;
   }
   return servers.map((server) =>
-    server.id === activeServerId
+    // An entry edited to a non-OAuth transport (stdio) keeps its own config:
+    // the clear rejects that config before it ever reaches the live client,
+    // so offering it on the client's credentials would be a no-op.
+    server.id === activeServerId && getOAuthServerUrl(server.config)
       ? { ...server, config: activeClientConfig }
       : server,
   );

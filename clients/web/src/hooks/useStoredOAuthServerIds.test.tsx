@@ -105,8 +105,11 @@ describe("useStoredOAuthServerIds", () => {
       )
       .mockImplementation(() => Promise.resolve(undefined));
     const one = [servers[0]];
+    // One storage object for the test's life: a fresh one per render would be
+    // a new dependency each time, and every read would start another.
+    const storage = { getTokens };
     const { result, rerender } = renderHook(
-      ({ revision }) => useStoredOAuthServerIds({ getTokens }, one, revision),
+      ({ revision }) => useStoredOAuthServerIds(storage, one, revision),
       { initialProps: { revision: 0 } },
     );
     rerender({ revision: 1 });
@@ -130,8 +133,11 @@ describe("useStoredOAuthServerIds", () => {
       )
       .mockImplementation(() => Promise.resolve(token));
     const one = [servers[0]];
+    // One storage object for the test's life: a fresh one per render would be
+    // a new dependency each time, and every read would start another.
+    const storage = { getTokens };
     const { result, rerender } = renderHook(
-      ({ revision }) => useStoredOAuthServerIds({ getTokens }, one, revision),
+      ({ revision }) => useStoredOAuthServerIds(storage, one, revision),
       { initialProps: { revision: 0 } },
     );
     rerender({ revision: 1 });

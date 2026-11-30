@@ -99,6 +99,29 @@ describe("ViewHeader", () => {
       expect(onClear).toHaveBeenCalledTimes(1);
     });
 
+    it("drops a connected prompt on disconnect even when the selection can be cleared (#3099)", async () => {
+      const user = userEvent.setup();
+      const onClearOAuth = vi.fn();
+      const onClear = vi.fn();
+      const { rerender } = renderWithMantine(
+        <ViewHeader {...connectedProps} onClearOAuth={onClearOAuth} />,
+      );
+      await user.click(screen.getByRole("button", { name: "Clear OAuth" }));
+      await screen.findByRole("dialog", { name: "Clear OAuth" });
+      // The session ends; the selected entry still has credentials to clear.
+      rerender(
+        <ViewHeader
+          {...idleProps}
+          clearSelectedOAuth={{ serverName: "remote-api", onClear }}
+        />,
+      );
+      expect(
+        screen.queryByRole("dialog", { name: "Clear OAuth" }),
+      ).not.toBeInTheDocument();
+      expect(onClearOAuth).not.toHaveBeenCalled();
+      expect(onClear).not.toHaveBeenCalled();
+    });
+
     it("drops an open confirmation when the selection stops offering a clear (#3099)", async () => {
       const user = userEvent.setup();
       const onClear = vi.fn();

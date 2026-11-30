@@ -1,5 +1,13 @@
 import { useEffect, useRef, type ReactNode } from "react";
-import { Badge, Button, Card, Group, Stack, Text } from "@mantine/core";
+import {
+  Badge,
+  Button,
+  Card,
+  Group,
+  Stack,
+  Text,
+  UnstyledButton,
+} from "@mantine/core";
 import type {
   MCPServerConfig,
   ServerEntry,
@@ -292,7 +300,17 @@ export function ServerCard({
         <HeaderRow>
           <HeaderLeft>
             {dragHandle}
-            <ServerName>{name}</ServerName>
+            {onSelect ? (
+              // The name doubles as the card's keyboard-operable select
+              // control (#3099): a real button, so Enter/Space selects without
+              // touching the connection toggle, and `aria-pressed` exposes the
+              // state. Its click bubbles to the card, whose handler selects.
+              <UnstyledButton aria-pressed={selected}>
+                <ServerName>{name}</ServerName>
+              </UnstyledButton>
+            ) : (
+              <ServerName>{name}</ServerName>
+            )}
           </HeaderLeft>
           <HeaderRight>
             <ServerStatusIndicator
