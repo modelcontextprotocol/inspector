@@ -308,3 +308,17 @@ describe("maskSecretsInHeaders (#3023, #3076)", () => {
     ).toBe(false);
   });
 });
+
+describe("duplicate JSON keys (#3077)", () => {
+  it("never shows the raw text of a body whose sensitive key resolved to nothing", () => {
+    const body = '{"access_token":"hidden-first","access_token":""}';
+    const { masked, hasSecrets } = maskSecretsInBody(body, "application/json");
+    expect(hasSecrets).toBe(false);
+    expect(masked).not.toContain("hidden-first");
+  });
+
+  it("shows an ordinary JSON body exactly as received", () => {
+    const body = '{"a":1,"nested":{"b":[2,3]}}';
+    expect(maskSecretsInBody(body, "application/json").masked).toBe(body);
+  });
+});

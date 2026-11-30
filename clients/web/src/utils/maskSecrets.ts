@@ -83,7 +83,13 @@ function maskNode(node: unknown): MaskedNode {
 }
 
 export interface MaskResult {
-  /** The body with sensitive values replaced; pretty-printed for JSON, otherwise the original shape with values substituted. */
+  /**
+   * The body as it should be displayed masked: sensitive values replaced
+   * (pretty-printed for JSON, otherwise the original shape with values
+   * substituted). With no secrets it is the body itself — except a JSON body
+   * that names a sensitive key, which is shown parsed, so a duplicate key's
+   * hidden value cannot ride along in the raw text.
+   */
   masked: string;
   /** True when at least one sensitive value was masked. */
   hasSecrets: boolean;
@@ -97,7 +103,27 @@ function maskJsonBody(body: string): MaskResult {
     return { masked: body, hasSecrets: false };
   }
   const { node, masked } = maskNode(parsed);
-  return { masked: JSON.stringify(node, null, 2), hasSecrets: masked };
+  const normalized = JSON.stringify(node, null, 2);
+  if (masked) return { masked: normalized, hasSecrets: true };
+  // Nothing to mask — but if a sensitive key is named at all, show the parsed
+  // form rather than the raw text. `JSON.parse` keeps the *last* of duplicate
+  // keys, so `{"access_token":"s","access_token":""}` parses to an empty,
+  // unmaskable value while the raw text still holds `s` (#3077).
+  return {
+    masked: namesSensitiveKey(parsed) ? normalized : body,
+    hasSecrets: false,
+  };
+}
+
+// Whether any object in a parsed JSON value has a sensitive key.
+function namesSensitiveKey(node: unknown): boolean {
+  if (Array.isArray(node)) return node.some(namesSensitiveKey);
+  if (node !== null && typeof node === "object") {
+    return Object.entries(node).some(
+      ([key, value]) => isSensitiveFieldName(key) || namesSensitiveKey(value),
+    );
+  }
+  return false;
 }
 
 // Mask sensitive params in a form-urlencoded body, preserving the original

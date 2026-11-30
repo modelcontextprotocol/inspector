@@ -525,9 +525,11 @@ function BodyPreview({
   }
 
   if (!hasSecrets) {
+    // `masked` is the body itself unless it had to be normalized (a JSON body
+    // naming a sensitive key with nothing left to mask; see `maskSecrets`).
     return (
       <ContentViewer
-        block={{ type: "text", text: body }}
+        block={{ type: "text", text: masked }}
         copyable
         mimeType={jsonMimeType}
         jsonLabel={`${label} JSON`}

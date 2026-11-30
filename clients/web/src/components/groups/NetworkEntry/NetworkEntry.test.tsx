@@ -369,6 +369,15 @@ describe("NetworkEntry", () => {
     expect(screen.queryByRole("button", { name: /Reveal secrets/ })).toBeNull();
   });
 
+  it("does not show a secret hidden behind a duplicate JSON key", () => {
+    const entry: FetchRequestEntry = {
+      ...baseEntry,
+      responseBody: '{"access_token":"hidden-first","access_token":""}',
+    };
+    renderWithMantine(<NetworkEntry entry={entry} isListExpanded={true} />);
+    expect(getAceText()).not.toContain("hidden-first");
+  });
+
   it("does not decode or mismatch-flag a masked MCP header", () => {
     const entry: FetchRequestEntry = {
       ...baseEntry,
