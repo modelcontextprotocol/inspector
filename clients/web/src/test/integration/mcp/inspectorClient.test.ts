@@ -6,7 +6,10 @@ import {
   InspectorClient,
   connectionTimeoutMessage,
 } from "@inspector/core/mcp/inspectorClient.js";
-import { DEFAULT_CONNECTION_TIMEOUT_MS } from "@inspector/core/mcp/types.js";
+import {
+  DEFAULT_CONNECTION_TIMEOUT_MS,
+  MAX_CONNECTION_TIMEOUT_MS,
+} from "@inspector/core/mcp/types.js";
 import {
   MessageLogState,
   FetchRequestLogState,
@@ -575,6 +578,52 @@ describe("InspectorClient", () => {
         client = null;
       } finally {
         vi.useRealTimers();
+      }
+    });
+
+    it("clamps a connectionTimeout setTimeout would overflow instead of firing after 1 ms (#3071)", async () => {
+      // A config file, catalog or Server Settings value is not validated at
+      // read time, so the client clamps it. Unclamped, 2^31 ms overflows the
+      // timer and connect() rejects almost at once with "Connection timed out
+      // after 2147483648 ms". Real timers: the overflow is Node's behaviour,
+      // which a fake clock would not reproduce.
+      const warn = vi
+        .spyOn(process, "emitWarning")
+        .mockImplementation(() => {});
+      try {
+        let settled = false;
+        const fakeFactory = () => ({ transport: hangingTransport() });
+        client = new InspectorClient(
+          { type: "streamable-http", url: "http://localhost:1/never" },
+          {
+            environment: { transport: fakeFactory },
+            serverSettings: {
+              headers: [],
+              env: [],
+              metadata: {},
+              connectionTimeout: MAX_CONNECTION_TIMEOUT_MS + 1,
+              requestTimeout: 0,
+              taskTtl: 0,
+              maxFetchRequests: 1000,
+              roots: [],
+            },
+          },
+        );
+        const pending = client.connect().finally(() => {
+          settled = true;
+        });
+        pending.catch(() => {});
+        await new Promise((r) => setTimeout(r, 50));
+        expect(settled).toBe(false);
+        expect(client.getStatus()).toBe("connecting");
+        expect(warn).not.toHaveBeenCalledWith(
+          expect.anything(),
+          "TimeoutOverflowWarning",
+        );
+        await client.disconnect();
+        client = null;
+      } finally {
+        warn.mockRestore();
       }
     });
 

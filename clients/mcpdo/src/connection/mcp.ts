@@ -55,7 +55,9 @@ import {
 } from "@inspector/core/cli/handlers/servers-list.js";
 import { type OutputFormat } from "@inspector/core/cli/handlers/format-output.js";
 import {
+  CONNECT_TIMEOUT_TOO_LARGE_MESSAGE,
   DEFAULT_CONNECT_TIMEOUT_MS,
+  MAX_CONNECTION_TIMEOUT_MS,
   withConnectTimeout,
 } from "@inspector/core/cli/handlers/connect-timeout.js";
 import {
@@ -558,6 +560,9 @@ function registerConnect(program: CommandType): void {
         const n = Number(v);
         if (!Number.isFinite(n) || n < 0) {
           throw new Error(`--connect-timeout must be a non-negative number.`);
+        }
+        if (n > MAX_CONNECTION_TIMEOUT_MS) {
+          throw new Error(CONNECT_TIMEOUT_TOO_LARGE_MESSAGE);
         }
         return n;
       },

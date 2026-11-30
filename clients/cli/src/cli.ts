@@ -20,7 +20,9 @@ import type {
 import { eraToVersionNegotiation } from "@inspector/core/mcp/types.js";
 import {
   CLI_CONNECTION_TIMEOUT_REMEDY,
+  CONNECT_TIMEOUT_TOO_LARGE_MESSAGE,
   DEFAULT_CONNECT_TIMEOUT_MS,
+  MAX_CONNECTION_TIMEOUT_MS,
   withConnectTimeout,
 } from "@inspector/core/cli/handlers/connect-timeout.js";
 import {
@@ -1585,6 +1587,9 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
         if (!Number.isFinite(n) || n < 0) {
           throw new Error(`--connect-timeout must be a non-negative number.`);
         }
+        if (n > MAX_CONNECTION_TIMEOUT_MS) {
+          throw new Error(CONNECT_TIMEOUT_TOO_LARGE_MESSAGE);
+        }
         return n;
       },
     )
@@ -1678,6 +1683,13 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
         if (!Number.isFinite(n) || n <= 0) {
           throw new Error(
             `--wait-for-auth must be a positive number of seconds.`,
+          );
+        }
+        // The wait is one `setTimeout` race, which overflows to 1 ms past
+        // 2^31-1 ms and floods stderr with TimeoutOverflowWarning (#3071).
+        if (n * 1000 > MAX_CONNECTION_TIMEOUT_MS) {
+          throw new Error(
+            `--wait-for-auth must be at most ${MAX_CONNECTION_TIMEOUT_MS / 1000} seconds (about 24.8 days).`,
           );
         }
         return n;
