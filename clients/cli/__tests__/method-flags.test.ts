@@ -105,6 +105,31 @@ describe("method-flags table (#3073)", () => {
     );
   });
 
+  it.each([
+    [{ listStoredAuth: true }, "--list-stored-auth"],
+    [{ printHandoff: true }, "--print-handoff"],
+    [{ listStoredAuth: true, printHandoff: true }, "--list-stored-auth"],
+  ] as const)(
+    "refuses a flag even on its own method when %j runs no method",
+    (shortCircuit, name) => {
+      expect(() =>
+        assertMethodFlagsApply({
+          ...shortCircuit,
+          method: "tools/call",
+          toolName: "echo",
+        }),
+      ).toThrow(
+        `--tool-name cannot be combined with ${name}, which runs no method.`,
+      );
+    },
+  );
+
+  it("accepts --list-stored-auth with no method-specific flags", () => {
+    expect(() =>
+      assertMethodFlagsApply({ listStoredAuth: true, method: "tools/call" }),
+    ).not.toThrow();
+  });
+
   it("accepts a command with no method-specific flags", () => {
     expect(() =>
       assertMethodFlagsApply({ method: "tools/list" }),
@@ -132,7 +157,23 @@ describe("runCli rejects misplaced method flags before connecting (#3073)", () =
     ],
     [
       ["--list-stored-auth", "--log-level", "debug"],
-      "--log-level applies only to",
+      "--log-level cannot be combined with --list-stored-auth",
+    ],
+    [
+      ["--list-stored-auth", "--method", "tools/call", "--tool-name", "echo"],
+      "--tool-name cannot be combined with --list-stored-auth",
+    ],
+    [
+      [
+        "--print-handoff",
+        "--server-url",
+        "https://example.com/mcp",
+        "--method",
+        "events/poll",
+        "--cursor",
+        "abc",
+      ],
+      "--cursor cannot be combined with --print-handoff",
     ],
   ])("%j", async (extra, message) => {
     await expect(

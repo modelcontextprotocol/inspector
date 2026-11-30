@@ -1852,11 +1852,6 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
   // for the same reason as `--strict` below.
   validateOutputOptions(options);
 
-  // Method-specific inputs (`--tool-name`, `--uri`, `--cursor`, …) are
-  // checked here for the same reason as `--strict` below: a flag the selected
-  // method does not read must fail, not be accepted and ignored (#3073).
-  assertMethodFlagsApply(options);
-
   // `--strict` is checked HERE, ahead of every short-circuit return below
   // (`--list-stored-auth`, `--print-handoff`, `servers/list`, `servers/show`),
   // rather than beside the other method-shaped validations further down. Those
@@ -2017,6 +2012,13 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
       "--advertise-apps requires a command that connects to a server; it has no effect with --list-stored-auth, --print-handoff, or a --method servers/* catalog command.",
     );
   }
+
+  // Method-specific inputs (`--tool-name`, `--uri`, `--cursor`, …) are
+  // checked here, ahead of the short-circuit returns, for the same reason as
+  // `--strict` above: a flag the selected method does not read must fail, not
+  // be accepted and ignored (#3073). After the `--load` checks, so a load run
+  // keeps its own, more specific conflict messages.
+  assertMethodFlagsApply(options);
 
   // State-path precedence (getStateFilePath): MCP_INSPECTOR_OAUTH_STATE_PATH →
   // <MCP_STORAGE_DIR>/oauth.json → ~/.mcp-inspector/storage/oauth.json — the

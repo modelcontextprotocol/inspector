@@ -62,6 +62,8 @@ export interface MethodFlagOptions {
   eventName?: string;
   eventArg?: Record<string, unknown>;
   logLevel?: string;
+  listStoredAuth?: boolean;
+  printHandoff?: boolean;
 }
 
 /**
@@ -103,10 +105,23 @@ function describeMethods(methods: readonly string[]): string {
  * Throw a usage error for the first method-specific flag the selected
  * `--method` does not read. Run ahead of the short-circuit returns, as
  * `--strict` is, so a `servers/*` command (or no method at all) cannot accept
- * one and ignore it.
+ * one and ignore it. `--list-stored-auth` and `--print-handoff` run no method
+ * at all, so with either one every method-specific flag is refused.
  */
 export function assertMethodFlagsApply(options: MethodFlagOptions): void {
+  // `--list-stored-auth` and `--print-handoff` return before any method runs,
+  // whatever `--method` says, so every method-specific flag is ignored there.
+  const shortCircuit = options.listStoredAuth
+    ? "--list-stored-auth"
+    : options.printHandoff
+      ? "--print-handoff"
+      : undefined;
   for (const flag of givenMethodFlags(options)) {
+    if (shortCircuit !== undefined) {
+      throw new Error(
+        `${flag} cannot be combined with ${shortCircuit}, which runs no method.`,
+      );
+    }
     const methods: readonly string[] = METHOD_FLAG_METHODS[flag];
     if (options.method !== undefined && methods.includes(options.method)) {
       continue;
