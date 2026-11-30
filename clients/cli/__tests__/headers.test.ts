@@ -150,6 +150,39 @@ describe("Header Parsing and Validation", () => {
     });
   });
 
+  // An empty field value is valid HTTP (RFC 9110 §5.5), so only the name has
+  // to be non-empty (#3069). `X-Empty:` used to be rejected.
+  describe("Empty Header Values", () => {
+    it("should send a header with an empty value", async () => {
+      const server = createTestServerHttp({
+        serverInfo: createTestServerInfo(),
+        tools: [createEchoTool()],
+      });
+
+      try {
+        await server.start();
+        const result = await runCli([
+          server.url,
+          "--cli",
+          "--method",
+          "tools/list",
+          "--transport",
+          "http",
+          "--header",
+          "X-Empty:",
+        ]);
+
+        expectCliSuccess(result);
+        const recordedRequests = server.getRecordedRequests();
+        const toolsListRequest = recordedRequests[recordedRequests.length - 1];
+        expect(toolsListRequest?.method).toBe("tools/list");
+        expect(toolsListRequest?.headers).toHaveProperty("x-empty", "");
+      } finally {
+        await server.stop();
+      }
+    });
+  });
+
   describe("Invalid Header Formats", () => {
     it("should reject header format without colon", async () => {
       const result = await runCli([
@@ -177,22 +210,6 @@ describe("Header Parsing and Validation", () => {
         "http",
         "--header",
         ": value",
-      ]);
-
-      expectCliFailure(result);
-      expectOutputContains(result, "Invalid header format");
-    });
-
-    it("should reject header format with empty value", async () => {
-      const result = await runCli([
-        "https://example.com",
-        "--cli",
-        "--method",
-        "tools/list",
-        "--transport",
-        "http",
-        "--header",
-        "Header:",
       ]);
 
       expectCliFailure(result);

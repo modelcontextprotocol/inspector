@@ -86,10 +86,11 @@ describe("mcp.ts coverage", () => {
     });
     expectCliFailure(badMeta);
 
+    // `k=` is the empty string, not a syntax error (#3069).
     const emptyMeta = await runMcp(["tools/list", "--metadata", "k="], {
       env: e,
     });
-    expectCliFailure(emptyMeta);
+    expectCliSuccess(emptyMeta);
 
     // An integer a double would round is refused, naming only the key (#3068).
     const bigMeta = await runMcp(
@@ -369,6 +370,61 @@ describe("mcp.ts coverage", () => {
       },
     );
     await runMcp(["daemon", "stop", "--format", "json"], { env: e });
+  });
+
+  // `-e KEY=` and `--tool-arg k=` take the empty string; only the key must be
+  // non-empty (#3069, #3066). Both used to fail with "Invalid parameter format".
+  it("accepts empty values for -e and --tool-arg", async () => {
+    const e = env();
+    const { command, args } = getTestMcpServerCommand();
+
+    const connected = await runMcp(
+      [
+        "connect",
+        "--connection",
+        "empty",
+        "--transport",
+        "stdio",
+        "-e",
+        "EMPTY_VAR=",
+        "--format",
+        "json",
+        command,
+        ...args,
+      ],
+      { env: e, timeout: 20000 },
+    );
+    expectCliSuccess(connected);
+
+    const read = await runMcp(
+      ["resources/read", "test://env", "--format", "json"],
+      { env: e, timeout: 20000 },
+    );
+    expectCliSuccess(read);
+    const envVars = JSON.parse(JSON.parse(read.stdout).contents[0].text);
+    expect(envVars).toHaveProperty("EMPTY_VAR", "");
+
+    const called = await runMcp(
+      [
+        "tools/call",
+        "--tool-name",
+        "echo",
+        "--tool-arg",
+        "message=",
+        "--format",
+        "json",
+      ],
+      { env: e, timeout: 20000 },
+    );
+    expectCliSuccess(called);
+    expect(JSON.parse(called.stdout).content[0].text).toBe("Echo: ");
+
+    const emptyKey = await runMcp(
+      ["tools/call", "--tool-name", "echo", "--tool-arg", "=x"],
+      { env: e, timeout: 20000 },
+    );
+    expectCliFailure(emptyKey);
+    expect(emptyKey.stderr).toMatch(/Invalid parameter format/);
   });
 
   it("covers ad-hoc connect options and servers/list catalog env", async () => {
