@@ -200,6 +200,21 @@ describe("coerceToolArgText (#3075)", () => {
         skipTypeCheck: hasLoadPlaceholder,
       }),
     ).toEqual({ count: "{{rand:1-50}}" });
+    // A JSON escape only spells the placeholder once decoded.
+    expect(
+      coerceToolArgText(
+        { count: '"{{rand:1\\u002d50}}"' },
+        schema,
+        parseToolArgJson,
+        { skipTypeCheck: hasLoadPlaceholder },
+      ),
+    ).toEqual({ count: "{{rand:1-50}}" });
+    // Still checked when nothing is a placeholder, raw or decoded.
+    expect(() =>
+      coerceToolArgText({ count: '"x"' }, schema, parseToolArgJson, {
+        skipTypeCheck: hasLoadPlaceholder,
+      }),
+    ).toThrow(/an integer/);
   });
 
   it("keeps a __proto__ key as an own property", () => {

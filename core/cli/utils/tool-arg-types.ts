@@ -125,7 +125,9 @@ export type CoerceToolArgOptions = {
    * Text this returns true for skips the type check (it is still parsed).
    * `--load` passes its placeholder test, so `page={{rand:1-50}}` reaches the
    * template engine — which makes a number of it per call — instead of being
-   * refused for not parsing as an integer.
+   * refused for not parsing as an integer. It is asked about the raw text
+   * and, when that parses to a string, the decoded string too, since a JSON
+   * escape (`"{{rand:1\u002d50}}"`) only spells a placeholder once decoded.
    */
   skipTypeCheck?: (raw: string) => boolean;
 };
@@ -162,7 +164,7 @@ export function coerceToolArgText(
     }
     if (
       type !== undefined &&
-      !options.skipTypeCheck?.(raw) &&
+      !skipsTypeCheck(options, raw, value) &&
       !matchesType(value, type)
     ) {
       throw new CliExitCodeError(
@@ -174,6 +176,16 @@ export function coerceToolArgText(
     out[key] = value;
   }
   return out;
+}
+
+function skipsTypeCheck(
+  options: CoerceToolArgOptions,
+  raw: string,
+  value: JsonValue,
+): boolean {
+  const skip = options.skipTypeCheck;
+  if (!skip) return false;
+  return skip(raw) || (typeof value === "string" && skip(value));
 }
 
 /**
