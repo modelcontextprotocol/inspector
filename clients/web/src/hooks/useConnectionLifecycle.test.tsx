@@ -395,6 +395,8 @@ describe("useConnectionLifecycle", () => {
         advertisedExtensions: { "io.modelcontextprotocol/tasks": true },
         oauthClientId: "cid",
         oauthClientSecret: "secret",
+        // #2989: exercises the leg 3 key's spread into the client's OAuth config.
+        oauthClientPrivateKey: "private-key",
         oauthScopes: "a b",
         enterpriseManaged: true,
         oauthRequestRefreshToken: false,

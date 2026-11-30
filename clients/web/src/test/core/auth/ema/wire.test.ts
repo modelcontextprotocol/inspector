@@ -307,6 +307,113 @@ describe("ema wire", () => {
       expect(tokens.access_token).toBe(ACCESS_TOKEN);
     });
 
+    it("authenticates with private_key_jwt and withholds the secret when a key is set (#2989)", async () => {
+      const pair = (await crypto.subtle.generateKey(
+        { name: "ECDSA", namedCurve: "P-256" },
+        true,
+        ["sign", "verify"],
+      )) as CryptoKeyPair;
+      const privateJwk = await crypto.subtle.exportKey("jwk", pair.privateKey);
+      let sentBody: URLSearchParams | undefined;
+      let sentHeaders: Headers | undefined;
+      const fetchFn = vi.fn(
+        async (input: RequestInfo | URL, init?: RequestInit) => {
+          const url = String(input);
+          if (url.includes("/.well-known/oauth-authorization-server")) {
+            return new Response(
+              JSON.stringify({
+                ...asMetadata(),
+                token_endpoint_auth_methods_supported: [
+                  "private_key_jwt",
+                  "client_secret_basic",
+                ],
+              }),
+            );
+          }
+          if (url === `${AS_ISSUER}/token`) {
+            sentBody = new URLSearchParams(init?.body as string);
+            sentHeaders = new Headers(init?.headers);
+            return new Response(
+              JSON.stringify({
+                access_token: ACCESS_TOKEN,
+                token_type: "Bearer",
+              }),
+            );
+          }
+          throw new Error(`unexpected fetch: ${url}`);
+        },
+      );
+
+      const tokens = await redeemIdJagForAccessToken({
+        resourceAsUrl: new URL(AS_ISSUER),
+        idJag: ID_JAG,
+        resourceClientId: EMA_MOCK_RESOURCE_CLIENT_ID,
+        // Configured too, and must not be sent: the key wins.
+        resourceClientSecret: EMA_MOCK_RESOURCE_CLIENT_SECRET,
+        resourceClientPrivateKey: JSON.stringify(privateJwk),
+        fetchFn,
+      });
+
+      expect(tokens.access_token).toBe(ACCESS_TOKEN);
+      expect(sentBody?.get("grant_type")).toBe(GRANT_TYPE_JWT_BEARER);
+      expect(sentBody?.get("assertion")).toBe(ID_JAG);
+      expect(sentBody?.get("client_id")).toBe(EMA_MOCK_RESOURCE_CLIENT_ID);
+      expect(sentBody?.get("client_secret")).toBeNull();
+      expect(sentHeaders?.get("authorization")).toBeNull();
+      expect(sentBody?.get("client_assertion_type")).toBe(
+        "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+      );
+      const assertion = sentBody?.get("client_assertion");
+      expect(assertion).toBeTruthy();
+      const [h, p, sig] = assertion!.split(".");
+      const decode = (segment: string) =>
+        Uint8Array.from(
+          atob(segment.replace(/-/g, "+").replace(/_/g, "/")),
+          (c) => c.charCodeAt(0),
+        );
+      expect(
+        await crypto.subtle.verify(
+          { name: "ECDSA", hash: "SHA-256" },
+          pair.publicKey,
+          decode(sig!),
+          new TextEncoder().encode(`${h}.${p}`),
+        ),
+      ).toBe(true);
+      const payload = JSON.parse(new TextDecoder().decode(decode(p!))) as {
+        iss: string;
+        sub: string;
+        aud: string;
+      };
+      expect(payload.iss).toBe(EMA_MOCK_RESOURCE_CLIENT_ID);
+      expect(payload.sub).toBe(EMA_MOCK_RESOURCE_CLIENT_ID);
+      // The token endpoint, not the AS issuer (#2989).
+      expect(payload.aud).toBe(`${AS_ISSUER}/token`);
+    });
+
+    it("fails leg 3 before any token request when the key is unusable (#2989)", async () => {
+      const fetchFn = vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes("/.well-known/oauth-authorization-server")) {
+          return new Response(JSON.stringify(asMetadata()));
+        }
+        throw new Error(`unexpected fetch: ${url}`);
+      });
+
+      await expect(
+        redeemIdJagForAccessToken({
+          resourceAsUrl: new URL(AS_ISSUER),
+          idJag: ID_JAG,
+          resourceClientId: EMA_MOCK_RESOURCE_CLIENT_ID,
+          resourceClientPrivateKey:
+            "-----BEGIN RSA PRIVATE KEY-----\nMIIE\n-----END RSA PRIVATE KEY-----",
+          fetchFn,
+        }),
+      ).rejects.toThrow(/openssl pkcs8 -topk8 -nocrypt/);
+      expect(
+        fetchFn.mock.calls.some(([input]) => String(input).endsWith("/token")),
+      ).toBe(false);
+    });
+
     it("throws when the resource AS JWT bearer grant fails", async () => {
       const errorSpy = vi
         .spyOn(console, "error")

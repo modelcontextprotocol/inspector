@@ -118,6 +118,7 @@ import {
 import { formatClientConfigLoadError } from "../../../client/config-parse.js";
 import {
   envSecretField,
+  SECRET_FIELD_OAUTH_CLIENT_PRIVATE_KEY,
   SECRET_FIELD_OAUTH_CLIENT_SECRET,
 } from "../../../auth/secret-fields.js";
 import type { SecretStorageInfo } from "../../../auth/secret-storage-info.js";
@@ -143,6 +144,16 @@ import { ZodError } from "zod";
  * resolves. The delay is not MIME sniffing.
  */
 const SSE_PRIMING_COMMENT = ":\n\n";
+
+/**
+ * The per-server OAuth keychain slots. Unlike a stdio `env:` field, neither is
+ * implied by the entry's shape, so the PUT reconcile retires one only when the
+ * caller actually spoke about settings (see the reconcile in the PUT handler).
+ */
+const OAUTH_SECRET_FIELDS: ReadonlySet<string> = new Set([
+  SECRET_FIELD_OAUTH_CLIENT_SECRET,
+  SECRET_FIELD_OAUTH_CLIENT_PRIVATE_KEY,
+]);
 
 /**
  * Close an SSE stream from inside an `onAbort` listener, discarding the
@@ -1947,6 +1958,7 @@ export function createRemoteApp(
   ): v is {
     clientId?: string;
     clientSecret?: string;
+    clientPrivateKey?: string;
     scopes?: string;
     authorizationParams?: Record<string, string>;
     authorizationUrl?: string;
@@ -1962,6 +1974,7 @@ export function createRemoteApp(
     for (const k of [
       "clientId",
       "clientSecret",
+      "clientPrivateKey",
       "scopes",
       // #1906 — shape only; the values are validated as absolute http(s) URLs
       // where they're applied (core/auth/endpointOverrides.ts), so a typo drops
@@ -2148,7 +2161,7 @@ export function createRemoteApp(
       if ("oauth" in valObj && !isOauthObject(valObj.oauth)) {
         logWarn(
           { route: "/api/servers", id, droppedKey: "oauth" },
-          "Dropping malformed `oauth` field — expected `{ clientId?, clientSecret?, scopes?, authorizationParams?, authorizationUrl?, tokenUrl?, enterpriseManaged?, onInsufficientScope?, requestRefreshToken?, scopeOnRefresh?, skipIssuerMetadataValidation?, revokeOnClear? }`.",
+          "Dropping malformed `oauth` field — expected `{ clientId?, clientSecret?, clientPrivateKey?, scopes?, authorizationParams?, authorizationUrl?, tokenUrl?, enterpriseManaged?, onInsufficientScope?, requestRefreshToken?, scopeOnRefresh?, skipIssuerMetadataValidation?, revokeOnClear? }`.",
         );
         delete valObj.oauth;
       }
@@ -2449,6 +2462,7 @@ export function createRemoteApp(
     for (const optional of [
       "oauthClientId",
       "oauthClientSecret",
+      "oauthClientPrivateKey",
       "oauthScopes",
       // #1906 — string-shaped on the wire; URL validity is checked where the
       // override is applied, not here.
@@ -2631,6 +2645,13 @@ export function createRemoteApp(
       obj.oauthClientSecret !== ""
     ) {
       value.oauthClientSecret = obj.oauthClientSecret;
+    }
+    // #2989 — same coercion as the secret: the form's cleared input is `""`.
+    if (
+      typeof obj.oauthClientPrivateKey === "string" &&
+      obj.oauthClientPrivateKey !== ""
+    ) {
+      value.oauthClientPrivateKey = obj.oauthClientPrivateKey;
     }
     if (typeof obj.oauthScopes === "string" && obj.oauthScopes !== "") {
       value.oauthScopes = obj.oauthScopes;
@@ -3589,8 +3610,9 @@ export function createRemoteApp(
           // has retired that secret, and the new entry no longer expecting it
           // is the proof.
           //
-          // The OAuth slot is not implied by anything —
-          // `expectedSecretFields` always lists it — so its absence from the
+          // The OAuth slots (the client secret and, since #2989, the
+          // private key) are not implied by anything —
+          // `expectedSecretFields` always lists them — so absence from the
           // submitted set means "the caller cleared it" only when the caller
           // spoke about settings at all. On a `preserve` intent (the
           // config-only PUT the Add/Edit modal sends) the settings were
@@ -3601,7 +3623,7 @@ export function createRemoteApp(
           const previousFields = new Set(expectedSecretFields(existing));
           const stillExpected = new Set(expectedSecretFields(built));
           const obsolete = [...previousFields].filter((field) =>
-            field === SECRET_FIELD_OAUTH_CLIENT_SECRET
+            OAUTH_SECRET_FIELDS.has(field)
               ? settingsIntent.kind !== "preserve" && !(field in secrets)
               : !stillExpected.has(field),
           );

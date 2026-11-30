@@ -470,6 +470,11 @@ export function useConnectionLifecycle({
               ...(savedSettings.oauthClientSecret && {
                 clientSecret: savedSettings.oauthClientSecret,
               }),
+              // #2989: used only at EMA leg 3, so it never decides on its own
+              // whether an OAuth config exists — `enterpriseManaged` does.
+              ...(savedSettings.oauthClientPrivateKey && {
+                clientPrivateKey: savedSettings.oauthClientPrivateKey,
+              }),
               ...(savedSettings.oauthScopes && {
                 scope: savedSettings.oauthScopes,
               }),
