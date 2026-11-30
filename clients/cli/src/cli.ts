@@ -69,6 +69,7 @@ import {
 import { getStateFilePath } from "@inspector/core/auth/node/storage-node.js";
 import { SecretFileLockHeldError } from "@inspector/core/auth/node/secret-store.js";
 import { consumeMethodOutcome } from "./handlers/consume-outcome.js";
+import { assertMethodFlagsApply } from "./method-flags.js";
 import {
   positiveIntegerParser,
   positiveNumberParser,
@@ -1850,6 +1851,11 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
   // `--output` / `--output-format` (#2431), ahead of the short-circuit returns
   // for the same reason as `--strict` below.
   validateOutputOptions(options);
+
+  // Method-specific inputs (`--tool-name`, `--uri`, `--cursor`, …) are
+  // checked here for the same reason as `--strict` below: a flag the selected
+  // method does not read must fail, not be accepted and ignored (#3073).
+  assertMethodFlagsApply(options);
 
   // `--strict` is checked HERE, ahead of every short-circuit return below
   // (`--list-stored-auth`, `--print-handoff`, `servers/list`, `servers/show`),

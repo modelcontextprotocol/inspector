@@ -918,8 +918,8 @@ describe("CLI Tests", () => {
           "echo",
           "--tool-arg",
           "message=Hello",
-          "--log-level",
-          "debug",
+          // No `--log-level`: it applies only to logging/setLevel, and is
+          // refused on tools/call rather than ignored (#3073).
         ]);
 
         expectCliSuccess(result);
