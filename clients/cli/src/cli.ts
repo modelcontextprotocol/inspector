@@ -12,6 +12,11 @@ import {
   awaitableLog,
 } from "@inspector/core/cli/utils/awaitable-log.js";
 import { parsePromptArgPair } from "@inspector/core/cli/utils/prompt-args.js";
+import {
+  ImpreciseJsonIntegerError,
+  parseJsonExact,
+  parseJsonOrString,
+} from "@inspector/core/cli/utils/exact-json.js";
 import { misspelledFlagWarnings } from "@inspector/core/cli/suggest-flag.js";
 import type {
   InspectorServerSettings,
@@ -1099,14 +1104,14 @@ function parseKeyValuePair(
 
   // `StrictJsonValue`: `JSON.parse` cannot produce `undefined`, and these values
   // become `_meta`, which must reach the wire exactly as written (#1910).
-  let parsedValue: StrictJsonValue;
-  try {
-    parsedValue = JSON.parse(val) as StrictJsonValue;
-  } catch {
-    // Not JSON at all — a bare word or an unquoted string. Sent as a string,
-    // which is what the user plainly meant.
-    parsedValue = val;
-  }
+  // Not JSON at all — a bare word or an unquoted string — is sent as a
+  // string, which is what the user plainly meant. An integer a double would
+  // round (#3068) is valid JSON the CLI refuses rather than sends changed,
+  // naming the key, never the value.
+  const parsedValue = parseJsonOrString(
+    val,
+    `value for "${key}"`,
+  ) as StrictJsonValue;
 
   // Valid JSON syntax is not the same as sendable JSON: `1e400` parses to
   // `Infinity`, which `JSON.stringify` writes as `null`. Rejecting is better
@@ -2297,8 +2302,12 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
     }
     let parsed: unknown;
     try {
-      parsed = JSON.parse(options.toolArgsJson);
+      parsed = parseJsonExact(options.toolArgsJson);
     } catch (e) {
+      // "Passed verbatim" includes the digits of an integer (#3068).
+      if (e instanceof ImpreciseJsonIntegerError) {
+        throw new Error(`Invalid --tool-args-json: ${e.message}`, { cause: e });
+      }
       throw new Error(
         `--tool-args-json is not valid JSON: ${e instanceof Error ? e.message : String(e)}`,
         { cause: e },

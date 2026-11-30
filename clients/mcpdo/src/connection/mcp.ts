@@ -29,6 +29,7 @@ import {
 } from "@inspector/core/cli/error-handler.js";
 import { readInspectorVersion } from "@inspector/core/node/version.js";
 import { parsePromptArgPair } from "@inspector/core/cli/utils/prompt-args.js";
+import { parseJsonOrString } from "@inspector/core/cli/utils/exact-json.js";
 import {
   getSecretStorageInfo,
   warnAboutSecretStorage,
@@ -2044,12 +2045,8 @@ function parseKeyValue(
       `Invalid parameter format: ${value}. Use key=value format.`,
     );
   }
-  let parsedValue: JsonValue;
-  try {
-    parsedValue = JSON.parse(val) as JsonValue;
-  } catch {
-    parsedValue = val;
-  }
+  // An integer a double would round (#3068): refused, naming only the key.
+  const parsedValue = parseJsonOrString(val, `value for "${key}"`) as JsonValue;
   assertJsonRoundTrips(parsedValue, `parameter "${value}"`);
   return { ...previous, [key]: parsedValue };
 }
