@@ -180,6 +180,12 @@ export interface ConnectionProps {
   // Connection lifecycle (dispatched to `useInspectorClient.connect/disconnect`).
   onToggleConnection: (id: string) => void;
   onDisconnect: () => void;
+  /**
+   * Clears the active server's stored OAuth state from the header (#3065).
+   * Omit when there is nothing to clear (not connected, a stdio transport, or
+   * no stored OAuth credentials for the server) and the header shows no icon.
+   */
+  onClearOAuth?: () => void;
 }
 
 /**
