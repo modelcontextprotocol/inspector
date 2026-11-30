@@ -181,6 +181,15 @@ describe("misspelled-flag warning (#3074)", () => {
     expect(suggestions()).toEqual([WARNING]);
   });
 
+  it("checks Commander's implicit --help too", async () => {
+    expectCliSuccess(
+      await runCli([...target, "--method", "tools/list", "--hepl"]),
+    );
+    expect(suggestions()).toEqual([
+      "warning: --hepl was passed to the server; did you mean --help?",
+    ]);
+  });
+
   it("does not warn about a flag passed verbatim before `--`", async () => {
     expectCliSuccess(
       await runCli([...target, "--strickt", "--", "--method", "tools/list"]),

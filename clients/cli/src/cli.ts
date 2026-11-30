@@ -1,6 +1,7 @@
 import { Command, Option } from "commander";
 import {
   CATALOG_METHODS,
+  collectCompletionFlags,
   emitCompletionIfRequested,
   isCatalogMethod,
   registerCompletionOption,
@@ -1738,9 +1739,10 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
   // the tokens Commander left over are checked — what sits on the far side of
   // a `--` was handed to the server verbatim, on purpose. Through
   // `console.warn`, so `--quiet` mutes it like every other advisory.
-  const knownFlags = program.options
-    .filter((option) => !option.hidden)
-    .map((option) => option.long)
+  // The completion script's flag list: every visible option plus Commander's
+  // implicit `--help`, which `program.options` does not hold.
+  const knownFlags = collectCompletionFlags(program)
+    .map((flag) => flag.long)
     .filter((flag): flag is string => flag !== undefined);
   for (const warning of misspelledFlagWarnings(parsedTarget, knownFlags)) {
     console.warn(warning);
