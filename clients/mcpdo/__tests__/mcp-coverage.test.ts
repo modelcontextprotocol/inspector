@@ -417,6 +417,25 @@ describe("mcp.ts coverage", () => {
     expectCliFailure(badElicit);
     expect(badElicit.stderr).toMatch(/Invalid --elicit/);
 
+    // A --connect-timeout past 2^31-1 ms would overflow setTimeout and fire
+    // after 1 ms, so it is a usage error before any connection (#3071).
+    const hugeTimeout = await runMcp(
+      [
+        "connect",
+        "--connect-timeout",
+        "2147483648",
+        "--format",
+        "json",
+        command,
+        ...args,
+      ],
+      { env: e, timeout: 20000 },
+    );
+    expectCliFailure(hugeTimeout);
+    expect(hugeTimeout.stderr).toContain(
+      "--connect-timeout must be at most 2147483647 ms",
+    );
+
     await runMcp(["disconnect", "--connection", "opts", "--format", "json"], {
       env: e,
     });

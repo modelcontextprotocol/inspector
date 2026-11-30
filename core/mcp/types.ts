@@ -797,6 +797,19 @@ export const DEFAULT_TASK_TTL_MS = 60000;
 export const DEFAULT_CONNECTION_TIMEOUT_MS = 30000;
 
 /**
+ * The largest `connectionTimeout` (ms) a connect attempt can actually wait out
+ * (#3071). `setTimeout` stores its delay as a signed 32-bit integer, so past
+ * `2 ** 31 - 1` Node prints a `TimeoutOverflowWarning` and fires after
+ * **1 ms** — a huge timeout becomes an immediate one, and the error then tells
+ * the user to raise it further. The CLI and mcpdo flags reject anything above
+ * this as a usage error; a value from a config file, a catalog or the web's
+ * Server Settings is clamped to it by `InspectorClient.connect()` instead, since
+ * those are not validated at read time. About 24.8 days, so in practice the
+ * clamped bound means "no timeout".
+ */
+export const MAX_CONNECTION_TIMEOUT_MS = 2_147_483_647;
+
+/**
  * Default maximum number of HTTP fetch requests retained in the Network log
  * (per server). When exceeded, the oldest entries rotate out. A larger value
  * keeps more history at the cost of memory; `0` means unlimited (not
