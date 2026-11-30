@@ -16,6 +16,7 @@ import type { Plugin } from "vite";
 // spurious "could not resolve" warnings during build.
 import { createRemoteApp } from "../../../core/mcp/remote/node/server.ts";
 import { WEBHOOK_RECEIVER_PATH } from "../../../core/mcp/remote/constants.ts";
+import { MAX_WEBHOOK_BODY_BYTES } from "../../../core/mcp/remote/node/webhookReceiver.ts";
 import { createSandboxController } from "./sandbox-controller.js";
 import {
   createAppOriginController,
@@ -210,18 +211,45 @@ export function honoMiddlewarePlugin(config: WebServerConfig): Plugin {
           const init: RequestInit = { method: req.method, headers };
           if (req.method !== "GET" && req.method !== "HEAD") {
             const chunks: Buffer[] = [];
-            req.on("data", (chunk: Buffer) => chunks.push(chunk));
+            // The webhook receiver is reachable by anyone who can reach the
+            // tunnel, so its body cap is enforced here, while reading —
+            // buffering first would let an oversized upload exhaust memory
+            // before the receiver's own check ever ran.
+            const cap =
+              target === webhookReceiverApp
+                ? MAX_WEBHOOK_BODY_BYTES
+                : Number.POSITIVE_INFINITY;
+            let received = 0;
+            let oversize = false;
             // Listen for `end`, `error`, AND `close`. Without `error`/`close`
             // an aborted upload (browser navigates away mid-POST) leaves this
             // promise pending forever, leaking memory and the connection.
             // We resolve on every terminal event — partial body bytes flow on
             // to Hono; the underlying fetch will fail downstream if the
             // payload is truncated, which is the expected behavior on abort.
+            // Past the cap it resolves at once, holding nothing further.
             await new Promise<void>((resolve) => {
+              req.on("data", (chunk: Buffer) => {
+                if (oversize) return;
+                received += chunk.length;
+                if (received > cap) {
+                  oversize = true;
+                  chunks.length = 0;
+                  resolve();
+                  return;
+                }
+                chunks.push(chunk);
+              });
               req.once("end", () => resolve());
               req.once("error", () => resolve());
               req.once("close", () => resolve());
             });
+            if (oversize) {
+              res.statusCode = 413;
+              res.end();
+              req.destroy();
+              return;
+            }
             if (chunks.length > 0) {
               init.body = Buffer.concat(chunks);
             }

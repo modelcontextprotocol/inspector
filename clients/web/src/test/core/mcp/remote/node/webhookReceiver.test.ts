@@ -127,27 +127,42 @@ describe("WebhookReceiver", () => {
     expect(events).toHaveLength(1);
   });
 
-  it("binds a subscription id to the secret that first verified it", () => {
+  it("moves a subscription's binding to a regenerated secret", () => {
+    // A resubscribe with a new secret keeps the server-derived id (spec),
+    // so the new secret's challenge and deliveries must verify.
     const { receiver, events } = receiverWithListener();
     receiver.register(SECRET_A);
-    receiver.register(SECRET_B);
-    const first = signedHeaders(SECRET_B, occurrence);
+    const first = signedHeaders(SECRET_A, occurrence);
     expect(
       receiver.receive({ headers: first, body: enc(occurrence) }).status,
     ).toBe(204);
-    // Now signed with the other registered secret: refused for this id.
-    const other = signedHeaders(SECRET_A, occurrence, { webhookId: "msg_2" });
-    expect(receiver.receive({ headers: other, body: enc(occurrence) })).toEqual(
-      {
-        status: 401,
-      },
-    );
-    expect(events.at(-1)).toMatchObject({
-      type: "rejected",
-      subscriptionId: "sub_1",
-      status: 401,
-      reason: expect.stringMatching(/did not verify/),
-    });
+    receiver.register(SECRET_B);
+    const challenge = JSON.stringify({ type: "verification", challenge: "c" });
+    expect(
+      receiver.receive({
+        headers: signedHeaders(SECRET_B, challenge, { webhookId: "msg_c" }),
+        body: enc(challenge),
+      }),
+    ).toEqual({ status: 200, body: { challenge: "c" } });
+    const next = signedHeaders(SECRET_B, occurrence, { webhookId: "msg_2" });
+    expect(
+      receiver.receive({ headers: next, body: enc(occurrence) }).status,
+    ).toBe(204);
+    expect(events.filter((e) => e.type === "delivery")).toHaveLength(2);
+  });
+
+  it("dedups a webhook-id per subscription, not across them", () => {
+    const { receiver, events } = receiverWithListener();
+    receiver.register(SECRET_A);
+    for (const subscriptionId of ["sub_1", "sub_2", "sub_1"]) {
+      receiver.receive({
+        headers: signedHeaders(SECRET_A, occurrence, { subscriptionId }),
+        body: enc(occurrence),
+      });
+    }
+    expect(
+      events.map((e) => e.type === "delivery" && e.subscriptionId),
+    ).toEqual(["sub_1", "sub_2"]);
   });
 
   it.each([

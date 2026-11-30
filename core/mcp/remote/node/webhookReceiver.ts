@@ -29,9 +29,10 @@
  *
  * One shared path; `X-MCP-Subscription-Id` names the subscription. A
  * subscription's first request (normally the challenge) carries an id this
- * receiver has not seen, so an unbound id is checked against every registered
- * secret and bound to the one that verifies; after that only the bound secret
- * is tried. The browser routes the forwarded delivery to its subscription by
+ * receiver has not seen, so it is checked against every registered secret and
+ * bound to the one that verifies. After that the bound secret is tried first,
+ * and the rest only when it fails — a resubscribe with a regenerated secret
+ * keeps the same id, so the binding moves to the new secret. The browser routes the forwarded delivery to its subscription by
  * the same id, matched against the `id` the subscribe returned.
  *
  * ## What is forwarded, and what the server is told
@@ -223,9 +224,14 @@ export class WebhookReceiver {
       );
     }
 
+    // The bound secret first, then every other registered one: a
+    // resubscribe with a regenerated secret keeps the same subscription id
+    // (spec), so a binding is a fast path, not a lock.
     const boundSecret = this.bound.get(subscriptionId);
-    const candidates =
-      boundSecret !== undefined ? [boundSecret] : [...this.secrets.keys()];
+    const candidates = [
+      ...(boundSecret !== undefined ? [boundSecret] : []),
+      ...[...this.secrets.keys()].filter((s) => s !== boundSecret),
+    ];
     if (candidates.length === 0) {
       return reject(
         401,
@@ -259,12 +265,14 @@ export class WebhookReceiver {
     if (challenge !== undefined) return { status: 200, body: { challenge } };
 
     // A retry of something already forwarded: acknowledge, don't repeat.
-    if (this.seen.has(webhookId)) return { status: 204 };
+    // Keyed per subscription, so two senders' ids cannot collide.
+    const seenKey = `${subscriptionId}\u0000${webhookId}`;
+    if (this.seen.has(seenKey)) return { status: 204 };
     if (this.listeners.size === 0) {
       // Nothing to forward to; retryable, so the server tries again later.
       return { status: 503 };
     }
-    this.seen.add(webhookId);
+    this.seen.add(seenKey);
     if (this.seen.size > WEBHOOK_ID_WINDOW) {
       this.seen.delete(this.seen.values().next().value!);
     }
