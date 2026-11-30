@@ -43,6 +43,10 @@ export interface ServerConfigOptions {
 /**
  * Parse KEY=VALUE into a record. Used as Commander option coerce/accumulator for -e.
  * Pure function; no Commander dependency.
+ *
+ * Only the key must be non-empty: `KEY=` sets `KEY` to the empty string, as a
+ * config file's `"env": { "KEY": "" }` already does (#3069, #3066). A missing
+ * `=` is still rejected, since `KEY` alone names no value at all.
  */
 export function parseKeyValuePair(
   value: string,
@@ -52,7 +56,7 @@ export function parseKeyValuePair(
   const key = parts[0] ?? "";
   const val = parts.slice(1).join("=");
 
-  if (!key || val === undefined || val === "") {
+  if (!key || parts.length < 2) {
     throw new Error(
       `Invalid parameter format: ${value}. Use key=value format.`,
     );
@@ -64,6 +68,9 @@ export function parseKeyValuePair(
 /**
  * Parse "HeaderName: Value" into a record. Used as Commander option coerce/accumulator for --header.
  * Pure function; no Commander dependency.
+ *
+ * Only the name must be non-empty: `X-Empty:` sends an empty field value,
+ * which HTTP allows (RFC 9110 §5.5) (#3069).
  */
 export function parseHeaderPair(
   value: string,
@@ -80,7 +87,7 @@ export function parseHeaderPair(
   const key = value.slice(0, colonIndex).trim();
   const val = value.slice(colonIndex + 1).trim();
 
-  if (key === "" || val === "") {
+  if (key === "") {
     throw new Error(
       `Invalid header format: ${value}. Use "HeaderName: Value" format.`,
     );
