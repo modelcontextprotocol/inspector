@@ -65,6 +65,7 @@ const meta: Meta<typeof ActiveSessionsModal> = {
     currentSessionId: sessions[0]!.sessionId,
     onRefresh: fn(),
     onTerminate: fn(),
+    onOpenNewTab: fn(),
     onClose: fn(),
   },
 };

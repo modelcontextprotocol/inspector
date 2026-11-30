@@ -125,6 +125,7 @@ import { AuthRecoveryRequiredError } from "@inspector/core/auth/challenge.js";
 import { getAuthToken } from "./lib/authToken";
 import { browserActiveSessionsApi } from "./lib/activeSessions";
 import { useActiveSessions } from "./hooks/useActiveSessions";
+import { openNewInspectorTab } from "./lib/newInspectorTab";
 import { ActiveSessionsModal } from "./components/groups/ActiveSessionsModal/ActiveSessionsModal";
 import { messagesToLogEntries } from "./lib/protocolReplay";
 import { EMPTY_SETTINGS } from "./utils/serverSettingsDefaults";
@@ -2447,6 +2448,7 @@ function App() {
         }
         onRefresh={activeSessions.refresh}
         onTerminate={activeSessions.terminate}
+        onOpenNewTab={openNewInspectorTab}
         onClose={activeSessions.close}
       />
       {initializeResult && activeServer && (
