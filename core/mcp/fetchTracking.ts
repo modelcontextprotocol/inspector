@@ -471,6 +471,13 @@ export const TRUNCATED_BODY_SUFFIX = "\n[truncated]";
 export const WITHHELD_TRUNCATED_JSON_BODY =
   "[truncated JSON body withheld: an incomplete body cannot be redacted]";
 
+/**
+ * Recorded in place of a JSON body too deeply nested to scan for a webhook
+ * secret. The live request or response is untouched.
+ */
+export const WITHHELD_UNMASKABLE_BODY =
+  "[body withheld: too deeply nested to scan for secrets]";
+
 interface CappedBodyRead {
   text: string;
   truncated: boolean;
@@ -533,8 +540,16 @@ function maskCapturedWebhookSecrets(body: string): string {
     }
     return value;
   };
-  const masked = walk(parsed);
-  return changed ? JSON.stringify(masked) : body;
+  // `JSON.parse` accepts nesting deep enough to overflow the recursive walk
+  // and `JSON.stringify`. This runs before the request is sent, so a throw
+  // here would stop the request itself; and returning the raw body could keep
+  // an escaped secret. Withhold the recorded body instead.
+  try {
+    const masked = walk(parsed);
+    return changed ? JSON.stringify(masked) : body;
+  } catch {
+    return WITHHELD_UNMASKABLE_BODY;
+  }
 }
 
 /**

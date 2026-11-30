@@ -6,6 +6,7 @@ import {
   TRUNCATED_BODY_SUFFIX,
   WATCHED_LINE_HEAD_CHARS,
   WITHHELD_TRUNCATED_JSON_BODY,
+  WITHHELD_UNMASKABLE_BODY,
   createFetchTracker,
   createLineSplitter,
   findHeader,
@@ -1528,6 +1529,19 @@ describe("createFetchTracker — what capture still masks (#3023)", () => {
       });
       expect(recorded).not.toContain(tail);
     }
+  });
+
+  it("withholds a body too deeply nested to scan, and still sends the request", async () => {
+    const baseFetch = vi.fn(async () => new Response("ok"));
+    const tracked: FetchRequestEntryBase[] = [];
+    const fetcher = createFetchTracker(baseFetch as typeof fetch, {
+      trackRequest: (e) => tracked.push(e),
+    });
+    const depth = 200_000;
+    const body = "[".repeat(depth) + "]".repeat(depth);
+    await fetcher("https://mcp.example/mcp", { method: "POST", body });
+    expect(baseFetch).toHaveBeenCalledOnce();
+    expect(tracked[0]!.requestBody).toBe(WITHHELD_UNMASKABLE_BODY);
   });
 
   it("records a JSON body with no webhook secret byte for byte", async () => {
