@@ -1706,8 +1706,14 @@ function App() {
   );
   // Connecting selects the server. Adjusted during render (see
   // `useValueChange`), so the card never paints unselected for a frame.
+  //
+  // Any session change also drops an open card confirmation: its target's
+  // clear identity is resolved against the live session, so a prompt opened
+  // while connected could otherwise confirm a clear of a different URL once
+  // the session ends (an entry edited while connected, Copilot).
   useValueChange(activeServerId, (id) => {
     if (id !== undefined) setSelectedServerId(id);
+    setClearOAuthTargetId(undefined);
   });
   const selectedServer = servers.find((s) => s.id === selectedServerId);
   // Removed from the catalog: nothing is selected any more.

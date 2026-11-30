@@ -305,7 +305,9 @@ export function ServerCard({
               // control (#3099): a real button, so Enter/Space selects without
               // touching the connection toggle, and `aria-pressed` exposes the
               // state. Its click bubbles to the card, whose handler selects.
-              <UnstyledButton aria-pressed={selected}>
+              // `miw={0}` lets it shrink, so a long name still truncates
+              // inside `ServerName` instead of overrunning the controls.
+              <UnstyledButton miw={0} aria-pressed={selected}>
                 <ServerName>{name}</ServerName>
               </UnstyledButton>
             ) : (
