@@ -127,16 +127,27 @@ describe("WebhookReceiver", () => {
     expect(events).toHaveLength(1);
   });
 
-  it("moves a subscription's binding to a regenerated secret", () => {
-    // A resubscribe with a new secret keeps the server-derived id (spec),
-    // so the new secret's challenge and deliveries must verify.
+  it("holds a bound id to its secret until the browser re-binds it", () => {
     const { receiver, events } = receiverWithListener();
     receiver.register(SECRET_A);
+    receiver.register(SECRET_B);
     const first = signedHeaders(SECRET_A, occurrence);
     expect(
       receiver.receive({ headers: first, body: enc(occurrence) }).status,
     ).toBe(204);
-    receiver.register(SECRET_B);
+    // Another registered secret cannot act on the bound id: the id header is
+    // unsigned, so this is one sender spoofing another's subscription.
+    const spoof = signedHeaders(SECRET_B, occurrence, { webhookId: "msg_s" });
+    expect(receiver.receive({ headers: spoof, body: enc(occurrence) })).toEqual(
+      { status: 401 },
+    );
+    expect(events.at(-1)).toMatchObject({
+      type: "rejected",
+      reason: expect.stringMatching(/did not verify/),
+    });
+    // A resubscribe with a regenerated secret: the browser re-binds the id
+    // (the server keeps it), and the new secret's challenge verifies.
+    receiver.register(SECRET_B, "sub_1");
     const challenge = JSON.stringify({ type: "verification", challenge: "c" });
     expect(
       receiver.receive({
@@ -144,11 +155,10 @@ describe("WebhookReceiver", () => {
         body: enc(challenge),
       }),
     ).toEqual({ status: 200, body: { challenge: "c" } });
-    const next = signedHeaders(SECRET_B, occurrence, { webhookId: "msg_2" });
+    const old = signedHeaders(SECRET_A, occurrence, { webhookId: "msg_o" });
     expect(
-      receiver.receive({ headers: next, body: enc(occurrence) }).status,
-    ).toBe(204);
-    expect(events.filter((e) => e.type === "delivery")).toHaveLength(2);
+      receiver.receive({ headers: old, body: enc(occurrence) }).status,
+    ).toBe(401);
   });
 
   it("dedups a webhook-id per subscription, not across them", () => {
@@ -397,6 +407,7 @@ describe("resolveWebhookReceiverUrl", () => {
       "https://h.example/inspector/webhooks/events",
     ],
     ["https://h.example/webhooks/events", "https://h.example/webhooks/events"],
+    ["https://h.example/webhooks/events/", "https://h.example/webhooks/events"],
     ["  http://localhost:6274 ", "http://localhost:6274/webhooks/events"],
   ])("resolves %s", (raw, url) => {
     expect(resolveWebhookReceiverUrl(raw, WEBHOOK_RECEIVER_PATH)).toEqual({

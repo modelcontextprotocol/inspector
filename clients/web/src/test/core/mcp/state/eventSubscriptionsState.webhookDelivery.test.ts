@@ -134,6 +134,7 @@ describe("EventSubscriptionsState webhook deliveries (#3064)", () => {
 
   it.each([
     [{ type: "mystery" }, /unknown control type: mystery/],
+    [{ type: { toString: null } }, /unknown control type: \{"toString":null\}/],
     [{ eventId: 1 }, /not an event occurrence/],
     ["text", /not an event occurrence/],
     [null, /not an event occurrence/],
@@ -253,5 +254,31 @@ describe("EventSubscriptionsState webhook deliveries (#3064)", () => {
     client.dispatchTypedEvent("disconnect");
     const id = await granted();
     expect(state.getSubscription(id)!.counts.events).toBe(0);
+  });
+
+  it("names the server id an earlier grant of the same subscription returned", async () => {
+    expect(
+      state.previousWebhookId(hooked.name, {
+        mode: "webhook",
+        webhook: { url: URL_A },
+      }),
+    ).toBeUndefined();
+    await granted("sub_9");
+    // The URL is normalized as the registry key is.
+    expect(
+      state.previousWebhookId(hooked.name, {
+        mode: "webhook",
+        webhook: { url: "https://HOOKS.example.com/a" },
+      }),
+    ).toBe("sub_9");
+    expect(
+      state.previousWebhookId(hooked.name, { mode: "poll" }),
+    ).toBeUndefined();
+    expect(
+      state.previousWebhookId(hooked.name, {
+        mode: "webhook",
+        webhook: { url: "not a url" },
+      }),
+    ).toBeUndefined();
   });
 });

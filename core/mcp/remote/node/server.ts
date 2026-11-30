@@ -3825,9 +3825,11 @@ const MAX_WEBHOOK_API_BODY_BYTES = 16 * 1024;
  * The authenticated half of the webhook receiver (#3064), under the app's
  * origin and token middleware like every other `/api/*` route:
  *
- * - `POST /api/events/webhook/secrets` `{ secret }` — accept deliveries signed
- *   with it. The browser calls this before each webhook subscribe, since the
- *   server's verification challenge arrives during the subscribe.
+ * - `POST /api/events/webhook/secrets` `{ secret, subscriptionId? }` — accept
+ *   deliveries signed with it. The browser calls this before each webhook
+ *   subscribe, since the server's verification challenge arrives during the
+ *   subscribe; `subscriptionId` is the id a previous grant of the same
+ *   subscription returned, which re-binds it to this (possibly new) secret.
  * - `GET /api/events/webhook/deliveries` — an SSE stream of every verified
  *   delivery (`delivery`) and every refused POST (`rejected`).
  * - `PUT /api/events/webhook/receiver-url` `{ url }` — re-point the callback
@@ -3847,13 +3849,25 @@ function registerWebhookRoutes(
   });
 
   app.post("/api/events/webhook/secrets", limit, async (c) => {
-    let body: { secret?: unknown };
+    let body: { secret?: unknown; subscriptionId?: unknown };
     try {
-      body = (await c.req.json()) as { secret?: unknown };
+      body = (await c.req.json()) as {
+        secret?: unknown;
+        subscriptionId?: unknown;
+      };
     } catch {
       return c.json({ error: "Invalid JSON body" }, 400);
     }
-    if (typeof body.secret !== "string" || !receiver.register(body.secret)) {
+    if (
+      body.subscriptionId !== undefined &&
+      typeof body.subscriptionId !== "string"
+    ) {
+      return c.json({ error: "subscriptionId must be a string" }, 400);
+    }
+    if (
+      typeof body.secret !== "string" ||
+      !receiver.register(body.secret, body.subscriptionId)
+    ) {
       return c.json({ error: "secret must be a whsec_ webhook secret" }, 400);
     }
     return c.body(null, 204);

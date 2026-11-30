@@ -30,9 +30,10 @@
  * One shared path; `X-MCP-Subscription-Id` names the subscription. A
  * subscription's first request (normally the challenge) carries an id this
  * receiver has not seen, so it is checked against every registered secret and
- * bound to the one that verifies. After that the bound secret is tried first,
- * and the rest only when it fails — a resubscribe with a regenerated secret
- * keeps the same id, so the binding moves to the new secret. The browser routes the forwarded delivery to its subscription by
+ * bound to the one that verifies; after that only the bound secret is tried,
+ * since the id header is unsigned. A resubscribe with a regenerated secret
+ * keeps the same id (spec), so the browser registers the new secret together
+ * with the id it expects, which moves the binding. The browser routes the forwarded delivery to its subscription by
  * the same id, matched against the `id` the subscribe returned.
  *
  * ## What is forwarded, and what the server is told
@@ -158,9 +159,14 @@ export class WebhookReceiver {
   /**
    * Accept deliveries signed with `secret`. Idempotent; refuses a value that
    * is not a `whsec_` secret (the subscribe would be refused for it anyway).
+   * With `subscriptionId` — the id a previous grant of the same subscription
+   * returned — that id is (re)bound to this secret.
    */
-  register(secret: string): boolean {
+  register(secret: string, subscriptionId?: string): boolean {
     if (!isWebhookSecret(secret)) return false;
+    // A resubscribe the browser knows the server id of: bind it now, so the
+    // new secret's challenge verifies against a binding the old one held.
+    if (subscriptionId !== undefined) this.bound.set(subscriptionId, secret);
     if (this.secrets.has(secret)) return true;
     this.secrets.set(secret, secretKey(secret));
     if (this.secrets.size > MAX_WEBHOOK_SECRETS) {
@@ -224,14 +230,13 @@ export class WebhookReceiver {
       );
     }
 
-    // The bound secret first, then every other registered one: a
-    // resubscribe with a regenerated secret keeps the same subscription id
-    // (spec), so a binding is a fast path, not a lock.
+    // A bound id verifies only against its own secret: the id header is
+    // unsigned, so letting any registered secret match a bound id would let
+    // one sender act on another's subscription. A regenerated secret is
+    // re-bound explicitly, through `register`, by the authenticated browser.
     const boundSecret = this.bound.get(subscriptionId);
-    const candidates = [
-      ...(boundSecret !== undefined ? [boundSecret] : []),
-      ...[...this.secrets.keys()].filter((s) => s !== boundSecret),
-    ];
+    const candidates =
+      boundSecret !== undefined ? [boundSecret] : [...this.secrets.keys()];
     if (candidates.length === 0) {
       return reject(
         401,
@@ -380,6 +385,6 @@ export function resolveWebhookReceiverUrl(
     return { reason: "it must not carry a query string or fragment" };
   }
   const base = url.pathname.replace(/\/+$/, "");
-  if (!base.endsWith(receiverPath)) url.pathname = `${base}${receiverPath}`;
+  url.pathname = base.endsWith(receiverPath) ? base : `${base}${receiverPath}`;
   return { url: url.href };
 }

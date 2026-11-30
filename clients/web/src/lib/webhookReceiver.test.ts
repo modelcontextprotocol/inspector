@@ -68,6 +68,18 @@ describe("registerWebhookSecret", () => {
   });
 });
 
+it("sends the subscription id to re-bind, when given", async () => {
+  const fetchFn = fetchReturning(new Response(null, { status: 204 }));
+  await registerWebhookSecret(
+    SECRET,
+    { baseUrl: "http://h", fetchFn },
+    "sub_1",
+  );
+  expect(fetchFn.mock.calls[0]![1]).toMatchObject({
+    body: JSON.stringify({ secret: SECRET, subscriptionId: "sub_1" }),
+  });
+});
+
 describe("setWebhookReceiverUrl", () => {
   it("PUTs the address and returns the URL the backend reports", async () => {
     const fetchFn = fetchReturning(

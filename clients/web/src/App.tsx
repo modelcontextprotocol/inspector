@@ -2045,12 +2045,15 @@ function App() {
   // each webhook subscribe or resume, since the server verifies the endpoint
   // during it; registration is skipped on a backend with no receiver.
   const webhookApi = { baseUrl: configBaseUrl, authToken: getAuthToken() };
+  // `previousId` is the server id an earlier grant of the same subscription
+  // returned, re-bound to this secret (it may have been regenerated).
   const withWebhookSecret = (
     secret: string | undefined,
+    previousId: string | undefined,
     run: () => void,
   ): void | Promise<void> =>
     webhookReceiverUrl && secret
-      ? registerWebhookSecret(secret, webhookApi).then(run)
+      ? registerWebhookSecret(secret, webhookApi, previousId).then(run)
       : run();
   const eventsPanelProps: EventsPanelProps = {
     eventTypes: eventsPagination.items,
@@ -2068,6 +2071,7 @@ function App() {
       if (!state) throw new Error("Not connected.");
       return withWebhookSecret(
         options.mode === "webhook" ? options.webhook?.secret : undefined,
+        state.previousWebhookId(eventType.name, options),
         () => {
           state.subscribe(eventType, options);
         },
@@ -2077,9 +2081,13 @@ function App() {
     onResumeEventSubscription: (id) => {
       const state = eventSubscriptionsState;
       if (!state) return;
-      return withWebhookSecret(state.getWebhookSecret(id), () => {
-        state.resubscribe(id);
-      });
+      return withWebhookSecret(
+        state.getWebhookSecret(id),
+        state.getSubscription(id)?.webhook?.id,
+        () => {
+          state.resubscribe(id);
+        },
+      );
     },
     onRemoveEventSubscription: (id) => eventSubscriptionsState?.remove(id),
     onClearEventLog: () => eventSubscriptionsState?.clearLog(),

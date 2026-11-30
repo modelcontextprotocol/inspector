@@ -621,6 +621,33 @@ export class EventSubscriptionsState extends TypedEventTarget<EventSubscriptions
   }
 
   /**
+   * The server id an earlier grant of the webhook subscription `options`
+   * would address returned, if the registry still holds it (#3064). The
+   * server derives the id from the subscription key, so a resubscribe — even
+   * with a regenerated secret — gets the same one; a host receiver re-binds
+   * it to the new secret before the subscribe.
+   */
+  previousWebhookId(
+    name: string,
+    options: EventSubscribeOptions,
+  ): string | undefined {
+    if (options.mode !== "webhook" || !options.webhook?.url) return undefined;
+    let url: string;
+    try {
+      url = new URL(options.webhook.url).href;
+    } catch {
+      return undefined;
+    }
+    const key = eventSubscriptionKey(
+      name,
+      options.arguments ?? {},
+      "webhook",
+      url,
+    );
+    return this.entries.get(key)?.snapshot.webhook?.id;
+  }
+
+  /**
    * A verified webhook delivery the host's receiver forwarded (#3064):
    * `subscriptionId` is its `X-MCP-Subscription-Id`, `body` the parsed POST
    * body — an occurrence, or a `gap` or `terminated` control envelope. Routed
@@ -795,7 +822,9 @@ export class EventSubscriptionsState extends TypedEventTarget<EventSubscriptions
     if (type !== undefined) {
       this.logError(entry, {
         code: 400,
-        message: `Webhook delivery with an unknown control type: ${String(type)}`,
+        // Untrusted JSON: serialized, never coerced (an object's own
+        // `toString` could be anything, or not callable at all).
+        message: `Webhook delivery with an unknown control type: ${typeof type === "string" ? type : JSON.stringify(type)}`,
       });
       return;
     }

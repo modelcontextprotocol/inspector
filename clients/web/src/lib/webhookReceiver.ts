@@ -70,15 +70,18 @@ async function errorOf(res: Response): Promise<string> {
  * Tell the receiver to accept deliveries signed with `secret`. Sent before
  * each webhook subscribe, since the server verifies the endpoint during it.
  * Throws when the backend refuses, so the subscribe is not sent to a callback
- * that would fail its challenge.
+ * that would fail its challenge. `subscriptionId` is the id an earlier grant
+ * of the same subscription returned: the server keeps it across a resubscribe,
+ * so the receiver re-binds it to this (possibly regenerated) secret.
  */
 export async function registerWebhookSecret(
   secret: string,
   opts: WebhookApiOptions,
+  subscriptionId?: string,
 ): Promise<void> {
   const res = await request(opts, "/api/events/webhook/secrets", {
     method: "POST",
-    body: { secret },
+    body: { secret, ...(subscriptionId !== undefined && { subscriptionId }) },
   });
   if (!res.ok) {
     throw new Error(

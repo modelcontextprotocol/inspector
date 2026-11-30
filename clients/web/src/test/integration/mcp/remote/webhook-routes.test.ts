@@ -94,6 +94,10 @@ describe("webhook receiver routes", () => {
     ["not JSON", "{"],
     ["not a secret", { secret: "nope" }],
     ["missing", {}],
+    [
+      "with a non-string subscription id",
+      { secret: SECRET, subscriptionId: 7 },
+    ],
   ])("refuses a secret that is %s", async (_name, body) => {
     const res = await app().app.request(
       json("POST", "/api/events/webhook/secrets", body),
@@ -113,7 +117,10 @@ describe("webhook receiver routes", () => {
   it("streams a verified delivery to a listening tab", async () => {
     const remote = app();
     const registered = await remote.app.request(
-      json("POST", "/api/events/webhook/secrets", { secret: SECRET }),
+      json("POST", "/api/events/webhook/secrets", {
+        secret: SECRET,
+        subscriptionId: "sub_1",
+      }),
     );
     expect(registered.status).toBe(204);
 
