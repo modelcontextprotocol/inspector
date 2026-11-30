@@ -160,6 +160,7 @@ const h = vi.hoisted(() => {
       connectionTimeoutRemedy?: string;
       sample?: unknown;
       elicit?: unknown;
+      serverSettings?: { paginatedLists?: boolean; requestTimeout?: number };
     };
   }> = [];
   // What the mocked `createProxyFetch` returns. `undefined` is the real
@@ -216,6 +217,10 @@ const h = vi.hoisted(() => {
           defaultMetadata?: unknown;
           environment?: { fetch?: unknown };
           connectionTimeoutRemedy?: string;
+          serverSettings?: {
+            paginatedLists?: boolean;
+            requestTimeout?: number;
+          };
         }
       | undefined;
     constructor(
@@ -224,6 +229,10 @@ const h = vi.hoisted(() => {
         defaultMetadata?: unknown;
         environment?: { fetch?: unknown };
         connectionTimeoutRemedy?: string;
+        serverSettings?: {
+          paginatedLists?: boolean;
+          requestTimeout?: number;
+        };
       },
     ) {
       this.cfg = config;
@@ -1618,6 +1627,33 @@ describe("App (input handling, focus, effects)", () => {
       team: "alpha",
       trace: { id: "abc", hops: [1, 2] },
     });
+  });
+
+  it("clears web's paginatedLists on the settings it hands the client (#3041)", async () => {
+    // web's "Fetch Lists One Page at a Time" defers the tools/resources/
+    // prompts/events connect-time load to Paged*States the TUI never builds,
+    // so left on it would leave those tabs empty forever.
+    const settings = {
+      requestTimeout: 5000,
+      metadata: {},
+      headers: [],
+      env: [],
+      roots: [],
+      paginatedLists: true,
+    };
+    const r = await mount({
+      web: {
+        config: { type: "streamable-http", url: "http://x" },
+        settings,
+      } as never,
+    });
+    await expectFrame(r, "MCP Servers");
+    const client = h.clientInstances.find((c) => c.cfg?.url === "http://x");
+    expect(client?.opts?.serverSettings?.paginatedLists).toBe(false);
+    // Everything else rides through unchanged, and the catalog entry the
+    // Info tab reads is left as it was.
+    expect(client?.opts?.serverSettings?.requestTimeout).toBe(5000);
+    expect(settings.paginatedLists).toBe(true);
   });
 
   it("names mcp.json's connectionTimeout, not Server Settings, as the timeout remedy (#2615)", async () => {
