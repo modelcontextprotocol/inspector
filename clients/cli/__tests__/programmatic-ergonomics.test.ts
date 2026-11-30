@@ -147,6 +147,49 @@ describe("--tool-args-json", () => {
     expectCliFailure(result);
     expectOutputContains(result, "must be a JSON object");
   });
+
+  it.each([
+    ["an overflowing literal", '{"v":1e400}'],
+    ["a negative overflow", '{"v":-1e400}'],
+    ["one nested in an array", '{"o":{"a":[1,1e400]}}'],
+  ])("rejects %s rather than sending null (#3067)", async (_label, json) => {
+    // `JSON.parse` yields ±Infinity, which `JSON.stringify` writes as `null`,
+    // so accepting the flag would call the tool with a different value.
+    const { command, args } = getTestMcpServerCommand();
+    const result = await runCli([
+      command,
+      ...args,
+      "--method",
+      "tools/call",
+      "--tool-name",
+      "echo",
+      "--tool-args-json",
+      json,
+    ]);
+    expectCliFailure(result);
+    expectOutputContains(
+      result,
+      "Invalid --tool-args-json: numbers must be finite",
+    );
+  });
+
+  it("never echoes the rejected value", async () => {
+    // The arguments can carry a credential, and this message reaches stderr
+    // and CI logs.
+    const { command, args } = getTestMcpServerCommand();
+    const result = await runCli([
+      command,
+      ...args,
+      "--method",
+      "tools/call",
+      "--tool-name",
+      "echo",
+      "--tool-args-json",
+      '{"token":"sk-live-nope","n":1e400}',
+    ]);
+    expectCliFailure(result);
+    expect(`${result.stderr}${result.stdout}`).not.toContain("sk-live");
+  });
 });
 
 describe("CLI --relogin flag conflicts", () => {
