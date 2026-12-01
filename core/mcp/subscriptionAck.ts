@@ -1,4 +1,5 @@
 import {
+  ProtocolError,
   SdkError,
   SdkErrorCode,
   type SubscriptionFilter,
@@ -77,6 +78,29 @@ export function subscriptionFailureMessage(error: unknown): string {
     return NEVER_ACKNOWLEDGED_SUBSCRIPTION_MESSAGE;
   }
   return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * The error a failed subscribe/unsubscribe throws: `<prefix>: <reason>`, with
+ * the original as `cause`.
+ *
+ * A server's JSON-RPC rejection (the SDK's `ProtocolError`) stays a
+ * `ProtocolError` — same `code` and `data`, rebuilt through `fromError` so a
+ * branded subclass survives — because the CLI's `classifyError` reads one only
+ * at the **top level** and reports it as `server_error` (#3095). A plain
+ * wrapper hid it there, so a refused subscription exited 1, the usage code.
+ * Every other failure (a closed stream, a local fault) keeps the plain
+ * wrapper, which is also what keeps a buried `ConnectionClosed` from reading
+ * as a server process exit.
+ */
+export function subscriptionFailure(prefix: string, error: unknown): Error {
+  const message = `${prefix}: ${subscriptionFailureMessage(error)}`;
+  if (ProtocolError.isInstance(error)) {
+    const rejection = ProtocolError.fromError(error.code, message, error.data);
+    rejection.cause = error;
+    return rejection;
+  }
+  return new Error(message, { cause: error });
 }
 
 /**

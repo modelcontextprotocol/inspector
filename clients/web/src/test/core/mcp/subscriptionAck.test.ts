@@ -1,7 +1,13 @@
 import { describe, it, expect } from "vitest";
-import { SdkError, SdkErrorCode } from "@modelcontextprotocol/client";
+import {
+  ProtocolError,
+  ResourceNotFoundError,
+  SdkError,
+  SdkErrorCode,
+} from "@modelcontextprotocol/client";
 import {
   isNeverAcknowledgedSubscriptionClose,
+  subscriptionFailure,
   subscriptionFailureMessage,
   NEVER_ACKNOWLEDGED_SUBSCRIPTION_MESSAGE,
   ackedEventsListChanged,
@@ -83,6 +89,50 @@ describe("subscriptionFailureMessage (#2097)", () => {
       "socket hang up",
     );
     expect(subscriptionFailureMessage("not an Error")).toBe("not an Error");
+  });
+});
+
+describe("subscriptionFailure (#3095)", () => {
+  // The CLI classifies a ProtocolError only at the top level, so the server's
+  // rejection must stay one — with its code and data — under the prefix.
+  it("keeps a server's JSON-RPC rejection a ProtocolError", () => {
+    const original = new ProtocolError(-32601, "Method not found", {
+      method: "resources/subscribe",
+    });
+    const thrown = subscriptionFailure(
+      "Failed to subscribe to resource",
+      original,
+    );
+    expect(ProtocolError.isInstance(thrown)).toBe(true);
+    expect(thrown).toMatchObject({
+      code: -32601,
+      data: { method: "resources/subscribe" },
+      message: "Failed to subscribe to resource: Method not found",
+      cause: original,
+    });
+  });
+
+  it("keeps a branded subclass branded", () => {
+    const thrown = subscriptionFailure(
+      "Failed to unsubscribe from resource",
+      new ResourceNotFoundError("x://nope"),
+    );
+    expect(ResourceNotFoundError.isInstance(thrown)).toBe(true);
+    expect(thrown.message).toMatch(/^Failed to unsubscribe from resource: /);
+  });
+
+  // A local failure is not the server's answer, and a buried ConnectionClosed
+  // must stay buried so the CLI does not read it as a server exit.
+  it("wraps any other failure in a plain Error", () => {
+    const closed = new SdkError(SdkErrorCode.ConnectionClosed, "closed");
+    const thrown = subscriptionFailure(
+      "Failed to subscribe to resource",
+      closed,
+    );
+    expect(ProtocolError.isInstance(thrown)).toBe(false);
+    expect(SdkError.isInstance(thrown)).toBe(false);
+    expect(thrown.message).toBe("Failed to subscribe to resource: closed");
+    expect(thrown.cause).toBe(closed);
   });
 });
 
