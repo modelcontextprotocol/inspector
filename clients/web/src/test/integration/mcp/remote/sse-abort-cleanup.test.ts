@@ -101,6 +101,27 @@ describe("primeAndHoldSseStream (#1999)", () => {
     expect(s.closes).toBe(1);
   });
 
+  it("sends a caller's own first write in place of the comment, abort-safe (#3107)", async () => {
+    const s = controllableStream();
+    let cleanups = 0;
+    const held = primeAndHoldSseStream(
+      s.stream,
+      () => {
+        cleanups += 1;
+      },
+      undefined,
+      () => s.stream.write("event: hello\ndata: {}\n\n"),
+    );
+    await Promise.resolve();
+    expect(s.writes).toEqual(["event: hello\ndata: {}\n\n"]);
+
+    // A disconnect while that write is in flight still runs the cleanup.
+    s.abort();
+    expect(cleanups).toBe(1);
+    s.finishWrite();
+    await withinTick(held);
+  });
+
   it("primes the stream before holding it open", async () => {
     const s = controllableStream();
     const held = primeAndHoldSseStream(s.stream, () => {});

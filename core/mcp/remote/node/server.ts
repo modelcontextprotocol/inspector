@@ -235,6 +235,10 @@ export async function primeAndHoldSseStream(
   stream: PrimableSseStream,
   cleanup: () => void,
   end?: { signal: AbortSignal; flush: () => Promise<unknown> },
+  // The first write. Defaults to the inert priming comment; a stream whose
+  // first frame carries data (the tab stream's hello, #3107) passes it here,
+  // so that write too comes after the abort listener.
+  prime: () => Promise<unknown> = () => stream.write(SSE_PRIMING_COMMENT),
 ): Promise<void> {
   let done = false;
   // Hono's `abort()` guards its own re-entry, but the guard belongs here
@@ -283,7 +287,7 @@ export async function primeAndHoldSseStream(
     else signal.addEventListener("abort", onEnd, { once: true });
   });
 
-  await stream.write(SSE_PRIMING_COMMENT);
+  await prime();
   await released;
 }
 
@@ -1499,6 +1503,10 @@ export function createRemoteApp(
     if (session) {
       session.cancelDetachGrace();
       session.clearEventConsumer();
+      // The session is over: end its route on a tab stream (#3107), which
+      // would otherwise keep it — and its transport — referenced for as long
+      // as that tab stays open.
+      session.terminate();
       // The browser's disconnect ends the upstream session too (#2924): the
       // backend holds the real Streamable HTTP transport, so this is where the
       // session-terminating DELETE is sent, through that transport's own fetch
@@ -3891,31 +3899,37 @@ export function createRemoteApp(
       );
 
       // Everything is registered before the first bytes go out, so the hello
-      // frame is proof that this tab will see whatever happens next.
+      // frame is proof that this tab will see whatever happens next. It is
+      // the stream's priming write, sent only after the abort cleanup below
+      // is registered (see primeAndHoldSseStream).
       const hello: TabHello = { tabId };
-      await write(TAB_STREAM_EVENTS.hello, hello);
 
-      await primeAndHoldSseStream(stream, () => {
-        tabs.delete(tabId);
-        serverEventSubscribers.delete(sendServersChange);
-        // Voided: Hono's abort subscriber cannot await, and maybeStopWatcher
-        // owns its own failures.
-        void maybeStopWatcher();
-        unsubscribeWebhook?.();
-        // Each attached session loses its consumer exactly as it would have
-        // when its own /api/mcp/events stream dropped: reaped after the
-        // detach grace unless something reattaches it (#2824).
-        for (const [sessionId, attached] of tab.sessions) {
-          attached.detachEnd();
-          const session = sessions.get(sessionId);
-          if (!session || !session.detachEventConsumer(attached.consumer)) {
-            continue;
+      await primeAndHoldSseStream(
+        stream,
+        () => {
+          tabs.delete(tabId);
+          serverEventSubscribers.delete(sendServersChange);
+          // Voided: Hono's abort subscriber cannot await, and maybeStopWatcher
+          // owns its own failures.
+          void maybeStopWatcher();
+          unsubscribeWebhook?.();
+          // Each attached session loses its consumer exactly as it would have
+          // when its own /api/mcp/events stream dropped: reaped after the
+          // detach grace unless something reattaches it (#2824).
+          for (const [sessionId, attached] of tab.sessions) {
+            attached.detachEnd();
+            const session = sessions.get(sessionId);
+            if (!session || !session.detachEventConsumer(attached.consumer)) {
+              continue;
+            }
+            if (session.isTransportDead()) sessions.delete(sessionId);
+            else armSessionReap(session);
           }
-          if (session.isTransportDead()) sessions.delete(sessionId);
-          else armSessionReap(session);
-        }
-        tab.sessions.clear();
-      });
+          tab.sessions.clear();
+        },
+        undefined,
+        () => write(TAB_STREAM_EVENTS.hello, hello),
+      );
     });
   });
 

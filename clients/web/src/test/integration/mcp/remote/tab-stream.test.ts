@@ -253,6 +253,19 @@ describe("GET /api/tab/stream + POST /api/tab/attach (#3107)", () => {
     expect(await sendStatus(remote, sessionId)).not.toBe(404);
   });
 
+  it("ends a disconnected session's route while the tab stays open", async () => {
+    const remote = makeRemote();
+    const tab = await openTab(remote);
+    for (let i = 0; i < 2; i++) {
+      const sessionId = await connect(remote, LONG_LIVED);
+      expect((await attach(remote, tab.tabId, sessionId)).status).toBe(200);
+      await remote.app.request(post("/api/mcp/disconnect", { sessionId }));
+      // The route is released on disconnect, not kept until the tab closes.
+      const end = await tab.next("session_end");
+      expect(end.data).toEqual({ sessionId });
+    }
+  });
+
   it("does not reap a session disconnected before its tab closed", async () => {
     const remote = makeRemote({ sessionDetachGraceMs: 50 });
     const tab = await openTab(remote);
