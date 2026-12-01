@@ -81,7 +81,7 @@ import {
 import { cleanRoots } from "./serverList.js";
 import {
   isNeverAcknowledgedSubscriptionClose,
-  subscriptionFailureMessage,
+  subscriptionFailure,
   NEVER_ACKNOWLEDGED_SUBSCRIPTION_MESSAGE,
   ackedEventsListChanged,
   type EventsSubscriptionFilter,
@@ -6740,10 +6740,7 @@ export class InspectorClient extends InspectorClientEventTarget {
       this.subscribedResources.add(uri);
       this.dispatchSubscriptionsChange();
     } catch (error) {
-      throw new Error(
-        `Failed to subscribe to resource: ${subscriptionFailureMessage(error)}`,
-        { cause: error },
-      );
+      throw subscriptionFailure("Failed to subscribe to resource", error);
     }
   }
 
@@ -6801,10 +6798,7 @@ export class InspectorClient extends InspectorClientEventTarget {
         this.dispatchSubscriptionsChange();
       }
     } catch (error) {
-      throw new Error(
-        `Failed to unsubscribe from resource: ${subscriptionFailureMessage(error)}`,
-        { cause: error },
-      );
+      throw subscriptionFailure("Failed to unsubscribe from resource", error);
     }
   }
 
