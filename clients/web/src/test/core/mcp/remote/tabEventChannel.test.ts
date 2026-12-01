@@ -295,6 +295,31 @@ describe("TabEventChannel", () => {
     expect(streams).toHaveLength(1);
   });
 
+  it("ignores the end of a stream a restart replaced", async () => {
+    const channel = makeChannel();
+    channel.start();
+    await flush();
+    // Restarted before the first stream's end has been processed.
+    channel.stop();
+    channel.start();
+    await flush();
+    streams[1]!.frame("hello", { tabId: "tab-2" });
+    await flush();
+    const onEnd = vi.fn();
+    await channel.attachSession("s1", { onEvent: vi.fn(), onEnd });
+    await vi.advanceTimersByTimeAsync(TAB_STREAM_RETRY_MS * 2);
+    // The old stream's end neither ended the new stream's session nor
+    // queued a third stream beside it.
+    expect(onEnd).not.toHaveBeenCalled();
+    expect(streams).toHaveLength(2);
+    expect(attach).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(String(attach.mock.calls[0]![1]!.body))).toEqual({
+      tabId: "tab-2",
+      sessionId: "s1",
+    });
+    channel.stop();
+  });
+
   describe("starvation", () => {
     it("is not starved when the hello and the probe come back in time", async () => {
       const channel = makeChannel();

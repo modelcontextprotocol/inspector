@@ -63,6 +63,13 @@ export class TabEventChannel {
   private readonly starvedAfterMs: number;
 
   private abort: AbortController | null = null;
+  /**
+   * Bumped by each {@link open}. A stream's end only touches the channel when
+   * no newer stream has opened since — after a quick stop()/start(), the old
+   * stream's end must not clear the new one's tab id and sessions, or queue a
+   * second stream beside it.
+   */
+  private generation = 0;
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
   private stopped = true;
   private tabId: string | undefined;
@@ -231,6 +238,8 @@ export class TabEventChannel {
   }
 
   private open(): void {
+    this.generation += 1;
+    const generation = this.generation;
     const controller = new AbortController();
     this.abort = controller;
     let resolveHello: () => void = () => {};
@@ -241,7 +250,7 @@ export class TabEventChannel {
     void this.timed(hello);
     void this.consume(controller, resolveHello).finally(() => {
       resolveHello();
-      this.dropped(controller);
+      if (generation === this.generation) this.dropped(controller);
     });
   }
 
