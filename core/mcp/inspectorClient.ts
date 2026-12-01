@@ -82,7 +82,6 @@ import { cleanRoots } from "./serverList.js";
 import {
   isNeverAcknowledgedSubscriptionClose,
   subscriptionFailure,
-  subscriptionFailureMessage,
   NEVER_ACKNOWLEDGED_SUBSCRIPTION_MESSAGE,
   ackedEventsListChanged,
   type EventsSubscriptionFilter,
