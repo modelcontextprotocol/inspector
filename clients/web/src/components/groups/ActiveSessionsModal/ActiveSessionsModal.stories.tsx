@@ -108,3 +108,7 @@ export const Failed: Story = {
     error: "Listing sessions failed: Authentication required",
   },
 };
+
+export const ConnectionLimitReached: Story = {
+  args: { connectionLimitReached: true },
+};

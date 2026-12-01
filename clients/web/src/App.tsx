@@ -126,6 +126,8 @@ import { getAuthToken } from "./lib/authToken";
 import { browserActiveSessionsApi } from "./lib/activeSessions";
 import { useActiveSessions } from "./hooks/useActiveSessions";
 import { openNewInspectorTab } from "./lib/newInspectorTab";
+import { getTabEventChannel } from "./lib/tabEventChannel";
+import { useTabStarved } from "./hooks/useTabStarved";
 import { ActiveSessionsModal } from "./components/groups/ActiveSessionsModal/ActiveSessionsModal";
 import { messagesToLogEntries } from "./lib/protocolReplay";
 import { EMPTY_SETTINGS } from "./utils/serverSettingsDefaults";
@@ -138,7 +140,6 @@ import {
   CLIENT_CONFIG_LOAD_ERROR_NOTIFICATION_ID,
   headersReconnectToastId,
   WEBHOOK_REJECTED_NOTIFICATION_ID,
-  WEBHOOK_STREAM_ERROR_NOTIFICATION_ID,
 } from "./utils/toasts/toastIds";
 import { useWebhookDeliveries } from "./hooks/useWebhookDeliveries";
 import {
@@ -179,6 +180,17 @@ function reportDispatchFailure(title: string) {
   };
 }
 
+// The server list rides the tab's one event stream rather than holding a
+// connection of its own (#3107). Module scope: `useServers` needs it stable.
+function subscribeServerChanges(listener: () => void): () => void {
+  return getTabEventChannel().onServersChange(listener);
+}
+
+// Webhook deliveries ride the same stream (#3107).
+function subscribeWebhookFrames(listener: (data: string) => void): () => void {
+  return getTabEventChannel().onWebhook(listener);
+}
+
 function App() {
   const { onToggleTheme } = useThemeToggle();
 
@@ -199,6 +211,7 @@ function App() {
         ? window.location.origin
         : "http://localhost",
     authToken: getAuthToken(),
+    subscribeServerChanges,
   });
 
   // CRUD-modal state. `configModal` drives Add / Edit / Clone via a single
@@ -827,22 +840,13 @@ function App() {
   useWebhookDeliveries({
     store: stores?.eventSubscriptionsState ?? null,
     enabled: webhookReceiverUrl !== undefined,
-    baseUrl: configBaseUrl,
-    authToken: getAuthToken(),
+    subscribe: subscribeWebhookFrames,
     onUnroutedRejection: (event) => {
       notifications.show({
         id: WEBHOOK_REJECTED_NOTIFICATION_ID,
         title: "Webhook delivery refused",
         message: `The Inspector's webhook receiver answered ${event.status}: ${event.reason}.`,
         color: "red",
-      });
-    },
-    onStreamError: (err) => {
-      notifications.show({
-        id: WEBHOOK_STREAM_ERROR_NOTIFICATION_ID,
-        title: "Not receiving webhook deliveries",
-        message: `${err instanceof Error ? err.message : String(err)} Retrying.`,
-        color: "yellow",
       });
     },
   });
@@ -1950,6 +1954,14 @@ function App() {
   const openClientSettings = useCallback(() => setClientSettingsOpen(true), []);
   // #2831: every backend session across tabs, so a leaked one can be ended.
   const activeSessions = useActiveSessions(browserActiveSessionsApi);
+  // A tab the browser's connection cap has starved cannot do anything, and
+  // nothing else on screen would say why — so it opens the session list with
+  // the reason, where the other tabs' sessions can be seen (#3107).
+  const tabStarved = useTabStarved(getTabEventChannel());
+  const openActiveSessions = activeSessions.open;
+  useEffect(() => {
+    if (tabStarved) openActiveSessions();
+  }, [tabStarved, openActiveSessions]);
   const openConnectionInfo = useCallback(
     () => setConnectionInfoModalOpen(true),
     [],
@@ -2449,6 +2461,7 @@ function App() {
         onRefresh={activeSessions.refresh}
         onTerminate={activeSessions.terminate}
         onOpenNewTab={openNewInspectorTab}
+        connectionLimitReached={tabStarved}
         onClose={activeSessions.close}
       />
       {initializeResult && activeServer && (
