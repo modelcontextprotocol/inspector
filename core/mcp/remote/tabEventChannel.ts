@@ -18,6 +18,7 @@
 import { parseSSE } from "./remoteClientTransport.js";
 import {
   TAB_ATTACH_PATH,
+  TAB_DETACH_PATH,
   TAB_PING_PATH,
   TAB_STREAM_EVENTS,
   TAB_STREAM_PATH,
@@ -140,7 +141,9 @@ export class TabEventChannel {
   /**
    * Route `sessionId`'s events to `handler`. Resolves once the backend has
    * switched the session onto this tab's stream; rejects when it refuses.
-   * Returns the detach: after it, the handler hears nothing more.
+   * Returns the detach: after it, the handler hears nothing more, and the
+   * backend takes the session off this tab's stream — leaving it to the
+   * detach grace, as closing its own stream used to (#2824).
    */
   async attachSession(
     sessionId: string,
@@ -167,13 +170,24 @@ export class TabEventChannel {
         `Remote events stream failed (${res.status}): ${await res.text()}`,
       );
     }
-    return () => this.detach(sessionId, handler);
+    return () => {
+      if (!this.detach(sessionId, handler)) return;
+      this.fetchFn(`${this.baseUrl}${TAB_DETACH_PATH}`, {
+        method: "POST",
+        headers: this.headers(true),
+        body: JSON.stringify(body),
+      }).catch(() => {
+        // Best-effort: a stream that is gone has detached everything already,
+        // and the backend reaps a session nobody listens to either way.
+      });
+    };
   }
 
-  private detach(sessionId: string, handler: TabSessionHandler): void {
-    if (this.sessions.get(sessionId) === handler) {
-      this.sessions.delete(sessionId);
-    }
+  /** Forget `handler` if it is still the session's; whether it was. */
+  private detach(sessionId: string, handler: TabSessionHandler): boolean {
+    if (this.sessions.get(sessionId) !== handler) return false;
+    this.sessions.delete(sessionId);
+    return true;
   }
 
   private headers(json: boolean): Record<string, string> {

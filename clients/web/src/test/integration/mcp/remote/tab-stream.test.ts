@@ -19,6 +19,7 @@ import { WEBHOOK_RECEIVER_PATH } from "@inspector/core/mcp/remote/constants.js";
 import { parseSSE } from "@inspector/core/mcp/remote/remoteClientTransport.js";
 import {
   TAB_ATTACH_PATH,
+  TAB_DETACH_PATH,
   TAB_PING_PATH,
   TAB_STREAM_PATH,
 } from "@inspector/core/mcp/remote/tabStream.js";
@@ -264,6 +265,46 @@ describe("GET /api/tab/stream + POST /api/tab/attach (#3107)", () => {
       const end = await tab.next("session_end");
       expect(end.data).toEqual({ sessionId });
     }
+  });
+
+  it("reaps a session detached from a tab that stays open, and keeps the others", async () => {
+    const remote = makeRemote({ sessionDetachGraceMs: 50 });
+    const tab = await openTab(remote);
+    const first = await connect(remote, LONG_LIVED);
+    const second = await connect(remote, LONG_LIVED);
+    cleanups.push(async () => {
+      await remote.app.request(
+        post("/api/mcp/disconnect", { sessionId: second }),
+      );
+    });
+    await attach(remote, tab.tabId, first);
+    await attach(remote, tab.tabId, second);
+    const res = await remote.app.request(
+      post(TAB_DETACH_PATH, { tabId: tab.tabId, sessionId: first }),
+    );
+    expect(res.status).toBe(200);
+    await expect
+      .poll(() => sendStatus(remote, first), { timeout: 10_000 })
+      .toBe(404);
+    expect(await sendStatus(remote, second)).not.toBe(404);
+  });
+
+  it.each([
+    ["is not JSON", "{", 400],
+    ["lacks a tabId", { sessionId: "s" }, 400],
+    ["names an unknown tab", { tabId: "nope", sessionId: "s" }, 200],
+  ])("answers a detach that %s", async (_name, body, status) => {
+    const res = await makeRemote().app.request(post(TAB_DETACH_PATH, body));
+    expect(res.status).toBe(status);
+  });
+
+  it("ignores a detach for a session the tab does not carry", async () => {
+    const remote = makeRemote();
+    const tab = await openTab(remote);
+    const res = await remote.app.request(
+      post(TAB_DETACH_PATH, { tabId: tab.tabId, sessionId: "nope" }),
+    );
+    expect(res.status).toBe(200);
   });
 
   it("does not reap a session disconnected before its tab closed", async () => {

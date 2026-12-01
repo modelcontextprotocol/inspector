@@ -17,6 +17,11 @@
 export const TAB_STREAM_PATH = "/api/tab/stream";
 export const TAB_ATTACH_PATH = "/api/tab/attach";
 /**
+ * Take one session off a tab's stream without closing it — what aborting the
+ * session's own `/api/mcp/events` stream used to do. Same body as attach.
+ */
+export const TAB_DETACH_PATH = "/api/tab/detach";
+/**
  * A request that does nothing, timed by the browser to tell a tab starved of
  * connections from a working one.
  */

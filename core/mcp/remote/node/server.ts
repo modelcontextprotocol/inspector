@@ -104,6 +104,7 @@ import { resolveImportSource } from "../../import/resolveSource.js";
 import { RemoteSession, type SessionEvent } from "./remote-session.js";
 import {
   TAB_ATTACH_PATH,
+  TAB_DETACH_PATH,
   TAB_PING_PATH,
   TAB_STREAM_EVENTS,
   TAB_STREAM_PATH,
@@ -3871,6 +3872,36 @@ export function createRemoteApp(
   // wire format. The per-purpose routes stay for non-browser callers.
   const tabs = new Map<string, TabChannel>();
 
+  // Take `sessionId` off `tab` exactly as its own /api/mcp/events stream
+  // dropping used to: unless a newer route replaced this one, the session is
+  // left without a consumer and reaped after the detach grace (#2824).
+  const detachTabSession = (tab: TabChannel, sessionId: string): void => {
+    const attached = tab.sessions.get(sessionId);
+    if (!attached) return;
+    attached.detachEnd();
+    tab.sessions.delete(sessionId);
+    const session = sessions.get(sessionId);
+    if (!session || !session.detachEventConsumer(attached.consumer)) return;
+    if (session.isTransportDead()) sessions.delete(sessionId);
+    else armSessionReap(session);
+  };
+
+  const readTabSessionBody = async (
+    c: Context,
+  ): Promise<TabAttachRequest | Response> => {
+    let body: Partial<TabAttachRequest>;
+    try {
+      body = (await c.req.json()) as Partial<TabAttachRequest>;
+    } catch {
+      return c.json({ error: "Invalid JSON body" }, 400);
+    }
+    const { tabId, sessionId } = body;
+    if (typeof tabId !== "string" || typeof sessionId !== "string") {
+      return c.json({ error: "tabId and sessionId are required" }, 400);
+    }
+    return { tabId, sessionId };
+  };
+
   app.get(TAB_STREAM_PATH, async (c) => {
     return streamSSE(c, async (stream) => {
       const tabId = crypto.randomUUID();
@@ -3916,16 +3947,9 @@ export function createRemoteApp(
           // Each attached session loses its consumer exactly as it would have
           // when its own /api/mcp/events stream dropped: reaped after the
           // detach grace unless something reattaches it (#2824).
-          for (const [sessionId, attached] of tab.sessions) {
-            attached.detachEnd();
-            const session = sessions.get(sessionId);
-            if (!session || !session.detachEventConsumer(attached.consumer)) {
-              continue;
-            }
-            if (session.isTransportDead()) sessions.delete(sessionId);
-            else armSessionReap(session);
+          for (const sessionId of [...tab.sessions.keys()]) {
+            detachTabSession(tab, sessionId);
           }
-          tab.sessions.clear();
         },
         undefined,
         () => write(TAB_STREAM_EVENTS.hello, hello),
@@ -3938,16 +3962,9 @@ export function createRemoteApp(
   // Route one session's events onto a tab's stream — the tab-stream
   // replacement for opening GET /api/mcp/events?sessionId=….
   app.post(TAB_ATTACH_PATH, async (c) => {
-    let body: Partial<TabAttachRequest>;
-    try {
-      body = (await c.req.json()) as Partial<TabAttachRequest>;
-    } catch {
-      return c.json({ error: "Invalid JSON body" }, 400);
-    }
+    const body = await readTabSessionBody(c);
+    if (body instanceof Response) return body;
     const { tabId, sessionId } = body;
-    if (typeof tabId !== "string" || typeof sessionId !== "string") {
-      return c.json({ error: "tabId and sessionId are required" }, 400);
-    }
     const tab = tabs.get(tabId);
     if (!tab) return c.json({ error: "Tab stream not found" }, 404);
     const session = sessions.get(sessionId);
@@ -3994,6 +4011,16 @@ export function createRemoteApp(
     } else if (signal.aborted) {
       end();
     }
+    return c.json({ ok: true });
+  });
+
+  // The tab-stream replacement for aborting a session's own events stream:
+  // the browser stops listening to one session and keeps the tab's stream.
+  app.post(TAB_DETACH_PATH, async (c) => {
+    const body = await readTabSessionBody(c);
+    if (body instanceof Response) return body;
+    const tab = tabs.get(body.tabId);
+    if (tab) detachTabSession(tab, body.sessionId);
     return c.json({ ok: true });
   });
 

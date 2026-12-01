@@ -6,6 +6,7 @@ import {
 } from "@inspector/core/mcp/remote/tabEventChannel.js";
 import {
   TAB_ATTACH_PATH,
+  TAB_DETACH_PATH,
   TAB_PING_PATH,
   TAB_STREAM_PATH,
 } from "@inspector/core/mcp/remote/tabStream.js";
@@ -46,6 +47,7 @@ describe("TabEventChannel", () => {
   let streams: FakeStream[];
   let pings: Array<(res: Response) => void>;
   let attach: ReturnType<typeof vi.fn<typeof fetch>>;
+  let detachRequest: ReturnType<typeof vi.fn<typeof fetch>>;
   let fetchFn: ReturnType<typeof vi.fn<typeof fetch>>;
 
   beforeEach(() => {
@@ -53,6 +55,9 @@ describe("TabEventChannel", () => {
     streams = [];
     pings = [];
     attach = vi.fn<typeof fetch>(async () => Response.json({ ok: true }));
+    detachRequest = vi.fn<typeof fetch>(async () =>
+      Response.json({ ok: true }),
+    );
     fetchFn = vi.fn<typeof fetch>(async (input, init) => {
       const url = String(input);
       if (url.endsWith(TAB_STREAM_PATH)) {
@@ -65,6 +70,7 @@ describe("TabEventChannel", () => {
         return new Promise<Response>((resolve) => pings.push(resolve));
       }
       if (url.endsWith(TAB_ATTACH_PATH)) return attach(input, init);
+      if (url.endsWith(TAB_DETACH_PATH)) return detachRequest(input, init);
       throw new Error(`unexpected ${url}`);
     });
   });
@@ -156,10 +162,44 @@ describe("TabEventChannel", () => {
     expect(onEvent).toHaveBeenCalledWith({ type: "x" });
 
     detach();
+    // The backend takes the session off the stream too, once.
+    expect(detachRequest).toHaveBeenCalledWith(`http://h${TAB_DETACH_PATH}`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-mcp-remote-auth": "Bearer tok",
+      },
+      body: JSON.stringify({ tabId: "tab-1", sessionId: "s1" }),
+    });
+    detach();
+    expect(detachRequest).toHaveBeenCalledTimes(1);
     streams[0]!.frame("mcp", { sessionId: "s1", event: { type: "z" } });
     await flush();
     expect(onEvent).toHaveBeenCalledTimes(1);
     expect(onEnd).not.toHaveBeenCalled();
+    channel.stop();
+  });
+
+  it("does not ask the backend to detach a session it already ended, and survives a failed detach", async () => {
+    const channel = makeChannel();
+    await started(channel);
+    const ended = await channel.attachSession("s1", {
+      onEvent: vi.fn(),
+      onEnd: vi.fn(),
+    });
+    streams[0]!.frame("session_end", { sessionId: "s1" });
+    await flush();
+    ended();
+    expect(detachRequest).not.toHaveBeenCalled();
+
+    const detach = await channel.attachSession("s2", {
+      onEvent: vi.fn(),
+      onEnd: vi.fn(),
+    });
+    detachRequest.mockRejectedValueOnce(new Error("offline"));
+    detach();
+    await flush();
+    expect(detachRequest).toHaveBeenCalledTimes(1);
     channel.stop();
   });
 
