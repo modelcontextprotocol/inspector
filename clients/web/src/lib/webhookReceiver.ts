@@ -1,7 +1,8 @@
 /**
  * The browser's half of the Events webhook receiver (#3064): registering a
  * subscription's signing secret with the backend, re-pointing the receiver's
- * public address, and listening for the deliveries the backend verified.
+ * public address, and reading the deliveries the backend verified off the
+ * tab event stream.
  *
  * This is `lib`, not `utils`: every function does network I/O against the
  * authenticated `/api/*` surface. The receiving and verifying happen in the
@@ -10,8 +11,6 @@
  * server's own POST; the browser holds the subscriptions, so it is where a
  * verified delivery is routed and shown.
  */
-
-import { parseSSE } from "@inspector/core/mcp/remote/remoteClientTransport.js";
 
 export interface WebhookApiOptions {
   /** Base URL of the backend (typically `window.location.origin`). */
@@ -42,17 +41,17 @@ export type WebhookStreamEvent =
 function request(
   opts: WebhookApiOptions,
   path: string,
-  init: { method: string; body?: unknown; signal?: AbortSignal },
+  init: { method: string; body: unknown },
 ): Promise<Response> {
   const doFetch = opts.fetchFn ?? globalThis.fetch;
-  const headers: Record<string, string> = {};
-  if (init.body !== undefined) headers["Content-Type"] = "application/json";
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+  };
   if (opts.authToken) headers["x-mcp-remote-auth"] = `Bearer ${opts.authToken}`;
   return doFetch(`${opts.baseUrl.replace(/\/$/, "")}${path}`, {
     method: init.method,
     headers,
-    ...(init.body !== undefined && { body: JSON.stringify(init.body) }),
-    ...(init.signal && { signal: init.signal }),
+    body: JSON.stringify(init.body),
   });
 }
 
@@ -111,7 +110,13 @@ export async function setWebhookReceiverUrl(
   return body.url;
 }
 
-function parseStreamEvent(data: string): WebhookStreamEvent | undefined {
+/**
+ * Read one webhook frame off the tab event stream (#3107). `undefined` for a
+ * frame that is not one of ours.
+ */
+export function parseWebhookStreamEvent(
+  data: string,
+): WebhookStreamEvent | undefined {
   try {
     const event = JSON.parse(data) as Partial<WebhookStreamEvent>;
     if (event.type === "delivery" && typeof event.subscriptionId === "string") {
@@ -124,40 +129,4 @@ function parseStreamEvent(data: string): WebhookStreamEvent | undefined {
     // A frame that is not JSON is not one of ours.
   }
   return undefined;
-}
-
-/**
- * Listen for verified deliveries and refused POSTs until `signal` aborts.
- * Resolves when the stream ends (abort included); rejects when it cannot be
- * opened or fails mid-stream, so the caller can say so. Uses `fetch` rather
- * than `EventSource`, which cannot send the auth header.
- */
-export async function listenForWebhookDeliveries(
-  onEvent: (event: WebhookStreamEvent) => void,
-  opts: WebhookApiOptions & { signal: AbortSignal },
-): Promise<void> {
-  let res: Response;
-  try {
-    res = await request(opts, "/api/events/webhook/deliveries", {
-      method: "GET",
-      signal: opts.signal,
-    });
-  } catch (err) {
-    if (opts.signal.aborted) return;
-    throw err;
-  }
-  if (!res.ok || !res.body) {
-    throw new Error(
-      `Could not listen for webhook deliveries: ${await errorOf(res)}`,
-    );
-  }
-  try {
-    for await (const { data } of parseSSE(res.body.getReader())) {
-      const event = parseStreamEvent(data);
-      if (event) onEvent(event);
-    }
-  } catch (err) {
-    if (opts.signal.aborted) return;
-    throw err;
-  }
 }

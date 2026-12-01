@@ -1,4 +1,5 @@
 import type { InspectorClientEnvironment } from "@inspector/core/mcp/index.js";
+import { getTabEventChannel } from "./tabEventChannel";
 import {
   createRemoteTransport,
   createRemoteFetch,
@@ -68,6 +69,7 @@ export function createWebEnvironment(
       authToken,
       fetchFn,
       serverName,
+      eventChannel: getTabEventChannel(),
     }),
     fetch: createRemoteFetch({
       baseUrl,

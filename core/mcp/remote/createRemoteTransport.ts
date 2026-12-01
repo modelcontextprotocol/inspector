@@ -9,6 +9,7 @@ import type {
   CreateTransportResult,
 } from "../types.js";
 import { RemoteClientTransport } from "./remoteClientTransport.js";
+import type { TabEventChannel } from "./tabEventChannel.js";
 
 export interface RemoteTransportFactoryOptions {
   /** Base URL of the remote server (e.g. http://localhost:3000) */
@@ -22,6 +23,9 @@ export interface RemoteTransportFactoryOptions {
 
   /** Server display name, labelling the backend session it opens (#2831). */
   serverName?: string;
+
+  /** The tab's shared event stream (#3107); see `RemoteTransportOptions`. */
+  eventChannel?: TabEventChannel;
 }
 
 /**
@@ -65,6 +69,7 @@ export function createRemoteTransport(
         authProvider: transportOptions.authProvider,
         settings: transportOptions.settings,
         serverName: options.serverName,
+        eventChannel: options.eventChannel,
       },
       config,
     );

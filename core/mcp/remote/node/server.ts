@@ -102,6 +102,16 @@ import { toRecord } from "../../../json/jsonUtils.js";
 import { isSkillCatalogLimit } from "../../../extension/skills/conformance.js";
 import { resolveImportSource } from "../../import/resolveSource.js";
 import { RemoteSession, type SessionEvent } from "./remote-session.js";
+import {
+  TAB_ATTACH_PATH,
+  TAB_PING_PATH,
+  TAB_STREAM_EVENTS,
+  TAB_STREAM_PATH,
+  type TabAttachRequest,
+  type TabHello,
+  type TabSessionEnd,
+  type TabSessionEvent,
+} from "../tabStream.js";
 import { createRemoteAuthProvider } from "./tokenAuthProvider.js";
 import { API_SERVER_ENV_VARS } from "../constants.js";
 import {
@@ -151,6 +161,15 @@ import { ZodError } from "zod";
  * resolves. The delay is not MIME sniffing.
  */
 const SSE_PRIMING_COMMENT = ":\n\n";
+
+/** One open `/api/tab/stream` and the sessions routed onto it (#3107). */
+interface TabChannel {
+  write: (event: string, data: unknown) => Promise<void>;
+  sessions: Map<
+    string,
+    { consumer: (event: SessionEvent) => void; detachEnd: () => void }
+  >;
+}
 
 /**
  * The per-server OAuth keychain slots. Unlike a stdio `env:` field, neither is
@@ -3833,6 +3852,135 @@ export function createRemoteApp(
         void maybeStopWatcher();
       });
     });
+  });
+  // --- /api/tab/stream: one held-open response per browser tab (#3107) -----
+  //
+  // A browser allows six HTTP/1.1 connections per host across all of the
+  // origin's tabs, and each SSE response holds one for its whole life. The
+  // three streams above cost a tab up to three, so two connected tabs held
+  // all six and every later request queued in the browser for good. This
+  // stream carries all three in one response — see `../tabStream.ts` for the
+  // wire format. The per-purpose routes stay for non-browser callers.
+  const tabs = new Map<string, TabChannel>();
+
+  app.get(TAB_STREAM_PATH, async (c) => {
+    return streamSSE(c, async (stream) => {
+      const tabId = crypto.randomUUID();
+      const write = (event: string, data: unknown): Promise<void> =>
+        stream.writeSSE({ event, data: JSON.stringify(data) });
+      const tab: TabChannel = { write, sessions: new Map() };
+      tabs.set(tabId, tab);
+
+      const sendServersChange = (data: string): void => {
+        void stream
+          .writeSSE({ event: TAB_STREAM_EVENTS.servers, data })
+          .catch(() => {
+            // The tab is gone; its abort handler unsubscribes it.
+          });
+      };
+      // Same rule as /api/servers/events: an in-memory list has nothing to
+      // watch, so no subscriber and no watcher.
+      if (watchable) {
+        serverEventSubscribers.add(sendServersChange);
+        ensureWatcher();
+      }
+      // Returns the write, so the receiver acknowledges a delivery only once
+      // a tab actually took it (as /api/events/webhook/deliveries does).
+      const unsubscribeWebhook = webhookReceiver?.subscribe((event) =>
+        write(TAB_STREAM_EVENTS.webhook, event),
+      );
+
+      // Everything is registered before the first bytes go out, so the hello
+      // frame is proof that this tab will see whatever happens next.
+      const hello: TabHello = { tabId };
+      await write(TAB_STREAM_EVENTS.hello, hello);
+
+      await primeAndHoldSseStream(stream, () => {
+        tabs.delete(tabId);
+        serverEventSubscribers.delete(sendServersChange);
+        // Voided: Hono's abort subscriber cannot await, and maybeStopWatcher
+        // owns its own failures.
+        void maybeStopWatcher();
+        unsubscribeWebhook?.();
+        // Each attached session loses its consumer exactly as it would have
+        // when its own /api/mcp/events stream dropped: reaped after the
+        // detach grace unless something reattaches it (#2824).
+        for (const [sessionId, attached] of tab.sessions) {
+          attached.detachEnd();
+          const session = sessions.get(sessionId);
+          if (!session || !session.detachEventConsumer(attached.consumer)) {
+            continue;
+          }
+          if (session.isTransportDead()) sessions.delete(sessionId);
+          else armSessionReap(session);
+        }
+        tab.sessions.clear();
+      });
+    });
+  });
+
+  app.get(TAB_PING_PATH, (c) => c.body(null, 204));
+
+  // Route one session's events onto a tab's stream — the tab-stream
+  // replacement for opening GET /api/mcp/events?sessionId=….
+  app.post(TAB_ATTACH_PATH, async (c) => {
+    let body: Partial<TabAttachRequest>;
+    try {
+      body = (await c.req.json()) as Partial<TabAttachRequest>;
+    } catch {
+      return c.json({ error: "Invalid JSON body" }, 400);
+    }
+    const { tabId, sessionId } = body;
+    if (typeof tabId !== "string" || typeof sessionId !== "string") {
+      return c.json({ error: "tabId and sessionId are required" }, 400);
+    }
+    const tab = tabs.get(tabId);
+    if (!tab) return c.json({ error: "Tab stream not found" }, 404);
+    const session = sessions.get(sessionId);
+    if (!session) return c.json({ error: "Session not found" }, 404);
+
+    // A re-attach of the same session replaces its previous route.
+    tab.sessions.get(sessionId)?.detachEnd();
+
+    // The most recent write, so the end frame follows every event before it.
+    let lastWrite: Promise<unknown> = Promise.resolve();
+    const consumer = (event: SessionEvent): void => {
+      const data: TabSessionEvent = { sessionId, event };
+      lastWrite = tab.write(TAB_STREAM_EVENTS.mcp, data).catch(() => {
+        // The tab is gone; nothing is left to deliver it to.
+      });
+    };
+    // End this session's events on the tab, as closing its own stream used
+    // to: after every event already written, so a terminate's reason (#2831)
+    // or a crash's transport_error reaches the tab first.
+    const end = (): void => {
+      const attached = tab.sessions.get(sessionId);
+      if (attached?.consumer !== consumer) return;
+      attached.detachEnd();
+      tab.sessions.delete(sessionId);
+      session.detachEventConsumer(consumer);
+      const data: TabSessionEnd = { sessionId };
+      void lastWrite.then(() =>
+        tab.write(TAB_STREAM_EVENTS.sessionEnd, data).catch(() => {}),
+      );
+    };
+    const signal = session.terminatedSignal;
+    signal.addEventListener("abort", end, { once: true });
+    tab.sessions.set(sessionId, {
+      consumer,
+      detachEnd: () => signal.removeEventListener("abort", end),
+    });
+    session.setEventConsumer(consumer);
+
+    // Crash-on-startup path, as in GET /api/mcp/events: setEventConsumer just
+    // drained the queued transport_error, so end the session after it.
+    if (session.isTransportDead()) {
+      sessions.delete(sessionId);
+      end();
+    } else if (signal.aborted) {
+      end();
+    }
+    return c.json({ ok: true });
   });
 
   return {

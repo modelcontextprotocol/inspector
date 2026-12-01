@@ -42,6 +42,11 @@ export interface ActiveSessionsModalProps {
    * an OAuth redirect, so copying it into a new tab is not enough.
    */
   onOpenNewTab: () => void;
+  /**
+   * This tab cannot reach the backend because the browser's connections to
+   * it are all held by other Inspector tabs (#3107).
+   */
+  connectionLimitReached?: boolean;
   onClose: () => void;
 }
 
@@ -129,6 +134,7 @@ export function ActiveSessionsModal({
   onRefresh,
   onTerminate,
   onOpenNewTab,
+  connectionLimitReached,
   onClose,
 }: ActiveSessionsModalProps) {
   // Ages keep moving while the modal is open; a closed one runs no timer.
@@ -154,6 +160,13 @@ export function ActiveSessionsModal({
             </Tooltip>
           </HeaderActions>
         </HeaderRow>
+        {connectionLimitReached && (
+          <Alert color="yellow" title="Browser connection limit reached">
+            The browser&apos;s maximum number of connections to the Inspector
+            are in use, so this tab is unable to operate properly until another
+            Inspector tab is closed.
+          </Alert>
+        )}
         {error && (
           <Alert color="red" title="Session list">
             {error}

@@ -39,6 +39,7 @@ import type {
 } from "./types.js";
 import { oauthTokensToRemoteAuthState } from "./types.js";
 import { progressTokenOf, waitForProgressToken } from "./progressToken.js";
+import type { TabEventChannel } from "./tabEventChannel.js";
 import {
   cancelledRequestIdOf,
   isUnboundedStreamRequest,
@@ -99,6 +100,14 @@ export interface RemoteTransportOptions {
 
   /** Max wait for a JSON-RPC response on SSE after HTTP `{ ok: true }`. Default 60s. */
   sseResponseTimeoutMs?: number;
+
+  /**
+   * The tab's shared event stream (#3107). When set, the session's events
+   * are routed onto it with `POST /api/tab/attach` instead of a stream of
+   * the session's own (`GET /api/mcp/events`), so a browser tab holds one
+   * connection however many sessions it opens. Omitted outside a browser.
+   */
+  eventChannel?: TabEventChannel;
 }
 
 const DEFAULT_SSE_RESPONSE_TIMEOUT_MS = 60_000;
@@ -307,6 +316,8 @@ export class RemoteClientTransport implements Transport {
   private eventStreamAbort: AbortController | null = null;
   private eventStreamConsumeTask: Promise<void> | null = null;
   private restartingEventStream = false;
+  /** Detaches this session from the tab's event channel, when it uses one. */
+  private channelDetach: (() => void) | null = null;
   private closed = false;
   /**
    * Long-lived streams the backend has reported open, by fetch entry id, with
@@ -523,6 +534,22 @@ export class RemoteClientTransport implements Transport {
   }
 
   private async openEventStream(): Promise<void> {
+    const channel = this.options.eventChannel;
+    if (channel) {
+      try {
+        this.channelDetach = await channel.attachSession(this._sessionId!, {
+          onEvent: (event) => this.handleRemoteEvent(event as RemoteEvent),
+          onEnd: (error) => {
+            this.channelDetach = null;
+            this.handleEventStreamEnd(error);
+          },
+        });
+      } catch (err) {
+        this._sessionId = undefined;
+        throw err;
+      }
+      return;
+    }
     this.eventStreamAbort = new AbortController();
     const eventRes = await this.fetchFn(
       `${this.baseUrl}/api/mcp/events?sessionId=${encodeURIComponent(this._sessionId!)}`,
@@ -554,6 +581,8 @@ export class RemoteClientTransport implements Transport {
   private async stopEventStream(): Promise<void> {
     this.restartingEventStream = true;
     try {
+      this.channelDetach?.();
+      this.channelDetach = null;
       this.eventStreamAbort?.abort();
       const reader = this.eventStreamReader;
       if (reader) {
@@ -577,102 +606,124 @@ export class RemoteClientTransport implements Transport {
     /* v8 ignore next -- consumeEventStream is only called at the end of start(), immediately after eventStreamReader is assigned from getReader(), so it is always set here. */
     if (!this.eventStreamReader) return;
 
+    let failure: Error | undefined;
     try {
       for await (const { data } of parseSSE(this.eventStreamReader)) {
         if (this.closed) break;
 
+        let parsed: RemoteEvent;
         try {
-          const parsed = JSON.parse(data) as RemoteEvent;
-
-          if (parsed.type === "message") {
-            const msg = parsed.data as JSONRPCMessage;
-            this.settleSseResponseWait(msg);
-            // Keep the SSE wait alive while progress flows for a long call
-            // (#2028) — the settle above never matches a notification, so this
-            // is the only place a progress note touches the wait.
-            const progressToken = progressTokenOf(msg);
-            if (progressToken !== undefined) {
-              this.resetSseResponseWait(progressToken);
-            }
-            this.onmessage?.(msg, undefined);
-          } else if (parsed.type === "fetch_request") {
-            const entry = parsed.data;
-            // Stream bookkeeping runs whether or not the consumer logs
-            // requests: `onFetchStreamUpdate` is documented to work on its
-            // own, and `close()` needs to know which streams are open. It
-            // exists only to serve that callback, though — without one the
-            // set would only ever grow, one entry per reconnect.
-            if (
-              this.options.onFetchStreamUpdate &&
-              isLongLivedStreamResponse(
-                entry.method,
-                findHeader(entry.responseHeaders, "content-type"),
-              )
-            ) {
-              this.openStreams.set(entry.id, 0);
-            }
-            this.options.onFetchRequest?.({
-              ...entry,
-              timestamp:
-                typeof entry.timestamp === "string"
-                  ? new Date(entry.timestamp)
-                  : entry.timestamp,
-            });
-          } else if (
-            parsed.type === "fetch_request_body_update" &&
-            this.options.onFetchResponseBody
-          ) {
-            this.options.onFetchResponseBody(
-              parsed.data.id,
-              parsed.data.responseBody,
-            );
-          } else if (
-            parsed.type === "fetch_stream_update" &&
-            this.options.onFetchStreamUpdate
-          ) {
-            const { id, eventCount, closedAt } = parsed.data;
-            if (closedAt !== undefined) this.openStreams.delete(id);
-            else if (this.openStreams.has(id)) {
-              this.openStreams.set(id, eventCount);
-            }
-            this.options.onFetchStreamUpdate(id, {
-              eventCount,
-              ...(closedAt !== undefined && { closedAt: new Date(closedAt) }),
-            });
-          } else if (parsed.type === "stdio_log" && this.options.onStderr) {
-            this.options.onStderr({
-              timestamp: new Date(parsed.data.timestamp),
-              message: parsed.data.message,
-            });
-          } else if (parsed.type === "auth_challenge") {
-            this.options.onAuthChallenge?.(parsed.data);
-          } else if (parsed.type === "transport_error") {
-            const error = new Error(parsed.data.error);
-            if (parsed.data.code !== undefined) {
-              (error as { code?: number | string }).code = parsed.data.code;
-            }
-            if (!this.restartingEventStream) {
-              this.onerror?.(error);
-              if (!this.closed) {
-                this.closed = true;
-                this.onclose?.();
-              }
-            }
-          }
+          parsed = JSON.parse(data) as RemoteEvent;
         } catch (err) {
           this.onerror?.(err instanceof Error ? err : new Error(String(err)));
+          continue;
+        }
+        this.handleRemoteEvent(parsed);
+      }
+    } catch (err) {
+      if (err instanceof Error) failure = err;
+    } finally {
+      this.eventStreamReader = null;
+      this.handleEventStreamEnd(failure);
+    }
+  }
+
+  /**
+   * The session's events have ended — its own stream closed, or the tab
+   * channel ended them. An abort is this transport stopping the stream
+   * itself, so it is not reported as an error.
+   */
+  private handleEventStreamEnd(error?: Error): void {
+    if (error && !this.closed && error.name !== "AbortError") {
+      this.onerror?.(error);
+    }
+    if (!this.closed && !this.restartingEventStream) {
+      this.closed = true;
+      this.onclose?.();
+    }
+  }
+
+  /** One event of the session's stream, from either source. */
+  private handleRemoteEvent(parsed: RemoteEvent): void {
+    if (this.closed) return;
+    try {
+      if (parsed.type === "message") {
+        const msg = parsed.data as JSONRPCMessage;
+        this.settleSseResponseWait(msg);
+        // Keep the SSE wait alive while progress flows for a long call
+        // (#2028) — the settle above never matches a notification, so this
+        // is the only place a progress note touches the wait.
+        const progressToken = progressTokenOf(msg);
+        if (progressToken !== undefined) {
+          this.resetSseResponseWait(progressToken);
+        }
+        this.onmessage?.(msg, undefined);
+      } else if (parsed.type === "fetch_request") {
+        const entry = parsed.data;
+        // Stream bookkeeping runs whether or not the consumer logs
+        // requests: `onFetchStreamUpdate` is documented to work on its
+        // own, and `close()` needs to know which streams are open. It
+        // exists only to serve that callback, though — without one the
+        // set would only ever grow, one entry per reconnect.
+        if (
+          this.options.onFetchStreamUpdate &&
+          isLongLivedStreamResponse(
+            entry.method,
+            findHeader(entry.responseHeaders, "content-type"),
+          )
+        ) {
+          this.openStreams.set(entry.id, 0);
+        }
+        this.options.onFetchRequest?.({
+          ...entry,
+          timestamp:
+            typeof entry.timestamp === "string"
+              ? new Date(entry.timestamp)
+              : entry.timestamp,
+        });
+      } else if (
+        parsed.type === "fetch_request_body_update" &&
+        this.options.onFetchResponseBody
+      ) {
+        this.options.onFetchResponseBody(
+          parsed.data.id,
+          parsed.data.responseBody,
+        );
+      } else if (
+        parsed.type === "fetch_stream_update" &&
+        this.options.onFetchStreamUpdate
+      ) {
+        const { id, eventCount, closedAt } = parsed.data;
+        if (closedAt !== undefined) this.openStreams.delete(id);
+        else if (this.openStreams.has(id)) {
+          this.openStreams.set(id, eventCount);
+        }
+        this.options.onFetchStreamUpdate(id, {
+          eventCount,
+          ...(closedAt !== undefined && { closedAt: new Date(closedAt) }),
+        });
+      } else if (parsed.type === "stdio_log" && this.options.onStderr) {
+        this.options.onStderr({
+          timestamp: new Date(parsed.data.timestamp),
+          message: parsed.data.message,
+        });
+      } else if (parsed.type === "auth_challenge") {
+        this.options.onAuthChallenge?.(parsed.data);
+      } else if (parsed.type === "transport_error") {
+        const error = new Error(parsed.data.error);
+        if (parsed.data.code !== undefined) {
+          (error as { code?: number | string }).code = parsed.data.code;
+        }
+        if (!this.restartingEventStream) {
+          this.onerror?.(error);
+          if (!this.closed) {
+            this.closed = true;
+            this.onclose?.();
+          }
         }
       }
     } catch (err) {
-      if (!this.closed && err instanceof Error && err.name !== "AbortError") {
-        this.onerror?.(err);
-      }
-    } finally {
-      this.eventStreamReader = null;
-      if (!this.closed && !this.restartingEventStream) {
-        this.closed = true;
-        this.onclose?.();
-      }
+      this.onerror?.(err instanceof Error ? err : new Error(String(err)));
     }
   }
 
