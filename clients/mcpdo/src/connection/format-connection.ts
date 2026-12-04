@@ -32,6 +32,7 @@ import {
 } from "./format-human.js";
 import { isSafeLinkTarget, sanitizeDeep, sanitizeText } from "./sanitize.js";
 import { PLAIN, type Style } from "@inspector/core/cli/style.js";
+import { stringifySafe } from "@inspector/core/cli/sanitize.js";
 import type { StoredAuthShow } from "./stored-auth.js";
 
 type JsonObject = Record<string, unknown>;
@@ -43,16 +44,12 @@ type JsonObject = Record<string, unknown>;
  *
  * `JSON.stringify` escapes C0 controls but emits C1 controls (U+0080–U+009F,
  * including 8-bit CSI/OSC) literally, which terminals can interpret. Escape
- * them as standard `\uXXXX` sequences: the serialized text is terminal-safe
- * while parsed values stay byte-identical.
+ * them as standard `\uXXXX` sequences (`stringifySafe`, shared with the
+ * one-shot CLI): the serialized text is terminal-safe while parsed values stay
+ * byte-identical.
  */
 export function formatConnectionJson(data: unknown): string {
-  return (
-    JSON.stringify(data, null, 2).replace(
-      /[\u0080-\u009F]/g,
-      (ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, "0")}`,
-    ) + "\n"
-  );
+  return stringifySafe(data, 2) + "\n";
 }
 
 export type ConnectionWriteKind =

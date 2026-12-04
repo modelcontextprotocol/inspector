@@ -18,6 +18,7 @@ import { isOAuthCapableServerConfig } from "../client/runner.js";
 import type { MCPServerConfig } from "../mcp/types.js";
 import { createInterface } from "node:readline/promises";
 import { CliExitCodeError, EXIT_CODES } from "./error-handler.js";
+import { sanitizeText } from "./sanitize.js";
 import {
   isCliAutoOpenForced,
   type CliOAuthAutoOpenControl,
@@ -181,11 +182,14 @@ async function confirmStepUpFromStdin(timeoutMs?: number): Promise<boolean> {
   }
 }
 
-async function promptStepUpConfirm(
+/** Exported for its sanitization test; see `terminal-controls.test.ts`. */
+export async function promptStepUpConfirm(
   challenge: AuthChallenge,
   confirmStepUp: () => Promise<boolean>,
 ): Promise<boolean> {
-  process.stderr.write(`${stepUpConfirmMessage(challenge)}\n`);
+  // Names server-supplied scopes / tool names from a WWW-Authenticate
+  // challenge, whose header bytes 0x80–0x9F decode to C1 controls.
+  process.stderr.write(`${sanitizeText(stepUpConfirmMessage(challenge))}\n`);
   process.stderr.write("Proceed with step-up authorization? [y/N] ");
   return confirmStepUp();
 }

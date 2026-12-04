@@ -32,6 +32,30 @@ export default defineConfig([
     },
   },
   {
+    // Server-supplied text reaches the terminal through `<Text>`, and Ink
+    // passes OSC 8 hyperlinks (and anything smuggled inside one) through
+    // verbatim. `src/components/Text.tsx` escapes control characters first, so
+    // every component imports that one; this rule keeps a new component from
+    // reaching for Ink's directly. Tests are exempt: some pin Ink's own
+    // behavior on purpose.
+    files: ["src/**/*.{ts,tsx}"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            {
+              name: "ink",
+              importNames: ["Text"],
+              message:
+                "Import Text from src/components/Text.tsx, which escapes terminal control characters in server-supplied text.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
     // Type-aware pass for `no-floating-promises` (#1959) — see the CLI config
     // for the reasoning. Both tsconfig projects are listed because `src` and
     // `__tests__` live in different ones.

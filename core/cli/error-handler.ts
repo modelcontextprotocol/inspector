@@ -1,5 +1,6 @@
 import { redactUrlQuery, redactUrlsInText } from "../mcp/fetchTracking.js";
 import { awaitableError } from "./utils/awaitable-log.js";
+import { stringifySafe } from "./sanitize.js";
 import { isUnauthorizedError } from "../auth/index.js";
 import { SecretStoreUnavailableError } from "../auth/node/secret-store.js";
 import { OAuthStateFileUnrecognizedError } from "../auth/node/oauth-persist-file.js";
@@ -563,7 +564,9 @@ export function formatErrorOutput(
   const { exitCode, envelope } = classifyError(error, context);
   return {
     exitCode,
-    stderr: JSON.stringify({ error: envelope }) + "\n",
+    // The message can carry server-supplied text (a JSON-RPC error message,
+    // a tool name), so C1 controls are escaped as well as C0.
+    stderr: stringifySafe({ error: envelope }) + "\n",
   };
 }
 

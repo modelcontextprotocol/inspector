@@ -24,7 +24,8 @@
  * which are everything a submit sends, are kept exactly.
  */
 import React, { useState } from "react";
-import { Text } from "ink";
+import { Text } from "./Text.js";
+import { escapeFormDisplay } from "../utils/terminalText.js";
 import { Form, type FormProps, type FormStructure } from "ink-form";
 
 interface GatedFormProps {
@@ -59,16 +60,23 @@ export function GatedForm({
   onSubmit,
   customManagers,
 }: GatedFormProps) {
+  // ink-form draws with Ink's own `<Text>`, so the strings it displays —
+  // text-field defaults included — are escaped in the structure instead (see
+  // utils/terminalText.ts). Not memoized: the modals rebuild `form` every
+  // render, and the walk is cheap.
+  const displayForm = escapeFormDisplay(form);
   // Seeded once: the modals rebuild `form` every render, but its fields (and
   // so their defaults) are fixed for the lifetime of the modal.
-  const [draft, setDraft] = useState<object>(() => initialFormValues(form));
+  const [draft, setDraft] = useState<object>(() =>
+    initialFormValues(displayForm),
+  );
 
   if (!active) {
     return <Text dimColor>Paused while a server request is open</Text>;
   }
   return (
     <Form
-      form={form}
+      form={displayForm}
       customManagers={customManagers}
       value={draft}
       onChange={setDraft}

@@ -14,7 +14,8 @@
  * selected type's live subscriptions, `l` clear the occurrence log.
  */
 import React, { useEffect, useMemo, useRef } from "react";
-import { Box, Text, useInput, type Key } from "ink";
+import { Box, useInput, type Key } from "ink";
+import { Text } from "./Text.js";
 import { ScrollView, type ScrollViewRef } from "ink-scroll-view";
 import type { EventType } from "@inspector/core/extension/events/schemas.js";
 import type {
