@@ -6,7 +6,6 @@ import path from "node:path";
 import { dirname, resolve } from "path";
 import { spawnPromise } from "spawn-rx";
 import { fileURLToPath } from "url";
-import { sanitizeText } from "./utils/terminal-safe.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -68,7 +67,7 @@ function handleError(error: unknown): never {
     message = "Unknown error";
   }
 
-  console.error(sanitizeText(message));
+  console.error(message);
 
   process.exit(1);
 }

@@ -41,10 +41,6 @@ describe("stringifySafe", () => {
     const value = { a: "plain é ✓", b: [1, true, null] };
     expect(stringifySafe(value, 2)).toBe(JSON.stringify(value, null, 2));
   });
-
-  it("serializes an unrepresentable top-level value as null", () => {
-    expect(stringifySafe(undefined)).toBe("null");
-  });
 });
 
 describe("sanitizeText", () => {

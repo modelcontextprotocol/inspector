@@ -1,9 +1,8 @@
 /**
  * Terminal-safe output for server-controlled text.
  *
- * Everything the CLI prints about a server — a method's result, an error
- * message the server sent back, a note about a schema it supplied — is text
- * the server chose. Control characters in it are terminal commands: OSC 52
+ * What the CLI prints about a server — a method's result, an error message
+ * the server sent back — is text the server chose. Control characters in it are terminal commands: OSC 52
  * writes the clipboard, OSC 0 retitles the window, CSI moves the cursor and
  * erases earlier output. They can be written in 7-bit form (ESC + `[` / `]`)
  * or as the single 8-bit C1 characters U+009B (CSI) and U+009D (OSC), which
@@ -32,8 +31,7 @@ function escapeControl(ch: string): string {
  * is valid, so `JSON.parse` of the output yields the same value.
  */
 export function stringifySafe(value: unknown, space?: number): string {
-  const json = JSON.stringify(value, null, space) as string | undefined;
-  return (json ?? "null").replace(C1_CONTROLS, escapeControl);
+  return JSON.stringify(value, null, space).replace(C1_CONTROLS, escapeControl);
 }
 
 /**

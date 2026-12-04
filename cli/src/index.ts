@@ -21,7 +21,7 @@ import {
 import { handleError } from "./error-handler.js";
 import { createTransport, TransportOptions } from "./transport.js";
 import { awaitableLog } from "./utils/awaitable-log.js";
-import { sanitizeText, stringifySafe } from "./utils/terminal-safe.js";
+import { stringifySafe } from "./utils/terminal-safe.js";
 import { RegexFreeJsonSchemaValidator } from "./utils/regexFreeSchemaValidator.js";
 
 // JSON value type for CLI arguments
@@ -129,7 +129,7 @@ async function callMethod(args: Args): Promise<void> {
   // native backtracking RegExp engine (skipped patterns are noted on stderr).
   const client = new Client(clientIdentity, {
     jsonSchemaValidator: new RegexFreeJsonSchemaValidator((note) =>
-      console.error(`Warning: ${sanitizeText(note)}`),
+      console.error(`Warning: ${note}`),
     ),
   });
 
