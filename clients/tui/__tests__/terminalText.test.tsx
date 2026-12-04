@@ -187,17 +187,19 @@ describe("GatedForm", () => {
 
   it("escapes a text field's server-supplied default, and only a text field's", () => {
     expect(
-      initialFormValues({
-        sections: [
-          {
-            title: "Args",
-            fields: [
-              { type: "string", name: "s", initialValue: C1_OSC8 },
-              { type: "integer", name: "n", initialValue: 3 },
-            ],
-          },
-        ],
-      }),
+      initialFormValues(
+        escapeFormDisplay({
+          sections: [
+            {
+              title: "Args",
+              fields: [
+                { type: "string", name: "s", initialValue: C1_OSC8 },
+                { type: "integer", name: "n", initialValue: 3 },
+              ],
+            },
+          ],
+        }),
+      ),
     ).toEqual({ s: escapeTerminalText(C1_OSC8), n: 3 });
   });
 });

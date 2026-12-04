@@ -70,6 +70,12 @@ function escapeField(field: FormField): FormField {
     (escaped as { placeholder?: string }).placeholder =
       escapeTerminalText(placeholder);
   }
+  if (field.type === "string" && typeof field.initialValue === "string") {
+    // ink-form draws a text field's default as its value. Escaping it means
+    // the user sees, and submits, exactly the escaped text; a default with
+    // terminal controls in it is not one a real server sends.
+    escaped.initialValue = escapeTerminalText(field.initialValue);
+  }
   if (hasLabelledOptions(field)) {
     // Labels only: an option's `value` is what a submit sends back.
     (escaped as { options: unknown[] }).options = field.options.map(
@@ -82,8 +88,12 @@ function escapeField(field: FormField): FormField {
 /**
  * A copy of `form` with every string ink-form displays escaped: the form
  * title, section titles and descriptions, and each field's label,
- * description, placeholder and option labels. Field names and option values
- * are left alone, since those are what a submit sends.
+ * description, placeholder, option labels and text-field default. Field names
+ * and option values are left alone, since those are what a submit sends.
+ *
+ * Every ink-form in the TUI must be handed its structure through this:
+ * `GatedForm` does, and so does the elicitation form in
+ * `PendingRequestModal`, whose schema is the server's outright.
  *
  * ink-form draws with Ink's own `<Text>`, not the TUI's escaping one, so its
  * structure is escaped here instead.

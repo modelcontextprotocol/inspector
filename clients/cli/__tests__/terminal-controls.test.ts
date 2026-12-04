@@ -91,8 +91,8 @@ describe("stringifySafe", () => {
     expect(stringifySafe(value, 2)).toBe(JSON.stringify(value, null, 2));
   });
 
-  it("serializes an unrepresentable top-level value as null", () => {
-    expect(stringifySafe(undefined)).toBe("null");
+  it("writes an unrepresentable top-level value as JSON.stringify + '' did", () => {
+    expect(stringifySafe(undefined)).toBe(`${JSON.stringify(undefined)}`);
   });
 });
 

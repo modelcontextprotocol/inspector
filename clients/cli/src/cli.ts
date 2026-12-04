@@ -552,7 +552,9 @@ async function callMethod(
       // (#2837) and an early stop the summary also records (#2835).
       if (!args.quiet) {
         for (const warning of loadSummaryWarnings(summary)) {
-          // An early stop's detail can be a server's error message.
+          // Built locally today (see `loadSummaryWarnings`); sanitized anyway,
+          // like every other stderr line, so a detail that one day quotes a
+          // server stays inert.
           await awaitableError(`${sanitizeText(warning)}\n`);
         }
       }

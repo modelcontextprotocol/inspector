@@ -63,12 +63,16 @@ function jsonEscape(ch: string): string {
  * value identical to `value`.
  *
  * A value `JSON.stringify` cannot represent at the top level (`undefined`, a
- * function) serializes as `null`, as it would inside an array, so the result
- * is always a string.
+ * function) comes back as the text `undefined`, which is what the
+ * `JSON.stringify(…) + "\n"` this replaces wrote for it, so no caller's output
+ * changes beyond the escapes.
  */
 export function stringifySafe(value: unknown, space?: number): string {
-  const json = JSON.stringify(value, null, space) as string | undefined;
-  return (json ?? "null").replace(C1_CONTROLS, jsonEscape);
+  // The lib typing says `string`; the runtime returns `undefined` here.
+  const json: string | undefined = JSON.stringify(value, null, space);
+  return json === undefined
+    ? "undefined"
+    : json.replace(C1_CONTROLS, jsonEscape);
 }
 
 /**
