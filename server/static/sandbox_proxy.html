@@ -163,7 +163,18 @@
             }
           } else {
             if (inner && inner.contentWindow) {
-              inner.contentWindow.postMessage(event.data, "*");
+              // Target OWN_ORIGIN, never "*" (GHSA-v2hc-926m-x3hr). The app is
+              // written into the inner frame with document.write under
+              // allow-same-origin, so a working app always runs on this
+              // proxy's origin. A sandboxed frame can still navigate itself,
+              // and inner.contentWindow then points at whatever page it
+              // loaded; with "*" that page kept receiving tool input, tool
+              // results and host context. With OWN_ORIGIN the browser refuses
+              // delivery to any other origin. Nothing legitimate is lost: a
+              // frame that is not on OWN_ORIGIN (e.g. one sandboxed without
+              // allow-same-origin) could never talk to the host anyway, since
+              // the inner-to-host branch below rejects it.
+              inner.contentWindow.postMessage(event.data, OWN_ORIGIN);
             }
           }
         } else if (event.source === inner.contentWindow) {
