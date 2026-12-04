@@ -23,8 +23,12 @@
  * with Enter), which is discarded the way Esc discards it. Committed values,
  * which are everything a submit sends, are kept exactly.
  */
-import React, { useState } from "react";
-import { Text } from "ink";
+import React, { useMemo, useState } from "react";
+import { Text } from "./Text.js";
+import {
+  escapeFormDisplay,
+  escapeTerminalText,
+} from "../utils/terminalText.js";
 import { Form, type FormProps, type FormStructure } from "ink-form";
 
 interface GatedFormProps {
@@ -40,6 +44,12 @@ interface GatedFormProps {
  * Built with `Object.fromEntries` so a field named `__proto__` becomes an own
  * property, as ink-form's own computed-key seeding made it, rather than
  * hitting the prototype setter.
+ *
+ * A text field's default is drawn by ink-form as the field's value, so a
+ * server-supplied default is escaped like every other displayed string (see
+ * `utils/terminalText.ts`). The user then sees, and submits, exactly the
+ * escaped text; a default with terminal controls in it is not one a real
+ * server sends.
  */
 export function initialFormValues(
   form: FormStructure,
@@ -48,7 +58,12 @@ export function initialFormValues(
     form.sections.flatMap((section) =>
       section.fields
         .filter((field) => field.initialValue !== undefined)
-        .map((field) => [field.name, field.initialValue]),
+        .map((field) => [
+          field.name,
+          field.type === "string" && typeof field.initialValue === "string"
+            ? escapeTerminalText(field.initialValue)
+            : field.initialValue,
+        ]),
     ),
   );
 }
@@ -62,13 +77,16 @@ export function GatedForm({
   // Seeded once: the modals rebuild `form` every render, but its fields (and
   // so their defaults) are fixed for the lifetime of the modal.
   const [draft, setDraft] = useState<object>(() => initialFormValues(form));
+  // ink-form draws with Ink's own `<Text>`, so the strings it displays are
+  // escaped in the structure instead (see utils/terminalText.ts).
+  const displayForm = useMemo(() => escapeFormDisplay(form), [form]);
 
   if (!active) {
     return <Text dimColor>Paused while a server request is open</Text>;
   }
   return (
     <Form
-      form={form}
+      form={displayForm}
       customManagers={customManagers}
       value={draft}
       onChange={setDraft}

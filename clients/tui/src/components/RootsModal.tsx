@@ -13,7 +13,8 @@
  * `mcp.json`, so the configured roots return on the next launch.
  */
 import React, { useRef, useState } from "react";
-import { Box, Text, useInput, type Key } from "ink";
+import { Box, useInput, type Key } from "ink";
+import { Text } from "./Text.js";
 import type { FormStructure } from "ink-form";
 import { GatedForm } from "./GatedForm.js";
 import type { Root } from "@modelcontextprotocol/client";

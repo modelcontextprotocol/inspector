@@ -5,7 +5,8 @@ import React, {
   useCallback,
   useRef,
 } from "react";
-import { Box, Text, useInput, useApp, type Key } from "ink";
+import { Box, useInput, useApp, type Key } from "ink";
+import { Text } from "./components/Text.js";
 import type {
   MessageEntry,
   FetchRequestEntry,

@@ -8,7 +8,8 @@
  * asserted on directly instead of only through their side effects.
  */
 import React from "react";
-import { Box, Text } from "ink";
+import { Box } from "ink";
+import { Text } from "./Text.js";
 import type { ResultFileFormat } from "@inspector/core/mcp/resultFile.js";
 
 /** The open `w` filename prompt. */

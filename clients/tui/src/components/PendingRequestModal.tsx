@@ -17,7 +17,8 @@
  * The form stays mounted under the prompt, so nothing typed into it is lost.
  */
 import React, { useRef, useState } from "react";
-import { Box, Text, useInput, type Key } from "ink";
+import { Box, useInput, type Key } from "ink";
+import { Text } from "./Text.js";
 import { Form } from "ink-form";
 import { FORM_FIELD_MANAGERS } from "./MultiSelectField.js";
 import { ScrollView, type ScrollViewRef } from "ink-scroll-view";

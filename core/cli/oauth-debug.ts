@@ -15,6 +15,16 @@ import {
   type OAuthDebugWrite,
 } from "../auth/oauthDebug.js";
 import { createGuardedFetch } from "../mcp/node/fetchGuard.js";
+import { sanitizeText } from "./sanitize.js";
+
+/**
+ * `write`, with every line sanitized first: the trace echoes what an
+ * authorization server sent (a status text, error fields, URLs from its
+ * metadata), so none of it may reach the terminal as a control sequence.
+ */
+function sanitizedWrite(write: OAuthDebugWrite): OAuthDebugWrite {
+  return (line) => write(sanitizeText(line));
+}
 
 /** The default trace sink: one line to stderr per call. */
 export const writeOAuthDebugToStderr: OAuthDebugWrite = (line) => {
@@ -43,7 +53,9 @@ export function traceCliOAuthFetch(
   oauthDebug: boolean,
   write: OAuthDebugWrite = writeOAuthDebugToStderr,
 ): typeof fetch {
-  return oauthDebug ? withOAuthDebugTrace(fetchFn, write) : fetchFn;
+  return oauthDebug
+    ? withOAuthDebugTrace(fetchFn, sanitizedWrite(write))
+    : fetchFn;
 }
 
 /**
@@ -54,5 +66,7 @@ export function oauthDebugNavigationHook(
   oauthDebug: boolean,
   write: OAuthDebugWrite = writeOAuthDebugToStderr,
 ): ((url: URL) => void) | undefined {
-  return oauthDebug ? (url) => write(describeAuthorizationUrl(url)) : undefined;
+  return oauthDebug
+    ? (url) => sanitizedWrite(write)(describeAuthorizationUrl(url))
+    : undefined;
 }

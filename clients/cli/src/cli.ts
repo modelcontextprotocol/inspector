@@ -119,7 +119,11 @@ import {
 } from "@inspector/core/cli/handlers/load-baseline.js";
 import { openLoadSampleFile } from "@inspector/core/cli/handlers/load-samples.js";
 import { styleFromOpts } from "@inspector/core/cli/style.js";
-import { sanitizeDeep } from "@inspector/core/cli/sanitize.js";
+import {
+  sanitizeDeep,
+  sanitizeText,
+  stringifySafe,
+} from "@inspector/core/cli/sanitize.js";
 import {
   readLoadArgsFile,
   readLoadScenarioFile,
@@ -548,7 +552,8 @@ async function callMethod(
       // (#2837) and an early stop the summary also records (#2835).
       if (!args.quiet) {
         for (const warning of loadSummaryWarnings(summary)) {
-          await awaitableError(`${warning}\n`);
+          // An early stop's detail can be a server's error message.
+          await awaitableError(`${sanitizeText(warning)}\n`);
         }
       }
       if (writeFailure !== undefined) throw writeFailure;
@@ -565,7 +570,7 @@ async function callMethod(
           : undefined;
       if (comparison !== undefined && !args.quiet) {
         for (const line of formatLoadBaselineComparison(comparison)) {
-          await awaitableError(`${line}\n`);
+          await awaitableError(`${sanitizeText(line)}\n`);
         }
       }
       checkLoadThresholds(summary, loadThresholds);
@@ -2088,7 +2093,7 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
       )
       .map(([k]) => k);
     await awaitableLog(
-      JSON.stringify({ oauthStatePath, storedServerUrls: withToken }) + "\n",
+      stringifySafe({ oauthStatePath, storedServerUrls: withToken }) + "\n",
     );
     return { shortCircuit: true };
   }
@@ -2097,7 +2102,7 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
       throw new Error("--print-handoff requires --server-url");
     }
     await awaitableLog(
-      JSON.stringify(
+      stringifySafe(
         buildHandoff(options.serverUrl, oauthStatePath, options.transport),
       ) + "\n",
     );

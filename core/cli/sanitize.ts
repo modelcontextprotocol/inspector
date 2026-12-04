@@ -10,10 +10,22 @@
  * formatter. Raw C0/C1 control bytes in that text are attacker-controlled
  * terminal commands: OSC 52 writes the clipboard, OSC 0 spoofs the window
  * title, CSI moves/erases earlier output, and a BEL/ESC inside a URI breaks
- * out of an OSC 8 hyperlink wrapper. `--format json` is safe (JSON escapes
- * them); this module makes `--format text` safe by replacing every control
- * character except `\n` and `\t` with a visible stand-in before any styling
- * (so the CLI's own ANSI styling, added afterwards, is unaffected).
+ * out of an OSC 8 hyperlink wrapper.
+ *
+ * Two shapes of output, two tools:
+ *
+ * - JSON (every `--format json` envelope, the one-shot CLI's pretty-printed
+ *   text-mode result, NDJSON lines, the stderr error envelope) goes through
+ *   {@link stringifySafe}. `JSON.stringify` alone is NOT enough: it escapes C0
+ *   controls but writes C1 controls (U+0080–U+009F, including the 8-bit CSI
+ *   U+009B and OSC U+009D) literally, and terminals that honor C1 act on
+ *   them. `stringifySafe` escapes those too, as standard
+ *   `\uXXXX` sequences, so the parsed value is unchanged.
+ * - Human text (`--format text` formatters, stderr summaries and warnings)
+ *   goes through {@link sanitizeText} / {@link sanitizeDeep}, which replace
+ *   every control character except `\n` and `\t` with a visible stand-in
+ *   before any styling (so the CLI's own ANSI styling, added afterwards, is
+ *   unaffected).
  *
  * Replacements: C0 → Unicode Control Pictures (␀…␟, e.g. ESC → ␛),
  * DEL → ␡, C1 (0x80–0x9F, includes 8-bit CSI/OSC) → ␡-style `\u{9b}` text.
@@ -34,6 +46,29 @@ function visibleControl(ch: string): string {
 /** Replace terminal control characters (except `\n`/`\t`) with visible text. */
 export function sanitizeText(value: string): string {
   return value.replace(CONTROL_CHARS, visibleControl);
+}
+
+const C1_CONTROLS = /[\u0080-\u009F]/g;
+
+function jsonEscape(ch: string): string {
+  return `\\u${ch.charCodeAt(0).toString(16).padStart(4, "0")}`;
+}
+
+/**
+ * `JSON.stringify`, made terminal-safe: C1 controls (U+0080–U+009F), which
+ * `JSON.stringify` leaves raw, are written as `\uXXXX` escapes. C0 controls
+ * are already escaped by `JSON.stringify` itself. Every C1 character in the
+ * serialized text sits inside a JSON string (the structural characters are
+ * ASCII), so the escape is valid there and `JSON.parse` of the result yields a
+ * value identical to `value`.
+ *
+ * A value `JSON.stringify` cannot represent at the top level (`undefined`, a
+ * function) serializes as `null`, as it would inside an array, so the result
+ * is always a string.
+ */
+export function stringifySafe(value: unknown, space?: number): string {
+  const json = JSON.stringify(value, null, space) as string | undefined;
+  return (json ?? "null").replace(C1_CONTROLS, jsonEscape);
 }
 
 /**
