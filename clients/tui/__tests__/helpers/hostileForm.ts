@@ -8,7 +8,9 @@
  * not a list of the keys ink-form is known to draw, so a shape nobody thought
  * to list (a string default on a number field, an array default) cannot slip
  * past it. It exempts exactly two paths, the ones `escapeFormDisplay` keeps
- * raw: a field's `name` and an option's `value`.
+ * raw: a field's `name` and an option's `value`, and each only where that
+ * field or option has a non-empty string label. A missing label is reported
+ * as a finding of its own, since ink-form would draw the raw value instead.
  */
 import type { FormStructure } from "ink-form";
 
@@ -46,6 +48,18 @@ export const HOSTILE_SCHEMA: Record<string, unknown> = {
       enumNames: [SMUGGLED_OSC52, C1_OSC8],
       default: C1_OSC8,
     },
+    // enumNames that are not usable labels: ink-form falls back to the value.
+    badNames: {
+      type: "string",
+      enum: [SMUGGLED_OSC52, C1_OSC8, `c${C1_OSC8}`, `d${SMUGGLED_OSC52}`],
+      enumNames: [null, 7, "", "  "],
+    },
+    shortNames: {
+      type: "string",
+      enum: [C1_OSC8, SMUGGLED_OSC52],
+      enumNames: ["only one"],
+    },
+    noNames: { type: "string", enum: [C1_OSC8] },
     many: {
       type: "array",
       items: { type: "string", enum: ["a", `b${C1_OSC8}`] },
@@ -66,14 +80,25 @@ export function rawControlPaths(form: FormStructure): string[] {
   const found: string[] = [];
   const visit = (value: unknown, path: string[]): void => {
     if (typeof value === "string") {
-      const exempt =
-        (path.at(-1) === "name" && path.at(-3) === "fields") ||
-        (path.at(-1) === "value" && path.at(-3) === "options");
-      if (!exempt && RAW_CONTROL.test(value)) found.push(path.join("."));
+      if (RAW_CONTROL.test(value)) found.push(path.join("."));
       return;
     }
     if (typeof value !== "object" || value === null) return;
-    for (const [key, item] of Object.entries(value)) {
+    const record = value as Record<string, unknown>;
+    // A field's `name` or an option's `value` is exempt only where the same
+    // element carries a non-empty string label: without one, ink-form draws
+    // the name or value itself (`label ?? name`, `label ?? value`).
+    const labelled =
+      typeof record.label === "string" && record.label.trim() !== "";
+    const parent = path.at(-2);
+    for (const [key, item] of Object.entries(record)) {
+      const identity =
+        (key === "name" && parent === "fields") ||
+        (key === "value" && parent === "options");
+      if (identity && labelled) continue;
+      if (identity && !labelled) {
+        found.push([...path, "label"].join(".") + " (missing)");
+      }
       visit(item, [...path, key]);
     }
   };

@@ -58,27 +58,45 @@ function escapeDeep<T>(value: T): T {
 }
 
 /**
+ * The label ink-form will draw: `label` escaped when it is a non-empty string,
+ * otherwise the escaped `fallback`. ink-form's own fallbacks (`label ??
+ * name`, `option.label ?? option.value`) draw the raw identity value, so a
+ * missing or non-string label — a server's `enumNames: [null]` — must never
+ * reach it. An empty label does not trigger those `??` fallbacks, but it
+ * draws as nothing, so it falls back here too.
+ */
+function displayLabel(label: unknown, fallback: unknown): string {
+  return typeof label === "string" && label.trim() !== ""
+    ? escapeTerminalText(label)
+    : escapeTerminalText(String(fallback));
+}
+
+/**
  * One field, escaped by structure rather than by field type: every string it
  * carries is escaped — label, description, placeholder, option labels, and
  * the default whatever its shape (a string on a number field, an enum default
  * outside the options, an array) — because ink-form draws a default it cannot
  * match as the raw value. Two strings are kept: the field `name` and each
- * option's `value`. They are what a submit sends back, and ink-form draws
- * neither once a label is set: the name only stands in for a missing label,
- * which is why the label is always set here, and an option's value only
- * selects its (escaped) label.
+ * option's `value`. They are what a submit sends back, and ink-form never
+ * draws them, because every field and every option is given a non-empty
+ * string label here ({@link displayLabel}), so its `??` fallbacks to the name
+ * or the value are never reached.
  */
 function escapeField(field: FormField): FormField {
   const escaped: FormField = {
     ...escapeDeep(field),
     name: field.name,
-    label: escapeTerminalText(field.label ?? field.name),
+    label: displayLabel(field.label, field.name),
   };
   const options = (field as { options?: unknown }).options;
   if (Array.isArray(options)) {
     (escaped as { options: unknown[] }).options = options.map((option) =>
       isPlainRecord(option) && "value" in option
-        ? { ...escapeDeep(option), value: option.value }
+        ? {
+            ...escapeDeep(option),
+            value: option.value,
+            label: displayLabel(option.label, option.value),
+          }
         : escapeDeep(option),
     );
   }
@@ -88,7 +106,8 @@ function escapeField(field: FormField): FormField {
 /**
  * A copy of `form` with every string in it escaped, except each field's
  * `name` and each option's `value` (see `escapeField` for why those two are
- * safe to keep and must be kept).
+ * safe to keep and must be kept). Guarantees every field and every option a
+ * non-empty string label, so ink-form never falls back to drawing either.
  *
  * Every ink-form in the TUI must be handed its structure through this:
  * `GatedForm` does, and so does the elicitation form in
