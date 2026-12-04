@@ -14,7 +14,7 @@
  * this keeps `\n` and `\t`, which carry layout in multi-line text, and folds a
  * `\r\n` line ending into `\n` the way Ink itself does.
  */
-import type { Description, FormField, FormStructure } from "ink-form";
+import type { FormField, FormStructure } from "ink-form";
 
 // eslint-disable-next-line no-control-regex -- matching control characters is the point
 const CONTROLS = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g;
@@ -33,63 +33,62 @@ export function escapeTerminalText(text: string): string {
     );
 }
 
-function escapeDescription(description: Description): Description {
-  if (typeof description === "string") return escapeTerminalText(description);
-  if (Array.isArray(description)) return description.map(escapeTerminalText);
-  return description;
+/** A plain data object (not a RegExp, a React element, a class instance). */
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== "object" || value === null) return false;
+  if ("$$typeof" in value) return false; // a React element (a JSX description)
+  const proto: unknown = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
 }
 
-/** True when `options` is the `{ label, value }[]` shape select fields use. */
-function hasLabelledOptions(
-  field: FormField,
-): field is FormField & { options: { label: string; value: unknown }[] } {
-  const options = (field as { options?: unknown }).options;
-  return (
-    Array.isArray(options) &&
-    options.every(
-      (option: unknown) =>
-        typeof option === "object" &&
-        option !== null &&
-        typeof (option as { label?: unknown }).label === "string",
-    )
-  );
+/**
+ * Every string in `value` escaped, at any depth through arrays and plain
+ * objects. Anything else (numbers, booleans, functions, a `RegExp`, a JSX
+ * element) is returned as is.
+ */
+function escapeDeep<T>(value: T): T {
+  if (typeof value === "string") return escapeTerminalText(value) as T;
+  if (Array.isArray(value)) return value.map((item) => escapeDeep(item)) as T;
+  if (isPlainRecord(value)) {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [key, escapeDeep(item)]),
+    ) as T;
+  }
+  return value;
 }
 
+/**
+ * One field, escaped by structure rather than by field type: every string it
+ * carries is escaped — label, description, placeholder, option labels, and
+ * the default whatever its shape (a string on a number field, an enum default
+ * outside the options, an array) — because ink-form draws a default it cannot
+ * match as the raw value. Two strings are kept: the field `name` and each
+ * option's `value`. They are what a submit sends back, and ink-form draws
+ * neither once a label is set: the name only stands in for a missing label,
+ * which is why the label is always set here, and an option's value only
+ * selects its (escaped) label.
+ */
 function escapeField(field: FormField): FormField {
-  // ink-form falls back to the field name when there is no label, and a field
-  // name is a schema property key the server chose: label it explicitly.
   const escaped: FormField = {
-    ...field,
+    ...escapeDeep(field),
+    name: field.name,
     label: escapeTerminalText(field.label ?? field.name),
   };
-  if (field.description !== undefined) {
-    escaped.description = escapeDescription(field.description);
-  }
-  const placeholder = (field as { placeholder?: unknown }).placeholder;
-  if (typeof placeholder === "string") {
-    (escaped as { placeholder?: string }).placeholder =
-      escapeTerminalText(placeholder);
-  }
-  if (field.type === "string" && typeof field.initialValue === "string") {
-    // ink-form draws a text field's default as its value. Escaping it means
-    // the user sees, and submits, exactly the escaped text; a default with
-    // terminal controls in it is not one a real server sends.
-    escaped.initialValue = escapeTerminalText(field.initialValue);
-  }
-  if (hasLabelledOptions(field)) {
-    // Labels only: an option's `value` is what a submit sends back.
-    (escaped as { options: unknown[] }).options = field.options.map(
-      (option) => ({ ...option, label: escapeTerminalText(option.label) }),
+  const options = (field as { options?: unknown }).options;
+  if (Array.isArray(options)) {
+    (escaped as { options: unknown[] }).options = options.map((option) =>
+      isPlainRecord(option) && "value" in option
+        ? { ...escapeDeep(option), value: option.value }
+        : escapeDeep(option),
     );
   }
   return escaped;
 }
 
 /**
- * A copy of `form` with every string ink-form displays escaped: the form
- * title, section titles and descriptions, and each field's label,
- * description, placeholder, option labels and text-field default. Field names
- * and option values are left alone, since those are what a submit sends.
+ * A copy of `form` with every string in it escaped, except each field's
+ * `name` and each option's `value` (see `escapeField` for why those two are
+ * safe to keep and must be kept).
  *
  * Every ink-form in the TUI must be handed its structure through this:
  * `GatedForm` does, and so does the elicitation form in
@@ -100,14 +99,9 @@ function escapeField(field: FormField): FormField {
  */
 export function escapeFormDisplay(form: FormStructure): FormStructure {
   return {
-    ...form,
-    ...(form.title !== undefined && { title: escapeTerminalText(form.title) }),
+    ...escapeDeep(form),
     sections: form.sections.map((section) => ({
-      ...section,
-      title: escapeTerminalText(section.title),
-      ...(section.description !== undefined && {
-        description: escapeDescription(section.description),
-      }),
+      ...escapeDeep(section),
       fields: section.fields.map(escapeField),
     })),
   };

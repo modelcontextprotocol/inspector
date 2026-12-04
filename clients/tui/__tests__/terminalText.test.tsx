@@ -15,6 +15,8 @@ import { describe, it, expect } from "vitest";
 import { Text as InkText } from "ink";
 import type { FormField, FormStructure } from "ink-form";
 import { render } from "./helpers/renderTui";
+import { HOSTILE_SCHEMA, rawControlPaths } from "./helpers/hostileForm";
+import { schemaToForm } from "../src/utils/schemaToForm.js";
 import { Text } from "../src/components/Text.js";
 import { GatedForm, initialFormValues } from "../src/components/GatedForm.js";
 import {
@@ -32,8 +34,10 @@ const C1_CSI = "\u009b2J";
 
 // eslint-disable-next-line no-control-regex -- matching control characters is the point
 const OSC = /\u001b\]|\u009d/;
-// eslint-disable-next-line no-control-regex -- matching control characters is the point
-const RAW_CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/;
+// Any control but ESC: Ink's own SGR styling is ESC-introduced and legitimate.
+const RAW_CONTROL_EXCEPT_SGR =
+  // eslint-disable-next-line no-control-regex -- matching control characters is the point
+  /[\u0000-\u0008\u000b-\u001a\u001c-\u001f\u007f-\u009f]/;
 
 describe("escapeTerminalText", () => {
   it("escapes C0 (bar \\n and \\t), DEL and C1 as visible \\uXXXX", () => {
@@ -124,21 +128,7 @@ describe("escapeFormDisplay", () => {
   it("escapes every displayed string and keeps names and values", () => {
     const out = escapeFormDisplay(hostile);
     const [first, second] = out.sections;
-    const displayed = [
-      out.title,
-      first!.title,
-      ...first!.fields.flatMap((field) => [
-        field.label,
-        field.description,
-        (field as { placeholder?: string }).placeholder,
-        ...((field as { options?: { label: string }[] }).options ?? []).map(
-          (option) => option.label,
-        ),
-      ]),
-    ];
-    for (const text of displayed) {
-      if (typeof text === "string") expect(text).not.toMatch(RAW_CONTROL);
-    }
+    expect(rawControlPaths(out)).toEqual([]);
     expect(out.title).toBe(escapeTerminalText(hostile.title!));
     expect(first!.description).toEqual(["\\u009b2J", "plain"]);
     expect(second!.description).toBe("fine");
@@ -162,6 +152,64 @@ describe("escapeFormDisplay", () => {
 });
 
 describe("GatedForm", () => {
+  it("leaves no raw control anywhere in a hostile tool schema's form", () => {
+    const schema = HOSTILE_SCHEMA as Parameters<typeof schemaToForm>[0];
+    const raw = schemaToForm(schema, SMUGGLED_OSC52);
+    expect(rawControlPaths(raw).length).toBeGreaterThan(0);
+    expect(rawControlPaths(escapeFormDisplay(raw))).toEqual([]);
+  });
+
+  it("draws a hostile tool schema inertly through the real ink-form", () => {
+    const form = schemaToForm(
+      HOSTILE_SCHEMA as Parameters<typeof schemaToForm>[0],
+      "hostile",
+    );
+    const { stdout } = render(
+      <GatedForm form={form} active onSubmit={() => {}} />,
+    );
+    expect(stdout.lastFrame()).not.toMatch(OSC);
+    expect(stdout.lastFrame()).not.toMatch(RAW_CONTROL_EXCEPT_SGR);
+  });
+
+  it("keeps field names, option values, and non-string values as they are", () => {
+    const regex = /x/;
+    const onChange = () => {};
+    const out = escapeFormDisplay({
+      sections: [
+        {
+          title: "S",
+          fields: [
+            {
+              type: "string",
+              name: `n${C1_CSI}`,
+              regex,
+              onChange,
+              initialValue: C1_CSI,
+            },
+            {
+              type: "select",
+              name: "s",
+              options: [{ label: C1_CSI, value: `v${C1_CSI}` }],
+              initialValue: 7 as never,
+            },
+          ],
+        },
+      ],
+    });
+    const [text, select] = out.sections[0]!.fields;
+    expect(text).toMatchObject({
+      name: `n${C1_CSI}`,
+      label: "n\\u009b2J",
+      initialValue: "\\u009b2J",
+    });
+    expect((text as { regex?: RegExp }).regex).toBe(regex);
+    expect(text!.onChange).toBe(onChange);
+    expect(select).toMatchObject({
+      options: [{ label: "\\u009b2J", value: `v${C1_CSI}` }],
+      initialValue: 7,
+    });
+  });
+
   it("draws a hostile schema inertly through the real ink-form", () => {
     const form: FormStructure = {
       title: `Test Tool: ${SMUGGLED_OSC52}`,
