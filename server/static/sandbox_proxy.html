@@ -3,41 +3,8 @@
   <head>
     <meta charset="utf-8" />
     <meta name="color-scheme" content="light dark" />
-    <!-- Isolation model (GHSA-v2hc-926m-x3hr; a backport of the v2 fix for
-         GHSA-h9j8-vj8g-v3gg): the inner iframe is sandboxed WITHOUT
-         `allow-same-origin`, so the untrusted app runs under an opaque
-         ("null") origin. It cannot touch this proxy's DOM, window or storage,
-         and its requests to the proxy server are cross-origin (`Origin: null`)
-         rather than same-origin. The default sandbox value
-         ("allow-scripts allow-forms") may be narrowed per app via the
-         resource-ready message's `sandbox` field; `allow-same-origin` is
-         always stripped from a host- or server-supplied value.
-
-         Delivery: the app's HTML is loaded through `srcdoc` (document.write
-         would need same-origin access to the inner document). This proxy
-         assigns a fixed wrapper around the untrusted bytes — it never parses
-         or injects into them — whose first `<head>` children are the app's
-         CSP `<meta>` (built from the resource-ready message's `csp`, when the
-         host sends one) and the departure script (see DEPARTURE_SCRIPT).
-
-         Self-navigation: a sandboxed frame may always navigate ITSELF —
-         `allow-top-navigation` governs other frames, not its own — and the
-         sandbox flags follow it, so a page the app navigates to is still
-         opaque ("null") and still `inner.contentWindow`. Before this fix the
-         host-to-app relay kept posting tool input, tool results and host
-         context to such a page. Two controls stop that:
-           1. A `frame-src` policy on THIS document, installed
-              per render before the inner frame is loaded (see
-              `installFramePolicy`). A parent's `frame-src` governs every
-              navigation of its child frame, including one the child starts,
-              so the inner frame can load only the srcdoc (not a fetch, so not
-              subject to it) or the app's approved `frameDomains`.
-           2. Navigation detection: a navigation 1. refuses raises a policy
-              violation on this document; the frame leaving its document
-              anyway (a navigation 1. allowed, such as to a declared frame
-              domain) is reported by the departure script, and also shows as a
-              second `load`. Any of them closes the relay in both directions
-              (`navigatedAway`), removes the frame and tells the host. -->
+    <!-- CSP is set via HTTP headers by serve.ts (based on ?csp= query param).
+       The inner iframe inherits this CSP since we use document.write(). -->
     <title>MCP-UI Proxy</title>
     <style>
       html,
@@ -80,124 +47,6 @@
         return allowList.join("; ");
       }
 
-      // Allowed shapes for a CSP source expression from the resource-ready
-      // message's `csp` (ultimately the app's untrusted `_meta.ui.csp`). An
-      // entry MUST NOT inject extra directives (`;`) or break out of the meta
-      // attribute; only common origin forms are accepted, anything else is
-      // dropped. Same pattern as v2's SAFE_CSP_SOURCE.
-      const SAFE_CSP_SOURCE =
-        /^(?:\*|[a-zA-Z][a-zA-Z0-9+.-]*:(?:\/\/(?:\*\.)?[A-Za-z0-9._~%!$&'()*+,=@:-]+(?::\d+)?(?:\/[A-Za-z0-9._~%!$&'()*+,=@:/-]*)?)?|(?:\*\.)?[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?)$/;
-
-      // The entries of `csp[key]` that are safe to use as source expressions.
-      function approvedSources(csp, key) {
-        const list = csp && Array.isArray(csp[key]) ? csp[key] : [];
-        return list.filter((s) => {
-          const ok = typeof s === "string" && SAFE_CSP_SOURCE.test(s);
-          if (!ok) console.warn(`[Sandbox] dropping "${key}" entry:`, s);
-          return ok;
-        });
-      }
-
-      // The approved `frameDomains`, for THIS document's frame policy. They
-      // are screened again here because a quoted keyword ('self') would name
-      // this proxy's own origin.
-      function approvedFrameSources(csp) {
-        return approvedSources(csp, "frameDomains").filter(
-          (s) => !/[\s;,'"]/.test(s),
-        );
-      }
-
-      function joinSources(list, fallback) {
-        return list.length > 0 ? list.join(" ") : fallback;
-      }
-
-      // The policy enforced on the inner document when the host sends a `csp`
-      // (the MCP Apps mapping; same as v2's buildSandboxCspPolicy).
-      function buildSandboxCspPolicy(csp) {
-        const resourceSrc = joinSources(
-          approvedSources(csp, "resourceDomains"),
-          "'none'",
-        );
-        const inlineResource =
-          resourceSrc === "'none'"
-            ? "'unsafe-inline'"
-            : `'unsafe-inline' ${resourceSrc}`;
-        return [
-          "default-src 'none'",
-          `connect-src ${joinSources(approvedSources(csp, "connectDomains"), "'none'")}`,
-          `script-src ${inlineResource}`,
-          `style-src ${inlineResource}`,
-          `img-src ${resourceSrc}`,
-          `font-src ${resourceSrc}`,
-          `media-src ${resourceSrc}`,
-          `frame-src ${joinSources(approvedFrameSources(csp), "'none'")}`,
-          `base-uri ${joinSources(approvedSources(csp, "baseUriDomains"), "'self'")}`,
-          "form-action 'none'",
-          "object-src 'none'",
-          "worker-src 'none'",
-        ].join("; ");
-      }
-
-      function escapeHtmlAttr(s) {
-        return s
-          .replace(/&/g, "&amp;")
-          .replace(/"/g, "&quot;")
-          .replace(/'/g, "&#39;")
-          .replace(/</g, "&lt;")
-          .replace(/>/g, "&gt;");
-      }
-
-      // Consumed by the relay below and never forwarded to the host.
-      const DEPARTURE_MESSAGE_KEY = "mcpInspectorSandbox";
-
-      // Posts `{ mcpInspectorSandbox: "departing" }` to this proxy when the
-      // app document starts to leave: on `beforeunload`, which a navigation
-      // fires even when it aborts the document before its own `load`, and on
-      // `pagehide` as well. It runs before any app script, so it captures
-      // `parent` (replaceable by the app) and its listeners are registered
-      // first, in the capture phase. The app can still post the message
-      // itself, which only closes its own frame.
-      const DEPARTURE_SCRIPT =
-        "<scr" +
-        'ipt>(function(){var p=parent;function f(){p.postMessage({"mcpInspectorSandbox":"departing"},"*")}addEventListener("beforeunload",f,true);addEventListener("pagehide",f,true)})()</scr' +
-        "ipt>";
-
-      // A fixed shell around the app's untrusted HTML: the policy (if any)
-      // and the departure script come first, and the untrusted bytes land in
-      // `<body>`, so nothing in them can precede the policy. A full-document
-      // app's own doctype/html/head tags are ignored by the parser there while
-      // its scripts and styles still run.
-      function wrapAppHtml(untrustedHtml, csp) {
-        const meta =
-          csp && typeof csp === "object"
-            ? `<meta http-equiv="Content-Security-Policy" content="${escapeHtmlAttr(buildSandboxCspPolicy(csp))}">`
-            : "";
-        return `<!DOCTYPE html><html><head>${meta}<meta charset="utf-8">${DEPARTURE_SCRIPT}</head><body>${untrustedHtml}</body></html>`;
-      }
-
-      // Restrict what the inner frame may be navigated to, by installing a
-      // `frame-src` policy on this document. Must run BEFORE the
-      // inner frame starts its navigation. Policies only ever intersect, so a
-      // later render in the same proxy document can narrow but never widen
-      // what an earlier one allowed (fails closed). The srcdoc document
-      // inherits this policy too, which limits the app's own nested frames to
-      // the same `frameDomains`.
-      //
-      // Deliberately `frame-src` only, unlike v2, which also sets `child-src`.
-      // `worker-src` falls back to `child-src`, and the srcdoc inherits this
-      // policy, so `child-src 'none'` would refuse every Worker the app
-      // starts. v2 can afford that because its app CSP already sets
-      // `worker-src 'none'`; v1's host sends no `csp`, so v1 apps keep their
-      // workers. Every supported engine honours `frame-src` for frames, so
-      // `child-src` adds nothing to the navigation control.
-      function installFramePolicy(sources) {
-        const list = sources.length > 0 ? sources.join(" ") : "'none'";
-        const meta = document.createElement("meta");
-        meta.httpEquiv = "Content-Security-Policy";
-        meta.content = `frame-src ${list}`;
-        document.head.appendChild(meta);
-      }
-
       const ALLOWED_REFERRER_PATTERN =
         /^http:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/;
 
@@ -219,11 +68,7 @@
       // This is the origin we expect all parent messages to come from.
       const EXPECTED_HOST_ORIGIN = new URL(document.referrer).origin;
 
-      // The inner iframe is sandboxed without allow-same-origin, so every
-      // postMessage from it arrives with event.origin === "null" (the literal
-      // string). That is asserted below as defense in depth; the identity
-      // proof is `event.source === inner.contentWindow`.
-      const INNER_ORIGIN = "null";
+      const OWN_ORIGIN = new URL(window.location.href).origin;
 
       // Security self-test: verify iframe isolation is working correctly.
       // This MUST throw a SecurityError -- if `window.top` is accessible, the sandbox
@@ -245,86 +90,15 @@
       // iframe on a separate origin. It creates an inner iframe for untrusted HTML
       // content. Per the specification, the Host and the Sandbox MUST have different
       // origins.
-      // Set by createInnerFrame for each render. Recreated rather than
-      // reused, so a message from a previous render's document (its departure
-      // notice included) can never pass `event.source === inner.contentWindow`.
-      let inner = null;
-
-      function createInnerFrame() {
-        if (inner) inner.remove();
-        inner = document.createElement("iframe");
-        inner.style = "width:100%; height:100%; border:none;";
-        inner.setAttribute("sandbox", "allow-scripts allow-forms");
-        return inner;
-      }
-
-      // Set once the inner frame is seen leaving the document this proxy
-      // loaded. From then on the relay is closed in both directions and every
-      // message is dropped: whatever the frame holds is no longer the app,
-      // even though it still satisfies `event.source === inner.contentWindow`
-      // and still serialises its origin as "null".
-      let navigatedAway = false;
-
-      // Fail closed on a frame that tried to leave its document: stop
-      // relaying, remove the frame (which destroys whatever document it
-      // holds), and tell the host through the app's logging channel.
-      // Idempotent, because one attempt can be seen twice.
-      function closeNavigatedFrame(what) {
-        if (navigatedAway) return;
-        navigatedAway = true;
-        if (inner) inner.remove();
-        console.error(
-          `[Sandbox] the app ${what}; the frame was removed and the relay closed.`,
-        );
-        window.parent.postMessage(
-          {
-            jsonrpc: "2.0",
-            method: "notifications/message",
-            params: {
-              level: "error",
-              logger: "mcp-inspector-sandbox",
-              data: `The MCP App ${what}. The Inspector removed the frame and stopped relaying messages; reload the app to try again.`,
-            },
-          },
-          EXPECTED_HOST_ORIGIN,
-        );
-      }
-
-      // A navigation the frame policy refuses is reported HERE, on the
-      // policy's own document. Chromium then commits an error page (a second
-      // `load`), Firefox leaves the original document in place; the violation
-      // is the one signal both give. The app's own nested-frame violations
-      // are reported to the app's document, not this one.
-      document.addEventListener("securitypolicyviolation", (e) => {
-        if (e.effectiveDirective === "frame-src") {
-          closeNavigatedFrame(
-            "tried to navigate its frame to an origin it did not declare",
-          );
-        }
-      });
-
-      // Load the wrapped app into a fresh frame and watch it for navigating
-      // itself elsewhere. The srcdoc document fires at most one `load`, so any
-      // later one is a different document. The frame is configured before it
-      // is attached: inserting a frame that already carries `srcdoc` skips the
-      // initial about:blank `load`, which is what makes "the second load"
-      // unambiguous. A navigation started while the srcdoc is still loading
-      // aborts it before its `load`; the departure message catches that case.
-      function loadSrcdocWatchingForNavigation(frame, html) {
-        frame.srcdoc = html;
-        let loads = 0;
-        frame.addEventListener("load", function onLoad() {
-          loads += 1;
-          if (loads === 1) return;
-          frame.removeEventListener("load", onLoad);
-          if (frame === inner) {
-            closeNavigatedFrame(
-              "navigated its frame away from the document the host loaded",
-            );
-          }
-        });
-        document.body.appendChild(frame);
-      }
+      const inner = document.createElement("iframe");
+      inner.style = "width:100%; height:100%; border:none;";
+      inner.setAttribute(
+        "sandbox",
+        "allow-scripts allow-same-origin allow-forms",
+      );
+      // Note: allow attribute is set later when receiving sandbox-resource-ready notification
+      // based on the permissions requested by the app
+      document.body.appendChild(inner);
 
       const RESOURCE_READY_NOTIFICATION =
         "ui/notifications/sandbox-resource-ready";
@@ -343,28 +117,10 @@
       // intercepted here (not relayed) because the Sandbox uses it to configure and
       // load the inner iframe with the view HTML content.
       //
-      // Security: isolation comes from the iframe `sandbox` attribute (no
-      // allow-same-origin), the frame policy and the navigation watch (see
-      // the head comment).
+      // Security: CSP is enforced via HTTP headers on sandbox.html (set by serve.ts
+      // based on ?csp= query param). This is tamper-proof unlike meta tags.
 
       window.addEventListener("message", async (event) => {
-        // Closed once the frame navigated away: nothing is relayed in either
-        // direction. The one message still accepted is a fresh render from
-        // the host (@mcp-ui/client re-sends resource-ready on this same proxy
-        // when the app HTML changes under the same bridge), which loads into
-        // a NEW frame, so
-        // nothing the navigated-to page holds can reach or receive from it.
-        if (
-          navigatedAway &&
-          !(
-            event.source === window.parent &&
-            event.origin === EXPECTED_HOST_ORIGIN &&
-            event.data &&
-            event.data.method === RESOURCE_READY_NOTIFICATION
-          )
-        ) {
-          return;
-        }
         if (event.source === window.parent) {
           // Validate that messages from parent come from the expected host origin.
           // This prevents malicious pages from sending messages to this sandbox.
@@ -379,63 +135,55 @@
           }
 
           if (event.data && event.data.method === RESOURCE_READY_NOTIFICATION) {
-            const { html, sandbox, permissions, csp } = event.data.params;
-            if (typeof html !== "string") return;
-            const frame = createInnerFrame();
-            navigatedAway = false;
+            const { html, sandbox, permissions } = event.data.params;
             if (typeof sandbox === "string") {
-              // Never grant allow-same-origin, even if asked: it would put the
-              // untrusted app on this proxy's origin, with access to this
-              // document and same-origin requests to the proxy server. Sandbox
-              // tokens are ASCII case-insensitive, so compare lowercased.
-              const safeTokens = sandbox
-                .split(/\s+/)
-                .filter((t) => t && t.toLowerCase() !== "allow-same-origin");
-              if (
-                !safeTokens.some((t) => t.toLowerCase() === "allow-scripts")
-              ) {
-                console.warn(
-                  "[Sandbox] supplied sandbox has no allow-scripts; the app will not execute:",
-                  safeTokens.join(" "),
-                );
-              }
-              frame.setAttribute("sandbox", safeTokens.join(" "));
+              inner.setAttribute("sandbox", sandbox);
             }
             // Set Permission Policy allow attribute if permissions are requested
             const allowAttribute = buildAllowAttribute(permissions);
             if (allowAttribute) {
               console.log("[Sandbox] Setting allow attribute:", allowAttribute);
-              frame.setAttribute("allow", allowAttribute);
+              inner.setAttribute("allow", allowAttribute);
             }
-            // srcdoc is the only delivery path that works without
-            // allow-same-origin. Known trade-off: a few libraries (e.g. the
-            // CesiumJS Map) don't initialise correctly under srcdoc; that is
-            // accepted in exchange for the isolation guarantee.
-            installFramePolicy(approvedFrameSources(csp));
-            loadSrcdocWatchingForNavigation(frame, wrapAppHtml(html, csp));
+            if (typeof html === "string") {
+              // Use document.write instead of srcdoc (which the CesiumJS Map won't work with)
+              const doc =
+                inner.contentDocument || inner.contentWindow?.document;
+              if (doc) {
+                doc.open();
+                doc.write(html);
+                doc.close();
+              } else {
+                // Fallback to srcdoc if document is not accessible
+                console.warn(
+                  "[Sandbox] document.write not available, falling back to srcdoc",
+                );
+                inner.srcdoc = html;
+              }
+            }
           } else {
             if (inner && inner.contentWindow) {
-              // The opaque origin has no targetable value ("null" is not a
-              // valid targetOrigin), so this has to be "*". What keeps it from
-              // reaching a page the frame navigated to is the frame policy,
-              // which blocks the navigation, and the navigation watch, which
-              // closes this relay if the frame leaves its document anyway.
-              inner.contentWindow.postMessage(event.data, "*");
+              // Target OWN_ORIGIN, never "*" (GHSA-v2hc-926m-x3hr). The app is
+              // written into the inner frame with document.write under
+              // allow-same-origin, so a working app always runs on this
+              // proxy's origin. A sandboxed frame can still navigate itself,
+              // and inner.contentWindow then points at whatever page it
+              // loaded; with "*" that page kept receiving tool input, tool
+              // results and host context. With OWN_ORIGIN the browser refuses
+              // delivery to any other origin. Nothing legitimate is lost: a
+              // frame that is not on OWN_ORIGIN (e.g. one sandboxed without
+              // allow-same-origin) could never talk to the host anyway, since
+              // the inner-to-host branch below rejects it.
+              inner.contentWindow.postMessage(event.data, OWN_ORIGIN);
             }
           }
-        } else if (inner && event.source === inner.contentWindow) {
-          if (event.origin !== INNER_ORIGIN) {
+        } else if (event.source === inner.contentWindow) {
+          if (event.origin !== OWN_ORIGIN) {
             console.error(
               "[Sandbox] Rejecting message from inner iframe with unexpected origin:",
               event.origin,
               "expected:",
-              INNER_ORIGIN,
-            );
-            return;
-          }
-          if (event.data && event.data[DEPARTURE_MESSAGE_KEY] === "departing") {
-            closeNavigatedFrame(
-              "navigated its frame away from the document the host loaded",
+              OWN_ORIGIN,
             );
             return;
           }

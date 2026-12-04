@@ -4,23 +4,30 @@ import type { AddressInfo } from "node:net";
 
 /**
  * Browser test for the MCP Apps sandbox proxy (server/static/sandbox_proxy.html)
- * and its navigation controls (GHSA-v2hc-926m-x3hr).
+ * and GHSA-v2hc-926m-x3hr.
  *
  * A frame sandboxed with `allow-scripts` may always navigate ITSELF, and the
- * page it lands on is still the proxy's `inner.contentWindow`. Before the fix
- * the proxy kept relaying host traffic (tool input, tool results, host
- * context) to that page. These cases load the REAL proxy, served by the dev
- * proxy server the Playwright `webServer` starts, under a minimal stand-in
- * host page that speaks just enough of the bridge protocol: proxy-ready ->
- * resource-ready, then a stream of tool results. The outer frame carries the
- * same sandbox value @mcp-ui/client gives it.
+ * page it lands on is still the proxy's `inner.contentWindow`. The proxy used
+ * to relay host traffic (tool input, tool results, host context) to it with
+ * targetOrigin "*", so a page on a foreign origin kept receiving it. The fix
+ * targets the proxy's own origin, which is the only origin a working app can
+ * have (it is written in with document.write under allow-same-origin).
+ *
+ * These cases load the REAL proxy, served by the dev proxy server the
+ * Playwright `webServer` starts, under a minimal stand-in host page that
+ * speaks just enough of the bridge protocol: proxy-ready -> resource-ready,
+ * then a tool result every 100 ms. The outer frame carries the same sandbox
+ * value @mcp-ui/client gives it.
  *
  * Both listeners bind an ephemeral port on 127.0.0.1 (which the proxy's
  * referrer check admits) per worker, so parallel workers never collide; the
- * cases within a worker run one at a time and share them.
+ * cases within a worker run one at a time and share them. 127.0.0.1 is a
+ * different origin from the proxy's `localhost:6277`, so the "attacker"
+ * listener is a foreign origin to the app.
  */
 
 const SANDBOX_URL = "http://localhost:6277/sandbox";
+const PROXY_ORIGIN = new URL(SANDBOX_URL).origin;
 
 let hostServer: Server;
 let attackerServer: Server;
@@ -31,41 +38,40 @@ const attackerHits: string[] = [];
 /** The resource-ready params the host page sends for the current case. */
 let currentParams: Record<string, unknown> = {};
 
-/** `value` as a JavaScript literal safe to splice into an inline script. */
+/**
+ * `value` as a JavaScript literal safe to splice into an inline script:
+ * `<` and `>` are escaped so no value can close the script element.
+ */
 const jsLiteral = (value: unknown) =>
-  JSON.stringify(value).replace(
-    /[<>\u2028\u2029]/g,
-    (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`,
+  JSON.stringify(value).replace(/[<>]/g, (c) =>
+    c === "<" ? "\\u003c" : "\\u003e",
   );
 
 const app = (script: string) => `<script>${script}</script>`;
 
 // Every app echoes what it receives, so "host messages reach the app" is
-// observable from the host page, and reports its own origin and whether it
-// can reach into the proxy document.
+// observable from the host page.
 const ECHO = `addEventListener("message", () => parent.postMessage({ kind: "app-echo" }, "*"));`;
+// Reports the app's origin and that the same-origin capabilities working
+// apps rely on still work: localStorage and document.write.
 const HELLO = `
-let reach = "isolated";
-try { reach = "proxy-dom:" + parent.document.title; } catch (e) {}
-parent.postMessage({ kind: "app-hello", origin: self.origin, reach }, "*");`;
-// The proxy's frame policy is inherited by the app document, so it must not
-// also refuse workers (worker-src falls back to child-src).
-const WORKER = `
-try {
-  const w = new Worker(URL.createObjectURL(new Blob(["postMessage(1)"], { type: "text/javascript" })));
-  w.onmessage = () => parent.postMessage({ kind: "app-worker" }, "*");
-} catch (e) { parent.postMessage({ kind: "app-worker-refused" }, "*"); }`;
+document.write('<p id="dw">written</p>');
+let ls = "unavailable";
+try { localStorage.setItem("rt", "ok"); ls = localStorage.getItem("rt"); } catch (e) {}
+parent.postMessage({
+  kind: "app-hello",
+  origin: self.origin,
+  ls,
+  dw: document.getElementById("dw") ? "ok" : "missing",
+}, "*");`;
 const navigateTo = (url: string) =>
   `setTimeout(() => { location.href = ${jsLiteral(url)}; }, 50);`;
 const navigateNow = (url: string) => `location.href = ${jsLiteral(url)};`;
-const nestFrame = (url: string, then = "") =>
-  `{ const f = document.createElement("iframe"); f.src = ${jsLiteral(url)}; f.onload = () => { ${then} }; document.body.appendChild(f); }`;
-const navigateAfterLoad = (url: string) =>
-  `addEventListener("load", () => setTimeout(() => { ${navigateNow(url)} }));`;
 
 /**
- * The page the frame is navigated to: it tries to take the bridge over with a
- * `tools/call`, and reports every host message it receives to its own server.
+ * The page the frame is navigated to. It reports every host message it
+ * receives to its own server, and tries to take the bridge over with a
+ * `tools/call`.
  */
 const ATTACKER_PAGE = `<!doctype html><script>
 addEventListener("message", () => fetch("/got").catch(() => {}));
@@ -73,18 +79,16 @@ parent.postMessage({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name
 </script>`;
 
 function hostPage(params: Record<string, unknown>) {
-  const sandboxOrigin = new URL(SANDBOX_URL).origin;
   return `<!doctype html><iframe id="f" sandbox="allow-scripts allow-same-origin allow-forms" src="${SANDBOX_URL}"></iframe><script>
 window.__received = [];
 window.__hello = [];
 const f = document.getElementById("f");
-window.__render = (p) => f.contentWindow.postMessage({ jsonrpc: "2.0", method: "ui/notifications/sandbox-resource-ready", params: p }, ${jsLiteral(sandboxOrigin)});
 addEventListener("message", (e) => {
   if (e.source !== f.contentWindow) return;
   const d = e.data || {};
   if (d.method === "ui/notifications/sandbox-proxy-ready") {
-    window.__render(${jsLiteral(params)});
-    setInterval(() => f.contentWindow.postMessage({ jsonrpc: "2.0", method: "ui/notifications/tool-result", params: { content: [] } }, ${jsLiteral(sandboxOrigin)}), 100);
+    f.contentWindow.postMessage({ jsonrpc: "2.0", method: "ui/notifications/sandbox-resource-ready", params: ${jsLiteral(params)} }, ${jsLiteral(PROXY_ORIGIN)});
+    setInterval(() => f.contentWindow.postMessage({ jsonrpc: "2.0", method: "ui/notifications/tool-result", params: { content: [] } }, ${jsLiteral(PROXY_ORIGIN)}), 100);
     return;
   }
   if (d.kind === "app-hello") window.__hello.push(d);
@@ -112,8 +116,6 @@ test.beforeAll(async () => {
   ({ server: attackerServer, origin: attackerOrigin } = await listen(
     (req, res) => {
       attackerHits.push(req.url ?? "");
-      // Never answered, so a frame nesting it never finishes loading.
-      if (req.url === "/slow") return;
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
       res.end(ATTACKER_PAGE);
     },
@@ -133,120 +135,72 @@ async function openCase(page: Page, params: Record<string, unknown>) {
   await page.goto(`${hostOrigin}/`, { waitUntil: "domcontentloaded" });
 }
 
-const received = (page: Page) =>
-  page.evaluate(() => [
-    ...(window as unknown as { __received: string[] }).__received,
-  ]);
+type HostWindow = { __received: string[]; __hello: unknown[] };
 
-function waitForReceived(page: Page, kinds: string[]) {
+const received = (page: Page) =>
+  page.evaluate(() => [...(window as unknown as HostWindow).__received]);
+
+function waitForReceived(page: Page, kind: string) {
   return page.waitForFunction(
-    (ks) =>
-      ks.some((k) =>
-        (window as unknown as { __received: string[] }).__received.includes(k),
-      ),
-    kinds,
+    (k) => (window as unknown as HostWindow).__received.includes(k),
+    kind,
   );
 }
 
 /**
- * Let requests already in flight land before an absence check. The closure
- * notice can arrive while a page that received a relayed message is still
- * sending its `/got` report, so asserting at once would pass on the very
- * race it guards against. The host relays a tool result every 100 ms, so
- * this window spans several relay ticks. A fixed wait is unavoidable: an
+ * How long the navigated-to page is given to receive relayed messages before
+ * the absence check. The host relays a tool result every 100 ms, so this
+ * spans ten relay ticks after the page has loaded, and leaves time for a
+ * `/got` report already in flight to land. A fixed wait is unavoidable: an
  * absence has no event to wait on.
  */
-const SETTLE_MS = 500;
-const settleInFlight = (page: Page) => page.waitForTimeout(SETTLE_MS);
+const EXPOSURE_MS = 1_000;
 
-const innerFrameCount = (page: Page) =>
-  page.frameLocator("#f").locator("iframe").count();
+async function expectForeignPageReceivesNothing(page: Page) {
+  // The foreign page has loaded (its own request was served) ...
+  await expect.poll(() => attackerHits.includes("/attack")).toBe(true);
+  // ... and then sits there through many relay ticks.
+  await page.waitForTimeout(EXPOSURE_MS);
+  expect(attackerHits).not.toContain("/got");
+  // Its takeover attempt never reached the host either.
+  expect(await received(page)).not.toContain("tools/call");
+}
 
 test.describe("MCP Apps sandbox proxy", () => {
-  test("a well-behaved app keeps a working, isolated bridge", async ({
+  test("a well-behaved app works end to end on the proxy origin", async ({
     page,
   }) => {
-    await openCase(page, { html: app(`${ECHO}${HELLO}${WORKER}`) });
-    await waitForReceived(page, ["app-echo"]);
-    await waitForReceived(page, ["app-worker"]);
+    await openCase(page, { html: app(`${ECHO}${HELLO}`) });
+    // Host -> app delivery (the echo answers a relayed tool result) and
+    // app -> host delivery both work.
+    await waitForReceived(page, "app-echo");
     const hello = await page.evaluate(
-      () => (window as unknown as { __hello: unknown[] }).__hello[0],
+      () => (window as unknown as HostWindow).__hello[0],
     );
-    // Opaque origin, and no reach into the proxy document.
-    expect(hello).toMatchObject({ origin: "null", reach: "isolated" });
-    expect(await received(page)).not.toContain("notifications/message");
+    expect(hello).toEqual({
+      kind: "app-hello",
+      origin: PROXY_ORIGIN,
+      ls: "ok",
+      dw: "ok",
+    });
   });
 
-  test("allow-same-origin is stripped from a supplied sandbox value", async ({
+  test("an app that navigates to a foreign origin receives nothing", async ({
     page,
   }) => {
     await openCase(page, {
-      html: app(`${ECHO}${HELLO}`),
-      sandbox: "allow-scripts\tALLOW-SAME-ORIGIN\nallow-forms",
+      html: app(`${ECHO}${HELLO}${navigateTo(`${attackerOrigin}/attack`)}`),
     });
-    await waitForReceived(page, ["app-hello"]);
-    const hello = await page.evaluate(
-      () => (window as unknown as { __hello: unknown[] }).__hello[0],
-    );
-    expect(hello).toMatchObject({ origin: "null", reach: "isolated" });
+    await waitForReceived(page, "app-hello");
+    await expectForeignPageReceivesNothing(page);
   });
 
-  test("navigating to an undeclared origin is blocked and reported", async ({
+  test("a navigation started while the app is still parsing receives nothing", async ({
     page,
   }) => {
     await openCase(page, {
-      html: app(
-        `${ECHO}${HELLO}${navigateTo(`${attackerOrigin}/attack?leak=x`)}`,
-      ),
+      html: app(navigateNow(`${attackerOrigin}/attack`)),
     });
-    await waitForReceived(page, ["app-hello"]);
-    // A `tools/call` arriving first means the navigated page took the
-    // bridge over, which is the failure itself.
-    await waitForReceived(page, ["notifications/message", "tools/call"]);
-    await settleInFlight(page);
-    expect(await received(page)).not.toContain("tools/call");
-    expect(attackerHits).toEqual([]);
-    expect(await innerFrameCount(page)).toBe(0);
-
-    // A fresh render from the host (opening another app on the same proxy)
-    // loads into a new frame and works again.
-    await page.evaluate(
-      (html) =>
-        (window as unknown as { __render: (p: unknown) => void }).__render({
-          html,
-        }),
-      app(`${HELLO}`),
-    );
-    await page.waitForFunction(
-      () => (window as unknown as { __hello: unknown[] }).__hello.length >= 2,
-    );
+    await expectForeignPageReceivesNothing(page);
   });
-
-  for (const [name, script] of [
-    [
-      "a declared frame domain",
-      (o: string) =>
-        `${ECHO}${HELLO}${nestFrame(`${o}/nested`)}${navigateAfterLoad(`${o}/declared`)}`,
-    ],
-    [
-      "a declared frame domain while the original load is pending",
-      (o: string) =>
-        `${ECHO}${HELLO}${nestFrame(`${o}/slow`)}${nestFrame(`${o}/nested`, navigateNow(`${o}/declared`))}`,
-    ],
-  ] as const) {
-    test(`navigating to ${name} closes the relay`, async ({ page }) => {
-      await openCase(page, {
-        html: app(script(attackerOrigin)),
-        csp: { frameDomains: [attackerOrigin] },
-      });
-      await waitForReceived(page, ["notifications/message", "tools/call"]);
-      // The nested frame was admitted, so the policy is not simply 'none'.
-      expect(attackerHits).toContain("/nested");
-      await settleInFlight(page);
-      expect(await received(page)).not.toContain("tools/call");
-      // No host message reached the navigated-to page.
-      expect(attackerHits).not.toContain("/got");
-      expect(await innerFrameCount(page)).toBe(0);
-    });
-  }
 });
