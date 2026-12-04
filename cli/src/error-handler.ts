@@ -1,3 +1,5 @@
+import { sanitizeText } from "./utils/terminal-safe.js";
+
 function formatError(error: unknown): string {
   let message: string;
 
@@ -9,7 +11,9 @@ function formatError(error: unknown): string {
     message = "Unknown error";
   }
 
-  return message;
+  // An error message can quote what the server sent back, so its control
+  // characters must not reach the terminal raw.
+  return sanitizeText(message);
 }
 
 export function handleError(error: unknown): never {

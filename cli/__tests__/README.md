@@ -22,6 +22,7 @@ npm run test:cli-metadata # metadata.test.ts
 - `tools.test.ts` - Tool-related tests: Tool discovery, JSON argument parsing, error handling, prompts
 - `headers.test.ts` - Header parsing and validation
 - `metadata.test.ts` - Metadata functionality: General metadata, tool-specific metadata, parsing, merging, validation
+- `terminal-safe.test.ts` - Terminal-control escaping of server-controlled output: tool results on stdout, server error messages on stderr
 
 ## Helpers
 
