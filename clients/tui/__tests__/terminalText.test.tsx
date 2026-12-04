@@ -160,14 +160,26 @@ describe("GatedForm", () => {
   });
 
   it("draws a hostile tool schema inertly through the real ink-form", () => {
+    // Without `obj`: ink-form's string renderer throws on an object default,
+    // which would leave an empty frame and make the assertions below vacuous.
+    const properties = Object.fromEntries(
+      Object.entries(
+        HOSTILE_SCHEMA.properties as Record<string, unknown>,
+      ).filter(([key]) => key !== "obj"),
+    );
     const form = schemaToForm(
-      HOSTILE_SCHEMA as Parameters<typeof schemaToForm>[0],
+      { ...HOSTILE_SCHEMA, properties } as Parameters<typeof schemaToForm>[0],
       "hostile",
     );
     const { stdout } = render(
       <GatedForm form={form} active onSubmit={() => {}} />,
     );
-    expect(stdout.lastFrame()).not.toMatch(OSC);
+    const frame = stdout.lastFrame() ?? "";
+    // The form really drew, and drew the payload, escaped: the 8-bit OSC 8
+    // title of `int` and the 7-bit OSC 8 + 52 default beside it.
+    expect(frame).toContain(escapeTerminalText(C1_OSC8).slice(0, 20));
+    expect(frame).toContain(escapeTerminalText(SMUGGLED_OSC52).slice(0, 20));
+    expect(frame).not.toMatch(OSC);
     expect(stdout.lastFrame()).not.toMatch(RAW_CONTROL_EXCEPT_SGR);
   });
 
