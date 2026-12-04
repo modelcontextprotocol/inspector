@@ -5,8 +5,9 @@
  * proxy (its own port, `CLIENT_PORT`, default 6274, versus `SERVER_PORT`,
  * default 6277), so a legitimate browser request to an API route is never
  * `Sec-Fetch-Site: same-origin`. The only documents the proxy itself serves
- * are the MCP Apps sandbox (`/sandbox`) and the untrusted app HTML it hosts in
- * an inner frame, which inherits that origin. Those documents have no reason
+ * is the MCP Apps sandbox (`/sandbox`). The untrusted app HTML it hosts runs
+ * in an inner frame under an opaque origin (no `allow-same-origin`), so its
+ * requests are cross-site, not same-origin. The sandbox page has no reason
  * to call the API routes, and because a same-origin request carries no
  * `Origin` header, the origin allow-list cannot stop them. This check does.
  *

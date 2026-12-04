@@ -26,7 +26,7 @@
          opaque ("null") and still `inner.contentWindow`. Before this fix the
          host-to-app relay kept posting tool input, tool results and host
          context to such a page. Two controls stop that:
-           1. A `frame-src` / `child-src` policy on THIS document, installed
+           1. A `frame-src` policy on THIS document, installed
               per render before the inner frame is loaded (see
               `installFramePolicy`). A parent's `frame-src` governs every
               navigation of its child frame, including one the child starts,
@@ -176,17 +176,25 @@
       }
 
       // Restrict what the inner frame may be navigated to, by installing a
-      // `frame-src` / `child-src` policy on this document. Must run BEFORE the
+      // `frame-src` policy on this document. Must run BEFORE the
       // inner frame starts its navigation. Policies only ever intersect, so a
       // later render in the same proxy document can narrow but never widen
       // what an earlier one allowed (fails closed). The srcdoc document
       // inherits this policy too, which limits the app's own nested frames to
       // the same `frameDomains`.
+      //
+      // Deliberately `frame-src` only, unlike v2, which also sets `child-src`.
+      // `worker-src` falls back to `child-src`, and the srcdoc inherits this
+      // policy, so `child-src 'none'` would refuse every Worker the app
+      // starts. v2 can afford that because its app CSP already sets
+      // `worker-src 'none'`; v1's host sends no `csp`, so v1 apps keep their
+      // workers. Every supported engine honours `frame-src` for frames, so
+      // `child-src` adds nothing to the navigation control.
       function installFramePolicy(sources) {
         const list = sources.length > 0 ? sources.join(" ") : "'none'";
         const meta = document.createElement("meta");
         meta.httpEquiv = "Content-Security-Policy";
-        meta.content = `frame-src ${list}; child-src ${list}`;
+        meta.content = `frame-src ${list}`;
         document.head.appendChild(meta);
       }
 
@@ -288,10 +296,7 @@
       // is the one signal both give. The app's own nested-frame violations
       // are reported to the app's document, not this one.
       document.addEventListener("securitypolicyviolation", (e) => {
-        if (
-          e.effectiveDirective === "frame-src" ||
-          e.effectiveDirective === "child-src"
-        ) {
+        if (e.effectiveDirective === "frame-src") {
           closeNavigatedFrame(
             "tried to navigate its frame to an origin it did not declare",
           );
@@ -345,8 +350,9 @@
       window.addEventListener("message", async (event) => {
         // Closed once the frame navigated away: nothing is relayed in either
         // direction. The one message still accepted is a fresh render from
-        // the host (the Inspector re-sends resource-ready on this same proxy
-        // when another app is opened), which loads into a NEW frame, so
+        // the host (@mcp-ui/client re-sends resource-ready on this same proxy
+        // when the app HTML changes under the same bridge), which loads into
+        // a NEW frame, so
         // nothing the navigated-to page holds can reach or receive from it.
         if (
           navigatedAway &&

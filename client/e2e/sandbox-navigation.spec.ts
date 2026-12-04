@@ -48,6 +48,13 @@ const HELLO = `
 let reach = "isolated";
 try { reach = "proxy-dom:" + parent.document.title; } catch (e) {}
 parent.postMessage({ kind: "app-hello", origin: self.origin, reach }, "*");`;
+// The proxy's frame policy is inherited by the app document, so it must not
+// also refuse workers (worker-src falls back to child-src).
+const WORKER = `
+try {
+  const w = new Worker(URL.createObjectURL(new Blob(["postMessage(1)"], { type: "text/javascript" })));
+  w.onmessage = () => parent.postMessage({ kind: "app-worker" }, "*");
+} catch (e) { parent.postMessage({ kind: "app-worker-refused" }, "*"); }`;
 const navigateTo = (url: string) =>
   `setTimeout(() => { location.href = ${jsLiteral(url)}; }, 50);`;
 const navigateNow = (url: string) => `location.href = ${jsLiteral(url)};`;
@@ -141,6 +148,17 @@ function waitForReceived(page: Page, kinds: string[]) {
   );
 }
 
+/**
+ * Let requests already in flight land before an absence check. The closure
+ * notice can arrive while a page that received a relayed message is still
+ * sending its `/got` report, so asserting at once would pass on the very
+ * race it guards against. The host relays a tool result every 100 ms, so
+ * this window spans several relay ticks. A fixed wait is unavoidable: an
+ * absence has no event to wait on.
+ */
+const SETTLE_MS = 500;
+const settleInFlight = (page: Page) => page.waitForTimeout(SETTLE_MS);
+
 const innerFrameCount = (page: Page) =>
   page.frameLocator("#f").locator("iframe").count();
 
@@ -148,8 +166,9 @@ test.describe("MCP Apps sandbox proxy", () => {
   test("a well-behaved app keeps a working, isolated bridge", async ({
     page,
   }) => {
-    await openCase(page, { html: app(`${ECHO}${HELLO}`) });
+    await openCase(page, { html: app(`${ECHO}${HELLO}${WORKER}`) });
     await waitForReceived(page, ["app-echo"]);
+    await waitForReceived(page, ["app-worker"]);
     const hello = await page.evaluate(
       () => (window as unknown as { __hello: unknown[] }).__hello[0],
     );
@@ -163,7 +182,7 @@ test.describe("MCP Apps sandbox proxy", () => {
   }) => {
     await openCase(page, {
       html: app(`${ECHO}${HELLO}`),
-      sandbox: "allow-scripts ALLOW-SAME-ORIGIN allow-forms",
+      sandbox: "allow-scripts\tALLOW-SAME-ORIGIN\nallow-forms",
     });
     await waitForReceived(page, ["app-hello"]);
     const hello = await page.evaluate(
@@ -184,6 +203,7 @@ test.describe("MCP Apps sandbox proxy", () => {
     // A `tools/call` arriving first means the navigated page took the
     // bridge over, which is the failure itself.
     await waitForReceived(page, ["notifications/message", "tools/call"]);
+    await settleInFlight(page);
     expect(await received(page)).not.toContain("tools/call");
     expect(attackerHits).toEqual([]);
     expect(await innerFrameCount(page)).toBe(0);
@@ -222,6 +242,7 @@ test.describe("MCP Apps sandbox proxy", () => {
       await waitForReceived(page, ["notifications/message", "tools/call"]);
       // The nested frame was admitted, so the policy is not simply 'none'.
       expect(attackerHits).toContain("/nested");
+      await settleInFlight(page);
       expect(await received(page)).not.toContain("tools/call");
       // No host message reached the navigated-to page.
       expect(attackerHits).not.toContain("/got");
