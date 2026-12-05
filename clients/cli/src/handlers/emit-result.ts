@@ -10,6 +10,7 @@ import type {
   MethodArgs,
 } from "@inspector/core/cli/handlers/method-types.js";
 import { writeResultFile } from "@inspector/core/cli/handlers/output-file.js";
+import { stringifySafe } from "@inspector/core/cli/sanitize.js";
 import {
   awaitableError,
   awaitableLog,
@@ -18,7 +19,8 @@ import {
 /**
  * Write the method result (and any app-info) to stdout, honouring `--format`
  * and `--app-info`, then map `isError`/no-app/schema outcomes onto the
- * exit-code map.
+ * exit-code map. Every JSON document goes through `stringifySafe`: the result
+ * is server-controlled, and `JSON.stringify` leaves C1 terminal controls raw.
  */
 export async function emitResult(
   result: McpResponse,
@@ -32,7 +34,7 @@ export async function emitResult(
       hasApp: false,
       toolName: args.toolName ?? "",
     };
-    await awaitableLog(JSON.stringify(json ? { appInfo: info } : info) + "\n");
+    await awaitableLog(stringifySafe(json ? { appInfo: info } : info) + "\n");
     if (!info.hasApp) {
       throw new CliExitCodeError(
         EXIT_CODES.NO_APP,
@@ -68,7 +70,7 @@ export async function emitResult(
       : { result };
     if (appInfo?.hasApp) envelope.appInfo = appInfo;
     if (args.strict && lint && lint.length > 0) envelope.schemaFindings = lint;
-    await awaitableLog(JSON.stringify(envelope) + "\n");
+    await awaitableLog(stringifySafe(envelope) + "\n");
   } else if (written) {
     if (!args.quiet) {
       await awaitableError(
@@ -76,7 +78,7 @@ export async function emitResult(
       );
     }
   } else {
-    await awaitableLog(JSON.stringify(result, null, 2) + "\n");
+    await awaitableLog(stringifySafe(result, 2) + "\n");
   }
 
   // Awaited: the throw below (and the CLI's own exit path) reaches

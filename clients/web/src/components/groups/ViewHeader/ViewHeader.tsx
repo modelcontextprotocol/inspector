@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useValueChange } from "../../../hooks/useValueChange";
 import {
   ActionIcon,
   Anchor,
@@ -15,9 +16,11 @@ import {
 } from "@mantine/core";
 import type { Implementation } from "@modelcontextprotocol/client";
 import { MdLightMode, MdDarkMode, MdLan, MdSettings } from "react-icons/md";
+import { TbBrandOauth } from "react-icons/tb";
 import { VscDebugDisconnect } from "react-icons/vsc";
 import type { ConnectionStatus } from "@inspector/core/mcp/types.js";
 import { ServerStatusIndicator } from "../../elements/ServerStatusIndicator/ServerStatusIndicator";
+import { ClearOAuthConfirmModal } from "../ClearOAuthConfirmModal/ClearOAuthConfirmModal";
 import {
   MonitoringToggle,
   type MonitoringToggleProps,
@@ -38,6 +41,20 @@ interface ConnectedProps {
   availableTabs: string[];
   onTabChange: (tab: string) => void;
   onDisconnect: () => void;
+  /**
+   * Clears the connected server's stored OAuth state (#3065) — the same action
+   * as Settings → Authorization → "Clear stored OAuth state", reachable from
+   * anywhere in a session. The icon asks for confirmation first, then calls
+   * this. Omit it when the session has no stored OAuth credentials to clear
+   * and no icon shows.
+   */
+  onClearOAuth?: () => void;
+  /**
+   * Whether that clear also revokes the grant (the server's
+   * `oauth.revokeOnClear`), so the confirmation can say so (#3099). Defaults
+   * to on.
+   */
+  clearOAuthRevokes?: boolean;
   onToggleTheme: () => void;
   onOpenClientSettings: () => void;
   /** Opens the backend's active session list (#2831). */
@@ -48,6 +65,18 @@ interface ConnectedProps {
 
 interface UnconnectedProps {
   connected: false;
+  /**
+   * Clears the selected server's stored OAuth state while disconnected
+   * (#3099). The icon asks for confirmation — naming `serverName` — then calls
+   * `onClear`. Omit it when nothing is selected or the selected server has no
+   * stored OAuth credentials, and no icon shows. `revokes` is the server's
+   * `oauth.revokeOnClear`, so the prompt can say whether the grant goes too.
+   */
+  clearSelectedOAuth?: {
+    serverName: string;
+    revokes: boolean;
+    onClear: () => void;
+  };
   onToggleTheme: () => void;
   onOpenClientSettings: () => void;
   /** Opens the backend's active session list (#2831). */
@@ -174,7 +203,10 @@ const RightSection = Group.withProps({
 });
 
 // The status indicator + Disconnect control animate as one unit on
-// connect/disconnect (the theme toggle stays put outside it).
+// connect/disconnect (the theme toggle stays put outside it). Disconnect sits
+// immediately beside the indicator, whatever else the group holds: the
+// optional Clear OAuth icon goes after it (#3101), so Disconnect never moves
+// with the server.
 const RightConnectedGroup = Group.withProps({
   className: "header-anim",
   gap: "sm",
@@ -194,6 +226,12 @@ const DisconnectIcon = ActionIcon.withProps({
   variant: "subtle",
   size: 36,
   "aria-label": "Disconnect from server",
+});
+
+const ClearOAuthIcon = ActionIcon.withProps({
+  variant: "subtle",
+  size: 36,
+  "aria-label": "Clear OAuth",
 });
 
 const ActiveSessionsToggle = ActionIcon.withProps({
@@ -279,6 +317,37 @@ export function ViewHeader(props: ViewHeaderProps) {
   const headerData = props.connected ? liveSnapshot : snapshot;
   const handleTabChange = props.connected ? props.onTabChange : undefined;
   const handleDisconnect = props.connected ? props.onDisconnect : undefined;
+  // Read live, not snapshotted: like the other callbacks, an exiting header is
+  // not interactive, so the icon simply leaves with the rest of the group.
+  const handleClearOAuth = props.connected ? props.onClearOAuth : undefined;
+  // The disconnected header's own icon (#3099), for the selected server. Kept
+  // apart from the connected one so the connected group's exit animation
+  // never carries a second copy of the icon.
+  const handleIdleClearOAuth = props.connected
+    ? undefined
+    : props.clearSelectedOAuth?.onClear;
+  // What the confirmation acts on, in either state: the name travels with its
+  // handler, so the prompt can never name one server and clear another.
+  const clearOAuth = props.connected
+    ? handleClearOAuth && {
+        serverName: props.serverInfo.name,
+        revokes: props.clearOAuthRevokes ?? true,
+        onClear: handleClearOAuth,
+      }
+    : props.clearSelectedOAuth;
+  // The icon opens a confirmation rather than clearing outright (#3065): it
+  // sits beside Disconnect, one slip away. A session that ends (or stops
+  // offering the clear) while the prompt is up drops it — reset during render,
+  // so a later session never reopens a stale prompt — and the modal itself is
+  // mounted only while there is a handler behind it.
+  const [clearOAuthConfirmOpen, setClearOAuthConfirmOpen] = useState(false);
+  if (!clearOAuth && clearOAuthConfirmOpen) {
+    setClearOAuthConfirmOpen(false);
+  }
+  // A prompt opened in one state never carries into the other (#3099): the
+  // connected prompt clears the live client's credentials, the disconnected
+  // one the selected entry's, and those can be different URLs.
+  useValueChange(props.connected, () => setClearOAuthConfirmOpen(false));
 
   // The glow only arms once the connection has settled (GLOW_GRACE_MS after
   // connect), so tabs whose lists resolve asynchronously just after the
@@ -418,6 +487,15 @@ export function ViewHeader(props: ViewHeaderProps) {
                     <VscDebugDisconnect size={20} />
                   </DisconnectIcon>
                 </Tooltip>
+                {handleClearOAuth && (
+                  <Tooltip label="Clear OAuth">
+                    <ClearOAuthIcon
+                      onClick={() => setClearOAuthConfirmOpen(true)}
+                    >
+                      <TbBrandOauth size={20} />
+                    </ClearOAuthIcon>
+                  </Tooltip>
+                )}
               </RightConnectedGroup>
             ) : (
               /* v8 ignore next -- unreachable: this Transition only mounts
@@ -427,6 +505,13 @@ export function ViewHeader(props: ViewHeaderProps) {
             )
           }
         </Transition>
+        {handleIdleClearOAuth && (
+          <Tooltip label="Clear OAuth">
+            <ClearOAuthIcon onClick={() => setClearOAuthConfirmOpen(true)}>
+              <TbBrandOauth size={20} />
+            </ClearOAuthIcon>
+          </Tooltip>
+        )}
         <Tooltip label="Active sessions">
           <ActiveSessionsToggle onClick={props.onOpenActiveSessions}>
             <MdLan size={20} />
@@ -474,6 +559,20 @@ export function ViewHeader(props: ViewHeaderProps) {
           }
         </Transition>
       </RightSection>
+      {clearOAuth && (
+        <ClearOAuthConfirmModal
+          opened={clearOAuthConfirmOpen}
+          serverName={clearOAuth.serverName}
+          // Disconnected, there is no session for the clear to end (#3099).
+          disconnects={props.connected}
+          revokes={clearOAuth.revokes}
+          onConfirm={() => {
+            setClearOAuthConfirmOpen(false);
+            clearOAuth.onClear();
+          }}
+          onCancel={() => setClearOAuthConfirmOpen(false)}
+        />
+      )}
     </HeaderBar>
   );
 }

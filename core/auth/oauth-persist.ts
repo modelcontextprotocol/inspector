@@ -233,9 +233,8 @@ function isValidIdpSession(session: unknown): boolean {
  * survive the read path (see {@link isValidTokens} /
  * {@link isValidIdpSession}). Applied by {@link parseOAuthStoreWriteBody}
  * so an untrusted write gets a 400 instead of silently losing the payload
- * on the next read; deliberately *not* applied when parsing the file or a
- * remote/sessionStorage read, where tolerance keeps a corrupt entry
- * clearable.
+ * on the next read; deliberately *not* applied when parsing the file,
+ * where tolerance keeps a corrupt entry clearable.
  */
 function snapshotHasValidSecretPayloads(
   snapshot: OAuthPersistSnapshot,

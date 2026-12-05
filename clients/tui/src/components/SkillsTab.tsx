@@ -25,7 +25,8 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { Box, Text, useInput, type Key } from "ink";
+import { Box, useInput, type Key } from "ink";
+import { Text } from "./Text.js";
 import { ScrollView, type ScrollViewRef } from "ink-scroll-view";
 import type { InspectorClient } from "@inspector/core/mcp/index.js";
 import { AuthRecoveryRequiredError } from "@inspector/core/auth/challenge.js";

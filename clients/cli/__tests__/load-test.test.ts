@@ -919,6 +919,45 @@ describe("--load (CLI)", () => {
     expect(json).not.toHaveProperty("connections");
   });
 
+  it("refuses a reversed placeholder a JSON escape hid from the raw-text check (#3075)", async () => {
+    const server = createTestServerHttp({
+      serverInfo: createTestServerInfo("load-escaped", "1.0.0"),
+      tools: [
+        {
+          name: "ping",
+          description: "Answers",
+          inputSchema: {},
+          handler: async () => ({ content: [{ type: "text", text: "pong" }] }),
+        },
+      ],
+    });
+    try {
+      await server.start();
+      const result = await runCli([
+        server.url,
+        "--cli",
+        "--transport",
+        "http",
+        "--method",
+        "tools/call",
+        "--tool-name",
+        "ping",
+        "--tool-arg",
+        'message="call-{{rand:9\\u002d1}}"',
+        "--load",
+        "--load-requests",
+        "2",
+      ]);
+      expect(result.exitCode).toBe(1);
+      expect(`${result.stderr}${result.stdout}`).toContain("load_args_invalid");
+      expect(
+        server.getRecordedRequests().filter((r) => r.method === "tools/call"),
+      ).toHaveLength(0);
+    } finally {
+      await server.stop();
+    }
+  });
+
   it("spreads the calls over --load-connections separate HTTP sessions", async () => {
     const server = createTestServerHttp({
       serverInfo: createTestServerInfo("load-sessions", "1.0.0"),

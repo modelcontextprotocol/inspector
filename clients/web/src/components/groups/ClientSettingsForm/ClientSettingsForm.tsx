@@ -13,12 +13,20 @@ import {
 import { ClearButton } from "../../elements/ClearButton/ClearButton";
 import type { EmaIdpLoginState } from "@inspector/core/auth/ema/idpSession.js";
 import {
+  formRedirectUri,
   validateClientSettings,
   type ClientSettingsFormValues,
   type OAuthRegistrationError,
 } from "./clientSettingsValues.js";
+import { getOAuthCallbackPath } from "../../../lib/oauthCallbackPath";
+import { DEFAULT_OAUTH_CALLBACK_PATH } from "@inspector/core/client/config-parse.js";
 
-export type ClientSettingsSection = "ema" | "cimd";
+import {
+  WebhookReceiverSettings,
+  type WebhookReceiverSettingsProps,
+} from "../WebhookReceiverSettings/WebhookReceiverSettings";
+
+export type ClientSettingsSection = "ema" | "cimd" | "redirect" | "webhook";
 
 export interface ClientSettingsFormProps {
   settings: ClientSettingsFormValues;
@@ -44,6 +52,11 @@ export interface ClientSettingsFormProps {
    * to CIMD, fix the redirect URI). Cleared by the parent on the next attempt.
    */
   registrationError?: OAuthRegistrationError;
+  /**
+   * The Events webhook receiver (#3064), shown as its own collapsible section
+   * (`"webhook"`, #3103) only when the backend offers one.
+   */
+  webhookReceiver?: WebhookReceiverSettingsProps;
 }
 
 const HintText = Text.withProps({
@@ -90,6 +103,14 @@ const SignOutButton = Button.withProps({
   size: "compact-sm",
 });
 
+/** This page's origin, for the redirect URI hints. */
+function pageOrigin(): string {
+  /* v8 ignore next -- happy-dom always defines `window`; this is the SSR/no-DOM guard */
+  return typeof window !== "undefined"
+    ? window.location.origin
+    : "http://localhost:6274";
+}
+
 /** Human-readable one-liner for an RFC 7591 DCR rejection. */
 function registrationRejectionSummary(error: OAuthRegistrationError): string {
   const parts = [
@@ -111,6 +132,7 @@ export function ClientSettingsForm({
   onEmaIdpLogout,
   revealErrors = false,
   registrationError,
+  webhookReceiver,
 }: ClientSettingsFormProps) {
   function patch(partial: Partial<ClientSettingsFormValues>) {
     onSettingsChange((prev) => ({ ...prev, ...partial }));
@@ -145,6 +167,16 @@ export function ClientSettingsForm({
     : clientMetadataUrlTouched
       ? inlineErrors.clientMetadataUrl
       : undefined;
+
+  // Inline from the first keystroke: the path is short and its rules (leading
+  // `/`, no query) are visible as soon as they are broken.
+  const showCallbackPathError = inlineErrors.oauthCallbackPath;
+  const redirectUri = formRedirectUri(
+    settings,
+    showCallbackPathError,
+    pageOrigin(),
+    getOAuthCallbackPath(),
+  );
 
   const showIdpSession =
     settings.emaEnabled &&
@@ -195,10 +227,7 @@ export function ClientSettingsForm({
               {settings.emaEnabled && (
                 <>
                   <HintText>
-                    Register this redirect URI with your IdP:{" "}
-                    {typeof window !== "undefined"
-                      ? `${window.location.origin}/oauth/callback`
-                      : "http://localhost:6274/oauth/callback"}
+                    Register this redirect URI with your IdP: {redirectUri}
                   </HintText>
                   <ClearableTextInput
                     label="Issuer"
@@ -309,10 +338,7 @@ export function ClientSettingsForm({
                   <HintText>
                     The metadata document must be served over HTTPS — or over
                     plain HTTP from localhost, 127.0.0.1 or [::1], for a local
-                    fixture — and list this redirect URI:{" "}
-                    {typeof window !== "undefined"
-                      ? `${window.location.origin}/oauth/callback`
-                      : "http://localhost:6274/oauth/callback"}
+                    fixture — and list this redirect URI: {redirectUri}
                   </HintText>
                   <ClearableTextInput
                     label="Client ID metadata document URL"
@@ -336,6 +362,39 @@ export function ClientSettingsForm({
             </Stack>
           </Accordion.Panel>
         </Accordion.Item>
+        <Accordion.Item value="redirect">
+          <Accordion.Control>OAuth Redirect</Accordion.Control>
+          <Accordion.Panel>
+            <Stack gap="md">
+              <ClearableTextInput
+                label="Callback path"
+                description={`Path on this origin the authorization server redirects back to. Change it when your client registration (a Client ID Metadata Document or a pre-registered client) lists a different path. Leave blank for ${DEFAULT_OAUTH_CALLBACK_PATH}.`}
+                placeholder={DEFAULT_OAUTH_CALLBACK_PATH}
+                value={settings.oauthCallbackPath}
+                onChange={(e) =>
+                  patch({ oauthCallbackPath: e.currentTarget.value })
+                }
+                error={showCallbackPathError}
+                rightSection={
+                  settings.oauthCallbackPath ? (
+                    <ClearButton
+                      onClick={() => patch({ oauthCallbackPath: "" })}
+                    />
+                  ) : null
+                }
+              />
+              <HintText>Redirect URI: {redirectUri}</HintText>
+            </Stack>
+          </Accordion.Panel>
+        </Accordion.Item>
+        {webhookReceiver && (
+          <Accordion.Item value="webhook">
+            <Accordion.Control>Webhook receiver (Events)</Accordion.Control>
+            <Accordion.Panel>
+              <WebhookReceiverSettings {...webhookReceiver} />
+            </Accordion.Panel>
+          </Accordion.Item>
+        )}
       </Accordion>
     </Stack>
   );

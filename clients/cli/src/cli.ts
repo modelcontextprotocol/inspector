@@ -1,6 +1,7 @@
 import { Command, Option } from "commander";
 import {
   CATALOG_METHODS,
+  collectCompletionFlags,
   emitCompletionIfRequested,
   isCatalogMethod,
   registerCompletionOption,
@@ -11,6 +12,16 @@ import {
   awaitableLog,
 } from "@inspector/core/cli/utils/awaitable-log.js";
 import { parsePromptArgPair } from "@inspector/core/cli/utils/prompt-args.js";
+import {
+  collectToolArgText,
+  type ToolArgValueParser,
+} from "@inspector/core/cli/utils/tool-arg-types.js";
+import {
+  ImpreciseJsonIntegerError,
+  parseJsonExact,
+  parseJsonOrString,
+} from "@inspector/core/cli/utils/exact-json.js";
+import { misspelledFlagWarnings } from "@inspector/core/cli/suggest-flag.js";
 import type {
   InspectorServerSettings,
   MCPServerConfig,
@@ -20,7 +31,9 @@ import type {
 import { eraToVersionNegotiation } from "@inspector/core/mcp/types.js";
 import {
   CLI_CONNECTION_TIMEOUT_REMEDY,
+  CONNECT_TIMEOUT_TOO_LARGE_MESSAGE,
   DEFAULT_CONNECT_TIMEOUT_MS,
+  MAX_CONNECTION_TIMEOUT_MS,
   withConnectTimeout,
 } from "@inspector/core/cli/handlers/connect-timeout.js";
 import {
@@ -69,6 +82,7 @@ import {
 import { getStateFilePath } from "@inspector/core/auth/node/storage-node.js";
 import { SecretFileLockHeldError } from "@inspector/core/auth/node/secret-store.js";
 import { consumeMethodOutcome } from "./handlers/consume-outcome.js";
+import { assertMethodFlagsApply } from "./method-flags.js";
 import {
   positiveIntegerParser,
   positiveNumberParser,
@@ -105,7 +119,11 @@ import {
 } from "@inspector/core/cli/handlers/load-baseline.js";
 import { openLoadSampleFile } from "@inspector/core/cli/handlers/load-samples.js";
 import { styleFromOpts } from "@inspector/core/cli/style.js";
-import { sanitizeDeep } from "@inspector/core/cli/sanitize.js";
+import {
+  sanitizeDeep,
+  sanitizeText,
+  stringifySafe,
+} from "@inspector/core/cli/sanitize.js";
 import {
   readLoadArgsFile,
   readLoadScenarioFile,
@@ -503,6 +521,7 @@ async function callMethod(
                     runLoadOrFanout(inspectorClient, args, load, {
                       openConnection: openLoadConnection,
                       signal,
+                      parseToolArgValue,
                       ...(load.progressMs !== undefined && {
                         progress: {
                           everyMs: load.progressMs,
@@ -533,7 +552,10 @@ async function callMethod(
       // (#2837) and an early stop the summary also records (#2835).
       if (!args.quiet) {
         for (const warning of loadSummaryWarnings(summary)) {
-          await awaitableError(`${warning}\n`);
+          // Built locally today (see `loadSummaryWarnings`); sanitized anyway,
+          // like every other stderr line, so a detail that one day quotes a
+          // server stays inert.
+          await awaitableError(`${sanitizeText(warning)}\n`);
         }
       }
       if (writeFailure !== undefined) throw writeFailure;
@@ -550,7 +572,7 @@ async function callMethod(
           : undefined;
       if (comparison !== undefined && !args.quiet) {
         for (const line of formatLoadBaselineComparison(comparison)) {
-          await awaitableError(`${line}\n`);
+          await awaitableError(`${sanitizeText(line)}\n`);
         }
       }
       checkLoadThresholds(summary, loadThresholds);
@@ -566,7 +588,7 @@ async function callMethod(
       redirectUrlProvider,
       callbackUrlConfig,
       serverSettings,
-      () => runMethod(inspectorClient, args),
+      () => runMethod(inspectorClient, args, { parseToolArgValue }),
       { storedAuthOnly, autoOpenControl, quiet: args.quiet },
     );
 
@@ -1083,7 +1105,10 @@ function parseKeyValuePair(
   const key = parts[0];
   const val = parts.slice(1).join("=");
 
-  if (!key || val === undefined || val === "") {
+  // Only the key must be non-empty: `k=` is the empty string, as
+  // `--prompt-args q=` already is (#3069). `JSON.parse("")` throws, so the
+  // fallback below keeps it a string.
+  if (!key || parts.length < 2) {
     throw new Error(
       `Invalid parameter format: ${value}. Use key=value format.`,
     );
@@ -1091,14 +1116,14 @@ function parseKeyValuePair(
 
   // `StrictJsonValue`: `JSON.parse` cannot produce `undefined`, and these values
   // become `_meta`, which must reach the wire exactly as written (#1910).
-  let parsedValue: StrictJsonValue;
-  try {
-    parsedValue = JSON.parse(val) as StrictJsonValue;
-  } catch {
-    // Not JSON at all — a bare word or an unquoted string. Sent as a string,
-    // which is what the user plainly meant.
-    parsedValue = val;
-  }
+  // Not JSON at all — a bare word or an unquoted string — is sent as a
+  // string, which is what the user plainly meant. An integer a double would
+  // round (#3068) is valid JSON the CLI refuses rather than sends changed,
+  // naming the key, never the value.
+  const parsedValue = parseJsonOrString(
+    val,
+    `value for "${key}"`,
+  ) as StrictJsonValue;
 
   // Valid JSON syntax is not the same as sendable JSON: `1e400` parses to
   // `Infinity`, which `JSON.stringify` writes as `null`. Rejecting is better
@@ -1116,6 +1141,15 @@ function parseKeyValuePair(
 
   return { ...previous, [key as string]: parsedValue };
 }
+
+/**
+ * The JSON half of {@link parseKeyValuePair}, for a `--tool-arg` value the
+ * tool's `inputSchema` does not declare a string (#3075). `--tool-arg` keeps
+ * its values as raw text until the tool is looked up, and this is how the
+ * ones that still need parsing get exactly the parse they always had.
+ */
+const parseToolArgValue: ToolArgValueParser = (key, raw) =>
+  parseKeyValuePair(`${key}=${raw}`)[key]!;
 
 type ParseResult =
   | {
@@ -1337,8 +1371,8 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
     .option("--tool-name <toolName>", "Tool name (for tools/call method)")
     .option(
       "--tool-arg <pairs...>",
-      "Tool argument as key=value pair",
-      parseKeyValuePair,
+      "Tool argument as key=value pair (typed by the tool's inputSchema: a string property keeps the text as typed, others are JSON-parsed)",
+      collectToolArgText,
       {},
     )
     .option(
@@ -1581,9 +1615,14 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
       "--connect-timeout <ms>",
       `Connection timeout in ms (default ${DEFAULT_CONNECT_TIMEOUT_MS} for ad-hoc --server-url / target invocations; 0 = no timeout).`,
       (v: string) => {
-        const n = Number(v);
+        // A blank value (an unset shell variable) is NaN, not Number("")'s 0,
+        // which would silently mean "no timeout" (#3072).
+        const n = v.trim() === "" ? NaN : Number(v);
         if (!Number.isFinite(n) || n < 0) {
           throw new Error(`--connect-timeout must be a non-negative number.`);
+        }
+        if (n > MAX_CONNECTION_TIMEOUT_MS) {
+          throw new Error(CONNECT_TIMEOUT_TOO_LARGE_MESSAGE);
         }
         return n;
       },
@@ -1680,6 +1719,13 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
             `--wait-for-auth must be a positive number of seconds.`,
           );
         }
+        // The wait is one `setTimeout` race, which overflows to 1 ms past
+        // 2^31-1 ms and floods stderr with TimeoutOverflowWarning (#3071).
+        if (n * 1000 > MAX_CONNECTION_TIMEOUT_MS) {
+          throw new Error(
+            `--wait-for-auth must be at most ${MAX_CONNECTION_TIMEOUT_MS / 1000} seconds (about 24.8 days).`,
+          );
+        }
         return n;
       },
     )
@@ -1731,6 +1777,21 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
   // streams directly, never through `console.warn`.
   if (program.opts().quiet === true) console.warn = discardWarning;
 
+  // A forwarded flag one or two edits from an Inspector option was most likely
+  // meant as one (#3074): `--tool-agr a=1` reaches the server and the tool is
+  // called on `{}`, exit 0. Forwarding stays as is; this only says so. Only
+  // the tokens Commander left over are checked — what sits on the far side of
+  // a `--` was handed to the server verbatim, on purpose. Through
+  // `console.warn`, so `--quiet` mutes it like every other advisory.
+  // The completion script's flag list: every visible option plus Commander's
+  // implicit `--help`, which `program.options` does not hold.
+  const knownFlags = collectCompletionFlags(program)
+    .map((flag) => flag.long)
+    .filter((flag): flag is string => flag !== undefined);
+  for (const warning of misspelledFlagWarnings(parsedTarget, knownFlags)) {
+    console.warn(warning);
+  }
+
   const options = program.opts() as {
     catalog?: string;
     config?: string;
@@ -1739,7 +1800,8 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
     e?: Record<string, string>;
     method?: string;
     toolName?: string;
-    toolArg?: Record<string, JsonValue>;
+    /** Raw text; typed against the tool's schema after the lookup (#3075). */
+    toolArg?: Record<string, string>;
     eventName?: string;
     eventArg?: Record<string, JsonValue>;
     uri?: string;
@@ -2012,6 +2074,13 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
     );
   }
 
+  // Method-specific inputs (`--tool-name`, `--uri`, `--cursor`, …) are
+  // checked here, ahead of the short-circuit returns, for the same reason as
+  // `--strict` above: a flag the selected method does not read must fail, not
+  // be accepted and ignored (#3073). After the `--load` checks, so a load run
+  // keeps its own, more specific conflict messages.
+  assertMethodFlagsApply(options);
+
   // State-path precedence (getStateFilePath): MCP_INSPECTOR_OAUTH_STATE_PATH →
   // <MCP_STORAGE_DIR>/oauth.json → ~/.mcp-inspector/storage/oauth.json — the
   // same file the web backend writes, so tokens are shared across surfaces.
@@ -2026,7 +2095,7 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
       )
       .map(([k]) => k);
     await awaitableLog(
-      JSON.stringify({ oauthStatePath, storedServerUrls: withToken }) + "\n",
+      stringifySafe({ oauthStatePath, storedServerUrls: withToken }) + "\n",
     );
     return { shortCircuit: true };
   }
@@ -2035,7 +2104,7 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
       throw new Error("--print-handoff requires --server-url");
     }
     await awaitableLog(
-      JSON.stringify(
+      stringifySafe(
         buildHandoff(options.serverUrl, oauthStatePath, options.transport),
       ) + "\n",
     );
@@ -2246,17 +2315,27 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
 
   // --tool-args-json passes arguments verbatim with no key=value coercion (so
   // `"012"` stays a string and nested objects work without shell escaping).
-  let toolArg = options.toolArg;
+  // --tool-arg stays raw text here (#3075): runMethod / the load engine type
+  // each value by the tool's inputSchema once they have looked the tool up.
+  const toolArgText =
+    options.toolArg && Object.keys(options.toolArg).length > 0
+      ? options.toolArg
+      : undefined;
+  let toolArg: Record<string, JsonValue> | undefined;
   if (options.toolArgsJson !== undefined) {
-    if (toolArg && Object.keys(toolArg).length > 0) {
+    if (toolArgText) {
       throw new Error(
         "--tool-args-json cannot be combined with --tool-arg; pick one.",
       );
     }
     let parsed: unknown;
     try {
-      parsed = JSON.parse(options.toolArgsJson);
+      parsed = parseJsonExact(options.toolArgsJson);
     } catch (e) {
+      // "Passed verbatim" includes the digits of an integer (#3068).
+      if (e instanceof ImpreciseJsonIntegerError) {
+        throw new Error(`Invalid --tool-args-json: ${e.message}`, { cause: e });
+      }
       throw new Error(
         `--tool-args-json is not valid JSON: ${e instanceof Error ? e.message : String(e)}`,
         { cause: e },
@@ -2269,17 +2348,30 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
     ) {
       throw new Error("--tool-args-json must be a JSON object.");
     }
+    // Valid JSON syntax is not sendable JSON: `1e400` parses to `Infinity`,
+    // which `JSON.stringify` writes as `null`, so the tool would receive a
+    // value the user never typed (#3067). Worded after mcpdo's message and,
+    // like `--tool-arg`'s, never echoes the value — it can carry a credential.
+    if (!isSerializableJson(parsed)) {
+      throw new Error(
+        "Invalid --tool-args-json: numbers must be finite. A literal like 1e400 overflows to Infinity, which has no JSON representation (it would silently reach the tool as null).",
+      );
+    }
     toolArg = parsed as Record<string, JsonValue>;
   }
 
   // A reversed `{{rand:9-1}}` in a flag argument fails here, before anything
   // connects, rather than on every call (#2840).
-  if (options.load) assertLoadArgsTemplate(toolArg, "--tool-arg");
+  // (The two are mutually exclusive, so at most one is set.)
+  if (options.load) {
+    assertLoadArgsTemplate(toolArgText ?? toolArg, "--tool-arg");
+  }
 
   const methodArgs: MethodArgs & { method: string } = {
     method: options.method,
     toolName: options.toolName,
     toolArg,
+    toolArgText,
     uri: options.uri,
     promptName: options.promptName,
     promptArgs: options.promptArgs,
@@ -2487,6 +2579,7 @@ async function runLoadShard(
       runAsLoadWorker(processWorkerPort(), (worker) =>
         runLoadOrFanout(inspectorClient, args, options, {
           signal: AbortSignal.any([interrupt, worker.signal]),
+          parseToolArgValue,
           ...(options.progressMs !== undefined && {
             progress: { everyMs: options.progressMs, emit: worker.progress },
           }),

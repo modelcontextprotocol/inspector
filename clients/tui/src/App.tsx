@@ -5,7 +5,8 @@ import React, {
   useCallback,
   useRef,
 } from "react";
-import { Box, Text, useInput, useApp, type Key } from "ink";
+import { Box, useInput, useApp, type Key } from "ink";
+import { Text } from "./components/Text.js";
 import type {
   MessageEntry,
   FetchRequestEntry,
@@ -89,6 +90,7 @@ import {
 import { oauthMessageToneFor } from "./oauthMessageTone.js";
 import { getTuiLogger } from "./logger.js";
 import { openUrl } from "./utils/openUrl.js";
+import { tuiServerSettings } from "./utils/tuiServerSettings.js";
 import {
   isStepUpConfirmation,
   stepUpInsufficientScopeMessage,
@@ -122,6 +124,7 @@ import { PendingRequestModal } from "./components/PendingRequestModal.js";
 import { BodyLines } from "./components/BodyLines.js";
 import type { TuiServer } from "./tui-servers.js";
 import { errorMessage, redactErrorText } from "./utils/errorText.js";
+import { redactedFetchRequests } from "./utils/redactedFetchRequests.js";
 
 // Header branding. The version is the single source of truth — the root
 // package.json — read via the shared core reader; the name/description are the
@@ -456,7 +459,11 @@ function App({
             Object.keys(defaultMetadata).length > 0 && {
               defaultMetadata,
             }),
-          ...(savedSettings && { serverSettings: savedSettings }),
+          // Page-at-a-time mode is a web-only setting; the TUI has no paged
+          // list states, so it loads every list in full (#3041).
+          ...(savedSettings && {
+            serverSettings: tuiServerSettings(savedSettings),
+          }),
           // Advertise the roots configured for this server in mcp.json, as web
           // and the CLI do (#1797). This is the starting list: the roots
           // editor (#2432, `e` on the Info tab) changes it for this session
@@ -755,8 +762,14 @@ function App({
   const { messages: inspectorMessages } = useMessageLog(
     selectedMessageLogState,
   );
-  const { fetchRequests: inspectorFetchRequests } = useFetchRequestLog(
+  const { fetchRequests: recordedFetchRequests } = useFetchRequestLog(
     selectedFetchRequestLogState,
+  );
+  // The TUI has no reveal control, so it shows — and copies — redacted
+  // entries, each computed once (#3077; see `redactedFetchRequests`).
+  const inspectorFetchRequests = useMemo(
+    () => redactedFetchRequests(recordedFetchRequests),
+    [recordedFetchRequests],
   );
   const { stderrLogs: inspectorStderrLogs } = useStderrLog(
     selectedStderrLogState,

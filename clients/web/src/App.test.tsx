@@ -266,18 +266,6 @@ vi.mock("@inspector/core/mcp/state/stderrLogState.js", () => ({
   }),
 }));
 
-vi.mock("@inspector/core/mcp/remote/index.js", async (importOriginal) => ({
-  // Partial: `getWebProxiedFetch` (the OAuth clear's revocation fetch, #2144)
-  // reaches for `createRemoteFetch` from this module, and a bare stub would
-  // throw a missing-export error before the clear under test ever ran.
-  ...(await importOriginal<
-    typeof import("@inspector/core/mcp/remote/index.js")
-  >()),
-  RemoteInspectorClientStorage: vi.fn(function () {
-    return { saveSession: vi.fn() };
-  }),
-}));
-
 vi.mock("./lib/environmentFactory", () => ({
   createWebEnvironment: vi.fn(() => ({ environment: {} })),
 }));
@@ -2992,7 +2980,10 @@ describe("App OAuth callback issuer-binding failures (#1808)", () => {
   it("flags the server when the OAuth storage fails to load (#2108)", async () => {
     const loadSpy = vi
       .spyOn(RemoteOAuthStorage.prototype, "load")
-      .mockRejectedValueOnce(new Error("storage unavailable"));
+      // Every load, not just the first: the server list reads the store on
+      // mount too (#3099), and a one-shot rejection would be spent there
+      // before the callback ever asked.
+      .mockRejectedValue(new Error("storage unavailable"));
     try {
       writeOAuthResumeSnapshot({
         version: 1,

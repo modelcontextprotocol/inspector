@@ -29,6 +29,7 @@ import type {
 } from "@inspector/core/mcp/types.js";
 import {
   SECRET_FIELD_OAUTH_CLIENT_SECRET,
+  SECRET_FIELD_OAUTH_CLIENT_PRIVATE_KEY,
   envSecretField,
 } from "@inspector/core/auth/secret-fields.js";
 import type {
@@ -1293,6 +1294,68 @@ describe("extractSecretsFromStored", () => {
   });
 });
 
+describe("EMA leg 3 private key (#2989)", () => {
+  const KEY = "-----BEGIN PRIVATE KEY-----\nMIGH\n-----END PRIVATE KEY-----";
+
+  it("lifts oauth.clientPrivateKey into the keychain record next to the secret", () => {
+    const stored: StoredMCPServer = {
+      type: "streamable-http",
+      url: "https://x.test",
+      oauth: {
+        clientId: "resource-as",
+        clientSecret: "shh",
+        clientPrivateKey: KEY,
+        enterpriseManaged: true,
+      },
+    };
+    const { stripped, secrets } = extractSecretsFromStored(stored);
+    expect(secrets).toEqual({
+      [SECRET_FIELD_OAUTH_CLIENT_SECRET]: "shh",
+      [SECRET_FIELD_OAUTH_CLIENT_PRIVATE_KEY]: KEY,
+    });
+    expect(stripped.oauth).toEqual({
+      clientId: "resource-as",
+      enterpriseManaged: true,
+    });
+    expect(JSON.stringify(stripped)).not.toContain("PRIVATE KEY");
+    expect(mergeSecretsIntoStored(stripped, secrets)).toEqual(stored);
+  });
+
+  it("lifts a key configured without a secret", () => {
+    const { stripped, secrets } = extractSecretsFromStored({
+      type: "streamable-http",
+      url: "https://x.test",
+      oauth: { clientId: "resource-as", clientPrivateKey: KEY },
+    });
+    expect(secrets).toEqual({ [SECRET_FIELD_OAUTH_CLIENT_PRIVATE_KEY]: KEY });
+    expect(stripped.oauth).toEqual({ clientId: "resource-as" });
+  });
+
+  it("round-trips through the settings shape", () => {
+    const settings = storedFieldsToInspectorSettings({
+      oauth: { clientId: "resource-as", clientPrivateKey: KEY },
+    })!;
+    expect(settings.oauthClientPrivateKey).toBe(KEY);
+    expect(inspectorSettingsToStoredFields(settings).oauth).toEqual({
+      clientId: "resource-as",
+      clientPrivateKey: KEY,
+    });
+  });
+
+  it("reads an empty key back as unset and writes nothing for it", () => {
+    const settings = storedFieldsToInspectorSettings({
+      oauth: { clientId: "resource-as", clientPrivateKey: "" },
+    })!;
+    expect(settings).not.toHaveProperty("oauthClientPrivateKey");
+    expect(
+      inspectorSettingsToStoredFields({
+        ...settings,
+        oauthClientPrivateKey: "",
+      }).oauth,
+    ).toEqual({ clientId: "resource-as" });
+  });
+});
+
 describe("mergeSecretsIntoStored", () => {
   it("inverses extractSecretsFromStored for OAuth", () => {
     const stored: StoredMCPServer = {
@@ -1367,18 +1430,39 @@ describe("expectedSecretFields", () => {
     });
     expect(fields).toEqual([
       SECRET_FIELD_OAUTH_CLIENT_SECRET,
+      SECRET_FIELD_OAUTH_CLIENT_PRIVATE_KEY,
       envSecretField("A"),
       envSecretField("B"),
     ]);
   });
 
-  it("returns only the OAuth slot when env is absent", () => {
+  it("returns only the OAuth slots when env is absent", () => {
     expect(
       expectedSecretFields({
         type: "stdio",
         command: "node",
       }),
-    ).toEqual([SECRET_FIELD_OAUTH_CLIENT_SECRET]);
+    ).toEqual([
+      SECRET_FIELD_OAUTH_CLIENT_SECRET,
+      SECRET_FIELD_OAUTH_CLIENT_PRIVATE_KEY,
+    ]);
+  });
+
+  it("keeps a private-key-only OAuth config reachable across the disk round trip (#2989)", () => {
+    const { stripped, secrets } = extractSecretsFromStored({
+      type: "streamable-http",
+      url: "https://x.test",
+      oauth: { clientPrivateKey: "-----BEGIN PRIVATE KEY-----" },
+    });
+    expect(stripped).not.toHaveProperty("oauth");
+    const fields = expectedSecretFields(stripped);
+    expect(fields).toContain(SECRET_FIELD_OAUTH_CLIENT_PRIVATE_KEY);
+    const fromKeychain = Object.fromEntries(
+      fields.filter((f) => f in secrets).map((f) => [f, secrets[f]!]),
+    );
+    expect(mergeSecretsIntoStored(stripped, fromKeychain).oauth).toEqual({
+      clientPrivateKey: "-----BEGIN PRIVATE KEY-----",
+    });
   });
 
   it("keeps a secret-only OAuth config reachable across the disk round trip", () => {

@@ -42,6 +42,7 @@ function getWithHost(
   path: string,
   host: string,
   headers: Record<string, string> = {},
+  method = "GET",
 ): Promise<RawResponse> {
   return new Promise((resolve, reject) => {
     const req = request(
@@ -49,7 +50,7 @@ function getWithHost(
         host: "127.0.0.1",
         port,
         path,
-        method: "GET",
+        method,
         headers: { ...headers, host },
       },
       (res) => {
@@ -105,6 +106,7 @@ describe("startHonoServer Host header allow-list", () => {
       logger: undefined,
       autoOpen: false,
       staticRoot,
+      webhookReceiverUrl: "https://abc.ngrok.app/webhooks/events",
     };
     handle = await startHonoServer(config);
   });
@@ -112,6 +114,20 @@ describe("startHonoServer Host header allow-list", () => {
   afterAll(async () => {
     await handle?.close();
     if (staticRoot) await rm(staticRoot, { recursive: true, force: true });
+  });
+
+  it("answers the webhook receiver under a tunnel's Host (#3064)", async () => {
+    // Reached past the allow-list: an unsigned POST is the receiver's own
+    // bare 401, not the allow-list's refusal.
+    const res = await getWithHost(
+      port,
+      "/webhooks/events",
+      "abc.ngrok.app",
+      {},
+      "POST",
+    );
+    expect(res.status).toBe(401);
+    expect(res.body).toBe("");
   });
 
   it.each(["/", "/oauth/callback", "/asset.js", "/api/config"])(

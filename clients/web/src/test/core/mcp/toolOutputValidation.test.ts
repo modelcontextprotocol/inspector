@@ -1,7 +1,16 @@
 import { describe, it, expect } from "vitest";
 import { AjvJsonSchemaValidator } from "@modelcontextprotocol/client/validators/ajv";
-import type { CallToolResult, Tool } from "@modelcontextprotocol/client";
-import { validateToolOutput } from "@inspector/core/mcp/toolOutputValidation";
+import {
+  ProtocolError,
+  ProtocolErrorCode,
+  type CallToolResult,
+  type Tool,
+} from "@modelcontextprotocol/client";
+import {
+  ToolOutputValidationError,
+  isToolOutputValidationError,
+  validateToolOutput,
+} from "@inspector/core/mcp/toolOutputValidation";
 
 const provider = new AjvJsonSchemaValidator();
 
@@ -86,5 +95,24 @@ describe("validateToolOutput", () => {
     expect(
       validateToolOutput(provider, badTool, result({ structuredContent: {} })),
     ).toBeUndefined();
+  });
+});
+
+describe("ToolOutputValidationError (#3070)", () => {
+  it("is a -32602 ProtocolError the guard tells apart from a server's", () => {
+    const local = new ToolOutputValidationError("bad output");
+    expect(ProtocolError.isInstance(local)).toBe(true);
+    expect(local).toBeInstanceOf(ProtocolError);
+    expect(local.code).toBe(ProtocolErrorCode.InvalidParams);
+    expect(local.message).toBe("bad output");
+    expect(local.name).toBe("ToolOutputValidationError");
+    expect(isToolOutputValidationError(local)).toBe(true);
+    expect(
+      isToolOutputValidationError(
+        new ProtocolError(ProtocolErrorCode.InvalidParams, "from the server"),
+      ),
+    ).toBe(false);
+    expect(isToolOutputValidationError(null)).toBe(false);
+    expect(isToolOutputValidationError("x")).toBe(false);
   });
 });

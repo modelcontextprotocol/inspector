@@ -20,10 +20,6 @@ export {
   createRemoteLogger,
   type RemoteLoggerOptions,
 } from "./createRemoteLogger.js";
-export {
-  RemoteInspectorClientStorage,
-  type RemoteInspectorClientStorageOptions,
-} from "./sessionStorage.js";
 export type {
   RemoteConnectRequest,
   RemoteConnectResponse,
@@ -33,3 +29,10 @@ export type {
   RemoteSessionListResponse,
 } from "./types.js";
 export { API_SERVER_ENV_VARS, LEGACY_AUTH_TOKEN_ENV } from "./constants.js";
+export {
+  TabEventChannel,
+  TAB_STARVED_AFTER_MS,
+  TAB_STREAM_RETRY_MS,
+  type TabEventChannelOptions,
+  type TabSessionHandler,
+} from "./tabEventChannel.js";

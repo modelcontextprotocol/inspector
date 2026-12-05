@@ -10,6 +10,7 @@ import type {
 import {
   classifyError,
   CliExitCodeError,
+  mapJsonStrings,
   EXIT_CODES,
   type ErrorEnvelope,
 } from "@inspector/core/cli/error-handler.js";
@@ -133,6 +134,11 @@ export function relayedHelperError(
     retryAfterMs: number(envelope.retryAfterMs),
     oauthError: text(envelope.oauthError),
     oauthErrorDescription: text(envelope.oauthErrorDescription),
+    jsonRpcCode: number(envelope.jsonRpcCode),
+    jsonRpcData:
+      envelope.jsonRpcData === undefined
+        ? undefined
+        : mapJsonStrings(envelope.jsonRpcData, sanitizeText),
   };
   // Drop absent fields rather than carrying `undefined` keys into the
   // envelope, matching every other optional envelope field.

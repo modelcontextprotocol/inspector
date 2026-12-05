@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from "react";
-import { Box, Text, useInput, type Key } from "ink";
+import { Box, useInput, type Key } from "ink";
+import { Text } from "./Text.js";
 import { ScrollView, type ScrollViewRef } from "ink-scroll-view";
 import type { StderrLogEntry } from "@inspector/core/mcp/index.js";
 

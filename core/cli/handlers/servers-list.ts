@@ -3,6 +3,7 @@ import type {
   MCPServerConfig,
 } from "../../mcp/types.js";
 import { InMemorySecretStore } from "../../auth/node/secret-store.js";
+import { isSensitiveHeaderName } from "../../mcp/sensitiveNames.js";
 import {
   loadServerEntries,
   resolveServerSource,
@@ -178,7 +179,7 @@ export function sanitizeServerSettings(
     ...settings,
     headers: (settings.headers ?? []).map((h) => ({
       key: h.key,
-      value: isSensitiveHeader(h.key) ? REDACTED : h.value,
+      value: isSensitiveHeaderName(h.key) ? REDACTED : h.value,
     })),
     // Metadata values may be any JSON (#1910), so the redaction has to descend:
     // a top-level key that is not itself sensitive can hold a nested one that
@@ -191,6 +192,9 @@ export function sanitizeServerSettings(
   };
   if (settings.oauthClientSecret !== undefined) {
     out.oauthClientSecret = REDACTED;
+  }
+  if (settings.oauthClientPrivateKey !== undefined) {
+    out.oauthClientPrivateKey = REDACTED;
   }
   return out;
 }
@@ -214,7 +218,7 @@ function sanitizeInitRecord(
     out.headers = Object.fromEntries(
       Object.entries(init.headers).map(([key, value]) => [
         key,
-        isSensitiveHeader(key) ? REDACTED : value,
+        isSensitiveHeaderName(key) ? REDACTED : value,
       ]),
     );
   } else if (Array.isArray(init.headers)) {
@@ -227,7 +231,7 @@ function sanitizeInitRecord(
       ) {
         const key = entry[0];
         const value = entry[1];
-        return [key, isSensitiveHeader(key) ? REDACTED : value];
+        return [key, isSensitiveHeaderName(key) ? REDACTED : value];
       }
       return entry;
     });
@@ -245,7 +249,7 @@ function sanitizeInitRecord(
  * `accessToken` included, would print. `servers/show` output is meant to be
  * safe to paste into an issue, so the walk has to reach every key.
  *
- * A key matching {@link isSensitiveHeader} replaces its **entire** value rather
+ * A key matching {@link isSensitiveHeaderName} replaces its **entire** value rather
  * than being descended into, so a sensitive key holding an object cannot leak
  * through its members either. Arrays are mapped elementwise: their indices are
  * not names anyone can mark sensitive, but objects inside them can be.
@@ -261,22 +265,9 @@ function redactMetadataValue(value: unknown): unknown {
     return Object.fromEntries(
       Object.entries(value).map(([key, member]) => [
         key,
-        isSensitiveHeader(key) ? REDACTED : redactMetadataValue(member),
+        isSensitiveHeaderName(key) ? REDACTED : redactMetadataValue(member),
       ]),
     );
   }
   return value;
-}
-
-function isSensitiveHeader(key: string): boolean {
-  const k = key.toLowerCase();
-  return (
-    k.includes("auth") ||
-    k.includes("cookie") ||
-    k.includes("secret") ||
-    k.includes("token") ||
-    k.includes("password") ||
-    k.includes("api-key") ||
-    k.includes("apikey")
-  );
 }

@@ -6,6 +6,7 @@ import {
   type ToolSchemaFindings,
 } from "@inspector/core/json/schemaLint.js";
 import { awaitableError } from "@inspector/core/cli/utils/awaitable-log.js";
+import { sanitizeText } from "@inspector/core/cli/sanitize.js";
 import type { McpResponse } from "@inspector/core/cli/handlers/method-types.js";
 
 /**
@@ -61,9 +62,10 @@ export async function writeSchemaLintReport(
   if (!strict) {
     if (quiet) return;
     await awaitableError(
-      `Schema portability: ${summarizeFindings(results)}. Re-run with --strict for details.\n`,
+      `Schema portability: ${sanitizeText(summarizeFindings(results))}. Re-run with --strict for details.\n`,
     );
     return;
   }
-  await awaitableError(`${formatSchemaLintReport(results)}\n`);
+  // Tool names and schema paths in the report are server-controlled.
+  await awaitableError(`${sanitizeText(formatSchemaLintReport(results))}\n`);
 }

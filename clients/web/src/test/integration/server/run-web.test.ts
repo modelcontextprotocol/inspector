@@ -279,6 +279,30 @@ describe("runWeb", () => {
     expect(soleSeededEntry()).toMatchObject({ cwd: "/custom/cwd" });
   });
 
+  // `-e KEY=` seeds KEY as "" — the value a config file's
+  // `"env": { "KEY": "" }` already delivers (#3069, #3066). It used to exit 1.
+  it("plumbs an empty -e value onto the seeded ad-hoc server", async () => {
+    void runWeb(["node", "run-web", "-e", "EMPTY_VAR=", "node", "server.js"]);
+    await expectServerStarted(startHonoServer);
+
+    expect(soleSeededEntry()).toMatchObject({ env: { EMPTY_VAR: "" } });
+  });
+
+  it("plumbs an empty --header value onto the seeded ad-hoc server", async () => {
+    void runWeb([
+      "node",
+      "run-web",
+      "https://example.com/mcp",
+      "--transport",
+      "http",
+      "--header",
+      "X-Empty:",
+    ]);
+    await expectServerStarted(startHonoServer);
+
+    expect(soleSeededEntry()).toMatchObject({ headers: { "X-Empty": "" } });
+  });
+
   it("plumbs --header onto the seeded ad-hoc server (no warning)", async () => {
     void runWeb([
       "node",
@@ -325,6 +349,19 @@ describe("runWeb", () => {
       errorLines.some((l) => l.includes("--header requires an ad-hoc")),
     ).toBe(true);
     expect(startHonoServer).not.toHaveBeenCalled();
+  });
+
+  it("plumbs --webhook-public-address into the receiver URL (#3064)", async () => {
+    void runWeb([
+      "node",
+      "run-web",
+      "--webhook-public-address",
+      "https://abc.ngrok.app",
+    ]);
+    await expectServerStarted(startHonoServer);
+    expect(startHonoServer.mock.calls[0]?.[0]?.webhookReceiverUrl).toBe(
+      "https://abc.ngrok.app/webhooks/events",
+    );
   });
 
   it("plumbs --protocol-era onto the seeded ad-hoc HTTP server", async () => {

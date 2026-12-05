@@ -53,7 +53,12 @@ job.
 
 A stdio server's own flags can follow the command directly
 (`node build/index.js --verbose --method tools/list`): any flag the Inspector
-does not define is passed to the server. ⚠️ **A server flag the Inspector
+does not define is passed to the server. That includes a **misspelled**
+Inspector option — `--tool-agr a=1` reaches the server and the tool is called
+without it, exit `0` — so a forwarded flag one or two edits from an Inspector
+option prints `warning: --tool-agr was passed to the server; did you mean
+--tool-arg?` on stderr (muted by `--quiet`). Forwarding is unchanged; check a
+smoke job's stderr for that line. ⚠️ **A server flag the Inspector
 _also_ defines needs a `--` separator.** When the line starts with the target,
 everything **before** `--` is the target command, taken verbatim, and
 everything **after** is the Inspector's own options — the opposite of the web
@@ -182,13 +187,13 @@ Two ways to pass arguments, and the difference matters in a script:
 
 | Flag | Behavior |
 | --- | --- |
-| `--tool-arg key=value` | Repeatable. Each value is **JSON-parsed when it parses**, so `count=1` sends the number `1` and `zip=10001` sends the number `10001`; anything that is not valid JSON is sent as the literal string (`zip=012` stays `"012"`, because `012` is not valid JSON). |
+| `--tool-arg key=value` | Repeatable. Each value is **typed by the tool's `inputSchema`** (#3075): a property declared `"type": "string"` gets the text as typed, so `zip=10001` sends `"10001"`; a `number` / `integer` / `boolean` / `object` / `array` property is JSON-parsed (`count=1` sends `1`) and must parse to that type, or the call fails with a usage error naming the key. A key the schema does not declare, or one with a union type, is JSON-parsed when it parses (`n=10001` sends the number) and sent as the literal string when it does not. |
 | `--tool-args-json '{…}'` | One JSON object, passed **verbatim** — no `key=value` coercion, so `{"zip":"10001"}` sends the string. Mutually exclusive with `--tool-arg`. |
 
-That coercion is the trap: a zip code, an order number, or an ID that happens to
-be all digits arrives at the server as a **number** through `--tool-arg`, and a
-schema expecting a string rejects it. Prefer `--tool-args-json` for anything
-typed — it says exactly what you mean. Then assert on the payload:
+The remaining trap is a key the schema leaves untyped (undeclared, or a union
+such as `string | number`): an all-digit value there still arrives as a
+**number** through `--tool-arg`. Prefer `--tool-args-json` when the schema
+leaves the type open — it says exactly what you mean. Then assert on the payload:
 
 ```bash
 # Structured output: assert a field
@@ -210,16 +215,17 @@ one-line `ErrorEnvelope` to **stderr**:
 | Code | Meaning |
 | --- | --- |
 | `0` | Success |
-| `1` | Usage / unexpected error (the catch-all) |
+| `1` | Usage / unexpected error (the catch-all), including an unsupported server URL scheme |
 | `2` | No MCP App found on the tool (`--app-info` probe) |
 | `3` | Authentication failed or is required (`auth_required`, `oauth_error`, `oauth_timeout`, `step_up_declined`, `insufficient_scope`) |
 | `4` | Server unreachable (DNS, connection refused, timeout, `fetch failed`) |
-| `5` | Tool error (`isError:true`, or the tool was not found) |
+| `5` | The server said no: a tool error (`isError:true`, or the tool was not found), or a JSON-RPC error response (`server_error`) |
 | `6` | `--strict` found an error-severity schema portability problem |
 | `7`–`10` | `--verify` and `--load` verdicts — see the CLI README |
 | `11` | The server rate limited the request (HTTP 429) |
 | `12` | The OAuth destination guard refused a URL (`fetch_refused`) |
 | `13` | `--verify` had nothing to verify: `skills/list` returned no skills |
+| `14` | A stdio server never came up: its command could not be spawned, or it exited before answering (`server_exited`) |
 
 [`clients/cli/README.md`](../clients/cli/README.md#exit-codes--error-envelopes)
 owns this table; treat it as the source of truth if the two ever disagree.
@@ -265,6 +271,8 @@ if [ "$status" -ne 0 ]; then
   case "$status" in
     3) echo "::error::server needs auth — no usable token in the store" ;;
     4) echo "::error::server unreachable" ;;
+    5) echo "::error::the server answered with an error" ;;
+    14) echo "::error::the server process failed to start" ;;
     *) echo "::error::CLI failed with exit $status" ;;
   esac
   exit "$status"

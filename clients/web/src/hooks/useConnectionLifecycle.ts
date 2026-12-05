@@ -33,7 +33,7 @@ import { isEmaClientNotConfiguredError } from "@inspector/core/auth/ema/clientCo
 import { reportTerminalInsecureTokenEndpoint } from "../lib/insecureTokenEndpointNotice";
 import { findInsecureTokenEndpoint } from "@inspector/core/auth/insecureTokenEndpoint.js";
 import { AuthRecoveryRequiredError } from "@inspector/core/auth/challenge.js";
-import type { RemoteInspectorClientStorage } from "@inspector/core/mcp/remote/index.js";
+import type { InspectorClientStorage } from "@inspector/core/mcp/sessionStorage.js";
 import type { Dispatch, SetStateAction } from "react";
 import type { SessionRef } from "./useSessionRef";
 import type { FetchLogOptions } from "./useInspectorStores";
@@ -50,7 +50,8 @@ import { clearOAuthResumeSnapshot } from "../lib/oauthResume";
 import { clearServerOAuthState } from "../lib/clearServerOAuthState";
 import type { getWebRemoteOAuthStorage } from "../lib/remoteOAuthStorage";
 import { getAuthToken, redirectUrlProvider } from "../lib/authToken";
-import { OAUTH_CALLBACK_PATH, isUnauthorizedError } from "../utils/oauthFlow";
+import { isUnauthorizedError } from "../utils/oauthFlow";
+import { isOAuthCallbackPathname } from "../lib/oauthCallbackPath";
 import { authRecoveryRestoredMessage } from "../utils/oauthUx";
 import { deepLinkConfigEquals } from "../utils/deepLink";
 import type { DeepLink } from "../utils/deepLink";
@@ -186,7 +187,7 @@ export interface UseConnectionLifecycleOptions {
 
   // --- The OAuth recovery surface this hook consumes (#2153). ---
   webOAuthStorage: ReturnType<typeof getWebRemoteOAuthStorage>;
-  sessionStorageAdapter: RemoteInspectorClientStorage;
+  sessionStorageAdapter: InspectorClientStorage;
   onBeforeOAuthRedirect: (authorizationUrl: URL) => void;
   prepareOAuthRedirect: (args: PrepareOAuthRedirectArgs) => void;
   finalizeExplicitDisconnect: () => void;
@@ -469,6 +470,11 @@ export function useConnectionLifecycle({
               }),
               ...(savedSettings.oauthClientSecret && {
                 clientSecret: savedSettings.oauthClientSecret,
+              }),
+              // #2989: used only at EMA leg 3, so it never decides on its own
+              // whether an OAuth config exists — `enterpriseManaged` does.
+              ...(savedSettings.oauthClientPrivateKey && {
+                clientPrivateKey: savedSettings.oauthClientPrivateKey,
               }),
               ...(savedSettings.oauthScopes && {
                 scope: savedSettings.oauthScopes,
@@ -992,7 +998,7 @@ export function useConnectionLifecycle({
   // would be a misconfiguration, and the callback handler clears the URL.
   useEffect(() => {
     if (!deepLink) return;
-    if (window.location.pathname === OAUTH_CALLBACK_PATH) return;
+    if (isOAuthCallbackPathname(window.location.pathname)) return;
 
     const existing = servers.find((s) => s.id === deepLink.serverId);
     if (!existing) {

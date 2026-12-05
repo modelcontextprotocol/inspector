@@ -3,6 +3,7 @@ import {
   CIMD_METADATA_URL_HTTPS_ERROR,
   CIMD_METADATA_URL_INVALID_ERROR,
   CIMD_METADATA_URL_PATH_ERROR,
+  OAUTH_CALLBACK_PATH_ABSOLUTE_ERROR,
 } from "@inspector/core/client/config-parse.js";
 import {
   canPersistClientSettingsDraft,
@@ -16,7 +17,11 @@ import {
   validateClientSettings,
 } from "./clientSettingsValues";
 
-const emptyCimd = { cimdEnabled: false, clientMetadataUrl: "" };
+const emptyCimd = {
+  cimdEnabled: false,
+  clientMetadataUrl: "",
+  oauthCallbackPath: "",
+};
 
 describe("clientSettingsValues", () => {
   it("clientConfigToFormValues returns empty settings when there is no enterpriseManagedAuth", () => {
@@ -80,6 +85,7 @@ describe("clientSettingsValues", () => {
       clientSecret: "",
       cimdEnabled: true,
       clientMetadataUrl: "https://example.com/cimd.json",
+      oauthCallbackPath: "",
     });
   });
 
@@ -98,6 +104,7 @@ describe("clientSettingsValues", () => {
       clientSecret: "",
       cimdEnabled: false,
       clientMetadataUrl: "https://example.com/cimd.json",
+      oauthCallbackPath: "",
     });
   });
 
@@ -152,6 +159,7 @@ describe("clientSettingsValues", () => {
         clientSecret: "",
         cimdEnabled: false,
         clientMetadataUrl: "https://example.com/cimd.json",
+        oauthCallbackPath: "",
       }),
     ).toEqual({
       cimd: {
@@ -170,6 +178,7 @@ describe("clientSettingsValues", () => {
         clientSecret: "",
         cimdEnabled: true,
         clientMetadataUrl: "https://example.com/cimd.json",
+        oauthCallbackPath: "",
       }),
     ).toEqual({
       enterpriseManagedAuth: {
@@ -221,6 +230,7 @@ describe("clientSettingsValues", () => {
         clientSecret: "",
         cimdEnabled: true,
         clientMetadataUrl: "  https://example.com/cimd.json  ",
+        oauthCallbackPath: "",
       }),
     ).toEqual({
       cimd: {
@@ -269,6 +279,7 @@ describe("clientSettingsValues", () => {
         clientSecret: "",
         cimdEnabled: true,
         clientMetadataUrl: "",
+        oauthCallbackPath: "",
       }),
     ).toBe(false);
     expect(
@@ -279,6 +290,7 @@ describe("clientSettingsValues", () => {
         clientSecret: "",
         cimdEnabled: true,
         clientMetadataUrl: "https://example.com/cimd.json",
+        oauthCallbackPath: "",
       }),
     ).toBe(true);
   });
@@ -292,6 +304,7 @@ describe("clientSettingsValues", () => {
         clientSecret: "",
         cimdEnabled: false,
         clientMetadataUrl: "https://example.com/cimd.json",
+        oauthCallbackPath: "",
       }),
     ).toBe(true);
   });
@@ -365,6 +378,7 @@ describe("clientSettingsValues", () => {
         clientSecret: "",
         cimdEnabled: true,
         clientMetadataUrl: "not-a-url",
+        oauthCallbackPath: "",
       }),
     ).toBe(false);
     expect(
@@ -375,6 +389,7 @@ describe("clientSettingsValues", () => {
         clientSecret: "",
         cimdEnabled: true,
         clientMetadataUrl: "http://example.com/cimd.json",
+        oauthCallbackPath: "",
       }),
     ).toBe(false);
     expect(
@@ -385,6 +400,7 @@ describe("clientSettingsValues", () => {
         clientSecret: "",
         cimdEnabled: true,
         clientMetadataUrl: "https://example.com/",
+        oauthCallbackPath: "",
       }),
     ).toBe(false);
   });
@@ -398,6 +414,7 @@ describe("clientSettingsValues", () => {
         clientSecret: "",
         cimdEnabled: true,
         clientMetadataUrl: "not-a-url",
+        oauthCallbackPath: "",
       }),
     ).toEqual({ clientMetadataUrl: CIMD_METADATA_URL_INVALID_ERROR });
     expect(
@@ -408,6 +425,7 @@ describe("clientSettingsValues", () => {
         clientSecret: "",
         cimdEnabled: true,
         clientMetadataUrl: "http://example.com/cimd.json",
+        oauthCallbackPath: "",
       }),
     ).toEqual({ clientMetadataUrl: CIMD_METADATA_URL_HTTPS_ERROR });
     expect(
@@ -418,6 +436,7 @@ describe("clientSettingsValues", () => {
         clientSecret: "",
         cimdEnabled: true,
         clientMetadataUrl: "https://example.com/",
+        oauthCallbackPath: "",
       }),
     ).toEqual({ clientMetadataUrl: CIMD_METADATA_URL_PATH_ERROR });
   });
@@ -431,6 +450,7 @@ describe("clientSettingsValues", () => {
         clientSecret: "",
         cimdEnabled: true,
         clientMetadataUrl: "https://example.com/cimd.json",
+        oauthCallbackPath: "",
       }),
     ).toEqual({});
   });
@@ -444,6 +464,7 @@ describe("clientSettingsValues", () => {
         clientSecret: "",
         cimdEnabled: true,
         clientMetadataUrl: "",
+        oauthCallbackPath: "",
       }),
     ).toEqual({});
   });
@@ -457,6 +478,7 @@ describe("clientSettingsValues", () => {
         clientSecret: "",
         cimdEnabled: false,
         clientMetadataUrl: "not-a-url",
+        oauthCallbackPath: "",
       }),
     ).toEqual({});
   });
@@ -531,6 +553,7 @@ describe("clientSettingsValues", () => {
           clientSecret: "",
           cimdEnabled: true,
           clientMetadataUrl: "",
+          oauthCallbackPath: "",
         },
         { requireComplete: true },
       ),
@@ -547,5 +570,38 @@ describe("clientSettingsValues", () => {
         ...emptyCimd,
       }),
     ).toBe(false);
+  });
+
+  it("maps oauthCallbackPath both ways, omitting it when blank (#3024)", () => {
+    expect(
+      clientConfigToFormValues({ oauthCallbackPath: "/callback" })
+        .oauthCallbackPath,
+    ).toBe("/callback");
+    expect(
+      formValuesToClientConfig({
+        ...EMPTY_CLIENT_SETTINGS,
+        oauthCallbackPath: "  /callback ",
+      }).oauthCallbackPath,
+    ).toBe("/callback");
+    expect(
+      formValuesToClientConfig({
+        ...EMPTY_CLIENT_SETTINGS,
+        oauthCallbackPath: "   ",
+      }),
+    ).not.toHaveProperty("oauthCallbackPath");
+  });
+
+  it("validateClientSettings flags an invalid callback path and blocks the persist", () => {
+    const values = { ...EMPTY_CLIENT_SETTINGS, oauthCallbackPath: "callback" };
+    expect(validateClientSettings(values)).toEqual({
+      oauthCallbackPath: OAUTH_CALLBACK_PATH_ABSOLUTE_ERROR,
+    });
+    expect(canPersistClientSettingsDraft(values)).toBe(false);
+    expect(
+      canPersistClientSettingsDraft({
+        ...EMPTY_CLIENT_SETTINGS,
+        oauthCallbackPath: "/callback",
+      }),
+    ).toBe(true);
   });
 });

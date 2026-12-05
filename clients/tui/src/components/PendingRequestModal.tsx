@@ -17,7 +17,8 @@
  * The form stays mounted under the prompt, so nothing typed into it is lost.
  */
 import React, { useRef, useState } from "react";
-import { Box, Text, useInput, type Key } from "ink";
+import { Box, useInput, type Key } from "ink";
+import { Text } from "./Text.js";
 import { Form } from "ink-form";
 import { FORM_FIELD_MANAGERS } from "./MultiSelectField.js";
 import { ScrollView, type ScrollViewRef } from "ink-scroll-view";
@@ -38,6 +39,7 @@ import {
 } from "../utils/pendingRequests.js";
 import { errorMessage } from "../utils/errorText.js";
 import { openUrl } from "../utils/openUrl.js";
+import { escapeFormDisplay } from "../utils/terminalText.js";
 
 interface PendingRequestModalProps {
   pendingSamples: readonly SamplingCreateMessage[];
@@ -321,7 +323,11 @@ function ElicitationFormRequest({
   const messageRef = useRef<ScrollViewRef>(null);
   // Built once per request (the component is keyed by its id), so a
   // re-render never hands ink-form a fresh structure mid-edit.
-  const [form] = useState(() => elicitationForm(params.requestedSchema));
+  // Escaped for display: ink-form draws with Ink's own `<Text>`, not the
+  // TUI's escaping one, and every string here is the server's.
+  const [form] = useState(() =>
+    escapeFormDisplay(elicitationForm(params.requestedSchema)),
+  );
 
   const settle = (result: ElicitResult) =>
     settleWith(() => settleElicitation(elicitation, result, inspectorClient));

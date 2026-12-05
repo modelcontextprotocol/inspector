@@ -33,6 +33,10 @@ import type {
   MethodArgs,
   MethodOutcome,
 } from "./method-types.js";
+import {
+  typedToolArgs,
+  type ToolArgValueParser,
+} from "../utils/tool-arg-types.js";
 
 /**
  * `JSON.parse` accepts numeric literals JSON cannot represent (`1e999` →
@@ -113,6 +117,11 @@ export type RunMethodOptions = {
    * (#2633). Defaults to the one-shot CLI's.
    */
   skillBudgetHint?: SkillBudgetHint;
+  /**
+   * The client's JSON parse for `toolArgText` values whose schema type is not
+   * `string` (#3075). Defaults to `parseToolArgJson`.
+   */
+  parseToolArgValue?: ToolArgValueParser;
 };
 
 /**
@@ -215,16 +224,21 @@ export async function runMethod(
         // task path for it whether or not `--task` was passed (#2649).
         const useTask =
           args.task === true || tool.execution?.taskSupport === "required";
+        const toolArgs = typedToolArgs(
+          args,
+          tool.inputSchema,
+          options.parseToolArgValue,
+        );
         const invocation = useTask
           ? await inspectorClient.callToolStream(
               tool,
-              args.toolArg || {},
+              toolArgs,
               args.metadata,
               args.toolMeta,
             )
           : await inspectorClient.callTool(
               tool,
-              args.toolArg || {},
+              toolArgs,
               args.metadata,
               args.toolMeta,
             );

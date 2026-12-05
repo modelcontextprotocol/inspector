@@ -30,6 +30,14 @@ export interface UseServersOptions {
    * (#2508).
    */
   fetchFn?: typeof fetch;
+  /**
+   * Subscribe to `mcp.json` changes through a stream the caller already
+   * holds, instead of opening `/api/servers/events` (#3107): a browser tab
+   * passes its tab event channel so the list costs it no connection of its
+   * own. Returns the unsubscribe. Must be referentially stable, like
+   * `fetchFn`.
+   */
+  subscribeServerChanges?: (listener: () => void) => () => void;
 }
 
 export interface UseServersResult {
@@ -150,7 +158,7 @@ function findSseFrameEnd(
 }
 
 export function useServers(opts: UseServersOptions): UseServersResult {
-  const { baseUrl, authToken, fetchFn } = opts;
+  const { baseUrl, authToken, fetchFn, subscribeServerChanges } = opts;
   const doFetch = fetchFn ?? globalThis.fetch;
   // Normalize once — saves us from re-string-munging on every mutator call.
   const base = baseUrl.replace(/\/$/, "");
@@ -259,6 +267,9 @@ export function useServers(opts: UseServersOptions): UseServersResult {
   // ignored: any signal triggers a re-fetch, since the GET handler is the
   // sole source of truth for the list shape.
   useEffect(() => {
+    if (subscribeServerChanges) {
+      return subscribeServerChanges(() => void refreshInternal(true));
+    }
     const controller = new AbortController();
     void (async () => {
       try {
@@ -309,7 +320,7 @@ export function useServers(opts: UseServersOptions): UseServersResult {
       }
     })();
     return () => controller.abort();
-  }, [base, authToken, doFetch, refreshInternal]);
+  }, [base, authToken, doFetch, refreshInternal, subscribeServerChanges]);
 
   const addServer = useCallback(
     async (id: string, config: MCPServerConfig): Promise<void> => {

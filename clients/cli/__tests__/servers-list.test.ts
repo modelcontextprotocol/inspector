@@ -310,10 +310,12 @@ describe("showServerEntry / servers/show", () => {
       maxFetchRequests: 100,
       roots: [],
       oauthClientSecret: "shh",
+      oauthClientPrivateKey: "-----BEGIN PRIVATE KEY-----",
       oauthClientId: "cid",
     };
     const sanitized = sanitizeServerSettings(settings);
     expect(sanitized.oauthClientSecret).toBe("[redacted]");
+    expect(sanitized.oauthClientPrivateKey).toBe("[redacted]");
     expect(sanitized.oauthClientId).toBe("cid");
     expect(sanitized.headers).toEqual([
       { key: "Authorization", value: "[redacted]" },
@@ -336,6 +338,30 @@ describe("showServerEntry / servers/show", () => {
     expect(sanitized.env).toEqual([
       { key: "TOKEN", value: "[redacted]" },
       { key: "", value: "[redacted]" },
+    ]);
+  });
+
+  it("redacts headers by the shared credential rule (#3023)", () => {
+    const sanitized = sanitizeServerSettings({
+      headers: [
+        { key: "DPoP", value: "proof" },
+        { key: "Ocp-Apim-Subscription-Key", value: "azure" },
+        { key: "X-Auth-Token", value: "gw" },
+        { key: "Accept", value: "application/json" },
+      ],
+      metadata: {},
+      env: [],
+      connectionTimeout: 0,
+      requestTimeout: 0,
+      taskTtl: 60_000,
+      maxFetchRequests: 100,
+      roots: [],
+    });
+    expect(sanitized.headers).toEqual([
+      { key: "DPoP", value: "[redacted]" },
+      { key: "Ocp-Apim-Subscription-Key", value: "[redacted]" },
+      { key: "X-Auth-Token", value: "[redacted]" },
+      { key: "Accept", value: "application/json" },
     ]);
   });
 

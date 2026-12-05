@@ -19,7 +19,8 @@
  * - otherwise nothing.
  */
 import React from "react";
-import { Box, Text } from "ink";
+import { Box } from "ink";
+import { Text } from "./Text.js";
 
 /** Rows the filter line occupies; subtract from a pane's visible-row count. */
 export const LIST_FILTER_ROWS = 1;

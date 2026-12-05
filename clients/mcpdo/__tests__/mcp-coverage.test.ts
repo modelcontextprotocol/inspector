@@ -86,10 +86,21 @@ describe("mcp.ts coverage", () => {
     });
     expectCliFailure(badMeta);
 
+    // `k=` is the empty string, not a syntax error (#3069).
     const emptyMeta = await runMcp(["tools/list", "--metadata", "k="], {
       env: e,
     });
-    expectCliFailure(emptyMeta);
+    expectCliSuccess(emptyMeta);
+
+    // An integer a double would round is refused, naming only the key (#3068).
+    const bigMeta = await runMcp(
+      ["tools/list", "--metadata", "trace=12345678901234567890"],
+      { env: e },
+    );
+    expectCliFailure(bigMeta);
+    const bigOutput = `${bigMeta.stderr}${bigMeta.stdout}`;
+    expect(bigOutput).toMatch(/Invalid value for \\?"trace\\?"/);
+    expect(bigOutput).not.toContain("12345678901234567890");
 
     const read = await runMcp(
       [
@@ -361,6 +372,61 @@ describe("mcp.ts coverage", () => {
     await runMcp(["daemon", "stop", "--format", "json"], { env: e });
   });
 
+  // `-e KEY=` and `--tool-arg k=` take the empty string; only the key must be
+  // non-empty (#3069, #3066). Both used to fail with "Invalid parameter format".
+  it("accepts empty values for -e and --tool-arg", async () => {
+    const e = env();
+    const { command, args } = getTestMcpServerCommand();
+
+    const connected = await runMcp(
+      [
+        "connect",
+        "--connection",
+        "empty",
+        "--transport",
+        "stdio",
+        "-e",
+        "EMPTY_VAR=",
+        "--format",
+        "json",
+        command,
+        ...args,
+      ],
+      { env: e, timeout: 20000 },
+    );
+    expectCliSuccess(connected);
+
+    const read = await runMcp(
+      ["resources/read", "test://env", "--format", "json"],
+      { env: e, timeout: 20000 },
+    );
+    expectCliSuccess(read);
+    const envVars = JSON.parse(JSON.parse(read.stdout).contents[0].text);
+    expect(envVars).toHaveProperty("EMPTY_VAR", "");
+
+    const called = await runMcp(
+      [
+        "tools/call",
+        "--tool-name",
+        "echo",
+        "--tool-arg",
+        "message=",
+        "--format",
+        "json",
+      ],
+      { env: e, timeout: 20000 },
+    );
+    expectCliSuccess(called);
+    expect(JSON.parse(called.stdout).content[0].text).toBe("Echo: ");
+
+    const emptyKey = await runMcp(
+      ["tools/call", "--tool-name", "echo", "--tool-arg", "=x"],
+      { env: e, timeout: 20000 },
+    );
+    expectCliFailure(emptyKey);
+    expect(emptyKey.stderr).toMatch(/Invalid parameter format/);
+  });
+
   it("covers ad-hoc connect options and servers/list catalog env", async () => {
     configPath = createSampleTestConfig();
     const e = env();
@@ -416,6 +482,25 @@ describe("mcp.ts coverage", () => {
     );
     expectCliFailure(badElicit);
     expect(badElicit.stderr).toMatch(/Invalid --elicit/);
+
+    // A --connect-timeout past 2^31-1 ms would overflow setTimeout and fire
+    // after 1 ms, so it is a usage error before any connection (#3071).
+    const hugeTimeout = await runMcp(
+      [
+        "connect",
+        "--connect-timeout",
+        "2147483648",
+        "--format",
+        "json",
+        command,
+        ...args,
+      ],
+      { env: e, timeout: 20000 },
+    );
+    expectCliFailure(hugeTimeout);
+    expect(hugeTimeout.stderr).toContain(
+      "--connect-timeout must be at most 2147483647 ms",
+    );
 
     await runMcp(["disconnect", "--connection", "opts", "--format", "json"], {
       env: e,

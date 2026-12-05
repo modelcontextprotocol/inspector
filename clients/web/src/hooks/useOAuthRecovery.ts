@@ -17,7 +17,7 @@ import {
   parseOAuthCallbackParams,
   parseOAuthState,
 } from "@inspector/core/auth/index.js";
-import { RemoteInspectorClientStorage } from "@inspector/core/mcp/remote/index.js";
+import type { InspectorClientStorage } from "@inspector/core/mcp/sessionStorage.js";
 import { AuthRecoveryRequiredError } from "@inspector/core/auth/challenge.js";
 import type { TokenRevocationOutcome } from "@inspector/core/auth/revocation.js";
 import type {
@@ -39,6 +39,7 @@ import { getWebProxiedFetch } from "../lib/webProxiedFetch";
 import { clearServerOAuthState } from "../lib/clearServerOAuthState";
 import { resolveOAuthClearIdentity } from "../utils/oauthClearKey";
 import { getAuthToken } from "../lib/authToken";
+import { BrowserSessionFetchLogStorage } from "../lib/fetchLogSessionStorage";
 import {
   isBrowserTabVisible,
   onBrowserTabVisible,
@@ -54,7 +55,7 @@ import {
   writeOAuthResumeSnapshot,
   type OAuthResumeAuthKind,
 } from "../lib/oauthResume";
-import { OAUTH_CALLBACK_PATH } from "../utils/oauthFlow";
+import { isOAuthCallbackPathname } from "../lib/oauthCallbackPath";
 import { INSPECTOR_SERVERS_TAB } from "../utils/inspectorTabs";
 import type { PendingReauth } from "../utils/pendingReauth";
 import { useValueChange } from "./useValueChange";
@@ -211,7 +212,7 @@ export interface OAuthRecovery {
   /** Shared OAuth runtime store (`oauth.json` via `/api/storage/oauth`). */
   webOAuthStorage: ReturnType<typeof getWebRemoteOAuthStorage>;
   /** Backend session storage carrying the Network log across the redirect. */
-  sessionStorageAdapter: RemoteInspectorClientStorage;
+  sessionStorageAdapter: InspectorClientStorage;
   onBeforeOAuthRedirect: (authorizationUrl: URL) => void;
   prepareOAuthRedirect: (args: PrepareOAuthRedirectArgs) => void;
   reAuthBanner: ReAuthBannerState | null;
@@ -473,14 +474,24 @@ export function useOAuthRecovery({
     setActiveTab(INSPECTOR_SERVERS_TAB);
   }, [clearOAuthResumeOnExplicitDisconnect, setActiveTab]);
 
+  // Keyed by the client the read was made through, so a new session never
+  // shows the previous one's details while its own first read is still in
+  // flight: until it settles the answer is "unknown", which reads as
+  // undefined. That matters beyond the panel — the header offers Clear OAuth
+  // on this value, and a stale access token would offer it for a server with
+  // nothing stored (#3065, Copilot).
   const [
     connectionInfoOAuthWhenConnected,
     setConnectionInfoOAuthWhenConnected,
-  ] = useState<OAuthDetails | undefined>(undefined);
+  ] = useState<
+    { client: InspectorClient; details: OAuthDetails | undefined } | undefined
+  >(undefined);
 
   const connectionInfoOAuth =
-    connectionStatus === "connected" && inspectorClient
-      ? connectionInfoOAuthWhenConnected
+    connectionStatus === "connected" &&
+    inspectorClient &&
+    connectionInfoOAuthWhenConnected?.client === inspectorClient
+      ? connectionInfoOAuthWhenConnected.details
       : undefined;
 
   useEffect(() => {
@@ -503,16 +514,20 @@ export function useOAuthRecovery({
         .getOAuthState()
         .then((state) => {
           if (cancelled || seq !== latest) return;
-          setConnectionInfoOAuthWhenConnected(
-            state ? oauthDetailsFromConnectionState(state) : undefined,
-          );
+          setConnectionInfoOAuthWhenConnected({
+            client: inspectorClient,
+            details: state ? oauthDetailsFromConnectionState(state) : undefined,
+          });
         })
         .catch(() => {
           // The read failed (backend down, 401 on the API token, malformed
           // stored state). Clear rather than keep the last successful read —
           // a stale answer is indistinguishable from a fresh one in the panel.
           if (cancelled || seq !== latest) return;
-          setConnectionInfoOAuthWhenConnected(undefined);
+          setConnectionInfoOAuthWhenConnected({
+            client: inspectorClient,
+            details: undefined,
+          });
         });
     };
 
@@ -551,32 +566,27 @@ export function useOAuthRecovery({
     [],
   );
 
-  // Backend-backed session storage used to carry the fetch (Network) log
-  // across the OAuth full-page redirect. The auth handshake's first half —
+  // Tab-scoped `sessionStorage` used to carry the fetch (Network) log across
+  // the OAuth full-page redirect — never the backend's disk (#3023; the
+  // reasoning is on `BrowserSessionFetchLogStorage`). The auth handshake's first half —
   // protected-resource + auth-server discovery and Dynamic Client
   // Registration — happens on the pre-redirect page; without persisting it
   // those `auth` entries would vanish when the browser navigates to the
   // authorization server. `FetchRequestLogState` saves to this on the
   // client's `saveSession` event (fired in `onBeforeOAuthRedirect`) keyed by
   // the OAuth authId, and restores from it when rebuilt on `/oauth/callback`.
-  // Created once; `getAuthToken()` is stable for the page's lifetime.
+  // Created once.
   const sessionStorageAdapter = useMemo(
-    () =>
-      new RemoteInspectorClientStorage({
-        baseUrl:
-          typeof window !== "undefined"
-            ? window.location.origin
-            : "http://localhost",
-        authToken: getAuthToken(),
-      }),
+    () => new BrowserSessionFetchLogStorage(),
     [],
   );
 
-  // Flush the pre-redirect Network log to backend storage, keyed by the OAuth
-  // authId carried in the authorization URL's `state`. Runs synchronously from
-  // `BrowserNavigation` right before `window.location.href`, so the keepalive
-  // POST it kicks off outlives the unloading page. The `/oauth/callback`
-  // rebuild restores these entries via `FetchRequestLogState`'s `sessionId`.
+  // Flush the pre-redirect Network log to the tab's `sessionStorage`, keyed by
+  // the OAuth authId carried in the authorization URL's `state`. Runs
+  // synchronously from `BrowserNavigation` right before `window.location.href`,
+  // and the write is synchronous, so it completes before the page unloads. The
+  // `/oauth/callback` rebuild restores these entries via
+  // `FetchRequestLogState`'s `sessionId`, which then deletes them.
   // Stable identity: it reads mutable refs, so it never needs to be rebuilt.
   const onBeforeOAuthRedirect = useCallback(
     (authorizationUrl: URL) => {
@@ -588,8 +598,8 @@ export function useOAuthRecovery({
       const fetchRequests = fetchLogRef.current?.getFetchRequests() ?? [];
       if (fetchRequests.length === 0) return;
       const now = Date.now();
-      // Fire-and-forget: the keepalive request inside `saveSession` is
-      // dispatched synchronously here, before navigation commits.
+      // Fire-and-forget: `saveSession` writes `sessionStorage` synchronously,
+      // so the log is stored before navigation commits.
       void sessionStorageAdapter
         .saveSession(authId, {
           fetchRequests,
@@ -1205,7 +1215,7 @@ export function useOAuthRecovery({
   useEffect(() => {
     if (staleOAuthCheckedRef.current) return;
     if (typeof window === "undefined") return;
-    if (window.location.pathname === OAUTH_CALLBACK_PATH) return;
+    if (isOAuthCallbackPathname(window.location.pathname)) return;
     if (servers.length === 0) return;
     staleOAuthCheckedRef.current = true;
 
@@ -1243,7 +1253,7 @@ export function useOAuthRecovery({
   // in-memory state machine.
   useEffect(() => {
     if (typeof window === "undefined") return;
-    if (window.location.pathname !== OAUTH_CALLBACK_PATH) return;
+    if (!isOAuthCallbackPathname(window.location.pathname)) return;
     if (oauthCallbackHandledRef.current) return;
     // `useServers` returns [] until the first fetch resolves; defer until the
     // list is populated so `find` can resolve the pending server.
