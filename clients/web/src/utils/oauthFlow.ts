@@ -7,12 +7,12 @@
 export { isUnauthorizedError } from "@inspector/core/auth/utils.js";
 
 /**
- * The pathname the auth server redirects back to after the user authorizes.
- * `App.tsx`'s `redirectUrlProvider` points OAuth flows at
- * `${origin}${OAUTH_CALLBACK_PATH}`; the mount effect detects this pathname and
- * finishes the token exchange.
+ * The *default* pathname the auth server redirects back to after the user
+ * authorizes. Client Settings can replace it (#3024), so the path a flow
+ * actually uses — and the one the mount effect recognizes — comes from
+ * `lib/oauthCallbackPath`, never from this constant directly.
  */
-export const OAUTH_CALLBACK_PATH = "/oauth/callback";
+export { DEFAULT_OAUTH_CALLBACK_PATH as OAUTH_CALLBACK_PATH } from "@inspector/core/client/config-parse.js";
 
 /**
  * sessionStorage key holding the id of the server whose OAuth flow is in

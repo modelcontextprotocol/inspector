@@ -1,5 +1,13 @@
 import { useEffect, useRef, type ReactNode } from "react";
-import { Badge, Button, Card, Group, Stack, Text } from "@mantine/core";
+import {
+  Badge,
+  Button,
+  Card,
+  Group,
+  Stack,
+  Text,
+  UnstyledButton,
+} from "@mantine/core";
 import type {
   MCPServerConfig,
   ServerEntry,
@@ -19,6 +27,16 @@ export interface ServerCardProps extends ServerEntry {
   onEdit: (id: string) => void;
   onClone: (id: string) => void;
   onRemove: (id: string) => void;
+  /**
+   * Clears this server's stored OAuth state (#3099), connected or not. Pass it
+   * only when the server has stored OAuth credentials; omitted, no button
+   * shows. The parent confirms before clearing.
+   *
+   * Not hidden in a read-only session: the credentials are runtime state, not
+   * part of the catalog, so — like Connection Info — clearing them is no
+   * catalog write.
+   */
+  onClearOAuth?: (id: string) => void;
   compact?: boolean;
   /**
    * When false (read-only session), the catalog mutation actions
@@ -67,6 +85,13 @@ export interface ServerCardProps extends ServerEntry {
   scrollOnHighlight?: boolean;
   /** Called when a highlighted card is clicked, to dismiss the green border. */
   onClearHighlight?: () => void;
+  /**
+   * When true, this is the selected server (#3099): the card draws a blue
+   * border, and while disconnected the header's Clear OAuth acts on it.
+   */
+  selected?: boolean;
+  /** Called with this card's id when anywhere on the card is clicked. */
+  onSelect?: (id: string) => void;
 }
 
 const HeaderRow = Group.withProps({
@@ -179,6 +204,7 @@ export function ServerCard({
   onEdit,
   onClone,
   onRemove,
+  onClearOAuth,
   compact = false,
   writable = true,
   dragHandle,
@@ -188,6 +214,8 @@ export function ServerCard({
   justConnected = false,
   scrollOnHighlight = true,
   onClearHighlight,
+  selected = false,
+  onSelect,
 }: ServerCardProps) {
   const isDimmed = activeServer !== undefined && activeServer !== id;
   const rootRef = useRef<HTMLDivElement>(null);
@@ -239,28 +267,52 @@ export function ServerCard({
 
   // A dimmed card (another server is active) is inert, so the disabled variant
   // wins; otherwise a failed-connection card draws the red error border, then a
-  // freshly-added or just-connected card draws the highlighted green border.
+  // freshly-added or just-connected card draws the highlighted green border,
+  // then the selected card draws the blue one (#3099).
   const variant = isDimmed
     ? "disabled"
     : errored
       ? "errored"
       : highlighted || justConnected
         ? "highlighted"
-        : undefined;
+        : selected
+          ? "selected"
+          : undefined;
+
+  // Any click on the card selects it (#3099) — including one on its own
+  // buttons, which is what makes "the server I just acted on" the selected
+  // one — and dismisses a freshly-added highlight.
+  const handleCardClick = (): void => {
+    if (highlighted) onClearHighlight?.();
+    onSelect?.(id);
+  };
 
   return (
     <Card
       ref={rootRef}
       variant={variant}
       styles={CARD_STYLES}
-      onClick={highlighted ? onClearHighlight : undefined}
+      onClick={handleCardClick}
+      data-selected={selected || undefined}
       {...(isDimmed ? { "aria-disabled": true, inert: true } : {})}
     >
       <Stack gap="sm">
         <HeaderRow>
           <HeaderLeft>
             {dragHandle}
-            <ServerName>{name}</ServerName>
+            {onSelect ? (
+              // The name doubles as the card's keyboard-operable select
+              // control (#3099): a real button, so Enter/Space selects without
+              // touching the connection toggle, and `aria-pressed` exposes the
+              // state. Its click bubbles to the card, whose handler selects.
+              // `miw={0}` lets it shrink, so a long name still truncates
+              // inside `ServerName` instead of overrunning the controls.
+              <UnstyledButton miw={0} aria-pressed={selected}>
+                <ServerName>{name}</ServerName>
+              </UnstyledButton>
+            ) : (
+              <ServerName>{name}</ServerName>
+            )}
           </HeaderLeft>
           <HeaderRight>
             <ServerStatusIndicator
@@ -319,6 +371,11 @@ export function ServerCard({
                 )}
               </ActionsRow>
               <ActionsRow>
+                {onClearOAuth && (
+                  <SubtleButton onClick={() => onClearOAuth(id)}>
+                    Clear OAuth
+                  </SubtleButton>
+                )}
                 {connection.status === "connected" && (
                   <SubtleButton onClick={() => onConnectionInfo(id)}>
                     Connection Info

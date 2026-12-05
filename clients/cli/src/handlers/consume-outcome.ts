@@ -5,6 +5,7 @@ import {
 import { CliExitCodeError } from "@inspector/core/cli/error-handler.js";
 import { skillVerificationEnvelopeCode } from "@inspector/core/cli/handlers/skills-verify.js";
 import { emitResult } from "./emit-result.js";
+import { sanitizeText, stringifySafe } from "@inspector/core/cli/sanitize.js";
 import type {
   MethodArgs,
   MethodOutcome,
@@ -37,14 +38,16 @@ export async function consumeMethodOutcome(
   }
   if (outcome.kind === "ndjson") {
     for (const line of outcome.lines) {
-      await awaitableLog(JSON.stringify(line) + "\n");
+      await awaitableLog(stringifySafe(line) + "\n");
     }
     // Summary on **stderr**, after the report, so it cannot contaminate the
     // NDJSON a consumer is parsing on stdout. `--quiet` drops it: a failing
     // report still reaches the error envelope below, which carries the same
     // summary as its message (#2435).
     if (outcome.summary && !args.quiet) {
-      await awaitableError(`${outcome.summary}\n`);
+      // The summary can name server-supplied skills; sanitized like every
+      // other human-facing line (see core/cli/sanitize.ts).
+      await awaitableError(`${sanitizeText(outcome.summary)}\n`);
     }
     // Thrown rather than returned so it routes through the CLI's single exit
     // path — the report has already been written, which is why this is the
@@ -82,7 +85,7 @@ export async function consumeMethodOutcome(
     try {
       stop = outcome.start((obj) => {
         // A failed write surfaces as the stdout `'error'` event handled above.
-        void awaitableLog(JSON.stringify(obj) + "\n");
+        void awaitableLog(stringifySafe(obj) + "\n");
       });
     } catch (err) {
       detach();

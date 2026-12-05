@@ -1,8 +1,19 @@
 import {
   DEFAULT_MAX_FETCH_REQUESTS,
   DEFAULT_TASK_TTL_MS,
+  MAX_CONNECTION_TIMEOUT_MS,
   type InspectorServerSettings,
 } from "../../mcp/types.js";
+
+export { MAX_CONNECTION_TIMEOUT_MS };
+
+/**
+ * The usage error `--connect-timeout` raises for a value `setTimeout` cannot
+ * schedule (#3071). Rejected rather than clamped: a flag is typed by the user
+ * at this invocation, so saying so is clearer than silently substituting a
+ * different bound. Shared so the one-shot CLI and mcpdo word it identically.
+ */
+export const CONNECT_TIMEOUT_TOO_LARGE_MESSAGE = `--connect-timeout must be at most ${MAX_CONNECTION_TIMEOUT_MS} ms (about 24.8 days); use 0 for no timeout.`;
 
 /**
  * Default connect timeout (ms) for ad-hoc server invocations. Without this an

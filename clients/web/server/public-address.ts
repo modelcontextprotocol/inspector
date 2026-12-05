@@ -50,6 +50,14 @@
  * configurations that would be dangerous are rejected rather than renamed.
  */
 
+import {
+  WEBHOOK_PUBLIC_ADDRESS_ENV,
+  WEBHOOK_RECEIVER_PATH,
+} from "../../../core/mcp/remote/constants.ts";
+import { resolveWebhookReceiverUrl } from "../../../core/mcp/remote/node/webhookReceiver.ts";
+
+export { WEBHOOK_PUBLIC_ADDRESS_ENV };
+
 export const SANDBOX_FULL_ADDRESS_ENV = "MCP_SANDBOX_FULL_ADDRESS";
 export const APP_ORIGIN_FULL_ADDRESS_ENV = "MCP_APP_ORIGIN_FULL_ADDRESS";
 
@@ -217,4 +225,41 @@ export function resolveAppOriginPublicOrigin(
   }
   warnMixedContent(APP_ORIGIN_FULL_ADDRESS_ENV, url, allowedOrigins);
   return url.origin;
+}
+
+/**
+ * The Events webhook receiver's callback URL (#3064): the public base the user
+ * supplied — `--webhook-public-address`, which wins, else
+ * {@link WEBHOOK_PUBLIC_ADDRESS_ENV} — with the receiver path appended, or
+ * `fallback` (the bind-derived URL) when neither is set or the value is
+ * refused (warned, matching the sandbox and app-origin overrides).
+ *
+ * Unlike those two, this address is not an isolation boundary — it is where
+ * an MCP server POSTs signed deliveries, routed by the user's tunnel — so it
+ * is checked only for shape (see `resolveWebhookReceiverUrl`), and may equal
+ * an Inspector UI origin.
+ */
+export function resolveWebhookReceiverPublicUrl(
+  flag: string | undefined,
+  env: string | undefined,
+  fallback: string,
+): string {
+  const fromFlag = flag?.trim();
+  const source = fromFlag
+    ? { name: "--webhook-public-address", value: fromFlag }
+    : env?.trim()
+      ? { name: WEBHOOK_PUBLIC_ADDRESS_ENV, value: env.trim() }
+      : undefined;
+  if (!source) return fallback;
+  const resolved = resolveWebhookReceiverUrl(
+    source.value,
+    WEBHOOK_RECEIVER_PATH,
+  );
+  if ("reason" in resolved) {
+    console.warn(
+      `Ignoring ${source.name}=${describeForLog(source.value)}: ${resolved.reason}. Using the bind-derived webhook address instead.`,
+    );
+    return fallback;
+  }
+  return resolved.url;
 }

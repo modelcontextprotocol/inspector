@@ -318,6 +318,42 @@ describe("useServers", () => {
     );
   });
 
+  it("refreshes through a caller's subscription instead of opening the SSE channel (#3107)", async () => {
+    let notify: (() => void) | undefined;
+    const unsubscribe = vi.fn();
+    const subscribeServerChanges = vi.fn((listener: () => void) => {
+      notify = listener;
+      return unsubscribe;
+    });
+    const seen: string[] = [];
+    const fetchFn: typeof fetch = (input, init) => {
+      seen.push(String(input));
+      return h.fetchFn(input, init);
+    };
+    const { result, unmount } = renderHook(() =>
+      useServers({
+        baseUrl: "http://test.local",
+        fetchFn,
+        subscribeServerChanges,
+      }),
+    );
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(seen.some((url) => url.endsWith("/api/servers/events"))).toBe(false);
+
+    writeFileSync(
+      h.configPath,
+      JSON.stringify({
+        mcpServers: { external: { type: "stdio", command: "outside" } },
+      }) + "\n",
+    );
+    act(() => notify!());
+    await waitFor(() =>
+      expect(result.current.servers.map((s) => s.id)).toEqual(["external"]),
+    );
+    unmount();
+    expect(unsubscribe).toHaveBeenCalledTimes(1);
+  });
+
   it("SSE-driven refresh does not flip loading back to true (no skeleton flicker)", async () => {
     // Regression guard for the background-refresh split: a consumer
     // rendering a loading spinner / skeleton must not see `loading` go

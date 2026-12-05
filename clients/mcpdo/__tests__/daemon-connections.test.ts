@@ -1967,4 +1967,58 @@ describe("DaemonServer IPC", () => {
     ).result;
     expect(appRes.result).toMatchObject({ hasApp: false, toolName: "echo" });
   });
+
+  it("types key:=value text by the tool's inputSchema (#3075)", async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-daemon-typed-"));
+    server = new DaemonServer({ dir, idleMs: 0 });
+    const { command, args } = getTestMcpServerCommand();
+    await server.registry.connect({
+      name: "s",
+      serverConfig: { type: "stdio", command, args },
+      serverIdentity: "test-stdio",
+    });
+
+    // `message` is a string: "10001" stays one, where JSON-parsing it would
+    // have sent a number the tool's validation rejects.
+    const echoed = await server.handle({
+      id: "1",
+      op: "rpc",
+      params: {
+        method: "tools/call",
+        name: "s",
+        toolName: "echo",
+        toolArgText: { message: "10001" },
+      },
+    });
+    expect(echoed.ok).toBe(true);
+    expect(JSON.stringify(echoed)).toContain("Echo: 10001");
+
+    // `a` and `b` are numbers: still JSON-parsed, and a value that is not
+    // one is refused before the call, naming the key.
+    const summed = await server.handle({
+      id: "2",
+      op: "rpc",
+      params: {
+        method: "tools/call",
+        name: "s",
+        toolName: "get_sum",
+        toolArgText: { a: "2", b: "3" },
+      },
+    });
+    expect(summed.ok).toBe(true);
+    expect(JSON.stringify(summed)).toContain('\\"result\\":5');
+
+    const refused = await server.handle({
+      id: "3",
+      op: "rpc",
+      params: {
+        method: "tools/call",
+        name: "s",
+        toolName: "get_sum",
+        toolArgText: { a: "two", b: "3" },
+      },
+    });
+    expect(refused.ok).toBe(false);
+    expect(JSON.stringify(refused)).toMatch(/tool argument \\"a\\"/);
+  });
 });

@@ -187,14 +187,15 @@ export class FetchRequestLogState extends TypedEventTarget<FetchRequestLogStateE
       // point) and is harmless when it duplicates the primary flush —
       // last-writer-wins on an identical payload under the same id.
       //
-      // SECURITY TRIPWIRE: captured `auth`-category response bodies in this log
-      // are stored UNMASKED (masking is a Network-UI display concern only).
-      // Today the only `saveSession` trigger is the pre-redirect flush, which
-      // runs before the `/token` exchange — so no bearer token is ever
-      // persisted. Any NEW `saveSession` trigger added after token exchange
-      // (e.g. a periodic snapshot) would write `access_token` /
-      // `refresh_token` to disk. Redact response bodies here before persisting
-      // if that ever changes.
+      // SECURITY TRIPWIRE: entries in this log carry real header and body
+      // values (#3023 — masking is a display concern), so the storage behind
+      // this save must never be a durable one. The web client passes the
+      // tab-scoped `sessionStorage` adapter, which never leaves the browser and
+      // whose entry is deleted on restore (below). Today the only
+      // `saveSession` trigger is the pre-redirect flush, which runs before the
+      // `/token` exchange, so no access token is in the log yet. A storage
+      // that writes to disk, or a NEW trigger after token exchange (e.g. a
+      // periodic snapshot), must save `redactFetchRequestEntry` copies.
       const onSaveSession = (
         event: TypedEventGeneric<InspectorClientEventMap, "saveSession">,
       ): void => {
@@ -228,9 +229,13 @@ export class FetchRequestLogState extends TypedEventTarget<FetchRequestLogStateE
         sessionStorage
           .loadSession(sessionId)
           .then((state) => {
-            if (this.client && state?.fetchRequests?.length) {
+            if (!this.client) return;
+            if (state?.fetchRequests?.length) {
               this.hydrateFetchRequests(state.fetchRequests);
             }
+            // Read once: the saved log was only ever needed across the one
+            // redirect, so it is not left behind once this log holds it.
+            return sessionStorage.deleteSession(sessionId);
           })
           .catch(() => {
             // fire-and-forget; storage may log internally. Matches the

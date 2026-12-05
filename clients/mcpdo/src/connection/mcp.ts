@@ -29,6 +29,8 @@ import {
 } from "@inspector/core/cli/error-handler.js";
 import { readInspectorVersion } from "@inspector/core/node/version.js";
 import { parsePromptArgPair } from "@inspector/core/cli/utils/prompt-args.js";
+import { collectToolArgText } from "@inspector/core/cli/utils/tool-arg-types.js";
+import { parseJsonOrString } from "@inspector/core/cli/utils/exact-json.js";
 import {
   getSecretStorageInfo,
   warnAboutSecretStorage,
@@ -55,7 +57,9 @@ import {
 } from "@inspector/core/cli/handlers/servers-list.js";
 import { type OutputFormat } from "@inspector/core/cli/handlers/format-output.js";
 import {
+  CONNECT_TIMEOUT_TOO_LARGE_MESSAGE,
   DEFAULT_CONNECT_TIMEOUT_MS,
+  MAX_CONNECTION_TIMEOUT_MS,
   withConnectTimeout,
 } from "@inspector/core/cli/handlers/connect-timeout.js";
 import {
@@ -555,9 +559,14 @@ function registerConnect(program: CommandType): void {
       "--connect-timeout <ms>",
       `Connection timeout in ms (default ${DEFAULT_CONNECT_TIMEOUT_MS} for ad-hoc)`,
       (v: string) => {
-        const n = Number(v);
+        // A blank value (an unset shell variable) is NaN, not Number("")'s 0,
+        // which would silently mean "no timeout" (#3072).
+        const n = v.trim() === "" ? NaN : Number(v);
         if (!Number.isFinite(n) || n < 0) {
           throw new Error(`--connect-timeout must be a non-negative number.`);
+        }
+        if (n > MAX_CONNECTION_TIMEOUT_MS) {
+          throw new Error(CONNECT_TIMEOUT_TOO_LARGE_MESSAGE);
         }
         return n;
       },
@@ -1426,8 +1435,8 @@ function registerRpcCommands(program: CommandType): void {
           .option("--tool-name <name>", "Tool name")
           .option(
             "--tool-arg <pairs...>",
-            "Tool argument as key=value pair (alternative to key:=value positionals)",
-            parseKeyValue,
+            "Tool argument as key=value pair (alternative to key:=value positionals); typed by the tool's inputSchema like them",
+            collectToolArgText,
             {},
           )
           .option(
@@ -1602,17 +1611,19 @@ function registerRpcCommands(program: CommandType): void {
             toolArgsPos: string[] | undefined,
             o,
           ) => {
-            const { toolName, toolArg } = resolveToolCallArgs({
+            const { toolName, toolArg, toolArgText } = resolveToolCallArgs({
               toolNameFlag: o.toolName as string | undefined,
               toolNamePos,
               toolArgsPos,
-              toolArgFlag: (o.toolArg ?? {}) as Record<string, JsonValue>,
+              toolArgFlag: (o.toolArg ?? {}) as Record<string, string>,
               toolArgsJson: o.toolArgsJson as string | undefined,
             });
             const load = resolveLoadFlags({
               ...o,
               toolName,
-              toolArg,
+              // Only the keys and the placeholders are checked here, and
+              // both read the same from text as from typed values.
+              toolArg: { ...toolArg, ...toolArgText },
               toolMetadata: o.toolMetadata as
                 | Record<string, unknown>
                 | undefined,
@@ -1623,6 +1634,7 @@ function registerRpcCommands(program: CommandType): void {
               {
                 toolName,
                 toolArg,
+                ...(toolArgText && { toolArgText }),
                 toolMeta: o.toolMetadata,
                 metadata: o.metadata,
                 task: o.task === true,
@@ -2029,17 +2041,16 @@ function parseKeyValue(
   const parts = value.split("=");
   const key = parts[0];
   const val = parts.slice(1).join("=");
-  if (!key || val === undefined || val === "") {
+  // Only the key must be non-empty: `k=` is the empty string, as
+  // `--prompt-args q=` already is (#3069). `JSON.parse("")` throws, so the
+  // fallback below keeps it a string.
+  if (!key || parts.length < 2) {
     throw new Error(
       `Invalid parameter format: ${value}. Use key=value format.`,
     );
   }
-  let parsedValue: JsonValue;
-  try {
-    parsedValue = JSON.parse(val) as JsonValue;
-  } catch {
-    parsedValue = val;
-  }
+  // An integer a double would round (#3068): refused, naming only the key.
+  const parsedValue = parseJsonOrString(val, `value for "${key}"`) as JsonValue;
   assertJsonRoundTrips(parsedValue, `parameter "${value}"`);
   return { ...previous, [key]: parsedValue };
 }

@@ -13,6 +13,7 @@ import { isSkillCatalogLimit } from "../../extension/skills/conformance.js";
 import type { ServerProtocolEra } from "../types.js";
 import { toRecord } from "../../json/jsonUtils.js";
 import { getOwnEntry } from "../../storage/own-entry.js";
+import { assertServerUrlScheme } from "../config.js";
 
 /**
  * Options object passed to resolveServerConfigs by runners (parsed from argv).
@@ -43,6 +44,10 @@ export interface ServerConfigOptions {
 /**
  * Parse KEY=VALUE into a record. Used as Commander option coerce/accumulator for -e.
  * Pure function; no Commander dependency.
+ *
+ * Only the key must be non-empty: `KEY=` sets `KEY` to the empty string, as a
+ * config file's `"env": { "KEY": "" }` already does (#3069, #3066). A missing
+ * `=` is still rejected, since `KEY` alone names no value at all.
  */
 export function parseKeyValuePair(
   value: string,
@@ -52,7 +57,7 @@ export function parseKeyValuePair(
   const key = parts[0] ?? "";
   const val = parts.slice(1).join("=");
 
-  if (!key || val === undefined || val === "") {
+  if (!key || parts.length < 2) {
     throw new Error(
       `Invalid parameter format: ${value}. Use key=value format.`,
     );
@@ -64,6 +69,9 @@ export function parseKeyValuePair(
 /**
  * Parse "HeaderName: Value" into a record. Used as Commander option coerce/accumulator for --header.
  * Pure function; no Commander dependency.
+ *
+ * Only the name must be non-empty: `X-Empty:` sends an empty field value,
+ * which HTTP allows (RFC 9110 §5.5) (#3069).
  */
 export function parseHeaderPair(
   value: string,
@@ -80,7 +88,7 @@ export function parseHeaderPair(
   const key = value.slice(0, colonIndex).trim();
   const val = value.slice(colonIndex + 1).trim();
 
-  if (key === "" || val === "") {
+  if (key === "") {
     throw new Error(
       `Invalid header format: ${value}. Use "HeaderName: Value" format.`,
     );
@@ -252,6 +260,7 @@ function buildConfigFromOptions(options: ServerConfigOptions): MCPServerConfig {
   const url = urlFromTarget ?? options.serverUrl ?? null;
 
   if (url) {
+    assertServerUrlScheme(url);
     if (rest.length > 0) {
       throw new Error("Arguments cannot be passed to a URL-based MCP server.");
     }

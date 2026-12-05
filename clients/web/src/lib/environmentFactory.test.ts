@@ -2,6 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BrowserNavigation } from "@inspector/core/auth/browser/index.js";
 import { MutableRedirectUrlProvider } from "@inspector/core/auth/providers.js";
 import { createWebEnvironment } from "./environmentFactory";
+
+// The page's tab event channel opens a stream on first use; these tests are
+// about the environment's wiring, not about that stream.
+vi.mock("./tabEventChannel", () => ({ getTabEventChannel: () => undefined }));
 import {
   getWebRemoteOAuthStorage,
   resetWebRemoteOAuthStorageCacheForTests,

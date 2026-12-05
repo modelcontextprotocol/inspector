@@ -157,6 +157,19 @@ export const HttpDirect: Story = {
   },
 };
 
+/** An idle HTTP server with stored OAuth credentials (#3099). */
+export const DisconnectedWithStoredOAuth: Story = {
+  args: {
+    id: "9e8d7c6b-5a4f-4321-bdc6-fedcba098765",
+    name: "Remote API Server",
+    config: httpConfig,
+    info: { name: "Remote API Server", version: "2.0.0" },
+    connection: disconnected,
+    onClearOAuth: fn(),
+    selected: true,
+  },
+};
+
 export const CompactConnected: Story = {
   args: {
     id: "7f3b2a8e-1c4d-4e5f-9a0b-3c2d1e4f5a6b",

@@ -65,6 +65,7 @@ const meta: Meta<typeof ActiveSessionsModal> = {
     currentSessionId: sessions[0]!.sessionId,
     onRefresh: fn(),
     onTerminate: fn(),
+    onOpenNewTab: fn(),
     onClose: fn(),
   },
 };
@@ -106,4 +107,8 @@ export const Failed: Story = {
     sessions: [],
     error: "Listing sessions failed: Authentication required",
   },
+};
+
+export const ConnectionLimitReached: Story = {
+  args: { connectionLimitReached: true },
 };

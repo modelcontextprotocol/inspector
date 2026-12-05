@@ -1,5 +1,6 @@
 import React from "react";
-import { Box, Text } from "ink";
+import { Box } from "ink";
+import { Text } from "./Text.js";
 
 /** Renders a selectable item: ▶ + space when selected, space + space when not. Fixed width to prevent layout shift. */
 export function SelectableItem({

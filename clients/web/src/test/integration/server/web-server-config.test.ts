@@ -50,6 +50,7 @@ const MUTATED_ENV_KEYS = [
   "MCP_APP_ORIGIN_PORT",
   "MCP_SANDBOX_FULL_ADDRESS",
   "MCP_APP_ORIGIN_FULL_ADDRESS",
+  "MCP_WEBHOOK_PUBLIC_ADDRESS",
   "SERVER_PORT",
   "MCP_LOG_FILE",
   "MCP_AUTO_OPEN_ENABLED",
@@ -962,6 +963,25 @@ describe("printServerBanner", () => {
     logSpy.restore();
   });
 
+  it("prints the webhook receiver URL when there is one (#3064)", () => {
+    printServerBanner(
+      {
+        ...baseConfig(),
+        webhookReceiverUrl: "https://t.example/webhooks/events",
+      },
+      6274,
+      "secret",
+      undefined,
+    );
+    expect(
+      logSpy.lines.some((l) =>
+        l.includes(
+          "Webhook receiver (Events): https://t.example/webhooks/events",
+        ),
+      ),
+    ).toBe(true);
+  });
+
   it("includes the auth token in the URL when auth is enabled", () => {
     const url = printServerBanner(baseConfig(), 6274, "secret", undefined);
     expect(url).toBe(
@@ -1131,3 +1151,32 @@ function vitestSpyOnConsoleLog(): {
     },
   };
 }
+
+describe("webhook receiver address (#3064)", () => {
+  it("defaults to the bind", () => {
+    expect(buildWebServerConfig().webhookReceiverUrl).toBe(
+      "http://127.0.0.1:6274/webhooks/events",
+    );
+  });
+
+  it("names localhost for a wildcard bind", () => {
+    process.env.HOST = "0.0.0.0";
+    process.env.DANGEROUSLY_BIND_ALL_INTERFACES = "true";
+    expect(buildWebServerConfig().webhookReceiverUrl).toBe(
+      "http://localhost:6274/webhooks/events",
+    );
+  });
+
+  it("uses the env var, and the flag over it", () => {
+    process.env.MCP_WEBHOOK_PUBLIC_ADDRESS = "https://env.example";
+    expect(buildWebServerConfig().webhookReceiverUrl).toBe(
+      "https://env.example/webhooks/events",
+    );
+    const flagged = buildWebServerConfig({
+      webhookPublicAddress: "https://flag.example",
+    });
+    expect(flagged.webhookReceiverUrl).toBe(
+      "https://flag.example/webhooks/events",
+    );
+  });
+});

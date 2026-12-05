@@ -108,12 +108,15 @@ export class RemoteSession {
     this.createdAt = new Date();
   }
 
-  /** Aborted once the session has been terminated from the session list. */
+  /**
+   * Aborted once the session has ended: terminated from the session list
+   * (#2831), or disconnected by its client (#3107).
+   */
   get terminatedSignal(): AbortSignal {
     return this.terminated.signal;
   }
 
-  /** Mark the session terminated, ending any attached events stream (#2831). */
+  /** Mark the session ended, ending any attached events stream or tab route. */
   terminate(): void {
     this.terminated.abort();
   }

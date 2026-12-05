@@ -30,6 +30,13 @@ import { watch as chokidarWatch, type FSWatcher } from "chokidar";
 import { createTransportNode } from "../../node/transport.js";
 import { declaresOversizeBody, readCappedText } from "./cappedBody.js";
 import {
+  createWebhookReceiverApp,
+  resolveWebhookReceiverUrl,
+  WebhookReceiver,
+  type WebhookReceiverEvent,
+} from "./webhookReceiver.js";
+import { WEBHOOK_RECEIVER_PATH } from "../constants.js";
+import {
   findFetchTargetError,
   guardedFetch,
   normalizeFetchHeaders,
@@ -95,6 +102,17 @@ import { toRecord } from "../../../json/jsonUtils.js";
 import { isSkillCatalogLimit } from "../../../extension/skills/conformance.js";
 import { resolveImportSource } from "../../import/resolveSource.js";
 import { RemoteSession, type SessionEvent } from "./remote-session.js";
+import {
+  TAB_ATTACH_PATH,
+  TAB_DETACH_PATH,
+  TAB_PING_PATH,
+  TAB_STREAM_EVENTS,
+  TAB_STREAM_PATH,
+  type TabAttachRequest,
+  type TabHello,
+  type TabSessionEnd,
+  type TabSessionEvent,
+} from "../tabStream.js";
 import { createRemoteAuthProvider } from "./tokenAuthProvider.js";
 import { API_SERVER_ENV_VARS } from "../constants.js";
 import {
@@ -118,6 +136,7 @@ import {
 import { formatClientConfigLoadError } from "../../../client/config-parse.js";
 import {
   envSecretField,
+  SECRET_FIELD_OAUTH_CLIENT_PRIVATE_KEY,
   SECRET_FIELD_OAUTH_CLIENT_SECRET,
 } from "../../../auth/secret-fields.js";
 import type { SecretStorageInfo } from "../../../auth/secret-storage-info.js";
@@ -143,6 +162,25 @@ import { ZodError } from "zod";
  * resolves. The delay is not MIME sniffing.
  */
 const SSE_PRIMING_COMMENT = ":\n\n";
+
+/** One open `/api/tab/stream` and the sessions routed onto it (#3107). */
+interface TabChannel {
+  write: (event: string, data: unknown) => Promise<void>;
+  sessions: Map<
+    string,
+    { consumer: (event: SessionEvent) => void; detachEnd: () => void }
+  >;
+}
+
+/**
+ * The per-server OAuth keychain slots. Unlike a stdio `env:` field, neither is
+ * implied by the entry's shape, so the PUT reconcile retires one only when the
+ * caller actually spoke about settings (see the reconcile in the PUT handler).
+ */
+const OAUTH_SECRET_FIELDS: ReadonlySet<string> = new Set([
+  SECRET_FIELD_OAUTH_CLIENT_SECRET,
+  SECRET_FIELD_OAUTH_CLIENT_PRIVATE_KEY,
+]);
 
 /**
  * Close an SSE stream from inside an `onAbort` listener, discarding the
@@ -198,6 +236,10 @@ export async function primeAndHoldSseStream(
   stream: PrimableSseStream,
   cleanup: () => void,
   end?: { signal: AbortSignal; flush: () => Promise<unknown> },
+  // The first write. Defaults to the inert priming comment; a stream whose
+  // first frame carries data (the tab stream's hello, #3107) passes it here,
+  // so that write too comes after the abort listener.
+  prime: () => Promise<unknown> = () => stream.write(SSE_PRIMING_COMMENT),
 ): Promise<void> {
   let done = false;
   // Hono's `abort()` guards its own re-entry, but the guard belongs here
@@ -246,7 +288,7 @@ export async function primeAndHoldSseStream(
     else signal.addEventListener("abort", onEnd, { once: true });
   });
 
-  await stream.write(SSE_PRIMING_COMMENT);
+  await prime();
   await released;
 }
 
@@ -282,6 +324,15 @@ export interface InitialConfigPayload {
    * guessing "keychain", since a wrong answer here is worse than none.
    */
   secretStorage?: SecretStorageInfo;
+  /**
+   * The callback URL the Events webhook receiver is reached at (#3064): the
+   * public address the user configured, or the bind-derived default. Set by
+   * `/api/config` from the backend's current value, which Settings can change
+   * for the life of the process.
+   */
+  webhookReceiverUrl?: string;
+  /** The value {@link webhookReceiverUrl} returns to when the override is cleared. */
+  webhookReceiverDefaultUrl?: string;
 }
 
 export interface RemoteServerOptions {
@@ -378,6 +429,17 @@ export interface RemoteServerOptions {
    * tests and any embedder that doesn't care get.
    */
   secretStorageResolver?: () => Promise<SecretStorageInfo | undefined>;
+
+  /**
+   * The Events webhook receiver's callback URL at startup (#3064): the
+   * configured public address, else the bind-derived default. When set, the
+   * `/api/events/webhook/*` routes are served and {@link
+   * CreateRemoteAppResult.webhookReceiverApp} answers deliveries; when
+   * absent, neither exists.
+   */
+  webhookReceiverUrl?: string;
+  /** The URL a cleared Settings override falls back to. Default: {@link webhookReceiverUrl}. */
+  webhookReceiverDefaultUrl?: string;
 }
 
 /**
@@ -494,6 +556,14 @@ export interface CreateRemoteAppResult {
    * server) should call `httpServer.closeAllConnections()` *after* this.
    */
   close: () => Promise<void>;
+  /**
+   * The unauthenticated Events webhook receiver route (`POST
+   * WEBHOOK_RECEIVER_PATH`, #3064), present when the app was given a
+   * `webhookReceiverUrl`. Separate from {@link app} because it must be
+   * mounted outside `/api/*` and ahead of the Host allow-list: its caller is
+   * an MCP server, which holds no API token.
+   */
+  webhookReceiverApp?: Hono;
 }
 
 /**
@@ -909,6 +979,20 @@ export function createRemoteApp(
     }
   };
 
+  // --- Events webhook receiver (#3064) -----------------------------------
+  //
+  // One receiver per backend process, shared by every tab: a webhook grant is
+  // the server's, not a tab's, so a reload must not lose the secrets the
+  // receiver verifies with. The callback URL is mutable for the life of the
+  // process (Settings re-points it at a new tunnel without a restart); a
+  // restart returns it to the flag / env / bind-derived value.
+  const webhookReceiver = options.webhookReceiverUrl
+    ? new WebhookReceiver()
+    : undefined;
+  const webhookReceiverDefaultUrl =
+    options.webhookReceiverDefaultUrl ?? options.webhookReceiverUrl;
+  let webhookReceiverUrl = options.webhookReceiverUrl;
+
   // Apply origin validation middleware first (before auth)
   // This prevents DNS rebinding attacks by validating Origin header
   app.use("*", createOriginMiddleware(allowedOrigins));
@@ -941,9 +1025,25 @@ export function createRemoteApp(
       // it to `undefined` is what clears it; `c.json` omits the key.
       secretStorage,
       ...(options.sandboxUrl ? { sandboxUrl: options.sandboxUrl } : {}),
+      ...(webhookReceiver
+        ? {
+            webhookReceiverUrl,
+            webhookReceiverDefaultUrl,
+          }
+        : {}),
     };
     return c.json(payload);
   });
+
+  if (webhookReceiver) {
+    registerWebhookRoutes(app, webhookReceiver, {
+      get: () => webhookReceiverUrl,
+      set: (url) => {
+        webhookReceiverUrl = url ?? webhookReceiverDefaultUrl;
+        return webhookReceiverUrl;
+      },
+    });
+  }
 
   /**
    * Hand the backend a wrapped MCP App document and get back the URL its
@@ -1404,6 +1504,10 @@ export function createRemoteApp(
     if (session) {
       session.cancelDetachGrace();
       session.clearEventConsumer();
+      // The session is over: end its route on a tab stream (#3107), which
+      // would otherwise keep it — and its transport — referenced for as long
+      // as that tab stays open.
+      session.terminate();
       // The browser's disconnect ends the upstream session too (#2924): the
       // backend holds the real Streamable HTTP transport, so this is where the
       // session-terminating DELETE is sent, through that transport's own fetch
@@ -1947,6 +2051,7 @@ export function createRemoteApp(
   ): v is {
     clientId?: string;
     clientSecret?: string;
+    clientPrivateKey?: string;
     scopes?: string;
     authorizationParams?: Record<string, string>;
     authorizationUrl?: string;
@@ -1962,6 +2067,7 @@ export function createRemoteApp(
     for (const k of [
       "clientId",
       "clientSecret",
+      "clientPrivateKey",
       "scopes",
       // #1906 — shape only; the values are validated as absolute http(s) URLs
       // where they're applied (core/auth/endpointOverrides.ts), so a typo drops
@@ -2148,7 +2254,7 @@ export function createRemoteApp(
       if ("oauth" in valObj && !isOauthObject(valObj.oauth)) {
         logWarn(
           { route: "/api/servers", id, droppedKey: "oauth" },
-          "Dropping malformed `oauth` field — expected `{ clientId?, clientSecret?, scopes?, authorizationParams?, authorizationUrl?, tokenUrl?, enterpriseManaged?, onInsufficientScope?, requestRefreshToken?, scopeOnRefresh?, skipIssuerMetadataValidation?, revokeOnClear? }`.",
+          "Dropping malformed `oauth` field — expected `{ clientId?, clientSecret?, clientPrivateKey?, scopes?, authorizationParams?, authorizationUrl?, tokenUrl?, enterpriseManaged?, onInsufficientScope?, requestRefreshToken?, scopeOnRefresh?, skipIssuerMetadataValidation?, revokeOnClear? }`.",
         );
         delete valObj.oauth;
       }
@@ -2449,6 +2555,7 @@ export function createRemoteApp(
     for (const optional of [
       "oauthClientId",
       "oauthClientSecret",
+      "oauthClientPrivateKey",
       "oauthScopes",
       // #1906 — string-shaped on the wire; URL validity is checked where the
       // override is applied, not here.
@@ -2631,6 +2738,13 @@ export function createRemoteApp(
       obj.oauthClientSecret !== ""
     ) {
       value.oauthClientSecret = obj.oauthClientSecret;
+    }
+    // #2989 — same coercion as the secret: the form's cleared input is `""`.
+    if (
+      typeof obj.oauthClientPrivateKey === "string" &&
+      obj.oauthClientPrivateKey !== ""
+    ) {
+      value.oauthClientPrivateKey = obj.oauthClientPrivateKey;
     }
     if (typeof obj.oauthScopes === "string" && obj.oauthScopes !== "") {
       value.oauthScopes = obj.oauthScopes;
@@ -3519,7 +3633,19 @@ export function createRemoteApp(
           );
           const keychainSecrets: Record<string, string> = {};
           for (const { field, value } of originalPrior) {
-            if (value !== null) setOwnEntry(keychainSecrets, field, value);
+            if (value === null) continue;
+            // Same rule as the in-place reconcile below: an OAuth slot the
+            // caller's settings left out was cleared, so it is not carried to
+            // the new id — only a `preserve` (config-only) rename keeps it.
+            // Carrying it would let the next GET restore a cleared private
+            // key, which then outranks a configured client secret. (#2989)
+            if (
+              settingsIntent.kind !== "preserve" &&
+              OAUTH_SECRET_FIELDS.has(field)
+            ) {
+              continue;
+            }
+            setOwnEntry(keychainSecrets, field, value);
           }
           const secretsToWrite = mergeRenameKeychainSecrets(
             stripped,
@@ -3589,8 +3715,9 @@ export function createRemoteApp(
           // has retired that secret, and the new entry no longer expecting it
           // is the proof.
           //
-          // The OAuth slot is not implied by anything —
-          // `expectedSecretFields` always lists it — so its absence from the
+          // The OAuth slots (the client secret and, since #2989, the
+          // private key) are not implied by anything —
+          // `expectedSecretFields` always lists them — so absence from the
           // submitted set means "the caller cleared it" only when the caller
           // spoke about settings at all. On a `preserve` intent (the
           // config-only PUT the Add/Edit modal sends) the settings were
@@ -3601,7 +3728,7 @@ export function createRemoteApp(
           const previousFields = new Set(expectedSecretFields(existing));
           const stillExpected = new Set(expectedSecretFields(built));
           const obsolete = [...previousFields].filter((field) =>
-            field === SECRET_FIELD_OAUTH_CLIENT_SECRET
+            OAUTH_SECRET_FIELDS.has(field)
               ? settingsIntent.kind !== "preserve" && !(field in secrets)
               : !stillExpected.has(field),
           );
@@ -3735,13 +3862,270 @@ export function createRemoteApp(
       });
     });
   });
+  // --- /api/tab/stream: one held-open response per browser tab (#3107) -----
+  //
+  // A browser allows six HTTP/1.1 connections per host across all of the
+  // origin's tabs, and each SSE response holds one for its whole life. The
+  // three streams above cost a tab up to three, so two connected tabs held
+  // all six and every later request queued in the browser for good. This
+  // stream carries all three in one response — see `../tabStream.ts` for the
+  // wire format. The per-purpose routes stay for non-browser callers.
+  const tabs = new Map<string, TabChannel>();
+
+  // Take `sessionId` off `tab` exactly as its own /api/mcp/events stream
+  // dropping used to: unless a newer route replaced this one, the session is
+  // left without a consumer and reaped after the detach grace (#2824).
+  const detachTabSession = (tab: TabChannel, sessionId: string): void => {
+    const attached = tab.sessions.get(sessionId);
+    if (!attached) return;
+    attached.detachEnd();
+    tab.sessions.delete(sessionId);
+    const session = sessions.get(sessionId);
+    if (!session || !session.detachEventConsumer(attached.consumer)) return;
+    if (session.isTransportDead()) sessions.delete(sessionId);
+    else armSessionReap(session);
+  };
+
+  const readTabSessionBody = async (
+    c: Context,
+  ): Promise<TabAttachRequest | Response> => {
+    let body: Partial<TabAttachRequest>;
+    try {
+      body = (await c.req.json()) as Partial<TabAttachRequest>;
+    } catch {
+      return c.json({ error: "Invalid JSON body" }, 400);
+    }
+    const { tabId, sessionId } = body;
+    if (typeof tabId !== "string" || typeof sessionId !== "string") {
+      return c.json({ error: "tabId and sessionId are required" }, 400);
+    }
+    return { tabId, sessionId };
+  };
+
+  app.get(TAB_STREAM_PATH, async (c) => {
+    return streamSSE(c, async (stream) => {
+      const tabId = crypto.randomUUID();
+      const write = (event: string, data: unknown): Promise<void> =>
+        stream.writeSSE({ event, data: JSON.stringify(data) });
+      const tab: TabChannel = { write, sessions: new Map() };
+      tabs.set(tabId, tab);
+
+      const sendServersChange = (data: string): void => {
+        void stream
+          .writeSSE({ event: TAB_STREAM_EVENTS.servers, data })
+          .catch(() => {
+            // The tab is gone; its abort handler unsubscribes it.
+          });
+      };
+      // Same rule as /api/servers/events: an in-memory list has nothing to
+      // watch, so no subscriber and no watcher.
+      if (watchable) {
+        serverEventSubscribers.add(sendServersChange);
+        ensureWatcher();
+      }
+      // Returns the write, so the receiver acknowledges a delivery only once
+      // a tab actually took it (as /api/events/webhook/deliveries does).
+      const unsubscribeWebhook = webhookReceiver?.subscribe((event) =>
+        write(TAB_STREAM_EVENTS.webhook, event),
+      );
+
+      // Everything is registered before the first bytes go out, so the hello
+      // frame is proof that this tab will see whatever happens next. It is
+      // the stream's priming write, sent only after the abort cleanup below
+      // is registered (see primeAndHoldSseStream).
+      const hello: TabHello = { tabId };
+
+      await primeAndHoldSseStream(
+        stream,
+        () => {
+          tabs.delete(tabId);
+          serverEventSubscribers.delete(sendServersChange);
+          // Voided: Hono's abort subscriber cannot await, and maybeStopWatcher
+          // owns its own failures.
+          void maybeStopWatcher();
+          unsubscribeWebhook?.();
+          // Each attached session loses its consumer exactly as it would have
+          // when its own /api/mcp/events stream dropped: reaped after the
+          // detach grace unless something reattaches it (#2824).
+          for (const sessionId of [...tab.sessions.keys()]) {
+            detachTabSession(tab, sessionId);
+          }
+        },
+        undefined,
+        () => write(TAB_STREAM_EVENTS.hello, hello),
+      );
+    });
+  });
+
+  app.get(TAB_PING_PATH, (c) => c.body(null, 204));
+
+  // Route one session's events onto a tab's stream — the tab-stream
+  // replacement for opening GET /api/mcp/events?sessionId=….
+  app.post(TAB_ATTACH_PATH, async (c) => {
+    const body = await readTabSessionBody(c);
+    if (body instanceof Response) return body;
+    const { tabId, sessionId } = body;
+    const tab = tabs.get(tabId);
+    if (!tab) return c.json({ error: "Tab stream not found" }, 404);
+    const session = sessions.get(sessionId);
+    if (!session) return c.json({ error: "Session not found" }, 404);
+
+    // A re-attach of the same session replaces its previous route.
+    tab.sessions.get(sessionId)?.detachEnd();
+
+    // The most recent write, so the end frame follows every event before it.
+    let lastWrite: Promise<unknown> = Promise.resolve();
+    const consumer = (event: SessionEvent): void => {
+      const data: TabSessionEvent = { sessionId, event };
+      lastWrite = tab.write(TAB_STREAM_EVENTS.mcp, data).catch(() => {
+        // The tab is gone; nothing is left to deliver it to.
+      });
+    };
+    // End this session's events on the tab, as closing its own stream used
+    // to: after every event already written, so a terminate's reason (#2831)
+    // or a crash's transport_error reaches the tab first.
+    const end = (): void => {
+      const attached = tab.sessions.get(sessionId);
+      if (attached?.consumer !== consumer) return;
+      attached.detachEnd();
+      tab.sessions.delete(sessionId);
+      session.detachEventConsumer(consumer);
+      const data: TabSessionEnd = { sessionId };
+      void lastWrite.then(() =>
+        tab.write(TAB_STREAM_EVENTS.sessionEnd, data).catch(() => {}),
+      );
+    };
+    const signal = session.terminatedSignal;
+    signal.addEventListener("abort", end, { once: true });
+    tab.sessions.set(sessionId, {
+      consumer,
+      detachEnd: () => signal.removeEventListener("abort", end),
+    });
+    session.setEventConsumer(consumer);
+
+    // Crash-on-startup path, as in GET /api/mcp/events: setEventConsumer just
+    // drained the queued transport_error, so end the session after it.
+    if (session.isTransportDead()) {
+      sessions.delete(sessionId);
+      end();
+    } else if (signal.aborted) {
+      end();
+    }
+    return c.json({ ok: true });
+  });
+
+  // The tab-stream replacement for aborting a session's own events stream:
+  // the browser stops listening to one session and keeps the tab's stream.
+  app.post(TAB_DETACH_PATH, async (c) => {
+    const body = await readTabSessionBody(c);
+    if (body instanceof Response) return body;
+    const tab = tabs.get(body.tabId);
+    if (tab) detachTabSession(tab, body.sessionId);
+    return c.json({ ok: true });
+  });
 
   return {
     app,
     authToken,
     close: async () => {
       serverEventSubscribers.clear();
+      webhookReceiver?.close();
       await maybeStopWatcher();
     },
+    ...(webhookReceiver && {
+      webhookReceiverApp: createWebhookReceiverApp(
+        webhookReceiver,
+        WEBHOOK_RECEIVER_PATH,
+      ),
+    }),
   };
+}
+
+/** Upper bound on a `POST /api/events/webhook/*` body: a secret or a URL. */
+const MAX_WEBHOOK_API_BODY_BYTES = 16 * 1024;
+
+/**
+ * The authenticated half of the webhook receiver (#3064), under the app's
+ * origin and token middleware like every other `/api/*` route:
+ *
+ * - `POST /api/events/webhook/secrets` `{ secret, subscriptionId? }` — accept
+ *   deliveries signed with it. The browser calls this before each webhook
+ *   subscribe, since the server's verification challenge arrives during the
+ *   subscribe; `subscriptionId` is the id a previous grant of the same
+ *   subscription returned, which re-binds it to this (possibly new) secret.
+ * - `GET /api/events/webhook/deliveries` — an SSE stream of every verified
+ *   delivery (`delivery`) and every refused POST (`rejected`).
+ * - `PUT /api/events/webhook/receiver-url` `{ url }` — re-point the callback
+ *   URL at a new public address; `null` restores the default.
+ */
+function registerWebhookRoutes(
+  app: Hono<Env>,
+  receiver: WebhookReceiver,
+  url: {
+    get: () => string | undefined;
+    set: (value: string | null) => string | undefined;
+  },
+): void {
+  const limit = bodyLimit({
+    maxSize: MAX_WEBHOOK_API_BODY_BYTES,
+    onError: (c) => c.json({ error: "Request body too large" }, 413),
+  });
+
+  app.post("/api/events/webhook/secrets", limit, async (c) => {
+    let body: { secret?: unknown; subscriptionId?: unknown };
+    try {
+      body = (await c.req.json()) as {
+        secret?: unknown;
+        subscriptionId?: unknown;
+      };
+    } catch {
+      return c.json({ error: "Invalid JSON body" }, 400);
+    }
+    if (
+      body.subscriptionId !== undefined &&
+      typeof body.subscriptionId !== "string"
+    ) {
+      return c.json({ error: "subscriptionId must be a string" }, 400);
+    }
+    if (
+      typeof body.secret !== "string" ||
+      !receiver.register(body.secret, body.subscriptionId)
+    ) {
+      return c.json({ error: "secret must be a whsec_ webhook secret" }, 400);
+    }
+    return c.body(null, 204);
+  });
+
+  app.put("/api/events/webhook/receiver-url", limit, async (c) => {
+    let body: { url?: unknown };
+    try {
+      body = (await c.req.json()) as { url?: unknown };
+    } catch {
+      return c.json({ error: "Invalid JSON body" }, 400);
+    }
+    if (body.url === null) return c.json({ url: url.set(null) });
+    if (typeof body.url !== "string") {
+      return c.json({ error: "url must be a string or null" }, 400);
+    }
+    const resolved = resolveWebhookReceiverUrl(body.url, WEBHOOK_RECEIVER_PATH);
+    if ("reason" in resolved) {
+      return c.json({ error: `Invalid address: ${resolved.reason}` }, 400);
+    }
+    return c.json({ url: url.set(resolved.url) });
+  });
+
+  // Prime the stream the instant it opens — see SSE_PRIMING_COMMENT.
+  app.get("/api/events/webhook/deliveries", async (c) => {
+    return streamSSE(c, async (stream) => {
+      // Returns the write, so the receiver acknowledges a delivery only once
+      // a tab actually took it; a failed write (the tab is gone, and its
+      // abort handler unsubscribes it) leaves the server to retry.
+      const unsubscribe = receiver.subscribe((event: WebhookReceiverEvent) =>
+        stream.writeSSE({ event: event.type, data: JSON.stringify(event) }),
+      );
+      // Subscribed before priming, so the first bytes the tab sees are proof
+      // a delivery arriving next will reach it.
+      await primeAndHoldSseStream(stream, unsubscribe);
+    });
+  });
 }

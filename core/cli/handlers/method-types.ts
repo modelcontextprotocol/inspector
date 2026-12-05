@@ -22,6 +22,13 @@ export type MethodArgs = {
   logLevel?: LoggingLevel;
   toolName?: string;
   toolArg?: Record<string, JsonValue>;
+  /**
+   * `key=value` tool arguments still as raw text (`--tool-arg`, mcpdo's
+   * `key:=value`), typed against the tool's `inputSchema` once `tools/call`
+   * (or `--load`) has looked the tool up, and merged over `toolArg` (#3075).
+   * See `core/cli/utils/tool-arg-types.ts`.
+   */
+  toolArgText?: Record<string, string>;
   toolMeta?: RequestMetadata;
   metadata?: RequestMetadata;
   appInfo?: boolean;

@@ -64,6 +64,12 @@ export interface EventDetailPanelProps {
    */
   webhookSecret?: string;
   onRegenerateWebhookSecret?: () => void;
+  /**
+   * The Inspector's own webhook receiver URL (#3064). When set, the form
+   * offers it as the callback URL, and deliveries to it are shown in the
+   * occurrence log.
+   */
+  webhookReceiverUrl?: string;
 }
 
 // Header pinned, body scrolls, Subscribe footer pinned — ToolDetailPanel's
@@ -200,6 +206,24 @@ const WebhookNote = Alert.withProps({
   variant: "light",
 });
 
+// Stacked, not side by side: the form column can be narrow.
+const ReceiverRow = Stack.withProps({
+  gap: 4,
+  align: "flex-start",
+});
+
+const UseReceiverButton = Button.withProps({
+  variant: "light",
+  size: "compact-sm",
+});
+
+const ReceiverUrlText = Text.withProps({
+  size: "xs",
+  c: "var(--inspector-text-secondary)",
+  truncate: "end",
+  maw: "100%",
+});
+
 const MODE_LABELS: Record<EventSubscriptionMode, string> = {
   poll: "Poll",
   push: "Push",
@@ -227,6 +251,7 @@ export function EventDetailPanel({
   resetKey,
   webhookSecret,
   onRegenerateWebhookSecret,
+  webhookReceiverUrl,
 }: EventDetailPanelProps) {
   const { name, description, delivery, inputSchema, payloadSchema } = eventType;
   const formSchema = toFormSchema(inputSchema) ?? {};
@@ -402,6 +427,24 @@ export function EventDetailPanel({
                       })
                     }
                   />
+                  {webhookReceiverUrl !== undefined && (
+                    <ReceiverRow>
+                      <UseReceiverButton
+                        disabled={tuning.callbackUrl === webhookReceiverUrl}
+                        onClick={() =>
+                          onTuningChange({
+                            ...tuning,
+                            callbackUrl: webhookReceiverUrl,
+                          })
+                        }
+                      >
+                        Use the Inspector&apos;s receiver
+                      </UseReceiverButton>
+                      <ReceiverUrlText title={webhookReceiverUrl}>
+                        {webhookReceiverUrl}
+                      </ReceiverUrlText>
+                    </ReceiverRow>
+                  )}
                   {webhookSecret !== undefined && (
                     <Stack gap={4}>
                       <SecretLabel>Signing secret</SecretLabel>
@@ -417,11 +460,11 @@ export function EventDetailPanel({
                     </Stack>
                   )}
                   <WebhookNote>
-                    The Inspector manages this subscription (subscribe, refresh
-                    before expiry, delivery status, unsubscribe) but does not
-                    receive its deliveries. The server must verify the callback
-                    endpoint, and requires an authenticated connection for
-                    webhook delivery.
+                    {webhookReceiverUrl !== undefined
+                      ? "The Inspector manages this subscription (subscribe, refresh before expiry, delivery status, unsubscribe). Deliveries to its own receiver are verified and shown in the occurrence log; the server must reach that URL over https, so run a tunnel to it and set its public address in Client Settings. "
+                      : "The Inspector manages this subscription (subscribe, refresh before expiry, delivery status, unsubscribe) but does not receive its deliveries. "}
+                    The server must verify the callback endpoint, and requires
+                    an authenticated connection for webhook delivery.
                   </WebhookNote>
                 </WebhookStack>
               )}

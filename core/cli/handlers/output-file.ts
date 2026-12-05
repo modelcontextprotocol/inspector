@@ -24,6 +24,7 @@ import { writeFile } from "node:fs/promises";
 import { base64ToBytes } from "../../extension/skills/conformance.js";
 import { CliExitCodeError, EXIT_CODES } from "../error-handler.js";
 import type { McpResponse } from "./method-types.js";
+import { stringifySafe } from "../sanitize.js";
 
 export type OutputFileFormat = "raw" | "json";
 
@@ -166,7 +167,9 @@ export function renderResultForFile(
   format: OutputFileFormat,
 ): string | Buffer {
   if (format === "raw") return renderRaw(result, method);
-  return JSON.stringify(result, null, 2) + "\n";
+  // Terminal-safe like stdout: a `cat` of the file must not replay C1
+  // controls a server put in the result. Parsing yields the same value.
+  return stringifySafe(result, 2) + "\n";
 }
 
 /** What was written, reported back on stdout (`--format json`) or stderr. */

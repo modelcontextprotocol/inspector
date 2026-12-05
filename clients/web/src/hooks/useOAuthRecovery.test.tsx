@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { setOAuthCallbackPath } from "../lib/oauthCallbackPath";
 import { AuthorizationServerMismatchError } from "@modelcontextprotocol/client";
 import { InspectorClient } from "@inspector/core/mcp/index.js";
 import type {
@@ -56,10 +57,12 @@ vi.mock("../lib/clearServerOAuthState", () => ({
 }));
 
 const { saveSessionMock } = vi.hoisted(() => ({ saveSessionMock: vi.fn() }));
-vi.mock("@inspector/core/mcp/remote/index.js", () => ({
-  RemoteInspectorClientStorage: class {
+vi.mock("../lib/fetchLogSessionStorage", () => ({
+  BrowserSessionFetchLogStorage: class {
     saveSession = saveSessionMock;
   },
+}));
+vi.mock("@inspector/core/mcp/remote/index.js", () => ({
   // #2144: `clearServerOAuthAndDisconnect` builds the backend-proxied fetch the
   // revocation POST would travel on. Nothing here exercises a real request, so
   // this only has to exist.
@@ -598,6 +601,41 @@ describe("useOAuthRecovery", () => {
         failStale(new Error("backend down"));
       });
       expect(h.api().connectionInfoOAuth).toBeDefined();
+    });
+
+    it("hides the previous client's details until the new client's read settles (#3065)", async () => {
+      const first = fakeClient({
+        getOAuthState: vi
+          .fn()
+          .mockResolvedValue({ tokens: { access_token: "t" } }),
+      });
+      const props: HarnessProps = {
+        servers: [entry("a")],
+        activeServerId: "a",
+        client: first,
+      };
+      const h = harness(props);
+      await waitFor(() => expect(h.api().connectionInfoOAuth).toBeDefined());
+
+      // A different session whose read is held pending: the first session's
+      // token must not stand in for its answer meanwhile.
+      let settle: (value: unknown) => void = () => {};
+      const second = fakeClient({
+        getOAuthState: vi.fn(
+          () =>
+            new Promise((resolve) => {
+              settle = resolve;
+            }),
+        ),
+      });
+      h.rerender({ ...props, client: second });
+      await waitFor(() => expect(second.getOAuthState).toHaveBeenCalled());
+      expect(h.api().connectionInfoOAuth).toBeUndefined();
+
+      await act(async () => {
+        settle(undefined);
+      });
+      expect(h.api().connectionInfoOAuth).toBeUndefined();
     });
 
     it("drops a state read that lands after the session ended", async () => {
@@ -1753,6 +1791,38 @@ describe("useOAuthRecovery", () => {
         setupClient: () => client,
       });
       await waitFor(() => expect(client.resumeAfterOAuth).toHaveBeenCalled());
+    });
+
+    it("finishes the flow on a configured callback path (#3024)", async () => {
+      setOAuthCallbackPath("/callback");
+      try {
+        snapshot();
+        const client = fakeClient();
+        window.history.replaceState(
+          {},
+          "",
+          `/callback?code=abc&state=${AUTH_ID}`,
+        );
+        harness({ servers: [entry("a")], setupClient: () => client });
+        await waitFor(() => expect(client.resumeAfterOAuth).toHaveBeenCalled());
+      } finally {
+        setOAuthCallbackPath(undefined);
+      }
+    });
+
+    it("ignores the default path once another is configured (#3024)", async () => {
+      setOAuthCallbackPath("/callback");
+      try {
+        snapshot();
+        const client = fakeClient();
+        const h = callbackHarness(`?code=abc&state=${AUTH_ID}`, {}, client);
+        // Not a callback load here, so the stale-redirect check runs instead
+        // and consumes the snapshot; nothing is exchanged.
+        await waitFor(() => expect(h.api().reAuthBanner?.serverId).toBe("a"));
+        expect(client.resumeAfterOAuth).not.toHaveBeenCalled();
+      } finally {
+        setOAuthCallbackPath(undefined);
+      }
     });
 
     it("exchanges the single-use code exactly once", async () => {

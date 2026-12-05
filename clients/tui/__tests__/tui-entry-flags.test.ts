@@ -94,3 +94,28 @@ describe("runTui MCP_CATALOG_PATH vs --config (#3021)", () => {
     expect(options.catalogPath).toBe("/flag.json");
   });
 });
+
+describe("runTui -e / --header empty values (#3069, #3066)", () => {
+  it("forwards -e KEY= as the empty string", async () => {
+    const options = await loaderOptionsFor([
+      "-e",
+      "EMPTY_VAR=",
+      "--",
+      "node",
+      "server.js",
+    ]);
+    expect(options.env).toEqual({ EMPTY_VAR: "" });
+  });
+
+  it("forwards --header Name: with an empty value", async () => {
+    const options = await loaderOptionsFor([
+      "--server-url",
+      "http://127.0.0.1:1/mcp",
+      "--transport",
+      "http",
+      "--header",
+      "X-Empty:",
+    ]);
+    expect(options.headers).toEqual({ "X-Empty": "" });
+  });
+});

@@ -49,6 +49,7 @@ function renderModal(overrides: Partial<ActiveSessionsModalProps> = {}) {
     loading: false,
     onRefresh: vi.fn(),
     onTerminate: vi.fn(),
+    onOpenNewTab: vi.fn(),
     onClose: vi.fn(),
     ...overrides,
   };
@@ -117,5 +118,28 @@ describe("ActiveSessionsModal", () => {
     const props = renderModal();
     await user.click(screen.getByRole("button", { name: "Refresh sessions" }));
     expect(props.onRefresh).toHaveBeenCalled();
+  });
+
+  it("opens a new Inspector tab from the header", async () => {
+    const props = renderModal();
+    await userEvent.click(screen.getByRole("button", { name: "New tab" }));
+    expect(props.onOpenNewTab).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows no connection-limit warning by default (#3107)", () => {
+    renderModal();
+    expect(
+      screen.queryByText("Browser connection limit reached"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows the connection-limit warning when flagged", () => {
+    renderModal({ connectionLimitReached: true });
+    expect(
+      screen.getByText("Browser connection limit reached"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/until another Inspector tab is closed/),
+    ).toBeInTheDocument();
   });
 });

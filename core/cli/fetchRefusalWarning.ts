@@ -9,6 +9,7 @@
  */
 
 import { formatFetchRefusal, type FetchRefusal } from "../auth/fetchRefusal.js";
+import { sanitizeText } from "./sanitize.js";
 import type {
   InspectorClientEventTarget,
   TypedEvent,
@@ -26,7 +27,8 @@ export function writeFetchRefusalWarning(
   refusal: FetchRefusal,
   sink: WarningSink = writeToStderr,
 ): void {
-  sink(`Warning: ${formatFetchRefusal(refusal)}\n`);
+  // The refused URL comes from server-supplied OAuth metadata.
+  sink(`Warning: ${sanitizeText(formatFetchRefusal(refusal))}\n`);
 }
 
 /**

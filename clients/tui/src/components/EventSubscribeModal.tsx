@@ -10,7 +10,8 @@
  * the Events tab's to show.
  */
 import React, { useMemo, useState } from "react";
-import { Box, Text, useInput, type Key } from "ink";
+import { Box, useInput, type Key } from "ink";
+import { Text } from "./Text.js";
 import type { JsonValue } from "@inspector/core/mcp/index.js";
 import type { EventType } from "@inspector/core/extension/events/schemas.js";
 import { GatedForm } from "./GatedForm.js";

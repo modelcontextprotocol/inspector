@@ -81,7 +81,7 @@ import {
 import { cleanRoots } from "./serverList.js";
 import {
   isNeverAcknowledgedSubscriptionClose,
-  subscriptionFailureMessage,
+  subscriptionFailure,
   NEVER_ACKNOWLEDGED_SUBSCRIPTION_MESSAGE,
   ackedEventsListChanged,
   type EventsSubscriptionFilter,
@@ -106,7 +106,10 @@ import type {
   CreateTransportOptions,
   ServerType,
 } from "./types.js";
-import { DEFAULT_CONNECTION_TIMEOUT_MS } from "./types.js";
+import {
+  DEFAULT_CONNECTION_TIMEOUT_MS,
+  MAX_CONNECTION_TIMEOUT_MS,
+} from "./types.js";
 import {
   MessageTrackingTransport,
   type MessageTrackingCallbacks,
@@ -269,7 +272,10 @@ import {
   PromptSchema,
 } from "@modelcontextprotocol/core";
 import { z } from "zod/v4";
-import { validateToolOutput } from "./toolOutputValidation.js";
+import {
+  ToolOutputValidationError,
+  validateToolOutput,
+} from "./toolOutputValidation.js";
 import { LinearPatternJsonSchemaValidator } from "./linearPatternValidator.js";
 import {
   LIST_MAX_PAGES,
@@ -336,6 +342,7 @@ import {
   createFetchTracker,
   findHeader,
   isLongLivedStreamResponse,
+  redactFetchRequestEntry,
 } from "./fetchTracking.js";
 import {
   annotateRequestTimeout,
@@ -1313,7 +1320,8 @@ export class InspectorClient extends InspectorClientEventTarget {
     // known secret fields) behind a click-to-reveal toggle so they aren't
     // surfaced at a glance during a screen-share. Masking is a display
     // concern, kept in the UI layer rather than mutating the captured entry,
-    // so the raw body stays available for the user who explicitly reveals it.
+    // so the raw body stays available for the user who explicitly reveals it;
+    // sinks that write an entry elsewhere redact it first (#3023).
     return createFetchTracker(base, {
       trackRequest: (entry) =>
         this.dispatchFetchRequest({ ...entry, category: "auth" }),
@@ -2164,8 +2172,14 @@ export class InspectorClient extends InspectorClientEventTarget {
       // about a JSON-RPC request, not a connection. An explicit `0` is still
       // "no timeout": that is what the CLI's `--connect-timeout 0` documents
       // and what a user who cleared the field asked for.
-      const connectTimeoutMs =
-        this.serverSettings?.connectionTimeout ?? DEFAULT_CONNECTION_TIMEOUT_MS;
+      //
+      // Clamped to what `setTimeout` can schedule: a larger value from a config
+      // file, a catalog or Server Settings would otherwise overflow and fire
+      // after 1 ms (#3071).
+      const connectTimeoutMs = Math.min(
+        this.serverSettings?.connectionTimeout ?? DEFAULT_CONNECTION_TIMEOUT_MS,
+        MAX_CONNECTION_TIMEOUT_MS,
+      );
       // Set only by the timer below, so the teardown in the catch runs for a
       // timeout and nothing else. Gating it on `connectTimeoutMs > 0` instead
       // would tear down *every* failed connect once the default is non-zero —
@@ -4468,10 +4482,7 @@ export class InspectorClient extends InspectorClientEventTarget {
 
     const outputValidationError = this.validateToolOutput(tool, result);
     if (outputValidationError && !options?.skipOutputValidation) {
-      throw new ProtocolError(
-        ProtocolErrorCode.InvalidParams,
-        outputValidationError,
-      );
+      throw new ToolOutputValidationError(outputValidationError);
     }
     const invocation: ToolCallInvocation = {
       toolName: tool.name,
@@ -4808,10 +4819,7 @@ export class InspectorClient extends InspectorClientEventTarget {
       );
       const outputValidationError = this.validateToolOutput(tool, result);
       if (outputValidationError && !options?.skipOutputValidation) {
-        throw new ProtocolError(
-          ProtocolErrorCode.InvalidParams,
-          outputValidationError,
-        );
+        throw new ToolOutputValidationError(outputValidationError);
       }
       const invocation: ToolCallInvocation = {
         toolName: tool.name,
@@ -5962,23 +5970,27 @@ export class InspectorClient extends InspectorClientEventTarget {
   }
 
   private dispatchFetchRequest(entry: FetchRequestEntry): void {
+    // The event carries the entry as recorded — real values, masked for
+    // display by the Network tab — but a log line leaves memory, so it gets
+    // the redacted copy (#3023).
+    const logged = redactFetchRequestEntry(entry);
     this.logger.info(
       {
         component: "InspectorClient",
-        category: entry.category,
+        category: logged.category,
         fetchRequest: {
-          url: entry.url,
-          method: entry.method,
-          headers: entry.requestHeaders,
-          body: entry.requestBody ?? "[no body]",
+          url: logged.url,
+          method: logged.method,
+          headers: logged.requestHeaders,
+          body: logged.requestBody ?? "[no body]",
         },
-        fetchResponse: entry.error
-          ? { error: entry.error }
+        fetchResponse: logged.error
+          ? { error: logged.error }
           : {
-              status: entry.responseStatus,
-              statusText: entry.responseStatusText,
-              headers: entry.responseHeaders,
-              body: entry.responseBody,
+              status: logged.responseStatus,
+              statusText: logged.responseStatusText,
+              headers: logged.responseHeaders,
+              body: logged.responseBody,
             },
       },
       `${entry.category} fetch`,
@@ -6728,10 +6740,7 @@ export class InspectorClient extends InspectorClientEventTarget {
       this.subscribedResources.add(uri);
       this.dispatchSubscriptionsChange();
     } catch (error) {
-      throw new Error(
-        `Failed to subscribe to resource: ${subscriptionFailureMessage(error)}`,
-        { cause: error },
-      );
+      throw subscriptionFailure("Failed to subscribe to resource", error);
     }
   }
 
@@ -6789,10 +6798,7 @@ export class InspectorClient extends InspectorClientEventTarget {
         this.dispatchSubscriptionsChange();
       }
     } catch (error) {
-      throw new Error(
-        `Failed to unsubscribe from resource: ${subscriptionFailureMessage(error)}`,
-        { cause: error },
-      );
+      throw subscriptionFailure("Failed to unsubscribe from resource", error);
     }
   }
 
@@ -6829,6 +6835,8 @@ export class InspectorClient extends InspectorClientEventTarget {
   setOAuthConfig(config: {
     clientId?: string;
     clientSecret?: string;
+    /** EMA leg 3 `private_key_jwt` key (#2989). */
+    clientPrivateKey?: string;
     clientMetadataUrl?: string;
     scope?: string;
     /** Custom authorization-request parameters (#2018). Authorize URL only. */

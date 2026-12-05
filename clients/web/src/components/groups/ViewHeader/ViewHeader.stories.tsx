@@ -43,9 +43,32 @@ export const Connected: Story = {
   },
 };
 
+/** Connected over HTTP: the Clear OAuth icon sits to the right of Disconnect (#3065, #3101). */
+export const ConnectedWithOAuth: Story = {
+  args: {
+    ...Connected.args,
+    onClearOAuth: fn(),
+  },
+};
+
 export const Unconnected: Story = {
   args: {
     connected: false,
+    onToggleTheme: fn(),
+    onOpenClientSettings: fn(),
+    onOpenActiveSessions: fn(),
+  },
+};
+
+/** Disconnected, with a selected server that has stored OAuth (#3099). */
+export const UnconnectedWithSelectedOAuth: Story = {
+  args: {
+    connected: false,
+    clearSelectedOAuth: {
+      serverName: "oauth-revocation",
+      revokes: true,
+      onClear: fn(),
+    },
     onToggleTheme: fn(),
     onOpenClientSettings: fn(),
     onOpenActiveSessions: fn(),

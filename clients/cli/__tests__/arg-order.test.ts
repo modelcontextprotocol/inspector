@@ -1,4 +1,12 @@
-import { describe, it, expect } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  it,
+  expect,
+  vi,
+  type MockInstance,
+} from "vitest";
 import {
   CRASHABLE_FLAG,
   createEchoTool,
@@ -126,6 +134,81 @@ describe("CLI argument order (#2631)", () => {
     ]);
     expect(names).toContain("echo");
     expect(names).not.toContain("crash_server");
+  });
+});
+
+/**
+ * A misspelled Inspector option after a stdio target is still forwarded, but
+ * named on stderr with the option it most likely meant (#3074).
+ */
+describe("misspelled-flag warning (#3074)", () => {
+  const { command, args } = getTestMcpServerCommand();
+  const target = [command, ...args];
+  const WARNING =
+    "warning: --strickt was passed to the server; did you mean --strict?";
+
+  // The warning goes through `console.warn` so `--quiet` mutes it. Vitest
+  // replaces `console`, so captured stderr cannot show it; a spy observes the
+  // channel instead (as in cli.test.ts).
+  let warn: MockInstance<typeof console.warn>;
+  beforeEach(() => {
+    warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  });
+  afterEach(() => {
+    warn.mockRestore();
+  });
+
+  function suggestions(): unknown[] {
+    return warn.mock.calls
+      .map((call) => call[0])
+      .filter(
+        (message) =>
+          typeof message === "string" && message.includes("did you mean"),
+      );
+  }
+
+  it("warns about a forwarded near miss and still runs", async () => {
+    expectCliSuccess(
+      await runCli([...target, "--method", "tools/list", "--strickt"]),
+    );
+    expect(suggestions()).toEqual([WARNING]);
+  });
+
+  it("warns about a near miss among the options after `<target> --`", async () => {
+    expectCliSuccess(
+      await runCli([...target, "--", "--method", "tools/list", "--strickt"]),
+    );
+    expect(suggestions()).toEqual([WARNING]);
+  });
+
+  it("checks Commander's implicit --help too", async () => {
+    expectCliSuccess(
+      await runCli([...target, "--method", "tools/list", "--hepl"]),
+    );
+    expect(suggestions()).toEqual([
+      "warning: --hepl was passed to the server; did you mean --help?",
+    ]);
+  });
+
+  it("does not warn about a flag passed verbatim before `--`", async () => {
+    expectCliSuccess(
+      await runCli([...target, "--strickt", "--", "--method", "tools/list"]),
+    );
+    expect(suggestions()).toEqual([]);
+  });
+
+  it("does not warn about a forwarded flag unlike any option", async () => {
+    expectCliSuccess(
+      await runCli([...target, CRASHABLE_FLAG, "--method", "tools/list"]),
+    );
+    expect(suggestions()).toEqual([]);
+  });
+
+  it("is muted by --quiet", async () => {
+    expectCliSuccess(
+      await runCli(["-q", ...target, "--method", "tools/list", "--strickt"]),
+    );
+    expect(suggestions()).toEqual([]);
   });
 });
 

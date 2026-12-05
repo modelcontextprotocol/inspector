@@ -1,7 +1,10 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { act } from "react";
 import type { Tool } from "@modelcontextprotocol/client";
-import type { MessageEntry } from "@inspector/core/mcp/types.js";
+import type {
+  FetchRequestEntry,
+  MessageEntry,
+} from "@inspector/core/mcp/types.js";
 import type { InspectorClient } from "@inspector/core/mcp/index.js";
 import { renderWithMantine } from "../test/renderWithMantine";
 import {
@@ -39,6 +42,19 @@ const request = (id: string, method: string): MessageEntry => ({
   direction: "request",
   timestamp: AT,
   message: { jsonrpc: "2.0", id: 1, method, params: { a: 1 } },
+});
+
+const fetchEntry = (
+  id: string,
+  overrides: Partial<FetchRequestEntry> = {},
+): FetchRequestEntry => ({
+  id,
+  timestamp: AT,
+  method: "POST",
+  url: "https://as.example/token",
+  requestHeaders: {},
+  category: "auth",
+  ...overrides,
 });
 
 const logNotification = (id: string): MessageEntry => ({
@@ -175,7 +191,7 @@ describe("useExportActions", () => {
     it("writes each view's entries", () => {
       const cases: [keyof ExportActions, Partial<UseExportActionsParams>][] = [
         ["onExportProtocol", { messages: [request("r1", "ping")] }],
-        ["onExportNetwork", { fetchRequests: [{ id: "f1" }] as never }],
+        ["onExportNetwork", { fetchRequests: [fetchEntry("f1")] }],
         ["onExportLogs", { logs: [{ id: "l1" }] as never }],
         ["onExportConsole", { stderrLogs: [{ id: "s1" }] as never }],
       ];
@@ -185,6 +201,27 @@ describe("useExportActions", () => {
         h.run((api) => (api[action] as () => void)());
         expect(h.exported()).toHaveLength(1);
       }
+    });
+
+    it("exports the Network log with credentials redacted (#3023)", () => {
+      const h = harness({
+        fetchRequests: [
+          fetchEntry("f1", {
+            requestHeaders: {
+              Authorization: "Bearer live-token",
+              "X-Auth-Token": "live-gateway-key",
+              "content-type": "application/x-www-form-urlencoded",
+            },
+            requestBody: "grant_type=refresh_token&refresh_token=live-refresh",
+          }),
+        ],
+      });
+      h.run((api) => api.onExportNetwork());
+      const written = JSON.stringify(h.exported());
+      expect(written).not.toContain("live-token");
+      expect(written).not.toContain("live-gateway-key");
+      expect(written).not.toContain("live-refresh");
+      expect(written).toContain("refresh_token");
     });
 
     it("writes nothing when the view is empty", () => {

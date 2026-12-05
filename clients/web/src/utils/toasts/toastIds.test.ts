@@ -3,6 +3,7 @@ import {
   bodyDroppedToastId,
   CLIENT_CONFIG_LOAD_ERROR_NOTIFICATION_ID,
   headersReconnectToastId,
+  WEBHOOK_REJECTED_NOTIFICATION_ID,
 } from "./toastIds";
 
 describe("bodyDroppedToastId", () => {
@@ -27,5 +28,11 @@ describe("CLIENT_CONFIG_LOAD_ERROR_NOTIFICATION_ID", () => {
     expect(CLIENT_CONFIG_LOAD_ERROR_NOTIFICATION_ID).toBe(
       "client-config-load-error",
     );
+  });
+});
+
+describe("webhook receiver notification ids (#3064)", () => {
+  it("is stable", () => {
+    expect(WEBHOOK_REJECTED_NOTIFICATION_ID).toBe("events-webhook-rejected");
   });
 });

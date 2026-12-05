@@ -5,6 +5,10 @@ import {
 } from "@inspector/core/mcp/remote/constants.js";
 import { OAUTH_CALLBACK_PATH } from "../utils/oauthFlow";
 import { getAuthToken, redirectUrlProvider } from "./authToken";
+import {
+  resetOAuthCallbackPathForTests,
+  setOAuthCallbackPath,
+} from "./oauthCallbackPath";
 
 const KEY = API_SERVER_ENV_VARS.AUTH_TOKEN;
 
@@ -37,6 +41,18 @@ describe("redirectUrlProvider", () => {
     expect(redirectUrlProvider.getRedirectUrl()).toBe(
       `${window.location.origin}${OAUTH_CALLBACK_PATH}`,
     );
+  });
+
+  it("uses the configured callback path, read per call (#3024)", () => {
+    setOAuthCallbackPath("/callback");
+    try {
+      expect(redirectUrlProvider.getRedirectUrl()).toBe(
+        `${window.location.origin}/callback`,
+      );
+    } finally {
+      setOAuthCallbackPath(undefined);
+      resetOAuthCallbackPathForTests();
+    }
   });
 });
 

@@ -17,7 +17,7 @@ mcpdo connect node server.js                 # ad-hoc stdio target
 
 mcpdo connections/list                       # open connections
 mcpdo @entry-name tools/list
-mcpdo @entry-name tools/call <toolName> arg:=value
+mcpdo @entry-name tools/call <toolName> arg:=value   # typed by the tool's inputSchema
 mcpdo @entry-name resources/list
 mcpdo @entry-name resources/read <uri>
 mcpdo @entry-name prompts/list
@@ -71,6 +71,12 @@ more).
 
 - `--format json` outputs JSON; the default, `--format text`, is
   human-readable.
+- `tools/call` argument values (`key:=value`, `--tool-arg key=value`) are
+  typed by the tool's `inputSchema`: a string property gets the text as typed
+  (`zip:=10001` sends `"10001"`), any other declared type is JSON-parsed and
+  must parse to that type, and an undeclared or union-typed key is JSON-parsed
+  when it parses. An inline JSON object (`'{"zip":"10001"}'`) or
+  `--tool-args-json` is sent verbatim.
 - Always qualify commands with `@name` or `--connection <name>` (shorthand
   `--conn`) from an agent shell: with non-interactive (non-TTY) stdin, mcpdo
   requires an explicit connection and errors without one. Omitting it falls

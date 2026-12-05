@@ -24,6 +24,7 @@ import {
   type HandleOutcome,
 } from "./ipc-glue.js";
 import { wireElicitationBridge } from "./elicitation-bridge.js";
+import { parseToolArgValue } from "../connection/parse-tool-args.js";
 import { isOAuthCapableServerConfig } from "@inspector/core/client/runner.js";
 import {
   ElicitationParkRegistry,
@@ -86,6 +87,9 @@ const DAEMON_VERSION = readInspectorVersionSafe(import.meta.url);
  */
 const MCPDO_RUN_OPTIONS: RunMethodOptions = {
   skillBudgetHint: MCPDO_SKILL_BUDGET_HINT,
+  // `key:=value` / `--tool-arg` values the tool's schema does not declare a
+  // string parse exactly as mcpdo always parsed them (#3075).
+  parseToolArgValue,
 };
 
 /**
@@ -864,6 +868,7 @@ export class DaemonServer {
       const notify = channel.notify?.bind(channel);
       const summary = await runLoadOrFanout(client, methodArgs, load, {
         signal: stop.signal,
+        parseToolArgValue,
         ...(load.progressMs !== undefined &&
           notify && {
             progress: {
@@ -1339,6 +1344,12 @@ function relayedEnvelopeFields(
     }),
     ...(envelope?.oauthErrorDescription !== undefined && {
       oauthErrorDescription: envelope.oauthErrorDescription,
+    }),
+    ...(envelope?.jsonRpcCode !== undefined && {
+      jsonRpcCode: envelope.jsonRpcCode,
+    }),
+    ...(envelope?.jsonRpcData !== undefined && {
+      jsonRpcData: envelope.jsonRpcData,
     }),
   };
 }

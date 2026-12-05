@@ -7,6 +7,7 @@ import {
   renderWithMantineTransitions,
   screen,
   waitFor,
+  within,
 } from "../../../test/renderWithMantine";
 import { HEADER_ANIM_MS, ViewHeader } from "./ViewHeader";
 
@@ -63,6 +64,94 @@ describe("ViewHeader", () => {
   });
 
   describe("when not connected", () => {
+    const idleProps = {
+      connected: false as const,
+      onToggleTheme: vi.fn(),
+      onOpenClientSettings: vi.fn(),
+      onOpenActiveSessions: vi.fn(),
+    };
+
+    it("shows no Clear OAuth icon when nothing is selected (#3099)", () => {
+      renderWithMantine(<ViewHeader {...idleProps} />);
+      expect(
+        screen.queryByRole("button", { name: "Clear OAuth" }),
+      ).not.toBeInTheDocument();
+    });
+
+    it("confirms, then clears the selected server's OAuth (#3099)", async () => {
+      const user = userEvent.setup();
+      const onClear = vi.fn();
+      renderWithMantine(
+        <ViewHeader
+          {...idleProps}
+          clearSelectedOAuth={{
+            serverName: "remote-api",
+            revokes: true,
+            onClear,
+          }}
+        />,
+      );
+      await user.click(screen.getByRole("button", { name: "Clear OAuth" }));
+      const dialog = await screen.findByRole("dialog", { name: "Clear OAuth" });
+      expect(onClear).not.toHaveBeenCalled();
+      expect(dialog).toHaveTextContent("remote-api");
+      // Nothing is connected, so the prompt promises no disconnect.
+      expect(dialog).not.toHaveTextContent(/disconnect/);
+      await user.click(
+        within(dialog).getByRole("button", { name: "Clear OAuth" }),
+      );
+      expect(onClear).toHaveBeenCalledTimes(1);
+    });
+
+    it("drops a connected prompt on disconnect even when the selection can be cleared (#3099)", async () => {
+      const user = userEvent.setup();
+      const onClearOAuth = vi.fn();
+      const onClear = vi.fn();
+      const { rerender } = renderWithMantine(
+        <ViewHeader {...connectedProps} onClearOAuth={onClearOAuth} />,
+      );
+      await user.click(screen.getByRole("button", { name: "Clear OAuth" }));
+      await screen.findByRole("dialog", { name: "Clear OAuth" });
+      // The session ends; the selected entry still has credentials to clear.
+      rerender(
+        <ViewHeader
+          {...idleProps}
+          clearSelectedOAuth={{
+            serverName: "remote-api",
+            revokes: true,
+            onClear,
+          }}
+        />,
+      );
+      expect(
+        screen.queryByRole("dialog", { name: "Clear OAuth" }),
+      ).not.toBeInTheDocument();
+      expect(onClearOAuth).not.toHaveBeenCalled();
+      expect(onClear).not.toHaveBeenCalled();
+    });
+
+    it("drops an open confirmation when the selection stops offering a clear (#3099)", async () => {
+      const user = userEvent.setup();
+      const onClear = vi.fn();
+      const { rerender } = renderWithMantine(
+        <ViewHeader
+          {...idleProps}
+          clearSelectedOAuth={{
+            serverName: "remote-api",
+            revokes: true,
+            onClear,
+          }}
+        />,
+      );
+      await user.click(screen.getByRole("button", { name: "Clear OAuth" }));
+      await screen.findByRole("dialog", { name: "Clear OAuth" });
+      rerender(<ViewHeader {...idleProps} />);
+      expect(
+        screen.queryByRole("dialog", { name: "Clear OAuth" }),
+      ).not.toBeInTheDocument();
+      expect(onClear).not.toHaveBeenCalled();
+    });
+
     it("renders the title and theme toggle", () => {
       renderWithMantine(
         <ViewHeader
@@ -229,6 +318,122 @@ describe("ViewHeader", () => {
       });
       await user.click(disconnectButton);
       expect(onDisconnect).toHaveBeenCalledTimes(1);
+    });
+
+    it("confirms before clearing OAuth from the header icon (#3065)", async () => {
+      const user = userEvent.setup();
+      const onClearOAuth = vi.fn();
+      const onDisconnect = vi.fn();
+      renderWithMantine(
+        <ViewHeader
+          {...connectedProps}
+          onClearOAuth={onClearOAuth}
+          onDisconnect={onDisconnect}
+        />,
+      );
+      await user.click(screen.getByRole("button", { name: "Clear OAuth" }));
+      // The icon only asks; nothing is cleared until the user confirms.
+      const dialog = await screen.findByRole("dialog", { name: "Clear OAuth" });
+      expect(onClearOAuth).not.toHaveBeenCalled();
+      expect(dialog).toHaveTextContent("my-mcp-server");
+      await user.click(
+        within(dialog).getByRole("button", { name: "Clear OAuth" }),
+      );
+      expect(onClearOAuth).toHaveBeenCalledTimes(1);
+      // A separate control from Disconnect, not a second route to it.
+      expect(onDisconnect).not.toHaveBeenCalled();
+      await waitFor(() =>
+        expect(
+          screen.queryByRole("dialog", { name: "Clear OAuth" }),
+        ).not.toBeInTheDocument(),
+      );
+    });
+
+    it("says the grant is revoked unless revoke on clear is off (#3099)", async () => {
+      const user = userEvent.setup();
+      const { rerender } = renderWithMantine(
+        <ViewHeader {...connectedProps} onClearOAuth={vi.fn()} />,
+      );
+      await user.click(screen.getByRole("button", { name: "Clear OAuth" }));
+      expect(
+        await screen.findByRole("dialog", { name: "Clear OAuth" }),
+      ).toHaveTextContent(/grant revoked/);
+      rerender(
+        <ViewHeader
+          {...connectedProps}
+          onClearOAuth={vi.fn()}
+          clearOAuthRevokes={false}
+        />,
+      );
+      expect(
+        screen.getByRole("dialog", { name: "Clear OAuth" }),
+      ).toHaveTextContent(/stay valid until they expire/);
+    });
+
+    it("clears nothing when the confirmation is cancelled (#3065)", async () => {
+      const user = userEvent.setup();
+      const onClearOAuth = vi.fn();
+      renderWithMantine(
+        <ViewHeader {...connectedProps} onClearOAuth={onClearOAuth} />,
+      );
+      await user.click(screen.getByRole("button", { name: "Clear OAuth" }));
+      const dialog = await screen.findByRole("dialog", { name: "Clear OAuth" });
+      await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+      expect(onClearOAuth).not.toHaveBeenCalled();
+      await waitFor(() =>
+        expect(
+          screen.queryByRole("dialog", { name: "Clear OAuth" }),
+        ).not.toBeInTheDocument(),
+      );
+    });
+
+    it("drops an open confirmation when the clear stops being offered (#3065)", async () => {
+      const user = userEvent.setup();
+      const onClearOAuth = vi.fn();
+      const { rerender } = renderWithMantine(
+        <ViewHeader {...connectedProps} onClearOAuth={onClearOAuth} />,
+      );
+      await user.click(screen.getByRole("button", { name: "Clear OAuth" }));
+      await screen.findByRole("dialog", { name: "Clear OAuth" });
+      rerender(<ViewHeader {...connectedProps} />);
+      expect(
+        screen.queryByRole("dialog", { name: "Clear OAuth" }),
+      ).not.toBeInTheDocument();
+      // Offered again (a later session): the stale prompt does not come back.
+      rerender(<ViewHeader {...connectedProps} onClearOAuth={onClearOAuth} />);
+      expect(
+        screen.queryByRole("dialog", { name: "Clear OAuth" }),
+      ).not.toBeInTheDocument();
+      expect(onClearOAuth).not.toHaveBeenCalled();
+    });
+
+    it("places Clear OAuth after Disconnect, which stays beside the status indicator (#3101)", () => {
+      renderWithMantine(
+        <ViewHeader {...connectedProps} onClearOAuth={vi.fn()} />,
+      );
+      const clear = screen.getByRole("button", { name: "Clear OAuth" });
+      const disconnect = screen.getByRole("button", {
+        name: "Disconnect from server",
+      });
+      // One group: [status indicator] [Disconnect] [Clear OAuth].
+      const group = Array.from(disconnect.parentElement?.children ?? []);
+      expect(group).toEqual([expect.anything(), disconnect, clear]);
+    });
+
+    it("keeps Disconnect beside the status indicator with no Clear OAuth icon (#3101)", () => {
+      renderWithMantine(<ViewHeader {...connectedProps} />);
+      const disconnect = screen.getByRole("button", {
+        name: "Disconnect from server",
+      });
+      const group = Array.from(disconnect.parentElement?.children ?? []);
+      expect(group).toEqual([expect.anything(), disconnect]);
+    });
+
+    it("shows no Clear OAuth icon when there is nothing to clear (#3065)", () => {
+      renderWithMantine(<ViewHeader {...connectedProps} />);
+      expect(
+        screen.queryByRole("button", { name: "Clear OAuth" }),
+      ).not.toBeInTheDocument();
     });
 
     it("renders all available tabs", () => {

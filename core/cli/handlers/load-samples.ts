@@ -1,6 +1,7 @@
 import { createWriteStream, type WriteStream } from "node:fs";
 import { CliExitCodeError, EXIT_CODES } from "../exit-codes.js";
 import type { LoadSample, LoadSampleSink } from "./load-test.js";
+import { stringifySafe } from "../sanitize.js";
 
 /**
  * `--output <path>` with `--load` (#2838 item 5): every measured call as one
@@ -28,7 +29,9 @@ export function openLoadSampleFile(path: string): LoadSampleFile {
   });
   return {
     write: (sample: LoadSample) => {
-      if (failure === undefined) stream.write(`${JSON.stringify(sample)}\n`);
+      // A sample can carry a server's error text; escaped like stdout JSON,
+      // since the path may be a terminal (`/dev/tty`) or later `cat`.
+      if (failure === undefined) stream.write(`${stringifySafe(sample)}\n`);
     },
     close: () =>
       new Promise<void>((resolve, reject) => {
