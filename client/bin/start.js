@@ -189,9 +189,9 @@ async function startDevClient(clientOptions) {
   // Give vite time to start before opening or logging the URL
   setTimeout(() => {
     console.log(
-      `\n⚠️  @modelcontextprotocol/inspector v1 is deprecated.\n` +
+      `\n⚠️  @modelcontextprotocol/inspector v1 is deprecated and reaches end of life on 2027-01-01.\n` +
         `    Upgrade:  npx @modelcontextprotocol/inspector@latest\n` +
-        `    v1 receives security fixes only.`,
+        `    Until then v1 receives security fixes only; after that, no fixes of any kind.`,
     );
     console.log(`\n🚀 MCP Inspector is up and running at:\n   ${url}\n`);
     if (process.env.MCP_AUTO_OPEN_ENABLED !== "false") {

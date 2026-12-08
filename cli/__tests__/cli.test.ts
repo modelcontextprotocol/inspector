@@ -59,6 +59,24 @@ describe("CLI Tests", () => {
 
       expectCliFailure(result);
     });
+
+    it("prints the v1 end-of-life notice to stderr, not stdout", async () => {
+      const { command, args } = getTestMcpServerCommand();
+      const result = await runCli([
+        command,
+        ...args,
+        "--cli",
+        "--method",
+        "tools/list",
+      ]);
+
+      expectCliSuccess(result);
+      expect(result.stderr).toContain(
+        "v1 is deprecated and reaches end of life on 2027-01-01",
+      );
+      expect(result.stderr).toContain("no fixes of any kind");
+      expect(result.stdout).not.toContain("end of life");
+    });
   });
 
   describe("Environment Variables", () => {

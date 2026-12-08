@@ -1058,9 +1058,9 @@ const HOST = process.env.HOST || "localhost";
 const server = app.listen(PORT, HOST);
 server.on("listening", () => {
   console.log(
-    `\n⚠️  @modelcontextprotocol/inspector v1 is deprecated.\n` +
+    `\n⚠️  @modelcontextprotocol/inspector v1 is deprecated and reaches end of life on 2027-01-01.\n` +
       `    Upgrade:  npx @modelcontextprotocol/inspector@latest\n` +
-      `    v1 receives security fixes only.\n`,
+      `    Until then v1 receives security fixes only; after that, no fixes of any kind.\n`,
   );
   console.log(`⚙️ Proxy server listening on ${HOST}:${PORT}`);
   if (!authDisabled) {
