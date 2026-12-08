@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { X } from "lucide-react";
 
-const DISMISSED_KEY = "mcp-inspector-v1-deprecation-dismissed";
+// Renamed from "mcp-inspector-v1-deprecation-dismissed" when the notice gained
+// the end-of-life date (#3161), so users who dismissed the old notice see it.
+const DISMISSED_KEY = "mcp-inspector-v1-eol-notice-dismissed";
 
 /**
  * v1 deprecation notice shown at the top of the app.
@@ -39,13 +41,15 @@ const DeprecationBanner = () => {
     >
       <p className="text-sm">
         <span className="font-semibold">
-          ⚠️ MCP Inspector v1 is deprecated.
+          ⚠️ MCP Inspector v1 is deprecated and reaches end of life on January
+          1, 2027.
         </span>{" "}
         Upgrade with{" "}
         <code className="px-1 py-0.5 rounded bg-yellow-200 dark:bg-yellow-800">
           npx @modelcontextprotocol/inspector@latest
         </code>
-        . v1 receives security fixes only.
+        . Until then v1 receives security fixes only; after that, it receives no
+        fixes of any kind, including security.
       </p>
       <button
         type="button"
