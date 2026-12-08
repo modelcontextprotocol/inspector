@@ -4,7 +4,7 @@ v2 is a rewrite. The package name and the `npx @modelcontextprotocol/inspector` 
 
 This guide is the map. It covers what breaks, what it becomes, and the handful of places where a v1 command still runs in v2 but means something different — the ones worth reading before you conclude v2 is broken.
 
-> **v1 is deprecated** and receives security fixes only, published to the `v1-latest` npm dist-tag. To stay on it, pin it explicitly:
+> **v1 is deprecated and reaches end of life on January 1, 2027.** Until then it receives security fixes only, published to the `v1-latest` npm dist-tag; after that it receives no fixes of any kind, including security. To stay on it until then, pin it explicitly:
 >
 > ```bash
 > npx @modelcontextprotocol/inspector@v1-latest
