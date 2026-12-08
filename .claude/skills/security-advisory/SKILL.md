@@ -163,7 +163,8 @@ report here and raised it upstream.
 
 ⚠️ **An advisory is very nearly the only work the v1 line ever receives**, so
 this is exactly where assuming v2 does the most damage. `SECURITY.md` supports
-v1 for **security fixes only**, published under the `v1-latest` dist-tag, and
+v1 for **security fixes only**, published under the `v1-latest` dist-tag, until
+its **end of life on January 1, 2027**, and
 its "What to Include" asks the reporter to state "whether it affects v2, v1, or
 both". Read what they said and then check it yourself — it is a request, not a
 required form field, so it is often absent and it is never authoritative when
@@ -171,6 +172,13 @@ present. A v1-only advisory assumed to be
 v2 gets merged to a branch where the bug does not exist, and one affecting both
 lines leaves v1 **unpatched** while the advisory is published, which is the
 worst outcome this whole flow can produce.
+
+⚠️ **From January 1, 2027, v1 is out of scope.** For a report that arrives on
+or after that date, leave v1 out of the affected set: it gets no fix. Keep v2
+in the set only if verification shows v2 is affected. If the set ends up empty
+because the report affects only v1, close it as out of scope at step 3 and
+answer it with "v1 is end-of-life as of 2027-01-01; please check whether this
+affects v2". Before that date, v1 is still a line to check and patch as below.
 
 So the outcome of step 2 is a **set** of affected lines, and each one is
 shipped on its own terms:

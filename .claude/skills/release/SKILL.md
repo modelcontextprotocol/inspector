@@ -668,10 +668,10 @@ it — it must match what every earlier v1 version already carries:
 npm view @modelcontextprotocol/inspector@<PREVIOUS> deprecated
 ```
 
-Today that is, verbatim:
+Today that is, verbatim (set in #3160 for the 2027-01-01 end of life):
 
 ```text
-v1 is deprecated. Upgrade to v2: npm i @modelcontextprotocol/inspector@latest. v1 gets security fixes only, published under the v1-latest tag.
+v1 is deprecated and reaches end of life on 2027-01-01, after which it gets no fixes of any kind, including security. Until then it gets security fixes only, under the v1-latest tag. Upgrade to v2: npm i @modelcontextprotocol/inspector@latest
 ```
 
 Then deprecate the **exact** version, in all **four** packages. Each command
@@ -679,10 +679,10 @@ carries the message inline, so any one of them can run on its own — a shell
 variable would be empty in a fresh `!` invocation and lift the notice instead:
 
 ```sh
-npm deprecate @modelcontextprotocol/inspector@X.Y.Z 'v1 is deprecated. Upgrade to v2: npm i @modelcontextprotocol/inspector@latest. v1 gets security fixes only, published under the v1-latest tag.' --otp=<code>
-npm deprecate @modelcontextprotocol/inspector-cli@X.Y.Z 'v1 is deprecated. Upgrade to v2: npm i @modelcontextprotocol/inspector@latest. v1 gets security fixes only, published under the v1-latest tag.' --otp=<code>
-npm deprecate @modelcontextprotocol/inspector-client@X.Y.Z 'v1 is deprecated. Upgrade to v2: npm i @modelcontextprotocol/inspector@latest. v1 gets security fixes only, published under the v1-latest tag.' --otp=<code>
-npm deprecate @modelcontextprotocol/inspector-server@X.Y.Z 'v1 is deprecated. Upgrade to v2: npm i @modelcontextprotocol/inspector@latest. v1 gets security fixes only, published under the v1-latest tag.' --otp=<code>
+npm deprecate @modelcontextprotocol/inspector@X.Y.Z 'v1 is deprecated and reaches end of life on 2027-01-01, after which it gets no fixes of any kind, including security. Until then it gets security fixes only, under the v1-latest tag. Upgrade to v2: npm i @modelcontextprotocol/inspector@latest' --otp=<code>
+npm deprecate @modelcontextprotocol/inspector-cli@X.Y.Z 'v1 is deprecated and reaches end of life on 2027-01-01, after which it gets no fixes of any kind, including security. Until then it gets security fixes only, under the v1-latest tag. Upgrade to v2: npm i @modelcontextprotocol/inspector@latest' --otp=<code>
+npm deprecate @modelcontextprotocol/inspector-client@X.Y.Z 'v1 is deprecated and reaches end of life on 2027-01-01, after which it gets no fixes of any kind, including security. Until then it gets security fixes only, under the v1-latest tag. Upgrade to v2: npm i @modelcontextprotocol/inspector@latest' --otp=<code>
+npm deprecate @modelcontextprotocol/inspector-server@X.Y.Z 'v1 is deprecated and reaches end of life on 2027-01-01, after which it gets no fixes of any kind, including security. Until then it gets security fixes only, under the v1-latest tag. Upgrade to v2: npm i @modelcontextprotocol/inspector@latest' --otp=<code>
 ```
 
 - ⚠️ **Never a range.** `<2.0.0` also matches `2.0.0-rc.1`/`-rc.2`/`-rc.3` —

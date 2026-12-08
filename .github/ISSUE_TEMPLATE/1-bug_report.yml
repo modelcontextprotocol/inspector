@@ -23,12 +23,12 @@ body:
     attributes:
       label: Which version line?
       description: >
-        v2 is the current Inspector. v1 is deprecated and takes **security
-        fixes only**, so a v1 bug report gets a different answer. When in
-        doubt, it's v2.
+        v2 is the current Inspector. v1 is deprecated, takes **security
+        fixes only**, and reaches end of life on **January 1, 2027**, so a v1
+        bug report gets a different answer. When in doubt, it's v2.
       options:
         - v2 — current (`@modelcontextprotocol/inspector@latest`)
-        - v1 — deprecated (`@v1-latest`, security fixes only)
+        - v1 — deprecated (`@v1-latest`, security fixes only until 2027-01-01)
     validations:
       required: true
 

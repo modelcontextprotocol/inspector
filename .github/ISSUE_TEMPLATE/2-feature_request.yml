@@ -21,8 +21,9 @@ body:
         So please describe the problem first, and treat the solution section as
         one possible answer rather than the request itself.
 
-        > **This form targets v2.** The v1 line is deprecated and takes
-        > **security fixes only** — it does not take new features.
+        > **This form targets v2.** The v1 line is deprecated, takes
+        > **security fixes only** and reaches end of life on January 1, 2027
+        > — it does not take new features.
 
   - type: dropdown
     id: client
