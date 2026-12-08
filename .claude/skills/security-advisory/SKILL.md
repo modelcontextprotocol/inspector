@@ -173,11 +173,12 @@ v2 gets merged to a branch where the bug does not exist, and one affecting both
 lines leaves v1 **unpatched** while the advisory is published, which is the
 worst outcome this whole flow can produce.
 
-⚠️ **From January 1, 2027, v1 is out of scope.** A report that arrives on or
-after that date and affects only v1 is not fixed: answer it with "v1 is
-end-of-life as of 2027-01-01; please check whether this affects v2", and treat
-the affected set as v2 alone. Before that date, v1 is still a line to check
-and patch as below.
+⚠️ **From January 1, 2027, v1 is out of scope.** For a report that arrives on
+or after that date, leave v1 out of the affected set: it gets no fix. Keep v2
+in the set only if verification shows v2 is affected. If the set ends up empty
+because the report affects only v1, close it as out of scope at step 3 and
+answer it with "v1 is end-of-life as of 2027-01-01; please check whether this
+affects v2". Before that date, v1 is still a line to check and patch as below.
 
 So the outcome of step 2 is a **set** of affected lines, and each one is
 shipped on its own terms:
