@@ -22,12 +22,32 @@ export const ThemeFlex = Flex.extend({
         },
       };
     }
-    // Sorts an item after its siblings in a flex container: the Tools run
-    // history, placed below the result in the stacked layout (#3172) while it
-    // stays under the form pane in the DOM so it is never remounted.
-    if (props.variant === "stackedLast") {
-      return { root: { order: 1 } };
+    // A two-column grid whose left column holds a lead item with a follow
+    // item under it, and whose right column holds a side item spanning the
+    // full height: the Tools screen's side-by-side layout (#3172), where the
+    // DOM order (form, result, history) has to match the stacked layout's
+    // visual order for keyboard and screen-reader users, so the history cannot
+    // simply be nested under the form. The lead and follow rows size to their
+    // content, sharing the height when both overflow; the spanning side item's
+    // height goes to the last, flexible row rather than inflating them.
+    if (props.variant === "leadSideGrid") {
+      return {
+        root: {
+          display: "grid",
+          gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)",
+          gridTemplateRows:
+            "minmax(0, max-content) minmax(0, max-content) minmax(0, 1fr)",
+          gridTemplateAreas: '"lead side" "follow side" ". side"',
+          minHeight: 0,
+        },
+      };
     }
+    // The items of a `leadSideGrid`. Outside one (the stacked layout's flex
+    // column) the area is ignored, so an item keeps its variant in both
+    // layouts and is never remounted.
+    if (props.variant === "gridLead") return { root: { gridArea: "lead" } };
+    if (props.variant === "gridSide") return { root: { gridArea: "side" } };
+    if (props.variant === "gridFollow") return { root: { gridArea: "follow" } };
     return { root: {} };
   },
 });

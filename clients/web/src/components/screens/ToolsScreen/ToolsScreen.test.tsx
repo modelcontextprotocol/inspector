@@ -719,6 +719,18 @@ describe("responsive layout (#3172)", () => {
       "side-by-side",
     );
     expect(screen.queryByTestId("tools-stacked-column")).toBeNull();
+    // The grid places the form top left, the history under it, and the
+    // result down the right — in form, result, history DOM order.
+    const execute = screen.getByRole("button", { name: /Execute/ });
+    const results = screen.getByText("Results");
+    const historyTitle = screen.getByText("History");
+    expect(execute.closest('[data-variant="gridLead"]')).not.toBeNull();
+    expect(results.closest('[data-variant="gridSide"]')).not.toBeNull();
+    expect(historyTitle.closest('[data-variant="gridFollow"]')).not.toBeNull();
+    expect(
+      results.compareDocumentPosition(historyTitle) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 
   it("stacks the form, then the result, then the history on a narrow screen", () => {
@@ -736,9 +748,12 @@ describe("responsive layout (#3172)", () => {
       execute.compareDocumentPosition(results) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
-    // The history stays under the form pane in the DOM, so it is never
-    // remounted; the `stackedLast` variant sorts it below the result.
-    expect(historyTitle.closest('[data-variant="stackedLast"]')).not.toBeNull();
+    // DOM order is the visual order, which is the order keyboard and
+    // screen-reader users meet the panels in.
+    expect(
+      results.compareDocumentPosition(historyTitle) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 
   it("shows a result with no selected tool alone on a narrow screen", () => {

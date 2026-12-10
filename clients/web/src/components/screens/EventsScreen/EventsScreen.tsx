@@ -104,11 +104,11 @@ const SIDEBAR_WIDTH = 300;
 // this both squeeze to a few words per line, so they go into one column.
 const MIN_SIDE_BY_SIDE_DETAIL_WIDTH = 400;
 
-// The screen width that fits the sidebar plus both columns at that minimum:
-// `ScreenLayout`'s `xl` padding on both sides (2 × 32px) and its `md` gap
-// between the three columns (2 × 16px).
+// The screen width that fits the sidebar plus both columns at that minimum,
+// with the `md` gap between the three columns (2 × 16px). Measured as the
+// content box, which already excludes `ScreenLayout`'s `xl` padding.
 export const EVENTS_STACKED_LAYOUT_BELOW =
-  SIDEBAR_WIDTH + 2 * 32 + 2 * 16 + 2.4 * MIN_SIDE_BY_SIDE_DETAIL_WIDTH;
+  SIDEBAR_WIDTH + 2 * 16 + 2.4 * MIN_SIDE_BY_SIDE_DETAIL_WIDTH;
 
 const Sidebar = Stack.withProps({
   w: SIDEBAR_WIDTH,

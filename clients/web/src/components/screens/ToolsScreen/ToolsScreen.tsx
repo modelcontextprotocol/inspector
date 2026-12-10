@@ -119,12 +119,6 @@ export interface ToolsScreenProps {
   onRunLoadTest?: RunLoadTest;
 }
 
-// Caps the detail/result columns at the screen's available height: full
-// viewport minus the app-shell header and the screen's top+bottom xl padding,
-// leaving the bottom margin the overflow used to eat.
-const SCROLL_MAX_HEIGHT =
-  "calc(100dvh - var(--app-shell-header-height, 0px) - var(--app-shell-footer-height, 0px) - var(--mantine-spacing-xl) * 2)";
-
 // No `align` override: children stretch to the row's full height, giving each
 // column pane a definite height. That definite height is what lets a column's
 // inner ScrollArea know how much it can shrink into (a bare `mah` doesn't —
@@ -146,11 +140,11 @@ const SIDEBAR_WIDTH = 360;
 // line, so the result moves under the form instead and gets the full width.
 const MIN_SIDE_BY_SIDE_PANE_WIDTH = 480;
 
-// The screen width that fits the sidebar plus two panes at that minimum: the
-// layout's `xl` padding on both sides (2 × 32px) and the `md` gap between its
-// three columns (2 × 16px) — the values `ScreenLayout` sets below.
+// The screen width that fits the sidebar plus two panes at that minimum, with
+// the `md` gap between its three columns (2 × 16px). Measured as the content
+// box, which already excludes `ScreenLayout`'s `xl` padding.
 export const TOOLS_STACKED_LAYOUT_BELOW =
-  SIDEBAR_WIDTH + 2 * 32 + 2 * 16 + 2 * MIN_SIDE_BY_SIDE_PANE_WIDTH;
+  SIDEBAR_WIDTH + 2 * 16 + 2 * MIN_SIDE_BY_SIDE_PANE_WIDTH;
 
 const Sidebar = Stack.withProps({
   w: SIDEBAR_WIDTH,
@@ -164,15 +158,6 @@ const SidebarCard = Card.withProps({
   withBorder: true,
   padding: "lg",
   variant: "sidebar",
-});
-
-// Column wrapper: stretches to the screen's available height (capped by the
-// consumer-set `mah`) so the card inside has a definite height to shrink into.
-const ContentPane = Flex.withProps({
-  flex: 1,
-  miw: 0,
-  direction: "column",
-  align: "stretch",
 });
 
 // Detail/result column card: `variant="preview"` (overflow: hidden) lets the
@@ -193,39 +178,31 @@ const DetailCard = Card.withProps({
   padding: "lg",
 });
 
-// Everything right of the sidebar (#3172). Side by side it is a row: the form
-// pane, then the result pane. Stacked it is one column that scrolls as a whole
-// (the Flex `scrollColumn` variant): the form pane dissolves into it
-// (`display: contents`) and the history pane sorts after the result (the Flex
-// `stackedLast` variant), so the column reads form, result, history. Every card
-// keeps the same ancestors in both layouts, so crossing the breakpoint
-// re-renders the form, result and history rather than remounting them and
-// losing their local state (an unfinished draft, an expanded resource link, a
-// compare selection).
+// Everything right of the sidebar (#3172), holding the form, the result and
+// the run history in that DOM order — the order keyboard and screen-reader
+// users meet them in — whatever the layout:
+// - side by side, with a result: the Flex `leadSideGrid` variant puts the form
+//   top left, the history under it and the result down the right;
+// - side by side, without one: a column (form, then history) that shares the
+//   screen's height, the form scrolling its own body and the history capping
+//   its run list (#2830);
+// - stacked: one column that scrolls as a whole (the Flex `scrollColumn`
+//   variant), every card at its natural height.
+// Each card keeps the same ancestors in every layout, so crossing the
+// breakpoint re-renders it rather than remounting it and losing its local
+// state (an unfinished draft, an expanded resource link, a compare selection).
 const ContentArea = Flex.withProps({
   flex: 1,
   miw: 0,
   mih: 0,
   gap: "md",
-});
-const STACKED_AREA_VARIANT = "scrollColumn";
-const STACKED_LAST_VARIANT = "stackedLast";
-
-// The form card with the tool's run history under it (#2830). The two share
-// the pane's height; the form scrolls its own body and the history caps its
-// run list, so neither pushes the other out of view.
-const FormPane = Flex.withProps({
-  flex: 1,
-  miw: 0,
-  mih: 0,
   direction: "column",
-  align: "stretch",
-  gap: "md",
 });
 
-// Wraps the history card so the stacked layout can sort it last. Shrinks with
-// the card side by side (`mih: 0`), as the bare card did.
-const HistoryPane = Flex.withProps({
+// One card's place in `ContentArea`. `mih`/`miw: 0` let it shrink to its grid
+// area or its share of the column, with the card inside scrolling its body.
+const Slot = Flex.withProps({
+  miw: 0,
   mih: 0,
   direction: "column",
   align: "stretch",
@@ -406,33 +383,34 @@ export function ToolsScreen({
 
       {selectedTool || resultNode ? (
         <ContentArea
-          direction={stacked ? "column" : "row"}
-          variant={stacked ? STACKED_AREA_VARIANT : undefined}
+          variant={
+            stacked
+              ? "scrollColumn"
+              : selectedTool && resultNode
+                ? "leadSideGrid"
+                : undefined
+          }
           data-testid={stacked ? "tools-stacked-column" : undefined}
         >
-          {selectedTool && (
-            <FormPane
-              mah={stacked ? undefined : SCROLL_MAX_HEIGHT}
-              display={stacked ? "contents" : undefined}
-            >
+          {formNode && (
+            <Slot variant="gridLead" flex={stacked ? "0 0 auto" : "0 1 auto"}>
               {formNode}
-              {historyNode && (
-                <HistoryPane
-                  flex={stacked ? "0 0 auto" : "0 1 auto"}
-                  variant={stacked ? STACKED_LAST_VARIANT : undefined}
-                >
-                  {historyNode}
-                </HistoryPane>
-              )}
-            </FormPane>
+            </Slot>
           )}
           {resultNode && (
-            <ContentPane
-              mah={stacked ? undefined : SCROLL_MAX_HEIGHT}
-              flex={stacked ? "0 0 auto" : 1}
+            // Alone (no tool selected), the result fills the column so a
+            // Resource Links box can expand into it.
+            <Slot
+              variant="gridSide"
+              flex={stacked ? "0 0 auto" : selectedTool ? "0 1 auto" : 1}
             >
               {resultNode}
-            </ContentPane>
+            </Slot>
+          )}
+          {historyNode && (
+            <Slot variant="gridFollow" flex={stacked ? "0 0 auto" : "0 1 auto"}>
+              {historyNode}
+            </Slot>
           )}
         </ContentArea>
       ) : (
