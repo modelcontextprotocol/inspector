@@ -891,3 +891,63 @@ describe("AuthTab", () => {
     });
   });
 });
+
+// #3148: state that follows from a prop is adjusted during render, so the
+// terminal never paints a frame holding the previous prop's state. `frames`
+// records every write, which is what makes the stale frame observable.
+describe("AuthTab prop-derived state paints no stale frame (#3148)", () => {
+  it("never paints server A's clear banner after switching to server B", async () => {
+    const onClearOAuth = vi.fn(() => new Promise<void>(() => {}));
+    const props = {
+      ...baseProps,
+      onClearOAuth,
+      inspectorClient: null,
+      oauthStatus: "idle" as const,
+      oauthMessage: null,
+      focused: true,
+    };
+    const tui = render(<AuthTab {...props} serverName="a" />);
+    const { lastFrame, stdin, rerender } = tui;
+    await tick();
+    stdin.write("s");
+    await tick();
+    expect(lastFrame() ?? "").toContain("Clearing OAuth state");
+
+    const before = tui.frames.length;
+    rerender(<AuthTab {...props} serverName="b" />);
+    await tick();
+    const after = tui.frames.slice(before);
+    expect(after.length).toBeGreaterThan(0);
+    for (const frame of after) {
+      expect(frame).not.toContain("Clearing OAuth state");
+    }
+  });
+
+  it("never paints a new step-up with the previous one's choice selected", async () => {
+    const { client } = makeClient(sampleOAuthState);
+    const props = {
+      ...baseProps,
+      focused: true,
+      inspectorClient: client,
+      oauthStatus: "idle" as const,
+      oauthMessage: null,
+      onAuthorizeStepUp: vi.fn(),
+      onCancelStepUp: vi.fn(),
+    };
+    const tui = render(<AuthTab {...props} pendingStepUp={pendingStepUp} />);
+    const { stdin, rerender } = tui;
+    await tick();
+    stdin.write(DOWN);
+    await tick();
+
+    const before = tui.frames.length;
+    rerender(<AuthTab {...props} pendingStepUp={{ ...pendingStepUp }} />);
+    await tick();
+    const after = tui.frames.slice(before);
+    expect(after.length).toBeGreaterThan(0);
+    for (const frame of after) {
+      // The first choice (authorize) carries the selection marker.
+      expect(frame).toMatch(/▶ +A/);
+    }
+  });
+});

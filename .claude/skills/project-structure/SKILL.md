@@ -56,7 +56,7 @@ an MCP server, the request/response lifecycle, and a set of state stores.
 | `core/cli/` | Node-only surface the one-shot CLI and `mcpdo` both run on (#2461): `error-handler` (re-exporting the exit codes, `CliExitCodeError` and the error envelope from the browser-safe `exit-codes`), the method handlers and their option/format types (`handlers/`), the interactive OAuth connect flow (`cliOAuth`, `cli-oauth-navigation`, and the `--oauth-debug` wiring in `oauth-debug`) and output helpers (`style`, `utils/awaitable-log`). One-shot-only output (`emit-result`, `consume-outcome`, `servers-write`, …) stays in `clients/cli/src` |
 | `core/client/` | Install-level client config (`client.json`): browser-safe parse plus Node load/save, remote backend, secrets, runner |
 | `core/json/` | JSON + parameter/argument conversion; the schema normalizations all three form builders share (nullable unions, root composition) and the tool-schema portability lint |
-| `core/react/` | React hooks over the state stores — consumed by both the web and TUI React trees. Every subscription reads its snapshot **during render** via `useSyncExternalStore` (#1955); `useStoreSnapshot.ts` caches the fresh-value-per-read getters |
+| `core/react/` | React hooks over the state stores — consumed by both the web and TUI React trees. Every subscription reads its snapshot **during render** via `useSyncExternalStore` (#1955); `useStoreSnapshot.ts` caches the fresh-value-per-read getters; `useValueChange.ts` is the shared during-render prop re-sync (#3148) |
 | `core/node/` | Node-only helpers: version reader, host normalization/detection, browser opener (`openUrl`) |
 | `core/storage/` | File I/O helpers used by the OAuth persist backends |
 | `core/logging/` | Silent pino logger singleton |

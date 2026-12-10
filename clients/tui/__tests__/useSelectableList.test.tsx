@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useLayoutEffect } from "react";
 import { describe, it, expect } from "vitest";
 import { render } from "./helpers/renderTui";
 import { Text, useInput } from "ink";
@@ -143,5 +143,93 @@ describe("useSelectableList", () => {
     rerender(<Harness itemCount={10} visibleCount={3} />);
     await tick();
     expect(lastFrame()).toBe("sel=9 first=7");
+  });
+});
+
+/**
+ * Records the selection of every *committed* render — what actually reached
+ * the terminal — so a test can assert that no stale frame was painted between
+ * a prop change and the state that follows from it (#3148).
+ */
+function CommitProbe({
+  itemCount,
+  options,
+  commits,
+}: {
+  itemCount: number;
+  options?: UseSelectableListOptions;
+  commits: number[];
+}) {
+  const { selectedIndex, setSelection } = useSelectableList(
+    itemCount,
+    5,
+    options,
+  );
+  useLayoutEffect(() => {
+    commits.push(selectedIndex);
+  });
+  useInput((input) => {
+    if (/^[0-9]$/.test(input)) setSelection(Number(input));
+  });
+  return <Text>sel={selectedIndex}</Text>;
+}
+
+describe("useSelectableList commits (#3148)", () => {
+  it("never commits the previous list's selection after a reset", async () => {
+    const commits: number[] = [];
+    const { stdin, rerender } = render(
+      <CommitProbe
+        itemCount={10}
+        options={{ resetWhen: "a" }}
+        commits={commits}
+      />,
+    );
+    stdin.write("7");
+    await tick();
+    commits.length = 0;
+    rerender(
+      <CommitProbe
+        itemCount={10}
+        options={{ resetWhen: "b" }}
+        commits={commits}
+      />,
+    );
+    await tick();
+    expect(commits).toEqual([0]);
+  });
+
+  it("never commits an out-of-range selection when the list shrinks", async () => {
+    const commits: number[] = [];
+    const { stdin, rerender } = render(
+      <CommitProbe itemCount={10} commits={commits} />,
+    );
+    stdin.write("7");
+    await tick();
+    commits.length = 0;
+    rerender(<CommitProbe itemCount={3} commits={commits} />);
+    await tick();
+    expect(commits).toEqual([2]);
+  });
+
+  it("lets a reset win over a shrink that arrives with it", async () => {
+    const commits: number[] = [];
+    const { stdin, rerender } = render(
+      <CommitProbe
+        itemCount={10}
+        options={{ resetWhen: "a" }}
+        commits={commits}
+      />,
+    );
+    stdin.write("7");
+    await tick();
+    rerender(
+      <CommitProbe
+        itemCount={3}
+        options={{ resetWhen: "b" }}
+        commits={commits}
+      />,
+    );
+    await tick();
+    expect(commits.at(-1)).toBe(0);
   });
 });

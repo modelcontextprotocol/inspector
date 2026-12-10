@@ -33,6 +33,7 @@ import {
 } from "../utils/tuiOAuth.js";
 import { errorMessage } from "../utils/errorText.js";
 import { useStoreSnapshot } from "@inspector/core/react/useStoreSnapshot.js";
+import { useValueChange } from "@inspector/core/react/useValueChange.js";
 import {
   formatFetchRefusal,
   type FetchRefusal,
@@ -156,7 +157,10 @@ export function AuthTab({
     serverNameRef.current = serverName;
   }, [serverName]);
   // A new selection retires any in-flight clear and drops the previous one's
-  // banner: neither belongs to the server now on screen.
+  // banner: neither belongs to the server now on screen. The ref bookkeeping
+  // is a side effect, so it stays in an effect; the banner reset below is
+  // state, so it happens during render and never paints server A's banner
+  // under server B (#3148).
   useEffect(() => {
     clearAttemptRef.current++;
     clearInFlightRef.current = false;
@@ -164,12 +168,16 @@ export function AuthTab({
     // has no bump to skip. Left set, it would swallow the first unrelated
     // revision on the server just selected and strand that server's banner.
     ownClearRef.current = false;
-    setClearState("idle");
-    setClearFailure(null);
-    setLastClearDisconnected(false);
   }, [serverName]);
   const [lastClearDisconnected, setLastClearDisconnected] = useState(false);
   const [stepUpChoiceIndex, setStepUpChoiceIndex] = useState(0);
+  useValueChange(serverName, () => {
+    setClearState("idle");
+    setClearFailure(null);
+    setLastClearDisconnected(false);
+  });
+  // A new step-up challenge starts at its first choice.
+  useValueChange(pendingStepUp, () => setStepUpChoiceIndex(0));
 
   const refreshOAuthState = useCallback(async () => {
     if (!inspectorClient) {
@@ -189,6 +197,9 @@ export function AuthTab({
   }, [refreshOAuthState, oauthRevision, connectionStatus]);
 
   useEffect(() => {
+    // An effect rather than `useValueChange`, deliberately: the reset is gated
+    // on `ownClearRef`, which the clear sets and this consumes, and a ref may
+    // be neither read for a decision nor written during render (#3148).
     // Skip exactly the revision bump our own clear caused; reset on the next.
     if (ownClearRef.current) {
       ownClearRef.current = false;
@@ -198,10 +209,6 @@ export function AuthTab({
     setClearFailure(null);
     setLastClearDisconnected(false);
   }, [oauthRevision]);
-
-  useEffect(() => {
-    setStepUpChoiceIndex(0);
-  }, [pendingStepUp]);
 
   useEffect(() => {
     if (!inspectorClient) return;
