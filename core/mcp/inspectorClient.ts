@@ -79,6 +79,7 @@ import {
   resolveModernLogLevel,
 } from "./types.js";
 import { cleanRoots } from "./serverList.js";
+import { prefixedFailure } from "./prefixedFailure.js";
 import {
   isNeverAcknowledgedSubscriptionClose,
   subscriptionFailure,
@@ -5919,10 +5920,11 @@ export class InspectorClient extends InspectorClientEventTarget {
         return { values: [] };
       }
 
-      // Re-throw other errors
-      throw new Error(
+      // Re-throw other errors. A server's rejection stays a ProtocolError so
+      // the CLI reports it as server_error with its code and data (#3155).
+      throw prefixedFailure(
         `Failed to get completions: ${error instanceof Error ? error.message : String(error)}`,
-        { cause: error },
+        error,
       );
     }
   }
