@@ -20,6 +20,7 @@ import {
 } from "../../../test/renderWithMantine";
 import { InspectorView, type InspectorViewProps } from "./InspectorView";
 import { noopPagination } from "../../../test/fixtures/pagination";
+import { partialMock } from "@inspector/core/__tests__/partialMock.js";
 
 // happy-dom's viewport is 1024px, narrower than the app's 1280px floor, so any
 // viewport media query would read "narrow". Force every `useMediaQuery` "wide"
@@ -53,13 +54,13 @@ import {
 // returning a no-op AppBridge so tests don't try to postMessage to a
 // real sandbox.
 const noopBridgeFactory: BridgeFactory = () =>
-  ({
+  partialMock<AppBridge>({
     sendToolInput: async () => {},
     sendToolResult: async () => {},
     sendToolCancelled: async () => {},
     teardownResource: async () => ({}),
     close: async () => {},
-  }) as unknown as AppBridge;
+  });
 
 /**
  * Per-bundle overrides. Each key takes a `Partial` of that bundle, so a test

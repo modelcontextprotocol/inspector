@@ -12,6 +12,7 @@ import {
   type OAuthCallbackServerStartOptions,
 } from "@inspector/core/auth/node/oauth-callback-server.js";
 import type { AuthChallenge } from "@inspector/core/auth/challenge.js";
+import { partialMock } from "@inspector/core/__tests__/partialMock.js";
 
 vi.mock(
   "@inspector/core/auth/node/oauth-callback-server.js",
@@ -45,8 +46,10 @@ interface MockCallbackHandlers {
 function createMockCallbackServer(handlers: {
   current: MockCallbackHandlers;
 }): OAuthCallbackServer {
-  return {
-    start: vi.fn(async (opts: OAuthCallbackServerStartOptions) => {
+  return partialMock<OAuthCallbackServer>({
+    start: vi.fn(async (opts?: OAuthCallbackServerStartOptions) => {
+      // The runner always passes options; the real signature makes them optional.
+      if (!opts) throw new Error("start() called without options");
       handlers.current = {
         onCallback: opts.onCallback,
         onError: opts.onError,
@@ -58,7 +61,7 @@ function createMockCallbackServer(handlers: {
       };
     }),
     stop: vi.fn(async () => {}),
-  } as unknown as OAuthCallbackServer;
+  });
 }
 
 const CALLBACK_ISS = "https://as.example";
@@ -826,8 +829,10 @@ describe("runRunnerInteractiveOAuth", () => {
     const redirectUrlProvider = { redirectUrl: "" };
     let releaseStart!: () => void;
     const startGate = new Promise<void>((resolve) => (releaseStart = resolve));
-    const mockServer = {
-      start: vi.fn(async (opts: OAuthCallbackServerStartOptions) => {
+    const mockServer = partialMock<OAuthCallbackServer>({
+      start: vi.fn(async (opts?: OAuthCallbackServerStartOptions) => {
+        // The runner always passes options; the real signature makes them optional.
+        if (!opts) throw new Error("start() called without options");
         handlers.current = {
           onCallback: opts.onCallback,
           onError: opts.onError,
@@ -839,7 +844,7 @@ describe("runRunnerInteractiveOAuth", () => {
         };
       }),
       stop: vi.fn(async () => {}),
-    } as unknown as OAuthCallbackServer;
+    });
     const client = mockClient({
       authenticate: vi.fn(async () => new URL("https://as.example/authorize")),
     });
@@ -885,11 +890,11 @@ describe("runRunnerInteractiveOAuth", () => {
 
   it("cancels a stalled server.start() on SIGINT instead of blocking", async () => {
     const redirectUrlProvider = { redirectUrl: "" };
-    const mockServer = {
+    const mockServer = partialMock<OAuthCallbackServer>({
       // Never resolves: a callback server stalled on listen().
       start: vi.fn(() => new Promise<never>(() => {})),
       stop: vi.fn(async () => {}),
-    } as unknown as OAuthCallbackServer;
+    });
     const client = mockClient();
 
     const promise = runRunnerInteractiveOAuth({

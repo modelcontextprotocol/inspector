@@ -234,7 +234,7 @@ describe("splitServerOAuthState", () => {
       tokens: {
         refresh_token: "rt-only",
         token_type: "Bearer",
-      } as unknown as OAuthTokens,
+      } as OAuthTokens,
     };
     const { residue, secrets } = splitServerOAuthState(state, "access");
     expect(secrets[LEGACY_TOKENS_FIELD]).toBeUndefined();
@@ -247,7 +247,7 @@ describe("splitServerOAuthState", () => {
     // never as plaintext in the residue.
     const partial = { refresh_token: "rt-only", token_type: "Bearer" };
     const state: ServerOAuthState = {
-      tokens: { ...partial } as unknown as OAuthTokens,
+      tokens: { ...partial } as OAuthTokens,
     };
     const { residue, secrets } = splitServerOAuthState(state, "all");
     expect(residue.tokens).toBeUndefined();

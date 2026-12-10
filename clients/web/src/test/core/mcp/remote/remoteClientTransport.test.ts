@@ -66,7 +66,7 @@ function createPushableSseStream() {
 describe("RemoteClientTransport", () => {
   it("send() throws when called before start()", async () => {
     const transport = new RemoteClientTransport(
-      { baseUrl, fetchFn: vi.fn() as unknown as typeof fetch },
+      { baseUrl, fetchFn: vi.fn() as typeof fetch },
       config,
     );
     await expect(
@@ -90,7 +90,7 @@ describe("RemoteClientTransport", () => {
         ),
       );
     const transport = new RemoteClientTransport(
-      { baseUrl, fetchFn: fetchFn as unknown as typeof fetch },
+      { baseUrl, fetchFn: fetchFn as typeof fetch },
       config,
     );
     const onclose = vi.fn();
@@ -117,7 +117,7 @@ describe("RemoteClientTransport", () => {
       .mockResolvedValueOnce(sseStreamResponse())
       .mockResolvedValueOnce(new Response("upstream blew up", { status: 502 }));
     const transport = new RemoteClientTransport(
-      { baseUrl, fetchFn: fetchFn as unknown as typeof fetch },
+      { baseUrl, fetchFn: fetchFn as typeof fetch },
       config,
     );
     await transport.start();
@@ -137,7 +137,7 @@ describe("RemoteClientTransport", () => {
       async () => new Response(JSON.stringify({}), { status: 200 }),
     );
     const transport = new RemoteClientTransport(
-      { baseUrl, fetchFn: fetchFn as unknown as typeof fetch },
+      { baseUrl, fetchFn: fetchFn as typeof fetch },
       config,
     );
     await expect(transport.start()).rejects.toThrow(/did not return sessionId/);
@@ -164,7 +164,7 @@ describe("RemoteClientTransport", () => {
       );
 
     const transport = new RemoteClientTransport(
-      { baseUrl, fetchFn: fetchFn as unknown as typeof fetch },
+      { baseUrl, fetchFn: fetchFn as typeof fetch },
       config,
     );
     const onclose = vi.fn();
@@ -196,7 +196,7 @@ describe("RemoteClientTransport", () => {
         }),
       );
     const transport = new RemoteClientTransport(
-      { baseUrl, fetchFn: fetchFn as unknown as typeof fetch },
+      { baseUrl, fetchFn: fetchFn as typeof fetch },
       config,
     );
     const onerror = vi.fn();
@@ -224,7 +224,7 @@ describe("RemoteClientTransport", () => {
         ),
       );
     const transport = new RemoteClientTransport(
-      { baseUrl, fetchFn: fetchFn as unknown as typeof fetch },
+      { baseUrl, fetchFn: fetchFn as typeof fetch },
       config,
     );
     const onerror = vi.fn();
@@ -259,7 +259,7 @@ describe("RemoteClientTransport", () => {
     const transport = new RemoteClientTransport(
       {
         baseUrl,
-        fetchFn: fetchFn as unknown as typeof fetch,
+        fetchFn: fetchFn as typeof fetch,
         onFetchRequest: (e) => fetchCalls.push(e),
         onStderr: (e) => stderrCalls.push(e),
       },
@@ -292,7 +292,7 @@ describe("RemoteClientTransport", () => {
         ),
       );
     const transport = new RemoteClientTransport(
-      { baseUrl, fetchFn: fetchFn as unknown as typeof fetch },
+      { baseUrl, fetchFn: fetchFn as typeof fetch },
       config,
     );
     const onerror = vi.fn();
@@ -322,7 +322,7 @@ describe("RemoteClientTransport", () => {
         }),
       );
     const transport = new RemoteClientTransport(
-      { baseUrl, fetchFn: fetchFn as unknown as typeof fetch },
+      { baseUrl, fetchFn: fetchFn as typeof fetch },
       config,
     );
     await expect(transport.start()).rejects.toThrow(/has no body/);
@@ -333,7 +333,7 @@ describe("RemoteClientTransport", () => {
       async () => new Response("unauthorized", { status: 401 }),
     );
     const transport = new RemoteClientTransport(
-      { baseUrl, fetchFn: fetchFn as unknown as typeof fetch },
+      { baseUrl, fetchFn: fetchFn as typeof fetch },
       config,
     );
     try {
@@ -371,7 +371,7 @@ describe("RemoteClientTransport", () => {
     const transport = new RemoteClientTransport(
       {
         baseUrl,
-        fetchFn: fetchFn as unknown as typeof fetch,
+        fetchFn: fetchFn as typeof fetch,
         settings,
       },
       config,
@@ -398,7 +398,7 @@ describe("RemoteClientTransport", () => {
         return sseStreamResponse();
       });
     const transport = new RemoteClientTransport(
-      { baseUrl, fetchFn: fetchFn as unknown as typeof fetch },
+      { baseUrl, fetchFn: fetchFn as typeof fetch },
       config,
     );
     await transport.start();
@@ -490,7 +490,7 @@ describe("RemoteClientTransport", () => {
     const transport = new RemoteClientTransport(
       {
         baseUrl,
-        fetchFn: fetchFn as unknown as typeof fetch,
+        fetchFn: fetchFn as typeof fetch,
         sseResponseTimeoutMs: 2000,
         authProvider: authProvider as never,
       },
@@ -543,7 +543,7 @@ describe("RemoteClientTransport", () => {
     const transport = new RemoteClientTransport(
       {
         baseUrl,
-        fetchFn: fetchFn as unknown as typeof fetch,
+        fetchFn: fetchFn as typeof fetch,
         authProvider: authProvider as never,
       },
       config,
@@ -576,7 +576,7 @@ describe("RemoteClientTransport", () => {
     const transport = new RemoteClientTransport(
       {
         baseUrl,
-        fetchFn: fetchFn as unknown as typeof fetch,
+        fetchFn: fetchFn as typeof fetch,
         onAuthChallenge,
       },
       config,

@@ -98,9 +98,7 @@ describe("getConnectionAuthInfo", () => {
   const clientWith = (
     getOAuthState: () => Promise<unknown>,
   ): Parameters<typeof getConnectionAuthInfo>[0] =>
-    ({ getOAuthState }) as unknown as Parameters<
-      typeof getConnectionAuthInfo
-    >[0];
+    ({ getOAuthState }) as Parameters<typeof getConnectionAuthInfo>[0];
 
   it("is undefined for no-auth connections and when the state read fails", async () => {
     expect(
@@ -1647,8 +1645,7 @@ describe("DaemonServer IPC", () => {
     // Kill the daemon-held client's transport out from under the registry —
     // the in-process equivalent of the server expiring the session (or a
     // stdio child dying) overnight.
-    const registry = (server as unknown as { registry: ConnectionRegistry })
-      .registry;
+    const registry = (server as { registry: ConnectionRegistry }).registry;
     await registry.clientFor("stdio", false).disconnect();
 
     // connections/show is passive for a non-pending entry: it reports the

@@ -100,7 +100,7 @@ describe("createRemoteAuthProvider DPoP (#2981)", () => {
   it("ignores a malformed key from the browser", async () => {
     const handle = createRemoteAuthProvider({
       oauthTokens: tokens,
-      dpopKey: { alg: "ES256" } as unknown as CompleteDpopKey,
+      dpopKey: { alg: "ES256" } as CompleteDpopKey,
     });
     await expect(handle!.provider.dpop!()).resolves.toBeUndefined();
   });

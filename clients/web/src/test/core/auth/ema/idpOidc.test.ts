@@ -8,6 +8,7 @@ import {
   startIdpOidcAuthorization,
 } from "@inspector/core/auth/ema/idpOidc.js";
 import { minimalOAuthAsMetadata } from "../../../integration/mcp/ema-mock-servers.js";
+import { partialMock } from "@inspector/core/__tests__/partialMock.js";
 
 const IDP_ISSUER = "https://idp.refresh.test";
 
@@ -28,7 +29,7 @@ describe("idpOidc refresh", () => {
 
   beforeEach(() => {
     Object.keys(idpSessions).forEach((k) => delete idpSessions[k]);
-    storage = {
+    storage = partialMock<OAuthStorage>({
       load: vi.fn().mockResolvedValue(undefined),
       getIdpSession: vi.fn(async (issuer: string) => idpSessions[issuer]),
       saveIdpSession: vi.fn(async (issuer: string, updates) => {
@@ -36,7 +37,7 @@ describe("idpOidc refresh", () => {
       }),
       getServerMetadata: vi.fn(async () => minimalOAuthAsMetadata(IDP_ISSUER)),
       clearIdpSession: vi.fn(),
-    } as unknown as OAuthStorage;
+    });
   });
 
   const idp = {
@@ -191,8 +192,7 @@ describe("idpOidc refresh", () => {
       idToken: jwtWithExp(Math.floor(Date.now() / 1000) - 60),
       refreshToken: "rt-keep",
     };
-    storage.getServerMetadata =
-      vi.fn() as unknown as OAuthStorage["getServerMetadata"];
+    storage.getServerMetadata = vi.fn() as OAuthStorage["getServerMetadata"];
     const refreshed = jwtWithExp(Math.floor(Date.now() / 1000) + 3600);
     const fetchFn = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
@@ -355,7 +355,7 @@ describe("startIdpOidcAuthorization", () => {
 
   beforeEach(() => {
     Object.keys(saved).forEach((k) => delete saved[k]);
-    storage = {
+    storage = partialMock<OAuthStorage>({
       load: vi.fn().mockResolvedValue(undefined),
       getServerMetadata: vi.fn(async () => null),
       saveCodeVerifier: vi.fn(async (key: string, value: string) => {
@@ -369,7 +369,7 @@ describe("startIdpOidcAuthorization", () => {
       saveServerMetadata: vi.fn(async (key: string, meta: unknown) => {
         saved[`meta:${key}`] = meta;
       }),
-    } as unknown as OAuthStorage;
+    });
   });
 
   const idp = {
@@ -424,7 +424,7 @@ describe("completeIdpOidcAuthorization", () => {
   const clearedVerifiers: string[] = [];
 
   function buildStorage(overrides: Partial<OAuthStorage> = {}): OAuthStorage {
-    return {
+    return partialMock<OAuthStorage>({
       load: vi.fn().mockResolvedValue(undefined),
       getServerMetadata: vi.fn(async () => minimalOAuthAsMetadata(IDP_ISSUER)),
       getClientInformation: vi.fn(async () => ({
@@ -433,14 +433,14 @@ describe("completeIdpOidcAuthorization", () => {
         token_endpoint_auth_method: "client_secret_post",
       })),
       getCodeVerifier: vi.fn(async () => "verifier-123"),
-      clearCodeVerifier: vi.fn((key: string) => {
+      clearCodeVerifier: vi.fn(async (key: string) => {
         clearedVerifiers.push(key);
       }),
       saveIdpSession: vi.fn(async (issuer: string, updates: unknown) => {
         idpSessions[issuer] = updates;
       }),
       ...overrides,
-    } as unknown as OAuthStorage;
+    });
   }
 
   const idp = {
@@ -499,8 +499,7 @@ describe("completeIdpOidcAuthorization", () => {
 
   it("throws when stored IdP metadata is missing", async () => {
     storage = buildStorage({
-      getServerMetadata:
-        vi.fn() as unknown as OAuthStorage["getServerMetadata"],
+      getServerMetadata: vi.fn() as OAuthStorage["getServerMetadata"],
     });
     await expect(
       completeIdpOidcAuthorization({

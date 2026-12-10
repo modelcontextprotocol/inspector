@@ -13,6 +13,7 @@ import type {
   RpcResult,
 } from "../src/daemon/protocol.js";
 import type { InspectorClient } from "@inspector/core/mcp/inspectorClient.js";
+import { partialMock } from "@inspector/core/__tests__/partialMock.js";
 
 /**
  * Covers daemon-side elicitation parking (dual-era support, phase 2):
@@ -109,14 +110,12 @@ function makeUrlMessage(id: string): {
 
 function fakeClient(): { client: InspectorClient; emit: (m: unknown) => void } {
   const target = new EventTarget();
-  const client = {
-    addEventListener: (type: string, listener: EventListener) =>
-      target.addEventListener(type, listener),
-    removeEventListener: (type: string, listener: EventListener) =>
-      target.removeEventListener(type, listener),
+  const client = partialMock<InspectorClient>({
+    addEventListener: target.addEventListener.bind(target),
+    removeEventListener: target.removeEventListener.bind(target),
     getStatus: () => "connected",
     cancelToolCall: () => false,
-  } as unknown as InspectorClient;
+  });
   return {
     client,
     emit: (detail) =>

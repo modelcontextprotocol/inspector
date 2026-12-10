@@ -91,7 +91,7 @@ describe("validateToolOutput", () => {
       name: "bad",
       inputSchema: { type: "object" },
       outputSchema: { type: "object", required: "nope" },
-    } as unknown as Tool;
+    } as Tool;
     expect(
       validateToolOutput(provider, badTool, result({ structuredContent: {} })),
     ).toBeUndefined();

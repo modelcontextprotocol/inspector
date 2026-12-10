@@ -6,7 +6,7 @@ const NOOP_FETCH = vi.fn(
     new Response(JSON.stringify({ state: { servers: {} }, version: 0 }), {
       status: 200,
     }),
-) as unknown as typeof fetch;
+) as typeof fetch;
 
 describe("RemoteOAuthStorage (unit, mocked fetch)", () => {
   let storage: RemoteOAuthStorage;

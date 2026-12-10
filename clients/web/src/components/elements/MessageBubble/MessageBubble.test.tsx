@@ -96,7 +96,7 @@ describe("MessageBubble", () => {
     const message = {
       role: "user",
       content: { type: "resource_link", uri: "ui://app", name: "Cool App" },
-    } as unknown as PromptMessage;
+    } as PromptMessage;
     renderWithMantine(<MessageBubble index={5} message={message} />);
     expect(screen.getByText("Cool App")).toBeInTheDocument();
   });

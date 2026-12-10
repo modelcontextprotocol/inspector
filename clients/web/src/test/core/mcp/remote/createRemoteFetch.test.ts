@@ -32,7 +32,7 @@ describe("createRemoteFetch", () => {
       .mockResolvedValue(ok(standardRemoteBody));
     const remoteFetch = createRemoteFetch({
       baseUrl: "http://remote.example/",
-      fetchFn: fetchFn as unknown as typeof fetch,
+      fetchFn: fetchFn as typeof fetch,
     });
     const res = await remoteFetch("http://upstream.example/data");
     expect(res.status).toBe(200);
@@ -51,7 +51,7 @@ describe("createRemoteFetch", () => {
       .mockResolvedValue(ok(standardRemoteBody));
     const remoteFetch = createRemoteFetch({
       baseUrl: "http://remote.example",
-      fetchFn: fetchFn as unknown as typeof fetch,
+      fetchFn: fetchFn as typeof fetch,
     });
     await remoteFetch(new URL("http://upstream.example/data"), {
       method: "DELETE",
@@ -67,7 +67,7 @@ describe("createRemoteFetch", () => {
       .mockResolvedValue(ok(standardRemoteBody));
     const remoteFetch = createRemoteFetch({
       baseUrl: "http://remote.example",
-      fetchFn: fetchFn as unknown as typeof fetch,
+      fetchFn: fetchFn as typeof fetch,
     });
     const req = new Request("http://upstream.example/post", {
       method: "POST",
@@ -86,7 +86,7 @@ describe("createRemoteFetch", () => {
       .mockImplementation(async () => ok(standardRemoteBody));
     const remoteFetch = createRemoteFetch({
       baseUrl: "http://remote.example",
-      fetchFn: fetchFn as unknown as typeof fetch,
+      fetchFn: fetchFn as typeof fetch,
     });
     await remoteFetch("http://upstream.example/", {
       method: "POST",
@@ -112,7 +112,7 @@ describe("createRemoteFetch", () => {
       .mockResolvedValue(ok(standardRemoteBody));
     const remoteFetch = createRemoteFetch({
       baseUrl: "http://remote.example",
-      fetchFn: fetchFn as unknown as typeof fetch,
+      fetchFn: fetchFn as typeof fetch,
     });
     const body = {
       toString() {
@@ -121,7 +121,7 @@ describe("createRemoteFetch", () => {
     };
     await remoteFetch("http://upstream.example/", {
       method: "POST",
-      body: body as unknown as BodyInit,
+      body: body as BodyInit,
     });
     const payload = JSON.parse(fetchFn.mock.calls[0]?.[1]?.body as string);
     expect(payload.body).toBe("stringified-body");
@@ -134,7 +134,7 @@ describe("createRemoteFetch", () => {
     const remoteFetch = createRemoteFetch({
       baseUrl: "http://remote.example",
       authToken: "shh",
-      fetchFn: fetchFn as unknown as typeof fetch,
+      fetchFn: fetchFn as typeof fetch,
     });
     await remoteFetch("http://upstream.example/");
     const headers = fetchFn.mock.calls[0]?.[1]?.headers as Record<
@@ -150,7 +150,7 @@ describe("createRemoteFetch", () => {
       .mockResolvedValue(new Response("upstream blew up", { status: 502 }));
     const remoteFetch = createRemoteFetch({
       baseUrl: "http://remote.example",
-      fetchFn: fetchFn as unknown as typeof fetch,
+      fetchFn: fetchFn as typeof fetch,
     });
     await expect(remoteFetch("http://upstream.example/")).rejects.toThrow(
       /Remote fetch failed \(502\): upstream blew up/,
@@ -169,7 +169,7 @@ describe("createRemoteFetch", () => {
     );
     const remoteFetch = createRemoteFetch({
       baseUrl: "http://remote.example",
-      fetchFn: fetchFn as unknown as typeof fetch,
+      fetchFn: fetchFn as typeof fetch,
     });
     const res = await remoteFetch("http://upstream.example/");
     expect(res.status).toBe(201);

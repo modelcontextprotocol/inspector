@@ -1259,7 +1259,7 @@ describe("useServers", () => {
         return h.fetchFn(url, init);
       });
     const original = globalThis.fetch;
-    globalThis.fetch = globalFetch as unknown as typeof fetch;
+    globalThis.fetch = globalFetch as typeof fetch;
     try {
       const { result } = renderHook(() =>
         useServers({ baseUrl: "http://test.local" }),

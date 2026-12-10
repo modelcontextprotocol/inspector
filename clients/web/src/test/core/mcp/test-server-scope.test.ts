@@ -62,7 +62,7 @@ function invokeScopeMiddleware(
     json(payload: unknown) {
       responseBody = payload;
     },
-  } as unknown as Response;
+  } as Response;
 
   middleware(req, res, (() => {
     nextCalled = true;

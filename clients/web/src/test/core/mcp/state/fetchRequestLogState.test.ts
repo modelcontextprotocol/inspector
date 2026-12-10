@@ -6,6 +6,7 @@ import type {
   InspectorClientStorage,
   InspectorClientSessionState,
 } from "@inspector/core/mcp/sessionStorage";
+import { partialMock } from "@inspector/core/__tests__/partialMock.js";
 
 function entry(id: string, url = `https://x/${id}`): FetchRequestEntry {
   return {
@@ -56,7 +57,7 @@ describe("FetchRequestLogState", () => {
     warn: ReturnType<typeof vi.fn>;
   } {
     const warn = vi.fn();
-    return { logger: { warn } as unknown as LoggerOption, warn };
+    return { logger: partialMock<LoggerOption>({ warn }), warn };
   }
 
   // Build a state wired to a stub logger so the diagnostic on the rotated-out

@@ -9,7 +9,7 @@ describe("createRemoteLogger", () => {
     const logger = createRemoteLogger({
       baseUrl: "http://example.com/",
       authToken: "secret",
-      fetchFn: fetchFn as unknown as typeof fetch,
+      fetchFn: fetchFn as typeof fetch,
       level: "info",
     });
 
@@ -34,7 +34,7 @@ describe("createRemoteLogger", () => {
     const fetchFn = vi.fn<typeof fetch>().mockResolvedValue(new Response("ok"));
     const logger = createRemoteLogger({
       baseUrl: "http://example.com",
-      fetchFn: fetchFn as unknown as typeof fetch,
+      fetchFn: fetchFn as typeof fetch,
     });
     logger.info({ msg: "no auth" });
     await new Promise((r) => setTimeout(r, 0));
@@ -51,7 +51,7 @@ describe("createRemoteLogger", () => {
       .mockRejectedValue(new Error("network"));
     const logger = createRemoteLogger({
       baseUrl: "http://example.com",
-      fetchFn: fetchFn as unknown as typeof fetch,
+      fetchFn: fetchFn as typeof fetch,
     });
     expect(() => logger.info({ msg: "boom" })).not.toThrow();
     await new Promise((r) => setTimeout(r, 0));
@@ -63,7 +63,7 @@ describe("createRemoteLogger", () => {
     const fetchMock = vi
       .fn<typeof fetch>()
       .mockResolvedValue(new Response("ok"));
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    globalThis.fetch = fetchMock as typeof fetch;
     try {
       const logger = createRemoteLogger({ baseUrl: "http://example.com" });
       logger.info({ msg: "ping" });

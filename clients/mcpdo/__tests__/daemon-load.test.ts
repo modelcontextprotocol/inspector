@@ -21,6 +21,7 @@ import type {
 import type { LoadProgressFrame, RpcParams } from "../src/daemon/protocol.js";
 import type { ElicitationChannel } from "../src/daemon/ipc-glue.js";
 import type { MCPServerConfig } from "@inspector/core/mcp/types.js";
+import { partialMock } from "@inspector/core/__tests__/partialMock.js";
 
 /**
  * `tools/call --load` inside the daemon (#2744): the `rpc` op hands the run to
@@ -180,7 +181,7 @@ function fakeClient(status: ConnectionStatus = "connected") {
     // the two. The double is sufficient because the load path calls only the
     // methods `FakeLoadClient` implements (checked above) plus the event
     // target it inherits; `runLoadTest`, which needs the rest, is mocked.
-    client: fake as unknown as InspectorClient,
+    client: partialMock<InspectorClient>(fake),
     ambient: () => fake.ambient,
     emitStatus: (detail: ConnectionStatus) =>
       fake.dispatchTypedEvent("statusChange", detail),

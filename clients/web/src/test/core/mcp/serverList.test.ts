@@ -134,17 +134,13 @@ describe("cleanRoots", () => {
     it("drops an entry with no uri instead of throwing", () => {
       // A hand-edited `"roots": [{ "name": "Work" }]`.
       const malformed = [{ name: "Work" }, { uri: "file:///ok" }];
-      expect(cleanRoots(malformed as unknown as Root[])).toEqual([
-        { uri: "file:///ok" },
-      ]);
+      expect(cleanRoots(malformed as Root[])).toEqual([{ uri: "file:///ok" }]);
       expect(warn).toHaveBeenCalled();
     });
 
     it("drops an entry whose uri is not a string", () => {
       const malformed = [{ uri: 42 }, { uri: "file:///ok" }];
-      expect(cleanRoots(malformed as unknown as Root[])).toEqual([
-        { uri: "file:///ok" },
-      ]);
+      expect(cleanRoots(malformed as Root[])).toEqual([{ uri: "file:///ok" }]);
       expect(warn).toHaveBeenCalled();
     });
 
@@ -1264,7 +1260,7 @@ describe("extractSecretsFromStored", () => {
     const stored = {
       command: "node",
       env: { API_KEY: "v" },
-    } as unknown as StoredMCPServer;
+    } as StoredMCPServer;
     const { stripped, secrets } = extractSecretsFromStored(stored);
     expect(secrets).toEqual({ [envSecretField("API_KEY")]: "v" });
     expect((stripped as { env?: Record<string, string> }).env).toEqual({

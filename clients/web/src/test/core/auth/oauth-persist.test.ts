@@ -12,6 +12,7 @@ import {
 } from "@inspector/core/auth/oauth-persist.js";
 import type { OAuthPersistSnapshot } from "@inspector/core/auth/oauth-persist.js";
 import { createStoredDpopKey } from "@inspector/core/auth/dpop.js";
+import { partialMock } from "@inspector/core/__tests__/partialMock.js";
 
 const SNAPSHOT: OAuthPersistSnapshot = {
   servers: { "http://s": { scope: "read" } },
@@ -486,7 +487,7 @@ describe("createRemoteOAuthPersistBackend", () => {
     const backend = createRemoteOAuthPersistBackend({
       baseUrl,
       authToken: "tok",
-      fetchFn: fetchFn as unknown as typeof fetch,
+      fetchFn: fetchFn as typeof fetch,
     });
     expect(await backend.read()).toEqual(SNAPSHOT);
     expect(fetchFn).toHaveBeenCalledWith(url, {
@@ -498,7 +499,7 @@ describe("createRemoteOAuthPersistBackend", () => {
   it("read() returns null for the empty-object missing-file response", async () => {
     const backend = createRemoteOAuthPersistBackend({
       baseUrl,
-      fetchFn: (async () => jsonResponse({})) as unknown as typeof fetch,
+      fetchFn: (async () => jsonResponse({})) as typeof fetch,
     });
     expect(await backend.read()).toBeNull();
   });
@@ -506,15 +507,13 @@ describe("createRemoteOAuthPersistBackend", () => {
   it("read() returns null on 404 and throws on other errors", async () => {
     const notFound = createRemoteOAuthPersistBackend({
       baseUrl,
-      fetchFn: (async () =>
-        new Response("", { status: 404 })) as unknown as typeof fetch,
+      fetchFn: (async () => new Response("", { status: 404 })) as typeof fetch,
     });
     expect(await notFound.read()).toBeNull();
 
     const failing = createRemoteOAuthPersistBackend({
       baseUrl,
-      fetchFn: (async () =>
-        new Response("", { status: 500 })) as unknown as typeof fetch,
+      fetchFn: (async () => new Response("", { status: 500 })) as typeof fetch,
     });
     await expect(failing.read()).rejects.toThrow(/Failed to read store: 500/);
   });
@@ -538,8 +537,7 @@ describe("createRemoteOAuthPersistBackend", () => {
 
     const failing = createRemoteOAuthPersistBackend({
       baseUrl,
-      fetchFn: (async () =>
-        new Response("", { status: 500 })) as unknown as typeof fetch,
+      fetchFn: (async () => new Response("", { status: 500 })) as typeof fetch,
     });
     await expect(failing.write(SNAPSHOT)).rejects.toThrow(
       /Failed to write store: 500/,
@@ -575,22 +573,19 @@ describe("createRemoteOAuthPersistBackend", () => {
     const ok = createRemoteOAuthPersistBackend({
       baseUrl,
       authToken: "tok",
-      fetchFn: (async () =>
-        new Response("", { status: 200 })) as unknown as typeof fetch,
+      fetchFn: (async () => new Response("", { status: 200 })) as typeof fetch,
     });
     await expect(ok.remove!()).resolves.toBeUndefined();
 
     const gone = createRemoteOAuthPersistBackend({
       baseUrl,
-      fetchFn: (async () =>
-        new Response("", { status: 404 })) as unknown as typeof fetch,
+      fetchFn: (async () => new Response("", { status: 404 })) as typeof fetch,
     });
     await expect(gone.remove!()).resolves.toBeUndefined();
 
     const failing = createRemoteOAuthPersistBackend({
       baseUrl,
-      fetchFn: (async () =>
-        new Response("", { status: 500 })) as unknown as typeof fetch,
+      fetchFn: (async () => new Response("", { status: 500 })) as typeof fetch,
     });
     await expect(failing.remove!()).rejects.toThrow(
       /Failed to delete store: 500/,
@@ -601,12 +596,12 @@ describe("createRemoteOAuthPersistBackend", () => {
 describe("createSessionOAuthPersistBackend", () => {
   function fakeStorage() {
     const map = new Map<string, string>();
-    return {
+    return partialMock<Storage & { map: Map<string, string> }>({
       getItem: (k: string) => map.get(k) ?? null,
       setItem: (k: string, v: string) => void map.set(k, v),
       removeItem: (k: string) => void map.delete(k),
       map,
-    } as unknown as Storage & { map: Map<string, string> };
+    });
   }
 
   it("round-trips a snapshot through the default storage key", async () => {

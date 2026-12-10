@@ -32,7 +32,7 @@ function fakeResponse(init: {
     ok: init.ok,
     status: init.status,
     json: init.json ?? (async () => ({})),
-  } as unknown as Response;
+  } as Response;
 }
 
 describe("client remote config", () => {

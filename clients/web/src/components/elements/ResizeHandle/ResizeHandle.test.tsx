@@ -119,7 +119,7 @@ describe("ResizeHandle", () => {
   it("uses pointer capture when the platform supports it", () => {
     const setCapture = vi.fn();
     const releaseCapture = vi.fn();
-    const proto = HTMLElement.prototype as unknown as {
+    const proto = HTMLElement.prototype as {
       setPointerCapture?: (id: number) => void;
       releasePointerCapture?: (id: number) => void;
     };

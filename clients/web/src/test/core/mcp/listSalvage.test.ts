@@ -209,7 +209,7 @@ describe("describeIssues", () => {
         // Double cast: the terse-message shape is what zod's BROWSER build
         // emits, and no parse run under Node can produce it — the issue has to
         // be hand-built, and `$ZodIssue`'s union doesn't accept a literal.
-      } as unknown as z.core.$ZodIssue,
+      } as z.core.$ZodIssue,
     ]);
     expect(describeIssues(terse)).toBe(
       "annotations: Invalid input (expected object)",
