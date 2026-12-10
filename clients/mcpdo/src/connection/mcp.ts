@@ -76,24 +76,8 @@ import {
   CONNECTION_RPC_METHODS,
   type MethodArgs,
 } from "@inspector/core/cli/handlers/method-types.js";
-import {
-  positiveIntegerParser,
-  positiveNumberParser,
-} from "@inspector/core/cli/handlers/load-test.js";
-import {
-  fractionParser,
-  maxP50Parser,
-  maxP95Parser,
-  maxP99Parser,
-  minThroughputParser,
-} from "@inspector/core/cli/handlers/load-thresholds.js";
-import { maxRegressionParser } from "@inspector/core/cli/handlers/load-baseline.js";
+import { addLoadOptions } from "@inspector/core/cli/handlers/load-options.js";
 import { resolveLoadFlags, type LoadFlags } from "./load-flags.js";
-import {
-  loadRampParser,
-  loadStepByParser,
-  loadStepsParser,
-} from "@inspector/core/cli/handlers/load-stages.js";
 import { authorizeInFrontend } from "./authorize.js";
 import {
   AUTH_HELPER_COMMAND,
@@ -1480,154 +1464,11 @@ function registerRpcCommands(program: CommandType): void {
             "--task",
             "Request a task-augmented tool call (legacy servers; on modern the server decides)",
           )
-          .option("--app-info", "Probe MCP App metadata only")
-          // `--load` (#2744): the one-shot CLI's load mode, run inside the
-          // daemon against this connection. Same flags, same summary.
-          .option(
-            "--load",
-            "Load-test the tool: call it repeatedly and concurrently, then print a latency and error-rate summary instead of a result. Bounded by --load-duration (default 10s) and/or --load-requests. Later commands on this connection wait until the run ends.",
-          )
-          .option(
-            "--load-scenario <file>",
-            "With --load: run the weighted mix of tools/call, resources/read and prompts/get steps in this JSON file instead of one tool, and break the summary down per step. Replaces the tool name, its arguments and --tool-metadata.",
-          )
-          .option(
-            "--load-args-file <file>",
-            "With --load: NDJSON file of argument objects, one per line; each call merges the next row over the tool arguments (row wins), cycling. Placeholders {{seq}}, {{worker}}, {{uuid}} and {{rand:<min>-<max>}} work in rows and in argument values.",
-          )
-          .option(
-            "--load-args-random",
-            "With --load-args-file: pick each call's row at random instead of in turn.",
-          )
-          // Stepped / ramped load (#2841), as in the one-shot CLI.
-          .option(
-            "--load-steps <list>",
-            "With --load: run consecutive stages at these levels (comma-separated, e.g. 10,25,50,100), each for --load-step-duration, with one summary row per stage. Levels are concurrency unless --load-step-by rate.",
-            loadStepsParser,
-          )
-          .option(
-            "--load-ramp <from:to:sec>",
-            "With --load: a staircase of stages from <from> to <to> over <sec> seconds, one stage per --load-step-duration, levels spaced evenly (concurrency unless --load-step-by rate).",
-            loadRampParser,
-          )
-          .option(
-            "--load-step-by <what>",
-            "With --load-steps or --load-ramp: what each level sets, concurrency (default) or rate (calls per second over --load-concurrency workers).",
-            loadStepByParser,
-          )
-          .option(
-            "--load-step-duration <sec>",
-            "With --load-steps or --load-ramp: how long each stage runs (default 10).",
-            positiveNumberParser("--load-step-duration"),
-          )
-          .option(
-            "--load-interval <sec>",
-            "With --load: also report the run as a time series of buckets this many seconds long (completions, errors, latency per bucket) in an intervals array.",
-            positiveNumberParser("--load-interval"),
-          )
-          .option(
-            "--load-warmup <sec>",
-            "With --load: run this many seconds first at the same concurrency and rate, and leave those calls out of every statistic.",
-            positiveNumberParser("--load-warmup"),
-          )
-          .option(
-            "--load-progress <sec>",
-            "With --load: print a progress line on stderr this often (default 5). Shown with --format text only; --format json prints none.",
-            positiveNumberParser("--load-progress"),
-          )
-          .option(
-            "--load-open-loop",
-            "With --load-rate: open-loop mode. Keep every slot of the rate grid instead of dropping the ones no worker is free for, and time each call from its scheduled start, so queueing shows in the latency.",
-          )
-          .option(
-            "--load-stop-on-breach",
-            "With --load-steps or --load-ramp and a --load-max-* threshold: stop after the first stage that breaches it (the run still exits 10).",
-          )
-          .option(
-            "--load-subscribe <uri>",
-            "With --load: notification fan-out. Subscribe --load-subscribers sessions to this resource and report how notifications/resources/updated reaches them: per-notification delivery latency, misses per session, and subscribe cost. With a tool name (or --load-scenario) each successful call is a trigger and latency runs from its start; without one the run listens for --load-duration to the server's own updates. Triggers run one at a time.",
-          )
-          .option(
-            "--load-subscribers <n>",
-            "With --load-subscribe: sessions to subscribe, this connection included (positive integer; default 1; above 1 needs an HTTP or SSE connection, and opens the rest with stored credentials).",
-            positiveIntegerParser("--load-subscribers"),
-          )
-          .option(
-            "--load-subscribe-wait <sec>",
-            "With --load-subscribe: how long subscribers get to catch up after the run before a notification counts as missed (default 2).",
-            positiveNumberParser("--load-subscribe-wait"),
-          )
-          .option(
-            "--load-churn",
-            "With --load: session churn. Each worker opens a session to the connection's HTTP or SSE server with stored credentials, makes --load-churn-calls calls, closes it, and repeats; connect times and failures are reported apart from call latency. Not with --load-connections.",
-          )
-          .option(
-            "--load-churn-calls <n>",
-            "With --load-churn: calls per session before it is closed (positive integer; default 1).",
-            positiveIntegerParser("--load-churn-calls"),
-          )
-          .option(
-            "--load-concurrency <n>",
-            "With --load: most calls in flight at once (positive integer; default 10).",
-            positiveIntegerParser("--load-concurrency"),
-          )
-          .option(
-            "--load-connections <n>",
-            "With --load: spread the calls over this many independent sessions to the connection's HTTP or SSE server, opened before timing starts with stored credentials only (positive integer, at most --load-concurrency; default 1).",
-            positiveIntegerParser("--load-connections"),
-          )
-          .option(
-            "--load-duration <sec>",
-            "With --load: stop starting calls after this many seconds; in-flight calls still finish (default 10 when --load-requests is not set).",
-            positiveNumberParser("--load-duration"),
-          )
-          .option(
-            "--load-requests <n>",
-            "With --load: stop after starting this many calls (positive integer).",
-            positiveIntegerParser("--load-requests"),
-          )
-          .option(
-            "--load-rate <n>",
-            "With --load: start at most this many calls per second, spread evenly (positive number; default unlimited).",
-            positiveNumberParser("--load-rate"),
-          )
-          // Thresholds (#2800): judged here, after the summary is printed,
-          // exactly as the one-shot CLI does (#2745).
-          .option(
-            "--load-max-error-rate <fraction>",
-            "With --load: exit 10 (load_error_rate_exceeded) when the share of failed calls is above this value, after printing the summary (0 to 1; 0 fails on any failed call).",
-            fractionParser("--load-max-error-rate"),
-          )
-          .option(
-            "--load-max-p99 <ms>",
-            "With --load: exit 10 (load_p99_exceeded) when the p99 latency of the successful calls is above this many milliseconds, or when no call succeeded, after printing the summary (positive number).",
-            maxP99Parser,
-          )
-          .option(
-            "--load-max-p50 <ms>",
-            "With --load: exit 10 (load_p50_exceeded) when the p50 latency of the successful calls is above this many milliseconds, or when no call succeeded, after printing the summary (positive number).",
-            maxP50Parser,
-          )
-          .option(
-            "--load-max-p95 <ms>",
-            "With --load: exit 10 (load_p95_exceeded) when the p95 latency of the successful calls is above this many milliseconds, or when no call succeeded, after printing the summary (positive number).",
-            maxP95Parser,
-          )
-          .option(
-            "--load-min-throughput <n>",
-            "With --load: exit 10 (load_throughput_below) when fewer than this many calls per second succeeded (okThroughput), after printing the summary (positive number).",
-            minThroughputParser,
-          )
-          // `--load-baseline` (#2910): judged here, after the summary.
-          .option(
-            "--load-baseline <file>",
-            "With --load: compare the run's p50, p99, error rate and ok throughput against a summary saved from an earlier run with --format json, printing the comparison on stderr. The runs must be shaped alike (same tool or scenario, concurrency, bounds, rate, connections and stages), or the run exits 1 (load_baseline_mismatch).",
-          )
-          .option(
-            "--load-max-regression <pct>",
-            "With --load-baseline: exit 10 (load_regression) when p50 or p99 is higher, or ok throughput lower, than the baseline by more than this percentage, or the error rate higher by more than this many percentage points (e.g. 10 or 10%).",
-            maxRegressionParser,
-          );
+          .option("--app-info", "Probe MCP App metadata only");
+        // `--load` (#2744): the one-shot CLI's load mode, run inside the
+        // daemon against this connection. Same flags (from the shared table,
+        // #3216), same summary.
+        addLoadOptions(cmd, "mcpdo");
         cmd.action(
           async (
             toolNamePos: string | undefined,
