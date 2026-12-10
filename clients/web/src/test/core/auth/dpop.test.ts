@@ -224,6 +224,65 @@ describe("BaseOAuthClientProvider.dpop()", () => {
     );
   });
 
+  it("gives concurrent providers on an empty storage one key", async () => {
+    const storage = memoryStorage();
+    const saveDpopKey = vi.spyOn(storage, "saveDpopKey");
+    const sessions = await Promise.all(
+      [1, 2, 3].map(() => provider(storage, true).dpop()),
+    );
+    const stored = await storage.getDpopKey(SERVER);
+    for (const session of sessions) {
+      expect(session?.thumbprint).toBe(stored?.thumbprint);
+    }
+    expect(saveDpopKey).toHaveBeenCalledTimes(1);
+    // A second storage is a separate key space.
+    const other = memoryStorage();
+    expect((await provider(other, true).dpop())?.thumbprint).not.toBe(
+      stored?.thumbprint,
+    );
+  });
+
+  it("adopts the key stored with tokens another provider re-authorized", async () => {
+    const storage = memoryStorage();
+    const stale = provider(storage, true);
+    const old = await stale.dpop();
+    expect(await stale.dpop()).toBe(old);
+
+    // Cleared, then re-authorized elsewhere under a fresh key.
+    await storage.clear(SERVER);
+    const fresh = provider(storage, true);
+    const replacement = await fresh.dpop();
+    await fresh.saveTokens(TOKENS);
+    expect(replacement?.thumbprint).not.toBe(old?.thumbprint);
+
+    // The long-lived provider signs, and hands the backend, the new key.
+    expect((await stale.dpop())?.thumbprint).toBe(replacement?.thumbprint);
+    expect((await stale.dpopKeyForRemote())?.thumbprint).toBe(
+      replacement?.thumbprint,
+    );
+  });
+
+  it("joins a key creation already in flight for the same server", async () => {
+    const storage = memoryStorage();
+    const read = vi.spyOn(storage, "getDpopKey");
+    // Every read during the race answers "none"; the creation re-reads after
+    // its write and returns what it stored.
+    read.mockResolvedValueOnce(undefined).mockResolvedValueOnce(undefined);
+    const [a, b] = await Promise.all([
+      provider(storage, true).dpopKeyForRemote(),
+      provider(storage, true).dpopKeyForRemote(),
+    ]);
+    expect(a?.thumbprint).toBe(b?.thumbprint);
+  });
+
+  it("falls back to the key it wrote when the store reads none back", async () => {
+    const storage = memoryStorage();
+    vi.spyOn(storage, "getDpopKey").mockResolvedValue(undefined);
+    const saveDpopKey = vi.spyOn(storage, "saveDpopKey");
+    const key = await provider(storage, true).dpopKeyForRemote();
+    expect(key?.thumbprint).toBe(saveDpopKey.mock.calls[0]?.[1].thumbprint);
+  });
+
   it("saves tokens without a key write when DPoP never ran or failed", async () => {
     const storage = memoryStorage();
     const saveDpopKey = vi.spyOn(storage, "saveDpopKey");

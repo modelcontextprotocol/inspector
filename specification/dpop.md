@@ -19,7 +19,8 @@ A DPoP-bound token can only be presented with a proof from the key it is bound t
 
 - `ServerOAuthState.dpopKey` holds `{ alg, publicJwk, thumbprint, privateJwk }` (`core/auth/dpop.ts`). The key is generated **extractable** so it can be exported to a JWK and stored; the session built from a stored key re-imports the private half non-extractable.
 - Node storage splits it like a refresh token (`core/auth/node/oauth-secrets.ts`): the public half stays in `oauth.json`, the private JWK goes to the secret store under the `dpop-key` field, and `MCP_INSPECTOR_PERSIST_TOKENS=none` persists neither.
-- `clearTokens` removes the key once no token remains for the server. A token save after a failed refresh re-saves the key the provider is still signing with, so a cleared-then-reissued grant stays bound to a key that persists.
+- `clearTokens` removes the key once no token remains for the server. The provider stores the key that signed a token request beside the tokens it bound, so the stored pair stays consistent.
+- The stored key is authoritative. A provider reads it on every `dpop()` call, rebuilding its session only when the stored thumbprint has changed, so a long-lived provider adopts the key of tokens another provider re-authorized. Providers sharing one storage mint at most one key per server between them.
 - Key material and proofs are never logged; `core/mcp/sensitiveNames.ts` redacts the `DPoP` header.
 
 ## 3. Switch — opt-in per server, default off

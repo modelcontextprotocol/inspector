@@ -211,6 +211,46 @@ function issuerMatchesAuthorizationServerUrl(
 }
 
 /**
+ * DPoP key creations in flight, per storage and server (#2981), so providers
+ * sharing a storage that holds no key yet all end up with the same one rather
+ * than each minting and caching its own.
+ */
+const dpopKeyCreations = new WeakMap<
+  OAuthStorage,
+  Map<string, Promise<CompleteDpopKey>>
+>();
+
+/**
+ * Mint and store a DPoP key for a server whose storage holds none, joining a
+ * creation already under way for the same storage and server. Re-reads the
+ * storage after writing, so a key some other holder stored concurrently wins
+ * over this one.
+ */
+function createSharedDpopKey(
+  storage: OAuthStorage,
+  serverUrl: string,
+): Promise<CompleteDpopKey> {
+  let creations = dpopKeyCreations.get(storage);
+  if (!creations) {
+    creations = new Map();
+    dpopKeyCreations.set(storage, creations);
+  }
+  const inFlight = creations.get(serverUrl);
+  if (inFlight) return inFlight;
+  const created = (async () => {
+    const existing = await storage.getDpopKey(serverUrl);
+    if (existing) return existing;
+    const key = await createStoredDpopKey();
+    await storage.saveDpopKey(serverUrl, key);
+    return (await storage.getDpopKey(serverUrl)) ?? key;
+  })().finally(() => {
+    creations.delete(serverUrl);
+  });
+  creations.set(serverUrl, created);
+  return created;
+}
+
+/**
  * Base OAuth client provider
  * Implements common OAuth provider functionality.
  * Use with injected storage, redirect URL provider, and navigation.
@@ -242,13 +282,12 @@ export class BaseOAuthClientProvider implements OAuthClientProvider {
   /** Whether DPoP is on for this server (#2981). */
   protected dpopEnabled: boolean;
   /**
-   * The key and session {@link dpop} resolved, cached for the provider's
-   * lifetime: the SDK asks on every request, and the session carries the
-   * per-origin nonces RFC 9449 §8 has it remember between them.
+   * The key and session {@link dpop} last resolved. The session is reused
+   * while the stored key is unchanged — it carries the per-origin nonces RFC
+   * 9449 §8 has it remember between requests — and rebuilt when another
+   * provider has stored a different one.
    */
-  private dpopState:
-    | Promise<{ key: CompleteDpopKey; session: DpopSession }>
-    | undefined;
+  private dpopState: { key: CompleteDpopKey; session: DpopSession } | undefined;
   /**
    * The authId of the flow this provider is driving: set by {@link state} on the
    * redirect leg and by {@link resumeAuthorizationFlow} on the callback leg.
@@ -274,41 +313,31 @@ export class BaseOAuthClientProvider implements OAuthClientProvider {
   /**
    * The SDK's DPoP hook (#2981). `undefined` — the answer whenever the
    * server's switch is off — leaves every request exactly as it was. When on,
-   * the server's stored key is reused (a persisted DPoP-bound token is only
-   * usable with the key it was bound to), and the first call mints and stores
-   * one.
-   *
-   * A failure is not cached, so the next request tries again rather than
-   * running the rest of the provider's life without the key.
+   * it signs with the key **currently stored** for the server, read on every
+   * call: the stored key is the one the stored tokens are bound to (they are
+   * saved together, see {@link saveTokens}), so a provider that cached its
+   * own key would present tokens another provider re-authorized with a key
+   * they are not bound to. With none stored, one is minted and stored, once
+   * per storage and server however many providers ask at the same time.
    */
   async dpop(): Promise<DpopSession | undefined> {
     if (!this.dpopEnabled) return undefined;
-    return (await this.resolveDpopState()).session;
+    return (await this.currentDpopState()).session;
   }
 
-  private resolveDpopState(): Promise<{
+  private async currentDpopState(): Promise<{
     key: CompleteDpopKey;
     session: DpopSession;
   }> {
-    if (!this.dpopState) {
-      this.dpopState = this.loadDpopState().catch((error: unknown) => {
-        this.dpopState = undefined;
-        throw error;
-      });
+    const key =
+      (await this.storage.getDpopKey(this.serverUrl)) ??
+      (await createSharedDpopKey(this.storage, this.serverUrl));
+    if (this.dpopState?.key.thumbprint === key.thumbprint) {
+      return this.dpopState;
     }
-    return this.dpopState;
-  }
-
-  private async loadDpopState(): Promise<{
-    key: CompleteDpopKey;
-    session: DpopSession;
-  }> {
-    let key = await this.storage.getDpopKey(this.serverUrl);
-    if (!key) {
-      key = await createStoredDpopKey();
-      await this.storage.saveDpopKey(this.serverUrl, key);
-    }
-    return { key, session: await dpopSessionFromStoredKey(key) };
+    const state = { key, session: await dpopSessionFromStoredKey(key) };
+    this.dpopState = state;
+    return state;
   }
 
   /**
@@ -319,7 +348,7 @@ export class BaseOAuthClientProvider implements OAuthClientProvider {
    */
   async dpopKeyForRemote(): Promise<CompleteDpopKey | undefined> {
     if (!this.dpopEnabled) return undefined;
-    return (await this.resolveDpopState()).key;
+    return (await this.currentDpopState()).key;
   }
 
   /**
@@ -697,15 +726,12 @@ export class BaseOAuthClientProvider implements OAuthClientProvider {
     await this.storage.saveTokens(this.serverUrl, tokens, {
       issuer: ctx?.issuer,
     });
-    // #2981: write the key these tokens were bound to back beside them. A
-    // failed refresh clears tokens (and with the last of them, the key) before
-    // the SDK re-authorizes, while this provider keeps signing with the key it
-    // cached — so without this the new tokens would persist bound to a key
-    // that no longer does.
-    // A key that failed to load signed nothing, so it has nothing to restore.
-    const dpopState = await this.dpopState?.catch(() => undefined);
-    if (dpopState) {
-      await this.storage.saveDpopKey(this.serverUrl, dpopState.key);
+    // #2981: store the key that signed this token request beside the tokens
+    // it bound, so the pair stays consistent even when another provider
+    // stored a different key in the meantime — the last tokens saved win, and
+    // their key with them.
+    if (this.dpopEnabled && this.dpopState) {
+      await this.storage.saveDpopKey(this.serverUrl, this.dpopState.key);
     }
   }
 
