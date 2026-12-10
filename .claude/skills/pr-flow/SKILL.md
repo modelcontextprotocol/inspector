@@ -235,8 +235,8 @@ read as a pair.
 
 ⚠️ **Widening the window does not widen the Monitor sidebar.** The
 main/sidebar split is a draggable divider whose width is stored independently of
-the viewport (`localStorage["inspector.monitor.width"]`, default **420px**,
-clamped to **320–720**), so a bigger screen grows the _content_ column and
+the viewport (`localStorage["inspector.monitor.width"]`, default **480px**,
+clamped to **480–720**), so a bigger screen grows the _content_ column and
 leaves the sidebar exactly as clipped as it was. Both levers have to be set, and
 only one of them is obvious. On #2234 this cost three full re-captures: the
 first set clipped the sidebar, the second still clipped it after only the window
