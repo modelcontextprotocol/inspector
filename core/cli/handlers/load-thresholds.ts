@@ -1,4 +1,4 @@
-import { CliExitCodeError, EXIT_CODES } from "../exit-codes.js";
+import { CliExitCodeError, EXIT_CODES, UsageError } from "../exit-codes.js";
 import { positiveNumberParser } from "./load-parsers.js";
 import type { LoadSummary } from "./load-test.js";
 
@@ -56,7 +56,7 @@ export function fractionParser(flag: string): (value: string) => number {
   return (value: string): number => {
     const n = value.trim() === "" ? NaN : Number(value);
     if (!Number.isFinite(n) || n < 0 || n > 1) {
-      throw new Error(`${flag} must be a number from 0 to 1.`);
+      throw new UsageError(`${flag} must be a number from 0 to 1.`);
     }
     return n;
   };

@@ -202,6 +202,7 @@ import type {
 import {
   CliExitCodeError,
   EXIT_CODES,
+  UsageError,
 } from "@inspector/core/cli/error-handler.js";
 import { MutableRedirectUrlProvider } from "@inspector/core/auth/index.js";
 import { NodeOAuthStorage } from "@inspector/core/auth/node/index.js";
@@ -305,7 +306,7 @@ async function callMethod(
   // entries. Deletes the shared URL-keyed OAuth entry (not "ignore for this run").
   if (relogin) {
     if (!("url" in serverConfig && serverConfig.url)) {
-      throw new Error(
+      throw new UsageError(
         "--relogin requires an HTTP/SSE server URL (no OAuth store entry for stdio)",
       );
     }
@@ -1120,7 +1121,7 @@ function parseKeyValuePair(
   // `--prompt-args q=` already is (#3069). `JSON.parse("")` throws, so the
   // fallback below keeps it a string.
   if (!key || parts.length < 2) {
-    throw new Error(
+    throw new UsageError(
       `Invalid parameter format: ${value}. Use key=value format.`,
     );
   }
@@ -1145,7 +1146,7 @@ function parseKeyValuePair(
     // Names the key, never the value: the pair can carry a credential
     // (`credentials={"accessToken":"…","n":1e400}`) and this message lands in
     // stderr and CI logs.
-    throw new Error(
+    throw new UsageError(
       `Invalid value for "${key}": numbers must be finite (a literal like 1e400 overflows to Infinity and cannot be sent).`,
     );
   }
@@ -1306,7 +1307,10 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
       if (program.opts().quiet !== true) {
         process.stderr.write(commanderError);
       }
-      throw err;
+      // An unknown option, a missing option value, an unexpected argument: a
+      // refusal of the command line, so the envelope says `usage` (#3138)
+      // rather than the `error` a bare CommanderError would classify as.
+      throw new UsageError(err.message);
     }
   });
   // The ad-hoc target is whatever Commander does not consume as one of the
@@ -1416,7 +1420,7 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
       "Logging level (for logging/setLevel method)",
       (value: string) => {
         if (!validLogLevels.includes(value as LoggingLevel)) {
-          throw new Error(
+          throw new UsageError(
             `Invalid log level: ${value}. Valid levels are: ${validLogLevels.join(", ")}`,
           );
         }
@@ -1430,7 +1434,7 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
       (value: string) => {
         const validTransports = ["sse", "http", "stdio"];
         if (!validTransports.includes(value)) {
-          throw new Error(
+          throw new UsageError(
             `Invalid transport type: ${value}. Valid types are: ${validTransports.join(", ")}`,
           );
         }
@@ -1630,10 +1634,12 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
         // which would silently mean "no timeout" (#3072).
         const n = v.trim() === "" ? NaN : Number(v);
         if (!Number.isFinite(n) || n < 0) {
-          throw new Error(`--connect-timeout must be a non-negative number.`);
+          throw new UsageError(
+            `--connect-timeout must be a non-negative number.`,
+          );
         }
         if (n > MAX_CONNECTION_TIMEOUT_MS) {
-          throw new Error(CONNECT_TIMEOUT_TOO_LARGE_MESSAGE);
+          throw new UsageError(CONNECT_TIMEOUT_TOO_LARGE_MESSAGE);
         }
         return n;
       },
@@ -1658,7 +1664,7 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
       "Output format: text (default; pretty-printed) or json (one JSON object on stdout, no banners).",
       (v: string): OutputFormat => {
         if (v !== "text" && v !== "json") {
-          throw new Error(`--format must be 'text' or 'json'.`);
+          throw new UsageError(`--format must be 'text' or 'json'.`);
         }
         return v;
       },
@@ -1726,14 +1732,14 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
       (v: string) => {
         const n = Number(v);
         if (!Number.isFinite(n) || n <= 0) {
-          throw new Error(
+          throw new UsageError(
             `--wait-for-auth must be a positive number of seconds.`,
           );
         }
         // The wait is one `setTimeout` race, which overflows to 1 ms past
         // 2^31-1 ms and floods stderr with TimeoutOverflowWarning (#3071).
         if (n * 1000 > MAX_CONNECTION_TIMEOUT_MS) {
-          throw new Error(
+          throw new UsageError(
             `--wait-for-auth must be at most ${MAX_CONNECTION_TIMEOUT_MS / 1000} seconds (about 24.8 days).`,
           );
         }
@@ -1888,15 +1894,17 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
 
   if (options.relogin) {
     if (options.storedAuthOnly) {
-      throw new Error("--relogin cannot be combined with --stored-auth-only");
+      throw new UsageError(
+        "--relogin cannot be combined with --stored-auth-only",
+      );
     }
     if (options.useStoredAuth || options.waitForAuth !== undefined) {
-      throw new Error(
+      throw new UsageError(
         "--relogin cannot be combined with --use-stored-auth or --wait-for-auth",
       );
     }
     if (options.listStoredAuth || options.printHandoff) {
-      throw new Error(
+      throw new UsageError(
         "--relogin cannot be combined with --list-stored-auth or --print-handoff",
       );
     }
@@ -1905,7 +1913,7 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
       options.method === "servers/show" ||
       isCatalogWriteMethod(options.method)
     ) {
-      throw new Error(
+      throw new UsageError(
         "--relogin cannot be combined with a --method servers/* catalog command (no OAuth connect)",
       );
     }
@@ -1917,7 +1925,9 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
   // true only because nothing was going to be cleared. Rejected here, ahead of
   // the short-circuit returns, for the same reason `--strict` is (#2144).
   if (options.revoke === false && !options.relogin) {
-    throw new Error("--no-revoke requires --relogin (it has no other effect).");
+    throw new UsageError(
+      "--no-revoke requires --relogin (it has no other effect).",
+    );
   }
 
   // `--output` / `--output-format` (#2431), ahead of the short-circuit returns
@@ -1933,13 +1943,13 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
   // `--app-info` pairing rejection exists to prevent.
   if (options.strict) {
     if (options.method !== "tools/list") {
-      throw new Error("--strict requires --method tools/list.");
+      throw new UsageError("--strict requires --method tools/list.");
     }
     // `tools/list --app-info` returns NDJSON straight from `runMethod` and
     // never reaches `emitResult`, where the lint runs. Accepting the pair
     // would hand a CI caller a gate that can never fail.
     if (options.appInfo) {
-      throw new Error(
+      throw new UsageError(
         "--strict cannot be combined with --app-info; run tools/list twice, once for each.",
       );
     }
@@ -1951,7 +1961,7 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
   // ignoring a flag documented as skills-only.
   if (options.verify) {
     if (options.method !== "skills/list" && options.method !== "skills/get") {
-      throw new Error(
+      throw new UsageError(
         "--verify requires --method skills/list or --method skills/get.",
       );
     }
@@ -1959,16 +1969,16 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
   // Same reasoning: a policy flag with no report to apply it to would be
   // accepted and then silently do nothing.
   if (options.requireDigests && !options.verify) {
-    throw new Error("--require-digests requires --verify.");
+    throw new UsageError("--require-digests requires --verify.");
   }
   // The skills catalog budget is read only by `verifySkills`, so without
   // `--verify` it bounds nothing — and a job that set it would look bounded
   // when it is not (#2420).
   if (options.skillCatalogMaxSkills !== undefined && !options.verify) {
-    throw new Error("--skill-catalog-max-skills requires --verify.");
+    throw new UsageError("--skill-catalog-max-skills requires --verify.");
   }
   if (options.skillCatalogMaxBytes !== undefined && !options.verify) {
-    throw new Error("--skill-catalog-max-bytes requires --verify.");
+    throw new UsageError("--skill-catalog-max-bytes requires --verify.");
   }
 
   // `--load` (#2439) is checked here for the same reason as `--strict`: the
@@ -2080,7 +2090,7 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
       options.method === "servers/show" ||
       isCatalogWriteMethod(options.method))
   ) {
-    throw new Error(
+    throw new UsageError(
       "--advertise-apps requires a command that connects to a server; it has no effect with --list-stored-auth, --print-handoff, or a --method servers/* catalog command.",
     );
   }
@@ -2112,7 +2122,7 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
   }
   if (options.printHandoff) {
     if (!options.serverUrl) {
-      throw new Error("--print-handoff requires --server-url");
+      throw new UsageError("--print-handoff requires --server-url");
     }
     await awaitableLog(
       stringifySafe(
@@ -2125,17 +2135,17 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
   // Validate --method before stored-auth network work (refresh / wait) so a
   // typo or stream method fails locally without burning a token round-trip.
   if (!options.method) {
-    throw new Error(
+    throw new UsageError(
       "Method is required. Use --method to specify the method to invoke.",
     );
   }
   if (!isCatalogMethod(options.method) && !isOneShotMethod(options.method)) {
-    throw new Error(
+    throw new UsageError(
       `Unsupported method: ${options.method}. Supported --cli methods: ${[...ONE_SHOT_METHODS, ...CATALOG_METHODS].join(", ")}.`,
     );
   }
   if (options.rename !== undefined && options.method !== "servers/edit") {
-    throw new Error("--rename is only valid with --method servers/edit.");
+    throw new UsageError("--rename is only valid with --method servers/edit.");
   }
 
   // Catalog add / edit / remove (#2433) — no MCP connection. Resolves its own
@@ -2207,7 +2217,7 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
   }
   if (options.method === "servers/show") {
     if (!options.server?.trim()) {
-      throw new Error(
+      throw new UsageError(
         "servers/show requires --server <name> to select a catalog entry.",
       );
     }
@@ -2221,7 +2231,7 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
 
   if (options.waitForAuth !== undefined || options.useStoredAuth) {
     if (!options.serverUrl) {
-      throw new Error(
+      throw new UsageError(
         `${options.waitForAuth !== undefined ? "--wait-for-auth" : "--use-stored-auth"} requires --server-url`,
       );
     }
@@ -2315,7 +2325,7 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
     options.method !== "tools/call" &&
     options.method !== "tools/list"
   ) {
-    throw new Error(
+    throw new UsageError(
       "--app-info requires --method tools/call (with --tool-name) or --method tools/list.",
     );
   }
@@ -2335,7 +2345,7 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
   let toolArg: Record<string, JsonValue> | undefined;
   if (options.toolArgsJson !== undefined) {
     if (toolArgText) {
-      throw new Error(
+      throw new UsageError(
         "--tool-args-json cannot be combined with --tool-arg; pick one.",
       );
     }
@@ -2345,9 +2355,11 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
     } catch (e) {
       // "Passed verbatim" includes the digits of an integer (#3068).
       if (e instanceof ImpreciseJsonIntegerError) {
-        throw new Error(`Invalid --tool-args-json: ${e.message}`, { cause: e });
+        throw new UsageError(`Invalid --tool-args-json: ${e.message}`, {
+          cause: e,
+        });
       }
-      throw new Error(
+      throw new UsageError(
         `--tool-args-json is not valid JSON: ${e instanceof Error ? e.message : String(e)}`,
         { cause: e },
       );
@@ -2357,14 +2369,14 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
       typeof parsed !== "object" ||
       Array.isArray(parsed)
     ) {
-      throw new Error("--tool-args-json must be a JSON object.");
+      throw new UsageError("--tool-args-json must be a JSON object.");
     }
     // Valid JSON syntax is not sendable JSON: `1e400` parses to `Infinity`,
     // which `JSON.stringify` writes as `null`, so the tool would receive a
     // value the user never typed (#3067). Worded after mcpdo's message and,
     // like `--tool-arg`'s, never echoes the value — it can carry a credential.
     if (!isSerializableJson(parsed)) {
-      throw new Error(
+      throw new UsageError(
         "Invalid --tool-args-json: numbers must be finite. A literal like 1e400 overflows to Infinity, which has no JSON representation (it would silently reach the tool as null).",
       );
     }

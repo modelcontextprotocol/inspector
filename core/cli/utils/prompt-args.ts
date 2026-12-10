@@ -1,3 +1,5 @@
+import { UsageError } from "../exit-codes.js";
+
 /**
  * The `--prompt-args key=value` parser shared by the one-shot CLI and mcpdo.
  *
@@ -22,7 +24,9 @@ export function parsePromptArgPair(
 ): Record<string, string> {
   const eq = pair.indexOf("=");
   if (eq <= 0) {
-    throw new Error(`Invalid parameter format: ${pair}. Use key=value format.`);
+    throw new UsageError(
+      `Invalid parameter format: ${pair}. Use key=value format.`,
+    );
   }
   return { ...previous, [pair.slice(0, eq)]: pair.slice(eq + 1) };
 }

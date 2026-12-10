@@ -22,7 +22,7 @@
  */
 import { writeFile } from "node:fs/promises";
 import { base64ToBytes } from "../../extension/skills/conformance.js";
-import { CliExitCodeError, EXIT_CODES } from "../error-handler.js";
+import { CliExitCodeError, EXIT_CODES, UsageError } from "../error-handler.js";
 import type { McpResponse } from "./method-types.js";
 import { stringifySafe } from "../sanitize.js";
 
@@ -36,7 +36,7 @@ const RAW_METHODS = ["tools/call", "resources/read"] as const;
 /** Commander parser for `--output-format`. */
 export function parseOutputFileFormat(value: string): OutputFileFormat {
   if (value !== "raw" && value !== "json") {
-    throw new Error(`--output-format must be 'raw' or 'json'.`);
+    throw new UsageError(`--output-format must be 'raw' or 'json'.`);
   }
   return value;
 }
@@ -61,12 +61,12 @@ export interface OutputOptionsInput {
 export function validateOutputOptions(options: OutputOptionsInput): void {
   if (options.output === undefined) {
     if (options.outputFormat !== undefined) {
-      throw new Error("--output-format requires --output <path>.");
+      throw new UsageError("--output-format requires --output <path>.");
     }
     return;
   }
   if (options.output.trim() === "") {
-    throw new Error("--output requires a non-empty file path.");
+    throw new UsageError("--output requires a non-empty file path.");
   }
   if (
     options.listStoredAuth ||
@@ -74,12 +74,12 @@ export function validateOutputOptions(options: OutputOptionsInput): void {
     options.method === "servers/list" ||
     options.method === "servers/show"
   ) {
-    throw new Error(
+    throw new UsageError(
       "--output requires a method that calls a server; it has no effect with --list-stored-auth, --print-handoff, or --method servers/list / servers/show.",
     );
   }
   if (options.appInfo || options.verify) {
-    throw new Error(
+    throw new UsageError(
       "--output cannot be combined with --app-info or --verify, which emit a report rather than a result.",
     );
   }
@@ -87,7 +87,7 @@ export function validateOutputOptions(options: OutputOptionsInput): void {
     options.outputFormat === "raw" &&
     !(RAW_METHODS as readonly (string | undefined)[]).includes(options.method)
   ) {
-    throw new Error(
+    throw new UsageError(
       `--output-format raw requires --method ${RAW_METHODS.join(" or ")}; use --output-format json for other methods.`,
     );
   }

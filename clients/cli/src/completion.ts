@@ -27,6 +27,7 @@ import { ONE_SHOT_METHODS } from "@inspector/core/cli/handlers/method-types.js";
 import { OUTPUT_FILE_FORMATS } from "@inspector/core/cli/handlers/output-file.js";
 import { CATALOG_WRITE_METHODS } from "./handlers/servers-write.js";
 import { isBrokenPipe } from "./handlers/consume-outcome.js";
+import { UsageError } from "@inspector/core/cli/exit-codes.js";
 
 export const COMPLETION_SHELLS = ["bash", "zsh", "fish"] as const;
 export type CompletionShell = (typeof COMPLETION_SHELLS)[number];
@@ -90,7 +91,7 @@ export function isCompletionShell(value: string): value is CompletionShell {
 /** commander argument parser for `--completion <shell>`. */
 export function parseCompletionShell(value: string): CompletionShell {
   if (!isCompletionShell(value)) {
-    throw new Error(
+    throw new UsageError(
       `Invalid shell: ${value}. Supported shells are: ${COMPLETION_SHELLS.join(", ")}`,
     );
   }

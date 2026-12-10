@@ -57,6 +57,7 @@ import {
   type ServerConfigOptions,
 } from "@inspector/core/mcp/node/config.js";
 import { headersToServerSettings } from "@inspector/core/mcp/node/servers.js";
+import { UsageError } from "@inspector/core/cli/exit-codes.js";
 import {
   storedFieldsToInspectorSettings,
   stripInspectorFields,
@@ -134,7 +135,7 @@ export function resolveWritableCatalogPath(
   // Presence, not a non-blank value: `--config ""` must not fall through and
   // quietly write the default catalog instead.
   if (options.config !== undefined) {
-    throw new Error(
+    throw new UsageError(
       "--config names a read-only session file; catalog writes need the writable catalog (--catalog <path>, MCP_CATALOG_PATH, or the default ~/.mcp-inspector/mcp.json).",
     );
   }
@@ -175,7 +176,7 @@ function buildTransportConfig(options: CatalogWriteOptions): MCPServerConfig {
       Boolean(options.cwd?.trim()) && "--cwd",
     ].filter((flag): flag is string => typeof flag === "string");
     if (stdioOnly.length > 0) {
-      throw new Error(
+      throw new UsageError(
         `${stdioOnly.join(" and ")} apply to stdio servers; this target is ${config.type}.`,
       );
     }
@@ -231,7 +232,7 @@ async function assertSecretsPersist(
 ): Promise<void> {
   if (!options.env || Object.keys(options.env).length === 0) return;
   if (await secretStoreIsDurable(store)) return;
-  throw new Error(
+  throw new UsageError(
     `The selected secret store is in-memory only, so the -e values would be lost when the CLI exits. Set ${SECRET_STORE_ENV}=file (or keyring) to persist them.`,
   );
 }
@@ -320,7 +321,7 @@ function requireServerName(
 ): string {
   const name = server?.trim();
   if (!name) {
-    throw new Error(`${method} requires --server <name>.`);
+    throw new UsageError(`${method} requires --server <name>.`);
   }
   return name;
 }
@@ -331,11 +332,11 @@ export async function addCatalogServer(
 ): Promise<CatalogWriteResult> {
   const name = requireServerName("servers/add", options.server);
   if (options.rename !== undefined) {
-    throw new Error("--rename is only valid with servers/edit.");
+    throw new UsageError("--rename is only valid with servers/edit.");
   }
   const catalog = resolveWritableCatalogPath(options);
   if (!hasTransportTarget(options)) {
-    throw new Error(
+    throw new UsageError(
       "servers/add requires a command or URL (positional target, or --server-url).",
     );
   }
@@ -366,7 +367,7 @@ export async function editCatalogServer(
   const name = requireServerName("servers/edit", options.server);
   const catalog = resolveWritableCatalogPath(options);
   if (options.rename !== undefined && !options.rename.trim()) {
-    throw new Error("--rename requires a non-empty name.");
+    throw new UsageError("--rename requires a non-empty name.");
   }
   const newName = options.rename?.trim() || name;
   const replacesTarget = hasTransportTarget(options);
@@ -381,12 +382,12 @@ export async function editCatalogServer(
     !changesSettings &&
     newName === name
   ) {
-    throw new Error(
+    throw new UsageError(
       "servers/edit needs something to change: a new command/URL, -e, --cwd, --header, --protocol-era, or --rename.",
     );
   }
   if (options.transport && !replacesTarget) {
-    throw new Error(
+    throw new UsageError(
       "--transport on servers/edit requires the new command or URL it applies to.",
     );
   }
@@ -394,7 +395,7 @@ export async function editCatalogServer(
   // catalog seeds the web UI's sample servers, which an edit must not do.
   const onDisk = await readCatalogEntries(catalog);
   if (!Object.hasOwn(onDisk, name)) {
-    throw new Error(`Server '${name}' not found in catalog ${catalog}.`);
+    throw new UsageError(`Server '${name}' not found in catalog ${catalog}.`);
   }
   const store = options.secretStore ?? defaultSecretStore();
   await assertSecretsPersist(store, options);
@@ -404,7 +405,7 @@ export async function editCatalogServer(
   // move would find nothing and the entry would come back under its new name
   // without them.
   if (newName !== name && !(await secretStoreIsDurable(store))) {
-    throw new Error(
+    throw new UsageError(
       `--rename needs a durable secret store to carry the entry's secrets to the new name; the selected store is in-memory only. Set ${SECRET_STORE_ENV}=file (or keyring), or rename it from the web UI.`,
     );
   }
@@ -413,7 +414,7 @@ export async function editCatalogServer(
     // back below still carries the env values the user did not touch.
     const current = (await call("GET", "/api/servers")) as MCPConfig;
     if (!Object.hasOwn(current.mcpServers, name)) {
-      throw new Error(`Server '${name}' not found in catalog ${catalog}.`);
+      throw new UsageError(`Server '${name}' not found in catalog ${catalog}.`);
     }
     const existing = current.mcpServers[name] as StoredMCPServer;
     let config: MCPServerConfig;
@@ -423,7 +424,7 @@ export async function editCatalogServer(
       config = stripInspectorFields(existing);
       if (patchesStdio) {
         if (config.type === "sse" || config.type === "streamable-http") {
-          throw new Error(
+          throw new UsageError(
             `-e and --cwd apply to stdio servers; '${name}' is ${config.type}.`,
           );
         }
@@ -466,7 +467,7 @@ export async function removeCatalogServer(
   // hear about it rather than see "removed".
   const onDisk = await readCatalogEntries(catalog);
   if (!Object.hasOwn(onDisk, name)) {
-    throw new Error(`Server '${name}' not found in catalog ${catalog}.`);
+    throw new UsageError(`Server '${name}' not found in catalog ${catalog}.`);
   }
   const store = options.secretStore ?? defaultSecretStore();
   await withCatalogRoutes(catalog, store, (call) =>
@@ -491,7 +492,7 @@ function assertNoRemoveExtras(options: CatalogWriteOptions): void {
   ];
   const extras = checks.filter(([present]) => present).map(([, flag]) => flag);
   if (extras.length > 0) {
-    throw new Error(
+    throw new UsageError(
       `servers/remove takes only --server <name>; remove ${extras.join(", ")}.`,
     );
   }

@@ -3,6 +3,7 @@ import type {
   MCPServerConfig,
 } from "../../mcp/types.js";
 import { InMemorySecretStore } from "../../auth/node/secret-store.js";
+import { UsageError } from "../exit-codes.js";
 import { isSensitiveHeaderName } from "../../mcp/sensitiveNames.js";
 import {
   loadServerEntries,
@@ -137,7 +138,7 @@ export async function showServerEntry(
 ): Promise<ServerShowEntry> {
   const name = serverName.trim();
   if (!name) {
-    throw new Error("servers/show requires a server name.");
+    throw new UsageError("servers/show requires a server name.");
   }
   const entries = await loadServerEntries(serverOptions);
   const selected = selectServerEntry(entries, name);

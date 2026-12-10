@@ -10,7 +10,7 @@ import {
   MessageLogState,
 } from "../../mcp/state/index.js";
 import { SKILLS_EXTENSION_KEY } from "../../extension/skills/schemas.js";
-import { CliExitCodeError, EXIT_CODES } from "../error-handler.js";
+import { CliExitCodeError, EXIT_CODES, UsageError } from "../error-handler.js";
 import { collectAppInfo } from "./collect-app-info.js";
 import {
   CLI_SKILL_BUDGET_HINT,
@@ -193,7 +193,7 @@ export async function runMethod(
       result = { tools };
     } else if (args.method === "tools/call") {
       if (!args.toolName) {
-        throw new Error(
+        throw new UsageError(
           "Tool name is required for tools/call method. Use --tool-name to specify the tool name.",
         );
       }
@@ -260,7 +260,7 @@ export async function runMethod(
       result = { resources: managedResourcesState!.getResources() };
     } else if (args.method === "resources/read") {
       if (!args.uri) {
-        throw new Error(
+        throw new UsageError(
           "URI is required for resources/read method. Use --uri to specify the resource URI.",
         );
       }
@@ -276,7 +276,7 @@ export async function runMethod(
       };
     } else if (args.method === "resources/subscribe") {
       if (!args.uri) {
-        throw new Error(
+        throw new UsageError(
           "URI is required for resources/subscribe. Use --uri to specify the resource URI.",
         );
       }
@@ -355,7 +355,7 @@ export async function runMethod(
       };
     } else if (args.method === "resources/unsubscribe") {
       if (!args.uri) {
-        throw new Error(
+        throw new UsageError(
           "URI is required for resources/unsubscribe. Use --uri to specify the resource URI.",
         );
       }
@@ -376,7 +376,7 @@ export async function runMethod(
       result = { prompts: managedPromptsState!.getPrompts() };
     } else if (args.method === "prompts/get") {
       if (!args.promptName) {
-        throw new Error(
+        throw new UsageError(
           "Prompt name is required for prompts/get method. Use --prompt-name to specify the prompt name.",
         );
       }
@@ -388,7 +388,7 @@ export async function runMethod(
       result = invocation.result;
     } else if (args.method === "prompts/complete") {
       if (!args.completeRefType || !args.completeRef || !args.completeArgName) {
-        throw new Error(
+        throw new UsageError(
           "prompts/complete requires --complete-ref-type, --complete-ref, and --complete-arg-name.",
         );
       }
@@ -412,7 +412,7 @@ export async function runMethod(
       };
     } else if (args.method === "logging/setLevel") {
       if (!args.logLevel) {
-        throw new Error(
+        throw new UsageError(
           "Log level is required for logging/setLevel method. Use --log-level to specify the log level.",
         );
       }
@@ -448,20 +448,26 @@ export async function runMethod(
       result = { tasks: managedTasksState!.getTasks() };
     } else if (args.method === "tasks/get") {
       if (!args.taskId) {
-        throw new Error("Task id is required for tasks/get. Use --task-id.");
+        throw new UsageError(
+          "Task id is required for tasks/get. Use --task-id.",
+        );
       }
       result = {
         task: await inspectorClient.getRequestorTask(args.taskId),
       };
     } else if (args.method === "tasks/cancel") {
       if (!args.taskId) {
-        throw new Error("Task id is required for tasks/cancel. Use --task-id.");
+        throw new UsageError(
+          "Task id is required for tasks/cancel. Use --task-id.",
+        );
       }
       await inspectorClient.cancelRequestorTask(args.taskId);
       result = { cancelled: true, taskId: args.taskId };
     } else if (args.method === "tasks/result") {
       if (!args.taskId) {
-        throw new Error("Task id is required for tasks/result. Use --task-id.");
+        throw new UsageError(
+          "Task id is required for tasks/result. Use --task-id.",
+        );
       }
       // SDK return type is a protocol result object; we only need a JSON bag.
       result = (await inspectorClient.getRequestorTaskResult(
@@ -469,10 +475,12 @@ export async function runMethod(
       )) as McpResponse;
     } else if (args.method === "tasks/update") {
       if (!args.taskId) {
-        throw new Error("Task id is required for tasks/update. Use --task-id.");
+        throw new UsageError(
+          "Task id is required for tasks/update. Use --task-id.",
+        );
       }
       if (!args.inputResponsesJson) {
-        throw new Error(
+        throw new UsageError(
           "tasks/update requires --input-responses '<json object keyed by inputRequests id>'.",
         );
       }
@@ -489,7 +497,7 @@ export async function runMethod(
         assertJsonRoundTrips(parsed);
         inputResponses = parsed as Record<string, unknown>;
       } catch (e) {
-        throw new Error(
+        throw new UsageError(
           `--input-responses is invalid: ${e instanceof Error ? e.message : String(e)}`,
           { cause: e },
         );
@@ -531,7 +539,7 @@ export async function runMethod(
       result = { skills };
     } else if (args.method === "skills/get") {
       if (!args.uri) {
-        throw new Error(
+        throw new UsageError(
           "URI is required for skills/get method. Use --uri to specify the skill URI.",
         );
       }
@@ -570,7 +578,7 @@ export async function runMethod(
       result = envelope;
     } else if (args.method === "resources/directory/read") {
       if (!args.uri) {
-        throw new Error(
+        throw new UsageError(
           "URI is required for resources/directory/read. Use --uri to specify the directory URI.",
         );
       }
@@ -624,7 +632,7 @@ export async function runMethod(
       result = { roots: inspectorClient.getRoots() };
     } else if (args.method === "roots/set") {
       if (!args.rootsJson) {
-        throw new Error(
+        throw new UsageError(
           "roots/set requires --roots-json '<json array of {uri,name?}>'.",
         );
       }
@@ -636,7 +644,7 @@ export async function runMethod(
         }
         roots = parsed as Root[];
       } catch (e) {
-        throw new Error(
+        throw new UsageError(
           `--roots-json is invalid: ${e instanceof Error ? e.message : String(e)}`,
           { cause: e },
         );
@@ -644,7 +652,7 @@ export async function runMethod(
       await inspectorClient.setRoots(roots);
       result = { roots: inspectorClient.getRoots() };
     } else {
-      throw new Error(
+      throw new UsageError(
         `Unsupported method: ${args.method}. Supported methods include: initialize, tools/*, resources/*, prompts/*, logging/*, tasks/*, roots/*, skills/*, events/*.`,
       );
     }

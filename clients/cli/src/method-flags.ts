@@ -31,6 +31,8 @@
  * be read (and tested) on its own.
  */
 
+import { UsageError } from "@inspector/core/cli/exit-codes.js";
+
 /** Flag → the methods that read it. Order is the order the error names them. */
 export const METHOD_FLAG_METHODS = {
   "--tool-name": ["tools/call"],
@@ -118,7 +120,7 @@ export function assertMethodFlagsApply(options: MethodFlagOptions): void {
       : undefined;
   for (const flag of givenMethodFlags(options)) {
     if (shortCircuit !== undefined) {
-      throw new Error(
+      throw new UsageError(
         `${flag} cannot be combined with ${shortCircuit}, which runs no method.`,
       );
     }
@@ -130,7 +132,7 @@ export function assertMethodFlagsApply(options: MethodFlagOptions): void {
       options.method === undefined
         ? "no --method was given"
         : `it has no effect with --method ${options.method}`;
-    throw new Error(
+    throw new UsageError(
       `${flag} applies only to ${describeMethods(methods)}; ${used}.`,
     );
   }

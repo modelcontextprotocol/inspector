@@ -35,6 +35,7 @@ import { LoggingLevelSchema } from "@modelcontextprotocol/core";
 import {
   CliExitCodeError,
   EXIT_CODES,
+  UsageError,
 } from "@inspector/core/cli/error-handler.js";
 import { readInspectorVersion } from "@inspector/core/node/version.js";
 import { parsePromptArgPair } from "@inspector/core/cli/utils/prompt-args.js";
@@ -405,7 +406,7 @@ export async function runMcp(argv?: string[]): Promise<void> {
       "Output format: text (default; human-readable) or json (pretty-printed)",
       (v: string): OutputFormat => {
         if (v !== "text" && v !== "json") {
-          throw new Error(`--format must be 'text' or 'json'.`);
+          throw new UsageError(`--format must be 'text' or 'json'.`);
         }
         return v;
       },
@@ -552,7 +553,7 @@ function registerConnect(program: CommandType): void {
       (value: string) => {
         const valid = ["sse", "http", "stdio"];
         if (!valid.includes(value)) {
-          throw new Error(`Invalid transport type: ${value}`);
+          throw new UsageError(`Invalid transport type: ${value}`);
         }
         return value as "sse" | "http" | "stdio";
       },
@@ -572,10 +573,12 @@ function registerConnect(program: CommandType): void {
         // which would silently mean "no timeout" (#3072).
         const n = v.trim() === "" ? NaN : Number(v);
         if (!Number.isFinite(n) || n < 0) {
-          throw new Error(`--connect-timeout must be a non-negative number.`);
+          throw new UsageError(
+            `--connect-timeout must be a non-negative number.`,
+          );
         }
         if (n > MAX_CONNECTION_TIMEOUT_MS) {
-          throw new Error(CONNECT_TIMEOUT_TOO_LARGE_MESSAGE);
+          throw new UsageError(CONNECT_TIMEOUT_TOO_LARGE_MESSAGE);
         }
         return n;
       },
@@ -588,7 +591,7 @@ function registerConnect(program: CommandType): void {
       (value: string) => {
         const valid: ServerProtocolEra[] = ["legacy", "auto", "modern"];
         if (!valid.includes(value as ServerProtocolEra)) {
-          throw new Error(
+          throw new UsageError(
             `Invalid --era: ${value}. Use legacy, auto, or modern.`,
           );
         }
@@ -609,7 +612,7 @@ function registerConnect(program: CommandType): void {
       (value: string) => {
         const valid: ElicitCapabilityMode[] = ["off", "url", "form", "both"];
         if (!valid.includes(value as ElicitCapabilityMode)) {
-          throw new Error(
+          throw new UsageError(
             `Invalid --elicit: ${value}. Use off, url, form, or both.`,
           );
         }
@@ -1810,7 +1813,7 @@ function registerRpcCommands(program: CommandType): void {
         cmd.action(async (levelPos: string | undefined, o) => {
           const level = (o.logLevel as string | undefined) ?? levelPos;
           if (level && !validLogLevels.includes(level as LoggingLevel)) {
-            throw new Error(
+            throw new UsageError(
               `Invalid log level: ${level}. Valid: ${validLogLevels.join(", ")}`,
             );
           }
@@ -2054,7 +2057,7 @@ function parseKeyValue(
   // `--prompt-args q=` already is (#3069). `JSON.parse("")` throws, so the
   // fallback below keeps it a string.
   if (!key || parts.length < 2) {
-    throw new Error(
+    throw new UsageError(
       `Invalid parameter format: ${value}. Use key=value format.`,
     );
   }
