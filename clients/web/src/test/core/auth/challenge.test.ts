@@ -56,6 +56,91 @@ describe("parseWwwAuthenticateBearer", () => {
   it("returns empty object for non-Bearer challenges", () => {
     expect(parseWwwAuthenticateBearer('Basic realm="test"')).toEqual({});
   });
+
+  // #3195: RFC 9449 §7.1 — a DPoP-bound token is challenged under `DPoP`.
+  it("parses a DPoP-scheme challenge's auth-params like a Bearer one", () => {
+    expect(
+      parseWwwAuthenticateBearer(
+        'DPoP error="insufficient_scope", scope="weather:read", ' +
+          'resource_metadata="https://rs.example/.well-known/oauth-protected-resource", ' +
+          'error_description="Needs weather", algs="ES256"',
+      ),
+    ).toEqual({
+      error: "insufficient_scope",
+      scope: "weather:read",
+      resourceMetadata:
+        "https://rs.example/.well-known/oauth-protected-resource",
+      errorDescription: "Needs weather",
+    });
+  });
+
+  it("matches the scheme case-insensitively", () => {
+    expect(parseWwwAuthenticateBearer("dpop error=invalid_token").error).toBe(
+      "invalid_token",
+    );
+  });
+
+  it("takes the challenge carrying the error when both schemes are sent", () => {
+    expect(
+      parseWwwAuthenticateBearer(
+        'Bearer resource_metadata="https://rs.example/prm", ' +
+          'DPoP error="insufficient_scope", scope="a b", algs="ES256 PS256"',
+      ),
+    ).toEqual({
+      error: "insufficient_scope",
+      scope: "a b",
+      // Advertised on the Bearer challenge only: still the resource's.
+      resourceMetadata: "https://rs.example/prm",
+      errorDescription: undefined,
+    });
+    expect(
+      parseWwwAuthenticateBearer(
+        'Bearer error="invalid_token", DPoP algs="ES256"',
+      ).error,
+    ).toBe("invalid_token");
+  });
+
+  it("falls back to the first OAuth challenge when none carries an error", () => {
+    expect(
+      parseWwwAuthenticateBearer('Bearer scope="x", DPoP scope="y"').scope,
+    ).toBe("x");
+  });
+
+  it("does not read params from a challenge of another scheme", () => {
+    expect(
+      parseWwwAuthenticateBearer(
+        'Basic dXNlcjpwYXNz==, Newauth error="nope", Bearer realm="api"',
+      ),
+    ).toEqual({
+      error: undefined,
+      scope: undefined,
+      resourceMetadata: undefined,
+      errorDescription: undefined,
+    });
+  });
+
+  it("unescapes quoted-pair characters and keeps the first repeated param", () => {
+    expect(
+      parseWwwAuthenticateBearer(
+        'Bearer error_description="say \\"hi\\"", error=a, error=b',
+      ),
+    ).toMatchObject({ error: "a", errorDescription: 'say "hi"' });
+  });
+
+  it("skips malformed input rather than hanging on it", () => {
+    expect(
+      parseWwwAuthenticateBearer(
+        '=stray, x="y", "q" Bearer error = invalid_token',
+      ),
+    ).toMatchObject({ error: "invalid_token" });
+    expect(parseWwwAuthenticateBearer("Bearer")).toEqual({
+      error: undefined,
+      scope: undefined,
+      resourceMetadata: undefined,
+      errorDescription: undefined,
+    });
+    expect(parseWwwAuthenticateBearer("")).toEqual({});
+  });
 });
 
 describe("parseScopeString", () => {
@@ -87,6 +172,26 @@ describe("unionAuthorizationScopes", () => {
 });
 
 describe("parseAuthChallengeFromResponse", () => {
+  it("builds a step-up challenge from a DPoP-scheme 403 (#3195)", () => {
+    const wwwAuthenticate =
+      'DPoP error="insufficient_scope", scope="weather:read admin", ' +
+      'resource_metadata="https://rs.example/prm", ' +
+      'error_description="More scope needed", algs="ES256"';
+    const challenge = parseAuthChallengeFromResponse(
+      new Response(null, {
+        status: 403,
+        headers: { "WWW-Authenticate": wwwAuthenticate },
+      }),
+    );
+    expect(challenge).toEqual({
+      reason: "insufficient_scope",
+      requiredScopes: ["weather:read", "admin"],
+      resourceMetadataUrl: "https://rs.example/prm",
+      message: "More scope needed",
+      raw: { httpStatus: 403, wwwAuthenticate },
+    });
+  });
+
   it("maps 401 invalid_token to invalid_token reason", () => {
     const response = new Response(null, {
       status: 401,

@@ -141,108 +141,123 @@ describe("InspectorClient direct mid-session OAuth", () => {
     await client.disconnect();
   });
 
-  it("step-up after insufficient_scope throws AuthRecoveryRequiredError then succeeds after OAuth", async () => {
-    const staticClientId = "test-direct-step-up";
-    const staticClientSecret = "test-secret-direct-step-up";
+  // #3195: with `dpop` the token is DPoP-bound, so the server challenges under
+  // the `DPoP` scheme and the step-up has to read its scope from that.
+  it.each([
+    { scheme: "Bearer", dpop: false },
+    { scheme: "DPoP", dpop: true },
+  ])(
+    "step-up after a $scheme insufficient_scope throws AuthRecoveryRequiredError then succeeds after OAuth",
+    async ({ scheme, dpop }) => {
+      const staticClientId = "test-direct-step-up";
+      const staticClientSecret = "test-secret-direct-step-up";
 
-    const baseConfig = getDefaultServerConfig();
-    const serverConfig = {
-      ...baseConfig,
-      serverType: "streamable-http" as const,
-      tools: baseConfig.tools!.map((tool) =>
-        tool.name === "get_temp"
-          ? { ...tool, requiredScopes: ["weather:read"] }
-          : tool,
-      ),
-      ...createOAuthTestServerConfig({
-        requireAuth: true,
-        supportRefreshTokens: true,
-        staticClients: [
-          {
-            clientId: staticClientId,
-            clientSecret: staticClientSecret,
-            redirectUris: [testRedirectUrl],
+      const baseConfig = getDefaultServerConfig();
+      const serverConfig = {
+        ...baseConfig,
+        serverType: "streamable-http" as const,
+        tools: baseConfig.tools!.map((tool) =>
+          tool.name === "get_temp"
+            ? { ...tool, requiredScopes: ["weather:read"] }
+            : tool,
+        ),
+        ...createOAuthTestServerConfig({
+          requireAuth: true,
+          supportRefreshTokens: true,
+          dpop,
+          staticClients: [
+            {
+              clientId: staticClientId,
+              clientSecret: staticClientSecret,
+              redirectUris: [testRedirectUrl],
+            },
+          ],
+        }),
+      };
+
+      mcpServer = new TestServerHttp(serverConfig);
+      const port = await mcpServer.start();
+      const serverUrl = `http://localhost:${port}`;
+      await waitForOAuthWellKnown(serverUrl);
+
+      const oauthConfig = createTestOAuthConfig({
+        mode: "static",
+        clientId: staticClientId,
+        clientSecret: staticClientSecret,
+        redirectUrl: testRedirectUrl,
+        scope: "mcp tools:read",
+      });
+
+      const clientConfig: InspectorClientOptions = {
+        environment: {
+          transport: createTransportNode,
+          oauth: {
+            storage: oauthConfig.storage,
+            navigation: new ConsoleNavigation(),
+            redirectUrlProvider: oauthConfig.redirectUrlProvider,
           },
-        ],
-      }),
-    };
-
-    mcpServer = new TestServerHttp(serverConfig);
-    const port = await mcpServer.start();
-    const serverUrl = `http://localhost:${port}`;
-    await waitForOAuthWellKnown(serverUrl);
-
-    const oauthConfig = createTestOAuthConfig({
-      mode: "static",
-      clientId: staticClientId,
-      clientSecret: staticClientSecret,
-      redirectUrl: testRedirectUrl,
-      scope: "mcp tools:read",
-    });
-
-    const clientConfig: InspectorClientOptions = {
-      environment: {
-        transport: createTransportNode,
-        oauth: {
-          storage: oauthConfig.storage,
-          navigation: new ConsoleNavigation(),
-          redirectUrlProvider: oauthConfig.redirectUrlProvider,
         },
-      },
-      directAuthRecovery: true,
-      oauth: {
-        clientId: oauthConfig.clientId,
-        clientSecret: oauthConfig.clientSecret,
-        clientMetadataUrl: oauthConfig.clientMetadataUrl,
-        scope: oauthConfig.scope,
-      },
-    };
+        directAuthRecovery: true,
+        oauth: {
+          clientId: oauthConfig.clientId,
+          clientSecret: oauthConfig.clientSecret,
+          clientMetadataUrl: oauthConfig.clientMetadataUrl,
+          scope: oauthConfig.scope,
+          ...(dpop && { dpop: true }),
+        },
+      };
 
-    const client = new InspectorClient(
+      const client = new InspectorClient(
+        {
+          type: "streamable-http",
+          url: `${serverUrl}/mcp`,
+        } as MCPServerConfig,
+        clientConfig,
+      );
+
+      const authUrl = await client.authenticate();
+      if (!authUrl) throw new Error("Expected authorization URL");
       {
-        type: "streamable-http",
-        url: `${serverUrl}/mcp`,
-      } as MCPServerConfig,
-      clientConfig,
-    );
-
-    const authUrl = await client.authenticate();
-    if (!authUrl) throw new Error("Expected authorization URL");
-    {
-      const { code, iss } = await completeOAuthAuthorization(authUrl);
-      await client.completeOAuthFlow(code, iss);
-    }
-    await client.connect();
-
-    const toolsResult = await client.listTools();
-    const getTempTool = toolsResult.tools.find((t) => t.name === "get_temp");
-    expect(getTempTool).toBeDefined();
-
-    let recovery: AuthRecoveryRequiredError | undefined;
-    try {
-      await client.callTool(getTempTool!, { city: "NYC", units: "C" });
-    } catch (error) {
-      if (error instanceof AuthRecoveryRequiredError) {
-        recovery = error;
-      } else {
-        throw error;
+        const { code, iss } = await completeOAuthAuthorization(authUrl);
+        await client.completeOAuthFlow(code, iss);
       }
-    }
-    expect(recovery?.authChallenge.reason).toBe("insufficient_scope");
-    expect(recovery!.authorizationUrl.searchParams.get("scope")).toContain(
-      "weather:read",
-    );
+      await client.connect();
 
-    const { code: stepUpCode, iss: stepUpCodeIss } =
-      await completeOAuthAuthorization(recovery!.authorizationUrl);
-    await client.completeOAuthFlow(stepUpCode, stepUpCodeIss);
+      const toolsResult = await client.listTools();
+      const getTempTool = toolsResult.tools.find((t) => t.name === "get_temp");
+      expect(getTempTool).toBeDefined();
 
-    const result = await client.callTool(getTempTool!, {
-      city: "NYC",
-      units: "C",
-    });
-    expect(result.success).toBe(true);
+      let recovery: AuthRecoveryRequiredError | undefined;
+      try {
+        await client.callTool(getTempTool!, { city: "NYC", units: "C" });
+      } catch (error) {
+        if (error instanceof AuthRecoveryRequiredError) {
+          recovery = error;
+        } else {
+          throw error;
+        }
+      }
+      expect(recovery?.authChallenge.reason).toBe("insufficient_scope");
+      expect(recovery!.authChallenge.raw?.wwwAuthenticate).toMatch(
+        new RegExp(`^${scheme} `),
+      );
+      expect(recovery!.authChallenge.requiredScopes).toEqual(["weather:read"]);
+      expect(recovery!.authorizationUrl.searchParams.get("scope")).toContain(
+        "weather:read",
+      );
 
-    await client.disconnect();
-  });
+      const { code: stepUpCode, iss: stepUpCodeIss } =
+        await completeOAuthAuthorization(recovery!.authorizationUrl);
+      await client.completeOAuthFlow(stepUpCode, stepUpCodeIss);
+
+      const result = await client.callTool(getTempTool!, {
+        city: "NYC",
+        units: "C",
+      });
+      expect(result.success).toBe(true);
+      expect((await client.getOAuthTokens())?.token_type).toBe(scheme);
+
+      await client.disconnect();
+    },
+  );
 });

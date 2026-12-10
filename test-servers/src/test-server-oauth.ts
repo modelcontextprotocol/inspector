@@ -1753,9 +1753,13 @@ export function createScopeCheckMiddleware(
     const scopeHeader = missingScopes.join(" ") || requiredScopes.join(" ");
     res.status(403);
     res.setHeader("Content-Type", "application/json");
+    // A DPoP-bound token is challenged under the `DPoP` scheme (RFC 9449
+    // §7.1), with the same auth-params a Bearer challenge carries (#3195).
     res.setHeader(
       "WWW-Authenticate",
-      `Bearer error="insufficient_scope", scope="${scopeHeader}"`,
+      getDpopTokenBinding(token) === undefined
+        ? `Bearer error="insufficient_scope", scope="${scopeHeader}"`
+        : `DPoP error="insufficient_scope", scope="${scopeHeader}", algs="ES256"`,
     );
     res.json({
       jsonrpc: "2.0",
