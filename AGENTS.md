@@ -53,7 +53,9 @@ inspector/
 │   │                 exit codes, interactive OAuth flow, output styling); tested + gated by clients/cli.
 │   │                 The --load engine in it is kept browser-safe: the web load panel runs it too
 │   ├── client/       Install-level client config (`client.json`)
-│   ├── extension/    Host-side adapters for MCP extensions whose protocol an upstream SDK owns
+│   ├── extension/    Host-side adapters for MCP extensions, one directory per extension
+│   │   ├── events/   The Events extension (SEP-3415), owned here outright: no upstream SDK package
+│   │   │             exists yet, so its identifiers, schemas and subscription runners live in this folder
 │   │   ├── skills/   What the SDK's Skills client leaves to an inspector: permissive entry schemas, the
 │   │   │             per-check conformance + verification report, SKILL.md frontmatter parsing
 │   │   └── tasks/    The Inspector's glue around `@modelcontextprotocol/ext-tasks` (raw dispatch, progress routing)
@@ -93,7 +95,7 @@ is still all you need: the root `postinstall` cascades into every client. Node
 
 ```sh
 npm install                      # repo root
-npm run build                    # web → cli → tui → launcher
+npm run build                    # web → cli → mcpdo → tui → launcher
 cd clients/web && npm run dev    # day-to-day web iteration (Vite, HMR)
 ```
 
@@ -435,8 +437,8 @@ diagnose a failing gate — is the `testing` skill. These are the rules.
 and it lives in one place (#2323).** The shared budgets are `TIMEOUTS` and
 `INTEGRATION_TIMEOUTS` in `vitest.shared.mts`; all six Vitest projects spread
 one of them, and Testing Library's `asyncUtilTimeout` — which no Vitest config
-can see — is configured in each web project's setup file
-(`src/test/setup.ts`, `src/test/storybookSetup.ts`).
+can see — is configured in the web `unit` project's setup file
+(`src/test/setup.ts`).
 `npm run verify:test-timeouts` resolves each project through Vitest itself and
 enforces all of it.
 
@@ -467,7 +469,7 @@ free to run a full `local:gate`). Raising a budget nobody chose hides no race.
   Reach for `verify:*` when the question is about **configuration**, which a
   tool can be asked to resolve; assert at runtime when it is about behavior.
 - **A budget is stated, which is not the same as raised.** Testing Library's
-  `asyncUtilTimeout` is pinned at its own default in both web setup files
+  `asyncUtilTimeout` is pinned at its own default in `src/test/setup.ts`
   because raising it was *measured* and found to buy nothing: #2323's
   three-arm run went red at 5000, and #2335's interleaved re-run on a leased
   machine found no web test that lets a Testing Library wait expire on its

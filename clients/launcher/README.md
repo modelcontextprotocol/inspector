@@ -83,8 +83,8 @@ dependencies are missing — the launcher exits with an actionable error telling
 you to run `npm run build` (from `clients/web`) or relaunch with `--dev` to use
 the Vite dev server. `--dev` never needs `dist/`; it runs Vite directly.
 
-CI and `npm run validate` (via the top-level `smoke` step) exercise this prod
-path end-to-end with `npm run smoke:web` (`scripts/smoke-web.mjs`): it starts
+GitHub CI and `npm run local:gate` (via the top-level `smoke` step) exercise
+this prod path end-to-end with `npm run smoke:web` (`scripts/smoke-web.mjs`): it starts
 `mcp-inspector --web` against the built `dist/` and asserts `GET /` returns the
 SPA (HTTP 200) with the injected `__INSPECTOR_API_TOKEN__`.
 

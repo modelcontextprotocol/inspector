@@ -7,8 +7,9 @@ disable-model-invocation: false
 
 # Project structure
 
-The Inspector is one npm package, `@modelcontextprotocol/inspector`, with three
-clients (Web, TUI, CLI) over a shared `core/`. It is **not** an npm workspace —
+The Inspector is one npm package, `@modelcontextprotocol/inspector`, with four
+client surfaces — Web, TUI, the one-shot CLI, and the experimental connection
+CLI `mcpdo` — over a shared `core/`. It is **not** an npm workspace —
 each client under `clients/*` keeps its own `package.json` and `node_modules`
 (see `/local-dev`).
 
@@ -19,16 +20,22 @@ inspector/
 │   │   ├── src/         Browser app: components, hooks, lib/, utils/, theme/
 │   │   ├── server/      Node-only dev/prod backend wiring (see below)
 │   │   └── static/      sandbox_proxy.html — served for the MCP Apps tab
-│   ├── cli/          Scriptable CLI (tsdown bundle, @inspector/core alias)
+│   ├── cli/          Scriptable one-shot CLI (tsdown bundle, @inspector/core alias)
+│   ├── mcpdo/        Experimental connection CLI (`mcpdo` bin + its implicit
+│   │                 Unix-socket daemon); a second bin in the same package
 │   ├── tui/          Ink + React terminal UI (tsdown bundle)
 │   └── launcher/     The `mcp-inspector` bin; dispatches to web/cli/tui in-process
 ├── core/             Shared code, consumed via the `@inspector/core` alias (no package.json)
 ├── test-servers/     Composable MCP test servers + JSON configs used by tests and by hand
-├── scripts/          Root build/verify tooling (install cascade, smokes, the verify:* guards)
-│                     and maintainer-workflow helpers (the pr:*, board:*, advisory:*,
+├── scripts/          Root build/verify tooling (install cascade, smokes, the verify:* guards),
+│                     repo automation run from CI (the dependency, alert and SDK sweeps),
+│                     maintainer-workflow helpers (the pr:*, board:*, advisory:*,
 │                     release:notes, release:tag and action:resolve-pin aliases)
-├── docs/             Task-oriented guides (see docs/README-style index in the root README)
+│                     and the Docker image's HEALTHCHECK probe
+├── docs/             Task-oriented guides (indexed in the root README's Documentation table)
 ├── specification/    Design/build specifications
+├── skills/           End-user agent skills shipped in the tarball (skills/mcpdo)
+├── .claude/skills/   This repo's procedures (indexed in AGENTS.md)
 └── AGENTS.md         The rules contract — read this before changing anything
 ```
 
@@ -39,13 +46,13 @@ an MCP server, the request/response lifecycle, and a set of state stores.
 
 | Directory | Owns |
 | --- | --- |
-| `core/mcp/` | `InspectorClient`, transports, state stores, config import, URI templates, subscription/App-elicitation protocol helpers |
+| `core/mcp/` | `InspectorClient`, transports, state stores, config import (`import/`), URI templates, subscription/App-elicitation protocol helpers |
 | `core/mcp/node/` | Node stdio transport factory; `proxyFetch.ts` (the shared HTTPS_PROXY/NO_PROXY fetch); `fetchGuard.ts` (the OAuth destination guard every Node client and `/api/fetch` use; its browser-safe error and refusal reporting are `core/auth/fetchRefusal.ts`) |
 | `core/mcp/remote/` | Browser HTTP/SSE transport + remote logger/fetch, and (under `node/`) the Hono backend it talks to |
 | `core/mcp/state/` | The stores `core/react/` hooks read |
-| `core/auth/` | OAuth end to end — providers, discovery, storage, endpoint overrides, scopes, revocation, mid-session recovery — split into isomorphic logic plus `browser/`, `node/` and `remote/` backends |
+| `core/auth/` | OAuth end to end — providers, discovery, storage, endpoint overrides, scopes, revocation, mid-session recovery — split into isomorphic logic plus `browser/`, `node/` and `remote/` backends; `ema/` is Enterprise-Managed Authorization (IdP sign-in, ID-JAG exchange, resource-token minting) |
 | `core/auth/node/` | Node OAuth storage + loopback callback server, **and** the `SecretStore` backends (keychain / file / memory) and their selection policy |
-| `core/extension/<name>/` | Host-side adapters for MCP extensions whose protocol an upstream SDK owns. `tasks/` wraps `@modelcontextprotocol/ext-tasks` with what that package leaves to its host: the raw `rawDispatch` channel, progress routing, error identity, and task-view conversions. `skills/` keeps what `@modelcontextprotocol/client/ext/skills` leaves to an inspector: permissive entry schemas (the SDK's refuse a non-conforming entry), the per-check conformance and verification report, and `SKILL.md` frontmatter parsing; constants, limits and the directory-read schema come from the SDK. Imports nothing from `InspectorClient`; host state arrives through narrow interfaces |
+| `core/extension/<name>/` | Host-side adapters for MCP extensions, one directory each. `events/` owns the Events extension (SEP-3415) outright — no upstream SDK package exists for it yet, so its identifiers, schemas, subscription runners and webhook-secret handling live here. `tasks/` wraps `@modelcontextprotocol/ext-tasks` with what that package leaves to its host: the raw `rawDispatch` channel, progress routing, error identity, and task-view conversions. `skills/` keeps what `@modelcontextprotocol/client/ext/skills` leaves to an inspector: permissive entry schemas (the SDK's refuse a non-conforming entry), the per-check conformance and verification report, and `SKILL.md` frontmatter parsing; constants, limits and the directory-read schema come from the SDK. Imports nothing from `InspectorClient`; host state arrives through narrow interfaces |
 | `core/cli/` | Node-only surface the one-shot CLI and `mcpdo` both run on (#2461): `error-handler` (re-exporting the exit codes, `CliExitCodeError` and the error envelope from the browser-safe `exit-codes`), the method handlers and their option/format types (`handlers/`), the interactive OAuth connect flow (`cliOAuth`, `cli-oauth-navigation`, and the `--oauth-debug` wiring in `oauth-debug`) and output helpers (`style`, `utils/awaitable-log`). One-shot-only output (`emit-result`, `consume-outcome`, `servers-write`, …) stays in `clients/cli/src` |
 | `core/client/` | Install-level client config (`client.json`): browser-safe parse plus Node load/save, remote backend, secrets, runner |
 | `core/json/` | JSON + parameter/argument conversion; the schema normalizations all three form builders share (nullable unions, root composition) and the tool-schema portability lint |
@@ -78,6 +85,14 @@ panel (#2911), so it imports no `node:` builtin — the file readers live apart 
 | `resolve-bind-host.ts` | Bind-host policy (defaults to `127.0.0.1`; refuses a wildcard bind without the opt-in) |
 | `browser-externalized-builtin-gate.ts` | Fails `vite build` on a browser-externalized Node built-in |
 | `ensure-web-build.ts` | Builds `clients/web/dist` on demand for prod `--web` |
+| `run-web.ts` | Programmatic `--web` entry the launcher calls (prod Hono or `--dev` Vite) |
+| `vite-base-config.ts` | Vite config shared by `vite.config.ts` and the in-process dev starter |
+| `node-request-bridge.ts` | Node request → Fetch `Request` for the dev plugin's `/api` bridge (HTTP/2-safe) |
+| `host-allow-list.ts` | `Host`-header allow-list (DNS-rebinding defence) |
+| `public-address.ts` | Public sandbox/app-origin URLs when they differ from the bind address |
+| `tls.ts` | Optional HTTPS listener (`INSPECTOR_TLS_KEY_PATH` / `INSPECTOR_TLS_CERT_PATH`) |
+| `health.ts` | Unauthenticated `GET /healthz` liveness probe |
+| `types.ts` | The start/close handle both server runners share |
 
 Each of these files carries a header comment explaining the *why*; read the
 source rather than looking for a second copy of it here.

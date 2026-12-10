@@ -9,7 +9,8 @@
  * **The awkward skills are the point.** A fixture that only served a clean
  * skill would leave every verification and conformance path in the Inspector
  * untestable, so the set below deliberately includes three edge cases — each
- * the exact shape one of the checks in `core/mcp/skills.ts` exists to catch:
+ * the exact shape one of the checks in `core/extension/skills/conformance.ts`
+ * exists to catch:
  *
  *  - `dynamic-report` declares `resources: "dynamic"`. That is a **conforming**
  *    wire form for generated content, not a violation; what it costs is that
@@ -646,8 +647,8 @@ const DirectoryReadParamsSchema = z.object({
  * for a fixture whose job is to be wrong only in documented ways.
  *
  * Deliberately declared here rather than imported from
- * `core/mcp/skillsSchemas.ts`: a fixture that validated itself against the
- * client's own schema could never catch the client being wrong.
+ * `core/extension/skills/schemas.ts`: a fixture that validated itself against
+ * the client's own schema could never catch the client being wrong.
  */
 const ModernEnvelopeShape = {
   resultType: z.literal("complete"),

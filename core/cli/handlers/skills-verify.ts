@@ -7,9 +7,9 @@
  * `--strict` makes for the tool-schema lint, so this follows that handler's
  * shape rather than inventing a second one.
  *
- * The walk itself is `core/mcp/skillsVerification.ts`, shared with the TUI's
- * Skills pane. What is left here is presentation: the one-line stderr summary,
- * which is a CLI concern and nothing else's.
+ * The walk itself is `core/extension/skills/verification.ts`, shared with the
+ * TUI's Skills pane. What is left here is presentation: the one-line stderr
+ * summary, which is a CLI concern and nothing else's.
  */
 
 import {
