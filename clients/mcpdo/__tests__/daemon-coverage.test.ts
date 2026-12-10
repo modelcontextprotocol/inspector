@@ -1286,7 +1286,9 @@ describe("daemon coverage", { timeout: DAEMON_TEST_MS }, () => {
   });
 });
 
-describe("mcp connection coverage", () => {
+// Drives the daemon through `runMcp` with a `DAEMON_COMMAND_MS` deadline,
+// which the test budget has to sit strictly above (#2292).
+describe("mcp connection coverage", { timeout: DAEMON_TEST_MS }, () => {
   let configPath: string | undefined;
   let storageDir: string | undefined;
 
