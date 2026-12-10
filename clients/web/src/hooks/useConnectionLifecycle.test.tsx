@@ -1062,6 +1062,9 @@ describe("useConnectionLifecycle", () => {
       expect(h.spies.prepareOAuthRedirect).toHaveBeenCalledWith(
         expect.objectContaining({ authorizationUrl: authUrl }),
       );
+      // #3130: capture only — `prepareOAuthRedirect` navigates after it has
+      // written the resume snapshot.
+      expect(authenticateSpy).toHaveBeenCalledWith({ navigate: false });
     });
 
     it("reports an unconfigured IdP raised by the 401 authorization attempt", async () => {
@@ -1652,6 +1655,7 @@ describe("useConnectionLifecycle", () => {
           expect.objectContaining({ serverId: "a", authorizationUrl: authUrl }),
         ),
       );
+      expect(authenticateSpy).toHaveBeenCalledWith({ navigate: false });
     });
 
     it("names the server when the in-place re-authorization fails", async () => {
