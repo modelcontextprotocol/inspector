@@ -166,9 +166,10 @@ Treat them as a public contract, for the same reason as the Apps ones below:
 
 | Attribute                            | Where              | Meaning                                                                                                                                                     |
 | ------------------------------------ | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `data-testid="tools-screen"`         | Tools screen root  | The element carrying the two attributes below.                                                                                                              |
+| `data-testid="tools-screen"`         | Tools screen root  | The element carrying the three attributes below.                                                                                                            |
 | `data-tool-count`                    | on `tools-screen`  | How many tools the list holds. `0` is a *populated screen with an empty list* — distinct from the screen being absent, which is what a driver waits out.     |
 | `data-call-status`                   | on `tools-screen`  | `idle` → `pending` → `ok` / `error` for the current `tools/call`. Always a value; an absent call state reads `idle`, never empty.                            |
+| `data-layout`                        | on `tools-screen`  | `side-by-side` (form and result in two columns) or `stacked` (one column: form, then result, then run history), from the screen's measured width ([#3172](https://github.com/modelcontextprotocol/inspector/issues/3172)). |
 | `data-testid="structured-output"`    | result panel       | The `structuredContent` section of a tool result ([#1908](https://github.com/modelcontextprotocol/inspector/issues/1908)). Absent when a result carries none. |
 | `data-testid="resources-screen"`     | Resources root     | The element carrying the three attributes below.                                                                                                            |
 | `data-resource-count`                | on `resources-screen` | Entries from `resources/list`.                                                                                                                           |
@@ -183,10 +184,11 @@ Treat them as a public contract, for the same reason as the Apps ones below:
 | `data-skill-count`                   | on `skills-screen` | Entries accumulated from `skills/list`.                                                                                                                     |
 | `data-skill-page-count`              | on `skills-screen` | Pages the last `skills/list` walk took — a **separate** fact from the count, and the one that shows pagination actually happened.                            |
 | `data-testid="skill-manifest"`       | detail pane        | The selected skill's resource manifest. Absent for a `resources: "dynamic"` skill, which has no manifest to render.                                          |
-| `data-testid="events-screen"`        | Events root        | The element carrying the three attributes below ([#3030](https://github.com/modelcontextprotocol/inspector/issues/3030)).                                    |
+| `data-testid="events-screen"`        | Events root        | The element carrying the four attributes below ([#3030](https://github.com/modelcontextprotocol/inspector/issues/3030)).                                    |
 | `data-event-count`                   | on `events-screen` | Event types listed (`events/list`, after exclusions).                                                                                                       |
 | `data-subscription-count`            | on `events-screen` | Subscriptions in the engine's registry, live or not.                                                                                                        |
 | `data-log-count`                     | on `events-screen` | Entries in the occurrence log, every subscription's.                                                                                                        |
+| `data-layout`                        | on `events-screen` | `side-by-side` (detail and activity in two columns) or `stacked` (one column: detail, then subscriptions, then the occurrence log), from the screen's measured width ([#3172](https://github.com/modelcontextprotocol/inspector/issues/3172)). |
 | `data-testid="event-subscription"`   | each subscription  | One per subscription, with `data-status` = `starting` / `active` / `reconnecting` / `terminated` / `stopped`.                                               |
 | `data-testid="event-log-entry"`      | each log entry     | One per log entry, with `data-kind` = `event` / `gap` / `error` / `reconnect` / `terminated`.                                                               |
 

@@ -206,11 +206,16 @@ function isMonitorTab(tab: string): tab is MonitorTab {
   );
 }
 
-// Monitoring sidebar width bounds (px). MIN keeps the stream readable; MAX stops
-// the column from crowding out the primary area.
-const MONITOR_WIDTH_MIN = 320;
+// Monitoring sidebar width bounds (px). MIN keeps the stream legible: at 480 a
+// Protocol or Network entry's header (time, direction or method, badges,
+// duration, status) still fits on one line, where the old 320 wrapped request
+// headers a few characters per line (#3172). MAX stops the column from
+// crowding out the primary area. The default is the minimum, so a fresh
+// install gets the most content room that still reads; a width stored under
+// an older, lower minimum clamps up to it on read.
+const MONITOR_WIDTH_MIN = 480;
 const MONITOR_WIDTH_MAX = 720;
-const MONITOR_WIDTH_DEFAULT = 420;
+const MONITOR_WIDTH_DEFAULT = MONITOR_WIDTH_MIN;
 const MONITOR_WIDTH_STEP = 16;
 
 function clampMonitorWidth(value: number): number {

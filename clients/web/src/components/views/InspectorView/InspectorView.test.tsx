@@ -3060,7 +3060,7 @@ describe("InspectorView", () => {
 
     it("resizes and persists the column width from the keyboard", async () => {
       window.localStorage.setItem("inspector.monitor.pinned", "true");
-      window.localStorage.setItem("inspector.monitor.width", "420");
+      window.localStorage.setItem("inspector.monitor.width", "500");
       renderWithMantine(<StatefulInspectorViewHost {...connectedHttp()} />);
       const handle = await screen.findByRole("separator", {
         name: "Resize monitoring sidebar",
@@ -3069,7 +3069,26 @@ describe("InspectorView", () => {
       fireEvent.keyDown(handle, { key: "ArrowLeft" });
       await waitFor(() =>
         expect(window.localStorage.getItem("inspector.monitor.width")).toBe(
-          "436",
+          "516",
+        ),
+      );
+    });
+
+    it("holds the column at its legible minimum width (#3172)", async () => {
+      window.localStorage.setItem("inspector.monitor.pinned", "true");
+      // A width stored under the old 320px minimum clamps up on read.
+      window.localStorage.setItem("inspector.monitor.width", "320");
+      renderWithMantine(<StatefulInspectorViewHost {...connectedHttp()} />);
+      const handle = await screen.findByRole("separator", {
+        name: "Resize monitoring sidebar",
+      });
+      expect(handle).toHaveAttribute("aria-valuemin", "480");
+      expect(handle).toHaveAttribute("aria-valuenow", "480");
+      // ArrowRight narrows, but not past the minimum.
+      fireEvent.keyDown(handle, { key: "ArrowRight" });
+      await waitFor(() =>
+        expect(window.localStorage.getItem("inspector.monitor.width")).toBe(
+          "480",
         ),
       );
     });
