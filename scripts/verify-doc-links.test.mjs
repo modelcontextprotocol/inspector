@@ -130,3 +130,26 @@ test("reference definitions are checked like inline links", () => {
   );
   assert.deepEqual(problems, ["a.md:3: missing.md#install — no such file"]);
 });
+
+test("a longer fence holds shorter fence lines without closing", () => {
+  const doc = md(
+    "````md",
+    "```",
+    "[example](missing.md)",
+    "```",
+    "````",
+    "[real](missing-too.md)",
+  );
+  assert.deepEqual(linksOf(doc), [["missing-too.md", 6]]);
+});
+
+test("underscore emphasis is dropped from a slug; literal underscores are kept", () => {
+  const doc = md(
+    "## What the walk-up does _not_ buy you",
+    "## The `_meta` key and snake_case __names__",
+  );
+  assert.deepEqual(
+    [...anchorsOf(doc)],
+    ["what-the-walk-up-does-not-buy-you", "the-_meta-key-and-snake_case-names"],
+  );
+});

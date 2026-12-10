@@ -27,7 +27,7 @@ const repoRoot = path.resolve(
   "..",
 );
 
-const FENCE = /^\s*(```|~~~)/;
+const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 const EXTERNAL = /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i;
 
 /** GitHub's heading slug for `text` (markup already removed). */
@@ -42,12 +42,45 @@ export function githubSlug(text) {
 /** Lines outside fenced code blocks, with their 0-based index. */
 function proseLines(text) {
   const out = [];
-  let fenced = false;
+  // The open fence's marker: only a run of the same character, at least as
+  // long and with nothing after it, closes it (CommonMark), so a four-backtick
+  // example may hold triple-backtick lines.
+  let open = null;
   text.split("\n").forEach((line, i) => {
-    if (FENCE.test(line)) fenced = !fenced;
-    else if (!fenced) out.push([line, i]);
+    const fence = FENCE.exec(line);
+    if (open === null) {
+      if (fence) open = fence[1];
+      else out.push([line, i]);
+    } else if (
+      fence &&
+      fence[1][0] === open[0] &&
+      fence[1].length >= open.length &&
+      fence[2].trim() === ""
+    )
+      open = null;
   });
   return out;
+}
+
+/**
+ * A heading's rendered text: tags, link syntax and emphasis markers removed.
+ * Code spans keep their contents verbatim (a `_` inside one is literal), and
+ * `_` emphasis is removed only where it is emphasis — flanking a run, not
+ * inside a word like `snake_case`.
+ */
+export function headingText(markdown) {
+  return markdown
+    .split(/(`[^`]*`)/)
+    .map((part, i) =>
+      i % 2 === 1
+        ? part.slice(1, -1)
+        : part
+            .replace(/<[^>]+>/g, "")
+            .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+            .replace(/\*/g, "")
+            .replace(/(^|[^\w])(_{1,2})(?=\S)(.+?)(?<=\S)\2(?![\w])/g, "$1$3"),
+    )
+    .join("");
 }
 
 /** Every anchor a Markdown document defines. */
@@ -57,10 +90,7 @@ export function anchorsOf(text) {
   for (const [line] of proseLines(text)) {
     const heading = /^#{1,6}\s+(.*?)(?:\s+#+)?\s*$/.exec(line);
     if (heading) {
-      const plain = heading[1]
-        .replace(/<[^>]+>/g, "")
-        .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
-        .replace(/[`*]/g, "");
+      const plain = headingText(heading[1]);
       // GitHub suffixes a repeat with the first free `-N`, checked against
       // every anchor already issued, so `A`, `A`, `A-1` is `a`, `a-1`, `a-1-1`.
       const base = githubSlug(plain);

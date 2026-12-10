@@ -150,3 +150,12 @@ test("a // inside a string on the void's line is not a comment", () => {
   );
   assert.deepEqual(unexplainedVoids("a.ts", text), [1]);
 });
+
+test("a block-form eslint directive is not an explanation either", () => {
+  const text = src(
+    "/* eslint-disable-next-line no-console -- existing waiver */",
+    "void go();",
+    "void go(); /* eslint-disable-line no-console -- existing waiver */",
+  );
+  assert.deepEqual(unexplainedVoids("a.ts", text), [2, 3]);
+});

@@ -166,3 +166,11 @@ test("multiline and partly interpolated templates are still checked", () => {
   );
   assert.deepEqual(fixedMantineColors(source), [1, 4]);
 });
+
+test("a class-like string in a declaration value is not a selector", () => {
+  const css = src(
+    '.kept::before { content: ".removed"; background: url(a.b/x.png); }',
+    "@media (max-width: 40em) { .narrow { width: 1.5rem; } }",
+  );
+  assert.deepEqual([...cssClassSelectors(css)].sort(), ["kept", "narrow"]);
+});

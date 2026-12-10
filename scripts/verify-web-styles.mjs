@@ -116,11 +116,21 @@ export function themeClassNames(source, file = "theme.ts") {
   return names;
 }
 
-/** Class names `App.css` has a selector for. */
+/**
+ * Class names `App.css` has a selector for. Strings and declaration bodies
+ * are removed first, so a `.name` inside a value (`content: ".x"`) or a
+ * `url(…)` is never read as a selector.
+ */
 export function cssClassSelectors(css) {
+  let text = stripCssComments(css).replace(
+    /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g,
+    '""',
+  );
+  // Innermost blocks are declarations; at-rule blocks (`@media`) keep their
+  // nested selectors because only brace-free bodies are emptied.
+  text = text.replace(/\{[^{}]*\}/g, "{}");
   const names = new Set();
-  for (const m of stripCssComments(css).matchAll(/\.(-?[_a-zA-Z][\w-]*)/g))
-    names.add(m[1]);
+  for (const m of text.matchAll(/\.(-?[_a-zA-Z][\w-]*)/g)) names.add(m[1]);
   return names;
 }
 

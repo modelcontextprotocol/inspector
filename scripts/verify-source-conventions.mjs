@@ -68,7 +68,7 @@ const RECORD_GUARD_ALLOWED = new Set([
 ]);
 
 const COMMENT_LINE = /^\s*(?:\/\/|\/\*|\*)/;
-const DIRECTIVE_ONLY = /^\s*\/\/\s*eslint-(?:disable|enable)/;
+const DIRECTIVE_ONLY = /^\s*(?:\/\/|\/\*)\s*eslint-(?:disable|enable)/;
 const DISABLE_DIRECTIVE =
   /^(?:\/\/|\/\*)\s*eslint-disable(?:-next-line|-line)?(?=[\s*]|$)/;
 
