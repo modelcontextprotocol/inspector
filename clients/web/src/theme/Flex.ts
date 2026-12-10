@@ -11,8 +11,8 @@ export const ThemeFlex = Flex.extend({
     }
     // A column that scrolls as a whole: the Tools and Events screens' stacked
     // layout on a narrow screen (#3172). A Mantine ScrollArea cannot be used
-    // there, because the pane must keep the same ancestors in both layouts so
-    // its form is not remounted, and a ScrollArea's table-display content box
+    // there, because the cards must keep the same ancestors in both layouts so
+    // they are not remounted, and a ScrollArea's table-display content box
     // breaks the side-by-side layout's height sharing.
     if (props.variant === "scrollColumn") {
       return {
@@ -21,6 +21,12 @@ export const ThemeFlex = Flex.extend({
           minHeight: 0,
         },
       };
+    }
+    // Sorts an item after its siblings in a flex container: the Tools run
+    // history, placed below the result in the stacked layout (#3172) while it
+    // stays under the form pane in the DOM so it is never remounted.
+    if (props.variant === "stackedLast") {
+      return { root: { order: 1 } };
     }
     return { root: {} };
   },

@@ -732,15 +732,13 @@ describe("responsive layout (#3172)", () => {
     const execute = within(column).getByRole("button", { name: /Execute/ });
     const results = within(column).getByText("Results");
     const historyTitle = within(column).getByText("History");
-    // Document order is the visual order in a single column.
     expect(
       execute.compareDocumentPosition(results) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
-    expect(
-      results.compareDocumentPosition(historyTitle) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
+    // The history stays under the form pane in the DOM, so it is never
+    // remounted; the `stackedLast` variant sorts it below the result.
+    expect(historyTitle.closest('[data-variant="stackedLast"]')).not.toBeNull();
   });
 
   it("shows a result with no selected tool alone on a narrow screen", () => {
@@ -765,21 +763,33 @@ describe("responsive layout (#3172)", () => {
     expect(screen.queryByTestId("tools-stacked-column")).toBeNull();
   });
 
-  it("keeps the form mounted when the screen crosses the breakpoint", () => {
-    // A remount would drop the form's local state — an unfinished JSON draft,
-    // a chosen union branch — so the form must keep its DOM node.
+  it("keeps the form, result and history mounted across the breakpoint", () => {
+    // A remount would drop each panel's local state — the form's unfinished
+    // JSON draft, the result's expanded resource links, the history's compare
+    // selection — so every one must keep its DOM node.
+    const nodes = () => ({
+      execute: screen.getByRole("button", { name: /Execute/ }),
+      results: screen.getByText("Results"),
+      history: screen.getByText("History"),
+    });
     measured.width = TOOLS_STACKED_LAYOUT_BELOW;
     const { rerender } = renderWithMantine(<ToolsScreen {...withResult} />);
-    const execute = screen.getByRole("button", { name: /Execute/ });
+    const before = nodes();
     measured.width = 900;
     rerender(<ToolsScreen {...withResult} />);
     expect(screen.getByTestId("tools-screen")).toHaveAttribute(
       "data-layout",
       "stacked",
     );
-    expect(screen.getByRole("button", { name: /Execute/ })).toBe(execute);
+    const stackedNodes = nodes();
+    expect(stackedNodes.execute).toBe(before.execute);
+    expect(stackedNodes.results).toBe(before.results);
+    expect(stackedNodes.history).toBe(before.history);
     measured.width = TOOLS_STACKED_LAYOUT_BELOW;
     rerender(<ToolsScreen {...withResult} />);
-    expect(screen.getByRole("button", { name: /Execute/ })).toBe(execute);
+    const wideAgain = nodes();
+    expect(wideAgain.execute).toBe(before.execute);
+    expect(wideAgain.results).toBe(before.results);
+    expect(wideAgain.history).toBe(before.history);
   });
 });

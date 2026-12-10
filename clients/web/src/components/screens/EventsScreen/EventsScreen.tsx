@@ -181,21 +181,21 @@ const SubscriptionsTitle = Title.withProps({
   size: "h5",
 });
 
-// Stacked layout (#3172): the detail pane becomes one column holding the
-// detail form, then the subscriptions, then the occurrence log, and scrolls as
-// a whole (the Flex `scrollColumn` variant) while the cards take their natural
-// height — except the log, which keeps a screen-high card so a long log
-// scrolls inside it rather than growing the column without bound. The form
-// stays under the same ancestors in both layouts, so crossing the breakpoint
-// re-renders it rather than remounting it and losing an unfinished draft.
-const STACKED_PANE_VARIANT = "scrollColumn";
-
-// The detail pane's body: the detail card alone when side by side (filling
-// the pane, so the placeholder card can stretch), every card when stacked.
-const DetailStack = Stack.withProps({
-  gap: "md",
+// Everything right of the sidebar (#3172). Side by side it is a row: the
+// detail pane, then the activity pane (subscriptions above the occurrence
+// log). Stacked it is one column that scrolls as a whole (the Flex
+// `scrollColumn` variant) while the cards take their natural height — except
+// the log, which keeps a screen-high card so a long log scrolls inside it
+// rather than growing the column without bound. Every card keeps the same
+// ancestors in both layouts, so crossing the breakpoint re-renders them rather
+// than remounting them and losing their local state (an unfinished draft).
+const ContentArea = Flex.withProps({
+  flex: 1,
+  miw: 0,
   mih: 0,
+  gap: "md",
 });
+const STACKED_AREA_VARIANT = "scrollColumn";
 
 const EmptyState = Text.withProps({
   c: "dimmed",
@@ -340,7 +340,8 @@ export function EventsScreen({
   );
 
   const subscriptionsNode = (
-    <SubscriptionsCard>
+    // Stacked, the column scrolls as a whole, so the card is not capped.
+    <SubscriptionsCard mah={stacked ? "none" : "45%"}>
       <SubscriptionsStack>
         <SubscriptionsTitle>
           Subscriptions ({subscriptions.length})
@@ -432,27 +433,27 @@ export function EventsScreen({
         </SidebarCard>
       </Sidebar>
 
-      <ContentPane
-        mah={SCROLL_MAX_HEIGHT}
-        variant={stacked ? STACKED_PANE_VARIANT : undefined}
+      <ContentArea
+        direction={stacked ? "column" : "row"}
+        variant={stacked ? STACKED_AREA_VARIANT : undefined}
+        data-testid={stacked ? "events-stacked-column" : undefined}
       >
-        <DetailStack
+        <ContentPane
+          mah={stacked ? undefined : SCROLL_MAX_HEIGHT}
           flex={stacked ? "0 0 auto" : 1}
-          data-testid={stacked ? "events-stacked-column" : undefined}
         >
           {detailNode}
-          {stacked && subscriptionsNode}
-          {stacked && logNode}
-        </DetailStack>
-      </ContentPane>
-      {!stacked && (
-        <ActivityPane mah={SCROLL_MAX_HEIGHT}>
-          <ActivityStack>
+        </ContentPane>
+        <ActivityPane
+          mah={stacked ? undefined : SCROLL_MAX_HEIGHT}
+          flex={stacked ? "0 0 auto" : 1.4}
+        >
+          <ActivityStack flex={stacked ? "0 0 auto" : 1}>
             {subscriptionsNode}
             {logNode}
           </ActivityStack>
         </ActivityPane>
-      )}
+      </ContentArea>
     </ScreenLayout>
   );
 }

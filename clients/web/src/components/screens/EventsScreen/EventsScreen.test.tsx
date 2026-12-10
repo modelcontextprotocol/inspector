@@ -427,25 +427,30 @@ describe("responsive layout (#3172)", () => {
     ).toBeInTheDocument();
   });
 
-  it("keeps the detail form mounted when the screen crosses the breakpoint", () => {
-    // A remount would drop the form's local state, such as an unfinished
-    // draft, so the detail panel must keep its DOM node.
+  it("keeps every card mounted when the screen crosses the breakpoint", () => {
+    // A remount would drop each card's local state (the form's unfinished
+    // draft, a subscription card's expanded detail), so each keeps its node.
     const props = {
       ...baseProps(),
       ui: { ...EMPTY_EVENTS_UI, selectedEventName: eventTypes[0].name },
     };
     measured.width = EVENTS_STACKED_LAYOUT_BELOW;
     const { rerender } = renderWithMantine(<EventsScreen {...props} />);
-    const subscribe = screen.getByRole("button", { name: /^Subscribe/ });
+    const nodes = () => [
+      screen.getByRole("button", { name: /^Subscribe/ }),
+      screen.getByText("Subscriptions (3)"),
+      screen.getByText(/^Occurrences/),
+    ];
+    const before = nodes();
     measured.width = 900;
     rerender(<EventsScreen {...props} />);
     expect(screen.getByTestId("events-screen")).toHaveAttribute(
       "data-layout",
       "stacked",
     );
-    expect(screen.getByRole("button", { name: /^Subscribe/ })).toBe(subscribe);
+    nodes().forEach((node, i) => expect(node).toBe(before[i]));
     measured.width = EVENTS_STACKED_LAYOUT_BELOW;
     rerender(<EventsScreen {...props} />);
-    expect(screen.getByRole("button", { name: /^Subscribe/ })).toBe(subscribe);
+    nodes().forEach((node, i) => expect(node).toBe(before[i]));
   });
 });

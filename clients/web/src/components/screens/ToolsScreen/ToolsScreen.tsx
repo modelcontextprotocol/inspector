@@ -193,21 +193,43 @@ const DetailCard = Card.withProps({
   padding: "lg",
 });
 
+// Everything right of the sidebar (#3172). Side by side it is a row: the form
+// pane, then the result pane. Stacked it is one column that scrolls as a whole
+// (the Flex `scrollColumn` variant): the form pane dissolves into it
+// (`display: contents`) and the history pane sorts after the result (the Flex
+// `stackedLast` variant), so the column reads form, result, history. Every card
+// keeps the same ancestors in both layouts, so crossing the breakpoint
+// re-renders the form, result and history rather than remounting them and
+// losing their local state (an unfinished draft, an expanded resource link, a
+// compare selection).
+const ContentArea = Flex.withProps({
+  flex: 1,
+  miw: 0,
+  mih: 0,
+  gap: "md",
+});
+const STACKED_AREA_VARIANT = "scrollColumn";
+const STACKED_LAST_VARIANT = "stackedLast";
+
 // The form card with the tool's run history under it (#2830). The two share
 // the pane's height; the form scrolls its own body and the history caps its
 // run list, so neither pushes the other out of view.
-const FormStack = Stack.withProps({
-  gap: "md",
+const FormPane = Flex.withProps({
   flex: 1,
+  miw: 0,
   mih: 0,
+  direction: "column",
+  align: "stretch",
+  gap: "md",
 });
 
-// Stacked layout (#3172): the form pane becomes one column holding the form,
-// then the result, then the run history, and scrolls as a whole (the Flex
-// `scrollColumn` variant) while each card takes its natural height. The form
-// stays under the same ancestors in both layouts, so crossing the breakpoint
-// re-renders it rather than remounting it and losing an unfinished draft.
-const STACKED_PANE_VARIANT = "scrollColumn";
+// Wraps the history card so the stacked layout can sort it last. Shrinks with
+// the card side by side (`mih: 0`), as the bare card did.
+const HistoryPane = Flex.withProps({
+  mih: 0,
+  direction: "column",
+  align: "stretch",
+});
 
 const EmptyState = Text.withProps({
   c: "dimmed",
@@ -317,7 +339,7 @@ export function ToolsScreen({
 
   const historyNode =
     selectedTool && runs.length > 0 ? (
-      <ContentCard>
+      <ContentCard flex={stacked ? "0 0 auto" : undefined}>
         <ToolRunHistoryPanel
           runs={runs}
           isExecuting={isExecuting}
@@ -327,7 +349,7 @@ export function ToolsScreen({
     ) : null;
 
   const formNode = selectedTool ? (
-    <ContentCard>
+    <ContentCard flex={stacked ? "0 0 auto" : undefined}>
       <ToolDetailPanel
         tool={selectedTool}
         // The row key, not the name — a server may list the same
@@ -383,26 +405,36 @@ export function ToolsScreen({
       </Sidebar>
 
       {selectedTool || resultNode ? (
-        <>
+        <ContentArea
+          direction={stacked ? "column" : "row"}
+          variant={stacked ? STACKED_AREA_VARIANT : undefined}
+          data-testid={stacked ? "tools-stacked-column" : undefined}
+        >
           {selectedTool && (
-            <ContentPane
-              mah={SCROLL_MAX_HEIGHT}
-              variant={stacked ? STACKED_PANE_VARIANT : undefined}
+            <FormPane
+              mah={stacked ? undefined : SCROLL_MAX_HEIGHT}
+              display={stacked ? "contents" : undefined}
             >
-              <FormStack
-                flex={stacked ? "0 0 auto" : 1}
-                data-testid={stacked ? "tools-stacked-column" : undefined}
-              >
-                {formNode}
-                {stacked && resultNode}
-                {historyNode}
-              </FormStack>
+              {formNode}
+              {historyNode && (
+                <HistoryPane
+                  flex={stacked ? "0 0 auto" : "0 1 auto"}
+                  variant={stacked ? STACKED_LAST_VARIANT : undefined}
+                >
+                  {historyNode}
+                </HistoryPane>
+              )}
+            </FormPane>
+          )}
+          {resultNode && (
+            <ContentPane
+              mah={stacked ? undefined : SCROLL_MAX_HEIGHT}
+              flex={stacked ? "0 0 auto" : 1}
+            >
+              {resultNode}
             </ContentPane>
           )}
-          {resultNode && (!stacked || !selectedTool) && (
-            <ContentPane mah={SCROLL_MAX_HEIGHT}>{resultNode}</ContentPane>
-          )}
-        </>
+        </ContentArea>
       ) : (
         // Empty placeholder fills the full screen height (like Prompts/Resources)
         // rather than shrinking to its text.
