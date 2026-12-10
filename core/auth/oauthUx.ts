@@ -307,14 +307,14 @@ export function issuerMismatchTitle(): string {
 const MAX_DISPLAYED_ISSUER_LENGTH = 120;
 
 /** Bound a remote-supplied URL for display, marking any truncation. */
-export function truncateUrlForDisplay(url: string): string {
+function truncateUrlForDisplay(url: string): string {
   return url.length > MAX_DISPLAYED_ISSUER_LENGTH
     ? `${url.slice(0, MAX_DISPLAYED_ISSUER_LENGTH)}…`
     : url;
 }
 
 /** Bound an issuer for display, marking any truncation. */
-export function truncateIssuerForDisplay(issuer: string): string {
+function truncateIssuerForDisplay(issuer: string): string {
   return truncateUrlForDisplay(issuer);
 }
 

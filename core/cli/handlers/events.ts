@@ -182,7 +182,7 @@ export function eventStreamLine(entry: EventLogEntry): Record<string, unknown> {
  * Clearing the scope around the call is enough because `streamEvents` reads
  * the ambient signal synchronously, when it builds the request options.
  */
-export function detachedStreams(client: InspectorClient): InspectorClient {
+function detachedStreams(client: InspectorClient): InspectorClient {
   const streamEvents: InspectorClient["streamEvents"] = (...args) => {
     const restore = client.setAmbientRequestSignal(undefined);
     try {

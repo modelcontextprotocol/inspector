@@ -32,6 +32,9 @@ const DragHandle = ActionIcon.withProps({
  * buttons (Clone / Edit / Remove / Settings) keep working without starting a
  * drag. It's passed into `ServerCard.dragHandle`, which renders it at the start
  * of the header row, before the server name.
+ *
+ * No story of its own: it needs a `@dnd-kit` `SortableContext` around it, so
+ * the `ServerListScreen` stories are where it renders.
  */
 export function SortableServerCard(props: SortableServerCardProps) {
   const {

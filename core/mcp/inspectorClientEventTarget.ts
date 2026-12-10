@@ -2,13 +2,6 @@
  * Type-safe EventTarget for InspectorClient events.
  * Extends the generic TypedEventTarget with InspectorClientEventMap; TypedEvent
  * is provided as a type alias for use in listener signatures.
- *
- * v2 note: the v1.5 event map referenced SamplingCreateMessage / ElicitationCreateMessage
- * classes (with embedded promise resolvers) and OAuth events from the auth subsystem.
- * The auth subsystem and the runtime promise-based pending classes are not yet ported to
- * v2 — see #1243 scope. Pending requests are typed with the v2 wrapper types
- * (InspectorPendingSampling / InspectorPendingElicitation); OAuth events are deliberately
- * omitted here and will be added when the auth subsystem is ported.
  */
 
 import {

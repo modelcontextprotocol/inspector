@@ -58,7 +58,7 @@ export function resolveServerListSource(
  * Mark catalog entries that have a live connection with the same name.
  * Does not mutate `entries`.
  *
- * TODO(#1432): consumed by the experimental connection CLI (`mcpdo`); kept here so
+ * Consumed by the experimental connection CLI (`mcpdo`); kept here so
  * that client can reuse catalog listing without duplicating this helper.
  */
 export function annotateServerEntriesWithConnections(

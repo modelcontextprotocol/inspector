@@ -1,4 +1,4 @@
-export const LAUNCHER_MODE_FLAGS = new Set(["--web", "--cli", "--tui"]);
+const LAUNCHER_MODE_FLAGS = new Set(["--web", "--cli", "--tui"]);
 
 export type LauncherMode = "web" | "cli" | "tui";
 

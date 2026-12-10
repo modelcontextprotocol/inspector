@@ -150,7 +150,7 @@ export function readLogTail(logPath: string, maxLines = 10): string {
 }
 
 /** How long ensureDaemon waits for a stopping daemon to finish exiting. */
-export const STOPPING_EXIT_TIMEOUT_MS = 10_000;
+const STOPPING_EXIT_TIMEOUT_MS = 10_000;
 const STOPPING_POLL_MS = 100;
 
 /** Signal-0 liveness probe; EPERM means alive but not ours. */

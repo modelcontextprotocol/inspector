@@ -63,7 +63,7 @@ export const DEFAULT_POLL_FLOOR_MS = 1000;
  */
 export const DEFAULT_HEARTBEAT_MS = 30_000;
 /** The spec's liveness rule: dead after this many heartbeat intervals of silence. */
-export const HEARTBEAT_LIVENESS_MULTIPLIER = 3;
+const HEARTBEAT_LIVENESS_MULTIPLIER = 3;
 /**
  * The largest delay `setTimeout` honors (2^31 - 1 ms); a larger one fires
  * after about 1 ms. Every server-supplied interval is clamped to it, so a huge
@@ -72,9 +72,9 @@ export const HEARTBEAT_LIVENESS_MULTIPLIER = 3;
 export const MAX_TIMER_DELAY_MS = 2_147_483_647;
 
 /** Upper bound of the random wait before the first reconnect or retry. */
-export const DEFAULT_RECONNECT_JITTER_MS = 1000;
+const DEFAULT_RECONNECT_JITTER_MS = 1000;
 /** Ceiling on the backed-off wait before a reconnect or retry. */
-export const DEFAULT_MAX_RECONNECT_DELAY_MS = 30_000;
+const DEFAULT_MAX_RECONNECT_DELAY_MS = 30_000;
 
 /** What a runner reports while it is live. */
 export type RunnerStatus = "active" | "reconnecting";
@@ -586,7 +586,7 @@ export class PushRunner implements SubscriptionRunner {
  * refresh goes out once 80% of the time to `refreshBefore` has passed, so a
  * failed refresh still has a fifth of the grant to be retried in.
  */
-export const WEBHOOK_REFRESH_LEAD_FRACTION = 0.2;
+const WEBHOOK_REFRESH_LEAD_FRACTION = 0.2;
 /** The lead never exceeds this: a day-long grant refreshes 5 min early. */
 export const MAX_WEBHOOK_REFRESH_LEAD_MS = 5 * 60_000;
 /**

@@ -732,7 +732,7 @@ export interface FetchTrackingCallbacks {
 }
 
 /** See `FetchTrackingCallbacks.streamUpdateIntervalMs`. */
-export const DEFAULT_STREAM_UPDATE_INTERVAL_MS = 250;
+const DEFAULT_STREAM_UPDATE_INTERVAL_MS = 250;
 
 /**
  * The framing a long-lived stream's events arrive in — the two content types

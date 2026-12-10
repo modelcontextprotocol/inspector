@@ -9,11 +9,10 @@
 
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Plugin } from "vite";
-// Direct leaf import — the `core/mcp/remote/node/index.ts` barrel re-exports
-// from `../constants.js`, which would otherwise drag the broader
-// `core/mcp/remote/index.ts` barrel (including `createRemoteLogger`, with its
-// `pino/browser.js` import) into Vite's config-time module graph and produce
-// spurious "could not resolve" warnings during build.
+// Direct leaf imports — going through the `core/mcp/remote/index.ts` barrel
+// would drag `createRemoteLogger` (with its `pino/browser.js` import) into
+// Vite's config-time module graph and produce spurious "could not resolve"
+// warnings during build.
 import { createRemoteApp } from "../../../core/mcp/remote/node/server.ts";
 import { WEBHOOK_RECEIVER_PATH } from "../../../core/mcp/remote/constants.ts";
 import { MAX_WEBHOOK_BODY_BYTES } from "../../../core/mcp/remote/node/webhookReceiver.ts";

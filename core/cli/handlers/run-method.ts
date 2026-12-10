@@ -128,8 +128,8 @@ export type RunMethodOptions = {
  * Run one MCP method against a connected {@link InspectorClient}.
  * Core method dispatch used by the CLI (and other Inspector Node runners).
  *
- * TODO(#1432): stream / task / roots / subscribe paths are exercised by the
- * experimental session CLI (`mcpi`); `mcp-inspector --cli` only admits
+ * The stream / task / roots / subscribe paths are exercised by the
+ * experimental connection CLI (`mcpdo`); `mcp-inspector --cli` only admits
  * {@link ONE_SHOT_METHODS} plus catalog `servers/*`.
  */
 export async function runMethod(

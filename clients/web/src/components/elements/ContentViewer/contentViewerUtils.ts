@@ -303,7 +303,7 @@ export function wrapHtmlWithCsp(html: string): string {
  * `//evil.com` and dangerous schemes (`javascript:`, `data:`, …) so
  * user-supplied markdown can't smuggle a script-bearing link.
  */
-export const SAFE_HREF = /^(https?:|mailto:|#|\/(?!\/))/i;
+const SAFE_HREF = /^(https?:|mailto:|#|\/(?!\/))/i;
 
 /** Whether a markdown anchor `href` is safe to render as a real `<a>`. */
 export function isSafeHref(href: string | undefined): boolean {

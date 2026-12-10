@@ -28,7 +28,7 @@ import type {
  * answers; bounded so a caller that vanishes can't hold the server's
  * elicitation request (and the parked call) open forever.
  */
-export const PARKED_ELICITATION_TTL_MS = 10 * 60_000;
+const PARKED_ELICITATION_TTL_MS = 10 * 60_000;
 
 /**
  * {@link ElicitationChannel} that parks instead of prompting: `request()`

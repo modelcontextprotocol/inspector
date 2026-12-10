@@ -90,7 +90,7 @@ export const DYNAMIC_RESOURCES = "dynamic";
  * Skills format defines passes through untouched, since that format versions
  * independently of this extension.
  */
-export const SkillFrontmatterSchema = z.looseObject({
+const SkillFrontmatterSchema = z.looseObject({
   name: z.string().optional(),
   description: z.string().optional(),
 });

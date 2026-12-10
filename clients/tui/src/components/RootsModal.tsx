@@ -22,7 +22,7 @@ import type { InspectorClient } from "@inspector/core/mcp/index.js";
 import { useSelectableList } from "../hooks/useSelectableList.js";
 import { errorMessage } from "../utils/errorText.js";
 
-export const ADD_ROOT_FORM: FormStructure = {
+const ADD_ROOT_FORM: FormStructure = {
   title: "Add Root",
   sections: [
     {
