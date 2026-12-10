@@ -136,7 +136,9 @@ const CodeBlock = Code.withProps({
 
 // Markdown anchors are constrained to a safe-scheme allowlist: a non-matching
 // href (e.g. `javascript:`, protocol-relative `//evil.com`) renders as inert
-// text so user-supplied markdown can't smuggle a script-bearing link.
+// text so user-supplied markdown can't smuggle a script-bearing link. The native
+// `<a>`/`<span>` are deliberate: this replaces react-markdown's own `a` output,
+// which `.markdown-content` styles as third-party HTML (see App.css).
 const SafeAnchor: Components["a"] = ({ href, children }) =>
   isSafeHref(href) ? <a href={href}>{children}</a> : <span>{children}</span>;
 

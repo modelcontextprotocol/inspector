@@ -80,9 +80,7 @@ export function ServerStatusIndicator({
     <Group gap="xs">
       <Dot
         bg={color}
-        className={
-          !failed && status === "connecting" ? "inspector-pulse" : undefined
-        }
+        variant={!failed && status === "connecting" ? "pulse" : undefined}
         title={showLabel ? undefined : label}
       />
       {showLabel && <Text size="sm">{label}</Text>}

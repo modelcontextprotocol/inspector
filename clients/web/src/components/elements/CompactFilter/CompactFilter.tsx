@@ -351,6 +351,8 @@ export function CompactFilter({
   }
 
   return (
+    // Stays inline: `Combobox` is a compound, non-`factory()` component with no
+    // `.withProps` static, so its static props cannot be baked into a constant.
     <Combobox
       store={combobox}
       onOptionSubmit={handleSubmit}

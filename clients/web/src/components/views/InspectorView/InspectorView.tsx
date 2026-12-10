@@ -298,6 +298,18 @@ const SplitRow = Flex.withProps({
 // overlapping the sidebar. `32` keeps it the same height as the previous badge
 // band (`spacing.xl`). The version sits at the left, the copyright at the right.
 const FOOTER_HEIGHT = 32;
+
+// padding: 0 — each screen fills `calc(100dvh - header)` and supplies its own
+// `xl` padding, so Main must contribute only the fixed-header offset. Mantine's
+// default `padding="md"` added an extra inset that pushed content past the
+// viewport and made the whole InspectorView scroll — the theme's Main-slot
+// height clamp + overflow:hidden keep that scroll on the inner ScrollArea
+// regions only. The compound regions are still `AppShell.Header` etc.
+const InspectorShell = AppShell.withProps({
+  header: { height: 60 },
+  footer: { height: FOOTER_HEIGHT },
+  padding: 0,
+});
 const FooterRow = Group.withProps({
   h: "100%",
   px: "xl",
@@ -1191,17 +1203,7 @@ export function InspectorView({
   };
 
   return (
-    // padding={0}: each screen fills `calc(100dvh - header)` and supplies its
-    // own `xl` padding, so Main must contribute only the fixed-header offset.
-    // Mantine's default `padding="md"` added an extra inset that pushed content
-    // past the viewport and made the whole InspectorView scroll — the theme's
-    // Main-slot height clamp + overflow:hidden keep that scroll on the inner
-    // ScrollArea regions only.
-    <AppShell
-      header={{ height: 60 }}
-      footer={{ height: FOOTER_HEIGHT }}
-      padding={0}
-    >
+    <InspectorShell>
       <AppShell.Header
         data-testid="connection-status"
         data-status={connectionStatus}
@@ -1407,6 +1409,8 @@ export function InspectorView({
               <ConsoleScreen {...consoleScreenProps} />
             </ScreenStage>
           </ScreenStageContainer>
+          {/* Stays inline: Transition is a headless, non-`factory()` Mantine
+              component with no `.withProps` static. */}
           <Transition
             mounted={effectivePinned}
             transition={columnSlide}
@@ -1448,6 +1452,6 @@ export function InspectorView({
           <CopyrightBadge />
         </FooterRow>
       </AppShell.Footer>
-    </AppShell>
+    </InspectorShell>
   );
 }

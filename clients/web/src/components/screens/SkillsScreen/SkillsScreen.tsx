@@ -2224,7 +2224,8 @@ export function SkillsScreen({
                           disagree, because the per-row chip alone does not say
                           why it matters — and "the skill changed and needs
                           re-approval" is what SEP-2640 asks a host to present
-                          here, rather than a read error. */}
+                          here, rather than a read error. The native `<strong>`
+                          is inline emphasis inside the sentence, not layout. */}
                       {unlistedChildren.length > 0 && (
                         <UnlistedChildrenAlert data-testid="skill-directory-unlisted">
                           The server is serving {unlistedChildren.length} file

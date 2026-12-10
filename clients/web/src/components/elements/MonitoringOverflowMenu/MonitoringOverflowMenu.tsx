@@ -59,7 +59,8 @@ export function MonitoringOverflowMenu({
     // `div` inside the `role="menu"` dropdown, which axe rejects
     // (aria-required-children — a menu may contain only menu items). Without it
     // focus lands on the dropdown itself, and the arrow keys still reach the
-    // items.
+    // items. Stays inline: `Menu` is a compound, non-`factory()` component whose
+    // `.withProps` returns props rather than a component.
     <Menu position="bottom-end" width={180} withInitialFocusPlaceholder={false}>
       <Menu.Target>
         <MenuTrigger>

@@ -59,6 +59,9 @@ export function SortableServerCard(props: SortableServerCardProps) {
   );
 
   return (
+    // A bare `Box`: a plain block wrapper around one card, whose only props are
+    // the per-instance ref and drag style, so a flex primitive would add layout
+    // and there is nothing static to extract.
     <Box
       ref={setNodeRef}
       // dnd-kit positions the item with a transform that changes every
