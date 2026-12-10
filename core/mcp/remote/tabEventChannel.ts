@@ -135,7 +135,8 @@ export class TabEventChannel {
    * become starved since (another tab opened while this one was hidden).
    */
   probe(): void {
-    // void: probe() is synchronous; the ping settles both ways, so this never rejects.
+    // void: probe() is synchronous. The ping settles both ways; only a starved
+    // listener throwing in timed()'s finally could reject, and that is uncaught.
     void this.timed(
       this.fetchFn(`${this.baseUrl}${TAB_PING_PATH}`, {
         headers: this.headers(false),
