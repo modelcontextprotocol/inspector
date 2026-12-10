@@ -196,6 +196,32 @@ describe("mcpdo command-line refusals carry code usage (#3138)", () => {
         ["tools/list", "--metadata", "n=12345678901234567890"],
         'Invalid value for "n"',
       ],
+      // run-method's own refusals, which the daemon relays (Copilot, #3177).
+      [
+        "roots/set without --roots-json",
+        ["roots/set"],
+        "roots/set requires --roots-json",
+      ],
+      [
+        "roots/set with a non-array",
+        ["roots/set", "--roots-json", "{}"],
+        "--roots-json is invalid",
+      ],
+      [
+        "tasks/update without a task id",
+        ["tasks/update"],
+        "Task id is required",
+      ],
+      [
+        "tasks/update without --input-responses",
+        ["tasks/update", "t1"],
+        "tasks/update requires --input-responses",
+      ],
+      [
+        "tasks/update with a non-object",
+        ["tasks/update", "t1", "--input-responses", "[1]"],
+        "--input-responses is invalid",
+      ],
       [
         "--log-level",
         ["logging/setLevel", "--log-level", "loud"],
