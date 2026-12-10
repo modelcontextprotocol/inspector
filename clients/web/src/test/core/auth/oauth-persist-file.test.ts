@@ -7,7 +7,7 @@
  * The lock is mocked because a genuinely stuck lock takes ~15s of retries.
  */
 
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, onTestFinished } from "vitest";
 import {
   KeychainUnavailableError,
   SecretFileLockHeldError,
@@ -240,6 +240,9 @@ describe("persistEntrySecrets partial-commit compensation", () => {
   };
 
   it("degrades to the consistent prior pair after a partial bulk-set commit", async () => {
+    // Expected: the degraded write is warned about. Keep it out of the run.
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    onTestFinished(() => warn.mockRestore());
     // One sibling set lands ("tokens") while another fails ("client-secret").
     // The store side is restored to the pre-write values — and the file must
     // keep the *prior* residue too: committing the new residue over restored
@@ -273,6 +276,9 @@ describe("persistEntrySecrets partial-commit compensation", () => {
   });
 
   it("aborts the file write when the compensation cannot be confirmed", async () => {
+    // Expected: the failed restore is warned about. Keep it out of the run.
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    onTestFinished(() => warn.mockRestore());
     // The failing field's prior value existed, so its restore goes through
     // `set` — which is still down. An unconfirmed restore leaves the store
     // in an unknown state; committing anything over it would be a guess,
@@ -301,6 +307,9 @@ describe("persistEntrySecrets partial-commit compensation", () => {
   });
 
   it("drops a brand-new entry from the write when its secrets could not persist", async () => {
+    // Expected: the degraded write is warned about. Keep it out of the run.
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    onTestFinished(() => warn.mockRestore());
     // The disk never had this entry, so after the degradation there is no
     // prior pair to keep — committing any residue would index secrets the
     // store does not hold. The entry is removed from the write entirely

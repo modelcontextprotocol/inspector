@@ -23,7 +23,8 @@ function Probe({
   });
   return (
     <>
-      <span data-testid="mirrored">{mirrored}</span>
+      {/* String(): React warns on a NaN child, and one case mirrors NaN. */}
+      <span data-testid="mirrored">{String(mirrored)}</span>
       <span data-testid="renders">{renders}</span>
       <button onClick={() => setMirrored(-1)}>override</button>
       <button onClick={() => setRenders((r) => r + 1)}>rerender</button>
