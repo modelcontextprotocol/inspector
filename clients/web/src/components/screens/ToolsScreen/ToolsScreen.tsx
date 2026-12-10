@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Card, Flex, Stack, Text } from "@mantine/core";
+import { Card, Flex, ScrollArea, Stack, Text } from "@mantine/core";
+import { useElementSize } from "@mantine/hooks";
 import type { MalformedListItem } from "@inspector/core/mcp";
 import type {
   CallToolResult,
@@ -135,10 +136,35 @@ const ScreenLayout = Flex.withProps({
   p: "xl",
 });
 
+// Widened from 340 to comfortably fit the pagination controls
+// (Load-next-page button + status) without cramping list entries (#1721).
+const SIDEBAR_WIDTH = 360;
+
+// The narrowest the form and result columns may each be before the screen
+// stacks them (#3172). Side by side, both share what the sidebar leaves; below
+// this a result's code blocks and resource links wrap a few characters per
+// line, so the result moves under the form instead and gets the full width.
+const MIN_SIDE_BY_SIDE_PANE_WIDTH = 480;
+
+// The screen width that fits the sidebar plus two panes at that minimum: the
+// layout's `xl` padding on both sides (2 × 32px) and the `md` gap between its
+// three columns (2 × 16px) — the values `ScreenLayout` sets below.
+export const TOOLS_STACKED_LAYOUT_BELOW =
+  SIDEBAR_WIDTH + 2 * 32 + 2 * 16 + 2 * MIN_SIDE_BY_SIDE_PANE_WIDTH;
+
+/**
+ * Whether the Tools screen, measured at `width` CSS pixels, stacks the result
+ * under the form in one column (#3172). Keyed on the screen's own width rather
+ * than the viewport's, since the resizable Monitor sidebar takes its share of
+ * the window too. A width of 0 means "not measured yet" (the first render, or
+ * an environment with no layout) and keeps the side-by-side default.
+ */
+export function isStackedToolsLayout(width: number): boolean {
+  return width > 0 && width < TOOLS_STACKED_LAYOUT_BELOW;
+}
+
 const Sidebar = Stack.withProps({
-  // Widened from 340 to comfortably fit the pagination controls
-  // (Load-next-page button + status) without cramping list entries (#1721).
-  w: 360,
+  w: SIDEBAR_WIDTH,
   flex: "0 0 auto",
 });
 
@@ -187,6 +213,20 @@ const FormStack = Stack.withProps({
   mih: 0,
 });
 
+// Stacked layout (#3172): one column holding the form, then the result, then
+// the run history. The column scrolls as a whole and each card takes its
+// natural height, rather than three cards dividing one screen's height.
+const StackedScroll = ScrollArea.withProps({
+  flex: 1,
+  mih: 0,
+  scrollbars: "y",
+  offsetScrollbars: true,
+});
+
+const StackedColumn = Stack.withProps({
+  gap: "md",
+});
+
 const EmptyState = Text.withProps({
   c: "dimmed",
   ta: "center",
@@ -226,6 +266,8 @@ export function ToolsScreen({
   const [rerunCount, setRerunCount] = useState(0);
   // Open, and whether the form's arguments were sendable when it opened.
   const [loadTest, setLoadTest] = useState<{ argsReady: boolean } | null>(null);
+  const { ref: layoutRef, width: layoutWidth } = useElementSize();
+  const stacked = isStackedToolsLayout(layoutWidth);
 
   const handleSelectTool = (key: string) => {
     // Seed the form with the tool's schema defaults so default-only fields the
@@ -301,13 +343,41 @@ export function ToolsScreen({
       </ContentCard>
     ) : null;
 
+  const formNode = selectedTool ? (
+    <ContentCard>
+      <ToolDetailPanel
+        tool={selectedTool}
+        // The row key, not the name — a server may list the same
+        // tool name twice (#1957), and the panel is reused across
+        // selections — plus the re-run count (see above).
+        resetKey={`${selectedToolKey}#${rerunCount}`}
+        formValues={formValues}
+        isExecuting={isExecuting}
+        progress={callState?.progress}
+        serverSupportsTaskToolCalls={serverSupportsTaskToolCalls}
+        runAsTask={ui.runAsTask}
+        onRunAsTaskChange={(value) => onUiChange({ ...ui, runAsTask: value })}
+        onFormChange={(values) => onUiChange({ ...ui, formValues: values })}
+        onExecute={(runAsTask) =>
+          onCallTool(selectedTool.name, formValues, runAsTask)
+        }
+        onCancel={() => onCancelCall?.()}
+        onLoadTest={
+          onRunLoadTest ? (argsReady) => setLoadTest({ argsReady }) : undefined
+        }
+      />
+    </ContentCard>
+  ) : null;
+
   return (
     // `data-*` readiness contract for the headless tab smoke (#2148); see
     // clients/web/README.md#core-tab-automation-contract. Attributes are not
     // part of a component's typed props, so they are passed here rather than
     // baked into the `ScreenLayout` constant.
     <ScreenLayout
+      ref={layoutRef}
       data-testid="tools-screen"
+      data-layout={stacked ? "stacked" : "side-by-side"}
       data-tool-count={tools.length}
       data-call-status={callState?.status ?? "idle"}
     >
@@ -329,40 +399,24 @@ export function ToolsScreen({
         </SidebarCard>
       </Sidebar>
 
-      {selectedTool || resultNode ? (
+      {stacked && (selectedTool || resultNode) ? (
+        // Narrow screen (#3172): form, result and history in one scrolling
+        // column, so the result gets the full content width.
+        <ContentPane mah={SCROLL_MAX_HEIGHT}>
+          <StackedScroll>
+            <StackedColumn data-testid="tools-stacked-column">
+              {formNode}
+              {resultNode}
+              {historyNode}
+            </StackedColumn>
+          </StackedScroll>
+        </ContentPane>
+      ) : selectedTool || resultNode ? (
         <>
           {selectedTool && (
             <ContentPane mah={SCROLL_MAX_HEIGHT}>
               <FormStack>
-                <ContentCard>
-                  <ToolDetailPanel
-                    tool={selectedTool}
-                    // The row key, not the name — a server may list the same
-                    // tool name twice (#1957), and the panel is reused across
-                    // selections — plus the re-run count (see above).
-                    resetKey={`${selectedToolKey}#${rerunCount}`}
-                    formValues={formValues}
-                    isExecuting={isExecuting}
-                    progress={callState?.progress}
-                    serverSupportsTaskToolCalls={serverSupportsTaskToolCalls}
-                    runAsTask={ui.runAsTask}
-                    onRunAsTaskChange={(value) =>
-                      onUiChange({ ...ui, runAsTask: value })
-                    }
-                    onFormChange={(values) =>
-                      onUiChange({ ...ui, formValues: values })
-                    }
-                    onExecute={(runAsTask) =>
-                      onCallTool(selectedTool.name, formValues, runAsTask)
-                    }
-                    onCancel={() => onCancelCall?.()}
-                    onLoadTest={
-                      onRunLoadTest
-                        ? (argsReady) => setLoadTest({ argsReady })
-                        : undefined
-                    }
-                  />
-                </ContentCard>
+                {formNode}
                 {historyNode}
               </FormStack>
             </ContentPane>

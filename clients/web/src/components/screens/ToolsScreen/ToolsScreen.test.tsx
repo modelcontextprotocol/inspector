@@ -1,17 +1,39 @@
 import { useState } from "react";
-import { describe, it, expect, vi } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import userEvent from "@testing-library/user-event";
 import type { Tool } from "@modelcontextprotocol/client";
-import { renderWithMantine, screen } from "../../../test/renderWithMantine";
+import {
+  renderWithMantine,
+  screen,
+  within,
+} from "../../../test/renderWithMantine";
 import { setAceTextByLabel } from "../../../test/aceEditor";
 import { noopPagination } from "../../../test/fixtures/pagination";
 import {
+  isStackedToolsLayout,
+  TOOLS_STACKED_LAYOUT_BELOW,
   ToolsScreen,
   type ToolsScreenProps,
   type ToolsUiState,
 } from "./ToolsScreen";
 import { EMPTY_TOOLS_UI } from "../screenUiState";
 import type { ToolRun, ToolRunHistory } from "../../../utils/toolRunHistory";
+
+// happy-dom does no layout, so the screen's measured width is driven here. The
+// default of 0 is the "not measured" case, which keeps the side-by-side layout
+// every other test in this file expects (#3172).
+const measured = vi.hoisted(() => ({ width: 0 }));
+vi.mock("@mantine/hooks", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@mantine/hooks")>();
+  return {
+    ...actual,
+    useElementSize: () => ({
+      ref: { current: null },
+      width: measured.width,
+      height: 0,
+    }),
+  };
+});
 
 const tools: Tool[] = [
   { name: "alpha", inputSchema: { type: "object" } },
@@ -658,5 +680,96 @@ describe("automation contract (#2148)", () => {
         screen.getByRole("button", { name: "Collapse arguments" }),
       ).toBeInTheDocument();
     });
+  });
+});
+
+describe("responsive layout (#3172)", () => {
+  afterEach(() => {
+    measured.width = 0;
+  });
+
+  it("stacks only a measured screen narrower than the threshold", () => {
+    expect(isStackedToolsLayout(0)).toBe(false);
+    expect(isStackedToolsLayout(900)).toBe(true);
+    expect(isStackedToolsLayout(TOOLS_STACKED_LAYOUT_BELOW - 1)).toBe(true);
+    expect(isStackedToolsLayout(TOOLS_STACKED_LAYOUT_BELOW)).toBe(false);
+    expect(isStackedToolsLayout(2000)).toBe(false);
+  });
+
+  const history: ToolRunHistory = {
+    alpha: [
+      {
+        id: "r1",
+        sequence: 1,
+        toolName: "alpha",
+        args: {},
+        startedAt: 0,
+        durationMs: 5,
+        status: "ok",
+        result: { content: [{ type: "text", text: "run 1" }] },
+      },
+    ],
+  };
+  const withResult = {
+    ...baseProps,
+    runHistory: history,
+    ui: { ...EMPTY_TOOLS_UI, selectedToolKey: "0:alpha" },
+    callState: {
+      status: "ok" as const,
+      result: { content: [{ type: "text" as const, text: "ok" }] },
+    },
+  };
+
+  it("keeps form and result side by side on a wide screen", () => {
+    measured.width = TOOLS_STACKED_LAYOUT_BELOW;
+    renderWithMantine(<ToolsScreen {...withResult} />);
+    expect(screen.getByTestId("tools-screen")).toHaveAttribute(
+      "data-layout",
+      "side-by-side",
+    );
+    expect(screen.queryByTestId("tools-stacked-column")).toBeNull();
+  });
+
+  it("stacks the form, then the result, then the history on a narrow screen", () => {
+    measured.width = 900;
+    renderWithMantine(<ToolsScreen {...withResult} />);
+    expect(screen.getByTestId("tools-screen")).toHaveAttribute(
+      "data-layout",
+      "stacked",
+    );
+    const column = screen.getByTestId("tools-stacked-column");
+    const execute = within(column).getByRole("button", { name: /Execute/ });
+    const results = within(column).getByText("Results");
+    const historyTitle = within(column).getByText("History");
+    // Document order is the visual order in a single column.
+    expect(
+      execute.compareDocumentPosition(results) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      results.compareDocumentPosition(historyTitle) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it("stacks a result with no selected tool", () => {
+    measured.width = 900;
+    renderWithMantine(
+      <ToolsScreen {...withResult} ui={EMPTY_TOOLS_UI} runHistory={{}} />,
+    );
+    const column = screen.getByTestId("tools-stacked-column");
+    expect(within(column).getByText("Results")).toBeInTheDocument();
+    expect(
+      within(column).queryByRole("button", { name: /Execute/ }),
+    ).toBeNull();
+  });
+
+  it("shows the empty state on a narrow screen with nothing selected", () => {
+    measured.width = 900;
+    renderWithMantine(<ToolsScreen {...baseProps} />);
+    expect(
+      screen.getByText("Select a tool to view details"),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId("tools-stacked-column")).toBeNull();
   });
 });

@@ -166,9 +166,10 @@ Treat them as a public contract, for the same reason as the Apps ones below:
 
 | Attribute                            | Where              | Meaning                                                                                                                                                     |
 | ------------------------------------ | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `data-testid="tools-screen"`         | Tools screen root  | The element carrying the two attributes below.                                                                                                              |
+| `data-testid="tools-screen"`         | Tools screen root  | The element carrying the three attributes below.                                                                                                            |
 | `data-tool-count`                    | on `tools-screen`  | How many tools the list holds. `0` is a *populated screen with an empty list* — distinct from the screen being absent, which is what a driver waits out.     |
 | `data-call-status`                   | on `tools-screen`  | `idle` → `pending` → `ok` / `error` for the current `tools/call`. Always a value; an absent call state reads `idle`, never empty.                            |
+| `data-layout`                        | on `tools-screen`  | `side-by-side` (form and result in two columns) or `stacked` (one column: form, then result, then run history), from the screen's measured width ([#3172](https://github.com/modelcontextprotocol/inspector/issues/3172)). |
 | `data-testid="structured-output"`    | result panel       | The `structuredContent` section of a tool result ([#1908](https://github.com/modelcontextprotocol/inspector/issues/1908)). Absent when a result carries none. |
 | `data-testid="resources-screen"`     | Resources root     | The element carrying the three attributes below.                                                                                                            |
 | `data-resource-count`                | on `resources-screen` | Entries from `resources/list`.                                                                                                                           |
