@@ -478,6 +478,16 @@ Done**, since auto-close won't fire on `v2/main`. Use the move-a-card recipe in
 `/board-ops` — the option IDs are unstable, so this file names the column and
 nothing else.
 
+**Resolve the issue's `TODO(#N)` markers in the same close-out.** Closing an
+issue prompts nobody to look for code that still points at it, which is how
+four `TODO`s outlived their closed issues (#3151). Search for them; a marker
+the merged work did not resolve gets a new issue and is re-pointed at it, in a
+follow-up commit or PR:
+
+```sh
+git grep -n "TODO(#<ISSUE_NUMBER>)"
+```
+
 `Done` is only for work that **shipped** — a merged PR, or a parent whose last
 sub-issue closed. Anything else (duplicate, won't fix, not planned, obsolete)
 means nothing shipped, so **delete the card** instead; see `/board-ops`.

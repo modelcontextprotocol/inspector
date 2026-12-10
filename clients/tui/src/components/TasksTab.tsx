@@ -144,6 +144,7 @@ export function TasksTab({
       if (input === "x" && selectedTask && inspectorClient) {
         if (!isTaskActive(selectedTask.status)) return;
         const { taskId } = selectedTask;
+        // void: `run` owns every rejection, and a key handler cannot await.
         void run("Cancelling…", () =>
           inspectorClient.cancelRequestorTask(taskId),
         );
@@ -152,6 +153,7 @@ export function TasksTab({
       if (key.return && selectedTask && inspectorClient) {
         if (!hasTaskResult(selectedTask.status)) return;
         const { taskId } = selectedTask;
+        // void: `run` owns every rejection, and a key handler cannot await.
         void run("Fetching result…", async () => {
           const value = await inspectorClient.getRequestorTaskResult(taskId);
           setResult({ taskId, value });

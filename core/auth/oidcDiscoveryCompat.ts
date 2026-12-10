@@ -188,6 +188,7 @@ async function releaseBody(response: Response): Promise<void> {
  * await.
  */
 function releaseBodyDetached(response: Response): void {
+  // void: releaseBody swallows its own failures; see above.
   void releaseBody(response);
 }
 

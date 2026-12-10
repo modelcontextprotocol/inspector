@@ -1,3 +1,9 @@
+/**
+ * Storybook's global preview: wraps every story in the app's MantineProvider
+ * (theme, CSS-variable resolver, fonts, App.css) and drives its color scheme
+ * from the toolbar, so a story renders the way the app does.
+ */
+
 import type { Preview } from "@storybook/react-vite";
 import { MantineProvider, useMantineColorScheme } from "@mantine/core";
 import { Notifications } from "@mantine/notifications";

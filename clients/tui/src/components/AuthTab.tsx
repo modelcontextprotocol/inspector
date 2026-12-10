@@ -217,6 +217,7 @@ export function AuthTab({
 
   useEffect(() => {
     // void: an effect body cannot await; refreshOAuthState catches its own failures.
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- an async read of the client's OAuth store, an external system; the state is set when it settles
     void refreshOAuthState();
   }, [refreshOAuthState, oauthRevision, connectionStatus]);
 
