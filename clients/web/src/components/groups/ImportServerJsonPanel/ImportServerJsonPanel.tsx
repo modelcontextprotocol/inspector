@@ -382,7 +382,7 @@ export function ImportServerJsonPanel({
           <Accordion.Control
             bg={
               fileContentsHighlight
-                ? "var(--mantine-color-default-hover)"
+                ? "var(--inspector-surface-subtle)"
                 : undefined
             }
           >
