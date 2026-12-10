@@ -492,6 +492,24 @@ describe("one-shot CLI command-line refusals carry code usage (#3138)", () => {
       "--catalog",
     ],
     [
+      "a malformed --server-url",
+      () => ["--cli", "--server-url", "http://[", "--method", "tools/list"],
+      "Invalid server URL",
+    ],
+    [
+      "a malformed --server-url with an explicit --transport",
+      () => [
+        "--cli",
+        "--server-url",
+        "http://[",
+        "--transport",
+        "http",
+        "--method",
+        "tools/list",
+      ],
+      "Invalid server URL",
+    ],
+    [
       "a malformed --callback-url",
       () => [
         ...target,

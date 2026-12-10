@@ -272,6 +272,12 @@ function buildConfigFromOptions(options: ServerConfigOptions): MCPServerConfig {
   const url = urlFromTarget ?? options.serverUrl ?? null;
 
   if (url) {
+    // A URL that does not parse is a bad flag value (#3138). Checked here, not
+    // left to the `new URL` below, which an explicit --transport skips and
+    // which would throw a plain TypeError reported as the `error` catch-all.
+    if (!URL.canParse(url)) {
+      throw new UsageError(`Invalid server URL: ${url}`);
+    }
     assertServerUrlScheme(url);
     if (rest.length > 0) {
       throw new UsageError(

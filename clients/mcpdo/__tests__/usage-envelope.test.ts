@@ -72,6 +72,11 @@ describe("mcpdo command-line refusals carry code usage (#3138)", () => {
       "Invalid header format",
     ],
     [
+      "a malformed server URL",
+      ["connect", "--transport", "http", "http://["],
+      "Invalid server URL",
+    ],
+    [
       "unknown option",
       ["connections/list", "--no-such-flag"],
       "unknown option",
