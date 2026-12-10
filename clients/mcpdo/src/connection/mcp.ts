@@ -629,6 +629,14 @@ function registerConnect(program: CommandType): void {
         "cannot be used with an ad-hoc target.",
     )
     .option(
+      "--dpop",
+      "Sender-constrain the server's OAuth tokens with DPoP (RFC 9449): the " +
+        "token request and every resource request carry a proof signed with " +
+        "a per-server key. Turns on the catalog/config entry's oauth.dpop " +
+        "for this connection; the only way to set it for an ad-hoc target. " +
+        "Off by default; applies under enterprise-managed authorization too.",
+    )
+    .option(
       "--oauth-debug",
       "Print each OAuth step to stderr: protected-resource and " +
         "authorization-server metadata URLs and statuses, the client " +
@@ -706,6 +714,9 @@ function registerConnect(program: CommandType): void {
         cwd: cmdOpts.cwd ? path.resolve(cmdOpts.cwd as string) : undefined,
         env: cmdOpts.e as Record<string, string> | undefined,
         headers: cmdOpts.header as Record<string, string> | undefined,
+        // Turns on oauth.dpop in the resolved settings, which cross to the
+        // daemon with the rest of them (#3193).
+        dpop: cmdOpts.dpop === true,
       };
 
       const selectName = adHoc

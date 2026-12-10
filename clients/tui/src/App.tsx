@@ -742,6 +742,34 @@ function App({
     [selectedServer, inspectorClients],
   );
 
+  // DPoP (#3193): the Auth tab's toggle, per server and for this session only
+  // — like the roots editor, it never writes mcp.json, so the entry's own
+  // `oauth.dpop` returns on the next launch. Unset means "as configured".
+  const [dpopOverrides, setDpopOverrides] = useState<Record<string, boolean>>(
+    {},
+  );
+  // The mode each client was last connected with, once the toggle has been
+  // applied to it. A ref: it is bookkeeping for `handleConnect`, never shown.
+  const appliedDpopRef = useRef<Record<string, boolean>>({});
+  // The servers whose stale transport `handleConnect` is tearing down for a
+  // DPoP change. The status still reads "error" then, so `C` would start a
+  // second attempt whose teardown could close the transport the first is
+  // about to dial. Per server, so it never holds up another server's connect.
+  const dpopTeardownRef = useRef(new Set<string>());
+  const selectedDpop = selectedServer
+    ? (dpopOverrides[selectedServer] ??
+      selectedServerEntry?.settings?.oauthDpop === true)
+    : false;
+  // Only recorded here. `handleConnect` hands it to the client, because the
+  // OAuth manager reads its config afresh for every flow: applied now, a live
+  // session's own refresh or re-authorization would switch modes under the
+  // token it holds (a DPoP-bound token refreshed without a proof).
+  const handleToggleDpop = useCallback(() => {
+    if (!selectedServer) return;
+    const next = !selectedDpop;
+    setDpopOverrides((prev) => ({ ...prev, [selectedServer]: next }));
+  }, [selectedServer, selectedDpop]);
+
   // Server-initiated sampling / elicitation requests (#2829). These arrive
   // while a call is in flight and block it until answered, so the modal that
   // renders them sits above every other overlay and takes the keyboard.
@@ -1211,6 +1239,7 @@ function App({
     if (!selectedServer || !selectedInspectorClient || !selectedServerConfig) {
       return;
     }
+    if (dpopTeardownRef.current.has(selectedServer)) return;
     // A connect attempt supersedes whatever the last disconnect reported —
     // including one still in flight, which is what the counter bump retires.
     disconnectAttemptRef.current++;
@@ -1220,6 +1249,46 @@ function App({
     // would tear down the session this connect just established.
     clearOAuthAttemptRef.current++;
     setDisconnectError(null);
+    // The Auth tab's DPoP toggle (#3193) takes effect here, on a connect the
+    // user started, and not mid-session. Only an OAuth-capable server has
+    // the OAuth manager `setOAuthConfig` writes to.
+    const pendingDpop = dpopOverrides[selectedServer];
+    const appliedDpop =
+      appliedDpopRef.current[selectedServer] ??
+      selectedServerEntry?.settings?.oauthDpop === true;
+    if (
+      pendingDpop !== undefined &&
+      pendingDpop !== appliedDpop &&
+      isOAuthCapableServerConfig(selectedServerConfig)
+    ) {
+      // A failed connect leaves its transport cached, and `connect()` reuses
+      // one that already has an auth provider, built in the old mode. Only
+      // `disconnect()` drops it, so tear it down first; if that fails, do not
+      // dial in a mode other than the one the Auth tab shows.
+      // The failure is a disconnect's, so it is reported where one is: the
+      // header line, which shows whatever the connection status.
+      // Claimed before awaiting, as `handleDisconnect` does: a rejection
+      // that settles after the user moved to another server, or started
+      // another attempt, is not published into that one's header.
+      const attempt = disconnectAttemptRef.current;
+      const attemptServer = selectedServer;
+      dpopTeardownRef.current.add(selectedServer);
+      try {
+        await disconnectInspector();
+      } catch (err) {
+        if (
+          disconnectAttemptRef.current === attempt &&
+          selectedServerRef.current === attemptServer
+        ) {
+          setDisconnectError(errorMessage(err));
+        }
+        return;
+      } finally {
+        dpopTeardownRef.current.delete(selectedServer);
+      }
+      selectedInspectorClient.setOAuthConfig({ dpop: pendingDpop });
+      appliedDpopRef.current[selectedServer] = pendingDpop;
+    }
 
     const finishConnect = async () => {
       await connectInspector();
@@ -1286,6 +1355,8 @@ function App({
     selectedServer,
     selectedInspectorClient,
     selectedServerConfig,
+    selectedServerEntry,
+    dpopOverrides,
     connectInspector,
     disconnectInspector,
     runOAuthAuthentication,
@@ -2493,6 +2564,8 @@ function App({
                 // inert while revocation was still running (#2144).
                 onClearOAuth={handleClearOAuth}
                 connectionStatus={inspectorStatus}
+                dpop={selectedDpop}
+                onToggleDpop={handleToggleDpop}
               />
             ) : null}
             {activeTab === "resources" &&

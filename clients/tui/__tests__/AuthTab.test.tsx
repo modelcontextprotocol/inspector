@@ -1018,4 +1018,79 @@ describe("AuthTab prop-derived state paints no stale frame (#3148)", () => {
       expect(frame).toMatch(/▶ +A/);
     }
   });
+
+  describe("DPoP toggle (#3193)", () => {
+    it("hides the row and ignores X without a toggle handler", async () => {
+      const { client } = makeClient(sampleOAuthState);
+      const { lastFrame, stdin } = render(
+        <AuthTab
+          {...baseProps}
+          focused
+          inspectorClient={client}
+          oauthStatus="idle"
+          oauthMessage={null}
+        />,
+      );
+      await tick();
+      stdin.write("x");
+      await tick();
+      const frame = lastFrame() ?? "";
+      expect(frame).not.toContain("Use DPoP");
+      expect(frame).not.toContain("X DPoP");
+    });
+
+    it("shows the current mode and calls back on X when focused", async () => {
+      const onToggleDpop = vi.fn();
+      const { client } = makeClient(sampleOAuthState);
+      const { lastFrame, stdin, rerender } = render(
+        <AuthTab
+          {...baseProps}
+          focused
+          inspectorClient={client}
+          oauthStatus="idle"
+          oauthMessage={null}
+          onToggleDpop={onToggleDpop}
+        />,
+      );
+      await tick();
+      expect(lastFrame() ?? "").toContain("[ ] Use DPoP");
+      expect(lastFrame() ?? "").toContain("applies on the next connect");
+      expect(lastFrame() ?? "").toContain("X DPoP");
+      stdin.write("X");
+      await tick();
+      expect(onToggleDpop).toHaveBeenCalledTimes(1);
+
+      rerender(
+        <AuthTab
+          {...baseProps}
+          focused
+          inspectorClient={client}
+          oauthStatus="idle"
+          oauthMessage={null}
+          dpop
+          onToggleDpop={onToggleDpop}
+        />,
+      );
+      await tick();
+      expect(lastFrame() ?? "").toContain("[✓] Use DPoP");
+    });
+
+    it("does not toggle while unfocused", async () => {
+      const onToggleDpop = vi.fn();
+      const { client } = makeClient(sampleOAuthState);
+      const { stdin } = render(
+        <AuthTab
+          {...baseProps}
+          inspectorClient={client}
+          oauthStatus="idle"
+          oauthMessage={null}
+          onToggleDpop={onToggleDpop}
+        />,
+      );
+      await tick();
+      stdin.write("x");
+      await tick();
+      expect(onToggleDpop).not.toHaveBeenCalled();
+    });
+  });
 });

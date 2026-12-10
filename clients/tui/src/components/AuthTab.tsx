@@ -84,6 +84,10 @@ interface AuthTabProps {
    */
   onClearOAuth: () => void | Promise<void>;
   connectionStatus: ConnectionStatus;
+  /** Whether DPoP is on for this server (#3193): `oauth.dpop`, or the toggle. */
+  dpop?: boolean;
+  /** `x` toggles DPoP for the next connect. The row is hidden without it. */
+  onToggleDpop?: () => void;
 }
 
 function OAuthDetailRow({ label, value }: { label: string; value: string }) {
@@ -110,6 +114,8 @@ export function AuthTab({
   focused = false,
   onClearOAuth,
   connectionStatus,
+  dpop = false,
+  onToggleDpop,
 }: AuthTabProps) {
   const isLiveConnection =
     connectionStatus === "connected" || connectionStatus === "connecting";
@@ -294,7 +300,9 @@ export function AuthTab({
       if (handleCopyKey(input)) return;
 
       if (scrollByKey(scrollViewRef.current, key)) return;
-      if (input.toLowerCase() === "s") {
+      if (input.toLowerCase() === "x" && onToggleDpop) {
+        onToggleDpop();
+      } else if (input.toLowerCase() === "s") {
         // Ignore repeats while one is in flight: the second would race the
         // first over the same store entry, and the user cannot see that the
         // first is still running except by the pending line below.
@@ -548,6 +556,15 @@ export function AuthTab({
             )
           )}
 
+          {onToggleDpop && (
+            <Box marginTop={1} flexDirection="column" gap={0}>
+              <Text>
+                <Text bold>{dpop ? "[✓]" : "[ ]"} Use DPoP</Text>
+                <Text dimColor> (X toggles; applies on the next connect)</Text>
+              </Text>
+            </Box>
+          )}
+
           <Box marginTop={2} flexDirection="column" gap={0}>
             <SelectableItem isSelected bold>
               Clear OAuth <Text underline>S</Text>tate
@@ -583,7 +600,7 @@ export function AuthTab({
           <Text bold color="white">
             {pendingStepUp
               ? "↑/↓ select, Enter confirm, A authorize, C cancel"
-              : `S ${isLiveConnection ? "clear+disconnect" : "clear"}, ${accessToken ? "Y copy token, W save token, " : ""}↑/↓ scroll`}
+              : `S ${isLiveConnection ? "clear+disconnect" : "clear"}, ${onToggleDpop ? "X DPoP, " : ""}${accessToken ? "Y copy token, W save token, " : ""}↑/↓ scroll`}
           </Text>
         </Box>
       )}

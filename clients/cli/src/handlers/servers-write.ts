@@ -108,6 +108,9 @@ export interface CatalogWriteOptions {
   env?: Record<string, string>;
   headers?: Record<string, string>;
   protocolEra?: ServerProtocolEra;
+  /** `--dpop`: write `oauth.dpop: true` to the entry (#3193). Opt-in only —
+   * there is no flag that turns a stored `oauth.dpop` off. */
+  dpop?: boolean;
   /** Test injection; defaults to the host-selected store. */
   secretStore?: SecretStore;
 }
@@ -201,8 +204,8 @@ function defaultSettings(): InspectorServerSettings {
 }
 
 /**
- * Overlay `--header` / `--protocol-era` onto a settings node. Returns
- * undefined when neither flag was given, so the caller sends no `settings`
+ * Overlay `--header` / `--protocol-era` / `--dpop` onto a settings node.
+ * Returns undefined when none of them was given, so the caller sends no `settings`
  * and the route preserves (PUT) or omits (POST) the node.
  *
  * `env` / `cwd` are removed: those are config fields the settings node only
@@ -213,10 +216,13 @@ function settingsWithOverrides(
   options: CatalogWriteOptions,
 ): InspectorServerSettings | undefined {
   const fromHeaders = headersToServerSettings(options.headers);
-  if (!fromHeaders && !options.protocolEra) return undefined;
+  if (!fromHeaders && !options.protocolEra && options.dpop !== true) {
+    return undefined;
+  }
   const next: InspectorServerSettings = { ...(base ?? defaultSettings()) };
   if (fromHeaders) next.headers = fromHeaders.headers;
   if (options.protocolEra) next.protocolEra = options.protocolEra;
+  if (options.dpop === true) next.oauthDpop = true;
   next.env = [];
   delete next.cwd;
   return next;
@@ -358,7 +364,8 @@ export async function addCatalogServer(
  * `servers/edit`: change an existing entry. A new target (positional or
  * `--server-url`) replaces the transport config; otherwise `-e` merges into
  * and `--cwd` replaces the stdio config's fields. `--header` replaces the
- * headers, `--protocol-era` sets the era, `--rename` renames. Everything not
+ * headers, `--protocol-era` sets the era, `--dpop` turns on `oauth.dpop`,
+ * `--rename` renames. Everything not
  * named — OAuth, timeouts, metadata, roots — is preserved.
  */
 export async function editCatalogServer(
@@ -375,7 +382,8 @@ export async function editCatalogServer(
     Object.keys(options.env ?? {}).length > 0 || Boolean(options.cwd?.trim());
   const changesSettings =
     Object.keys(options.headers ?? {}).length > 0 ||
-    Boolean(options.protocolEra);
+    Boolean(options.protocolEra) ||
+    options.dpop === true;
   if (
     !replacesTarget &&
     !patchesStdio &&
@@ -383,7 +391,7 @@ export async function editCatalogServer(
     newName === name
   ) {
     throw new UsageError(
-      "servers/edit needs something to change: a new command/URL, -e, --cwd, --header, --protocol-era, or --rename.",
+      "servers/edit needs something to change: a new command/URL, -e, --cwd, --header, --protocol-era, --dpop, or --rename.",
     );
   }
   if (options.transport && !replacesTarget) {
@@ -488,6 +496,7 @@ function assertNoRemoveExtras(options: CatalogWriteOptions): void {
     [Boolean(options.cwd?.trim()), "--cwd"],
     [Object.keys(options.headers ?? {}).length > 0, "--header"],
     [Boolean(options.protocolEra), "--protocol-era"],
+    [options.dpop === true, "--dpop"],
     [options.rename !== undefined, "--rename"],
   ];
   const extras = checks.filter(([present]) => present).map(([, flag]) => flag);

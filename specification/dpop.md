@@ -25,7 +25,7 @@ A DPoP-bound token can only be presented with a proof from the key it is bound t
 
 ## 3. Switch — opt-in per server, default off
 
-`oauth.dpop` in `mcp.json` (`oauthDpop` in `InspectorServerSettings`), written only when `true`, with a checkbox in the web Server Settings. When it is off the provider exposes no `dpop()` and nothing changes. When it is on but the authorization server returns Bearer tokens, the SDK presents them as Bearer.
+`oauth.dpop` in `mcp.json` (`oauthDpop` in `InspectorServerSettings`), written only when `true`, with a checkbox in the web Server Settings, a `--dpop` flag on the one-shot CLI and `mcpdo connect` (on CLI `servers/add` / `servers/edit` it writes the setting), and a session-only toggle on the TUI's Auth tab (#3193). When it is off the provider exposes no `dpop()` and nothing changes. When it is on but the authorization server returns Bearer tokens, the SDK presents them as Bearer.
 
 ## 4. Enterprise-managed authorization (#3194)
 
