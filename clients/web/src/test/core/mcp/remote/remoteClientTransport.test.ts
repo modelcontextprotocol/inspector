@@ -510,6 +510,57 @@ describe("RemoteClientTransport", () => {
     await transport.close();
   });
 
+  it("sends the provider's DPoP key with the tokens on connect and on push (#2981)", async () => {
+    const bodies: Record<string, unknown>[] = [];
+    const fetchFn = vi
+      .fn<typeof fetch>()
+      .mockImplementation(async (input, init) => {
+        const url = String(input);
+        if (init?.method === "POST" && typeof init.body === "string") {
+          bodies.push(JSON.parse(init.body) as Record<string, unknown>);
+        }
+        if (url.endsWith("/api/mcp/connect")) {
+          return new Response(JSON.stringify({ sessionId: "abc" }), {
+            status: 200,
+          });
+        }
+        if (url.includes("/api/mcp/events")) {
+          return createPushableSseStream().response;
+        }
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      });
+    const dpopKey = { alg: "ES256", thumbprint: "t" };
+    const dpopKeyForRemote = vi
+      .fn()
+      .mockResolvedValueOnce(dpopKey)
+      .mockResolvedValueOnce(undefined);
+    const authProvider = {
+      tokens: vi
+        .fn()
+        .mockResolvedValue({ access_token: "at", token_type: "DPoP" }),
+      dpopKeyForRemote,
+    };
+    const transport = new RemoteClientTransport(
+      {
+        baseUrl,
+        fetchFn: fetchFn as unknown as typeof fetch,
+        authProvider: authProvider as never,
+      },
+      config,
+    );
+
+    await transport.start();
+    await transport.pushAuthState();
+
+    const authStates = bodies
+      .map((body) => body.authState as Record<string, unknown> | undefined)
+      .filter((state) => state !== undefined);
+    expect(authStates[0]?.dpopKey).toEqual(dpopKey);
+    // A provider with DPoP off has no key to give, and none is sent.
+    expect(authStates[1]).not.toHaveProperty("dpopKey");
+    await transport.close();
+  });
+
   it("forwards ambient auth_challenge SSE events to onAuthChallenge", async () => {
     const fetchFn = vi
       .fn<typeof fetch>()

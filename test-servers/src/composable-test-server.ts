@@ -858,6 +858,22 @@ export interface ServerConfig {
      * local state exactly as it always has. (#2144)
      */
     supportRevocation?: boolean;
+
+    /**
+     * Speak DPoP (RFC 9449, #2981): advertise ES256, bind the tokens of a
+     * token request that carries a valid proof (`token_type: DPoP`), and
+     * require the `DPoP` scheme plus a matching proof for those tokens. A
+     * request without a proof still gets Bearer tokens. See
+     * `test-server-dpop.ts`.
+     */
+    dpop?: boolean;
+
+    /**
+     * With {@link dpop}, demand the server nonce on every proof, so the
+     * client has to complete a `use_dpop_nonce` round trip at the token
+     * endpoint and at the resource.
+     */
+    dpopRequireNonce?: boolean;
   };
   /**
    * Serve the modern (2026-07-28) protocol era via the SDK's

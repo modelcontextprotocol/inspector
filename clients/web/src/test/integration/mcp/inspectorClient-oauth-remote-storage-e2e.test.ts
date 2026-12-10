@@ -13,7 +13,13 @@ import {
   afterAll,
   vi,
 } from "vitest";
-import { mkdtempSync, rmSync, unlinkSync } from "node:fs";
+import {
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  unlinkSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { serve } from "@hono/node-server";
@@ -31,6 +37,7 @@ import {
   getDefaultServerConfig,
   createOAuthTestServerConfig,
   clearOAuthTestData,
+  getAcceptedDpopProofs,
 } from "@modelcontextprotocol/inspector-test-server";
 import {
   createOAuthClientConfig,
@@ -260,6 +267,97 @@ describe("InspectorClient OAuth E2E with Remote Storage", () => {
 
         // Connection should now be successful
         expect(client.getStatus()).toBe("connected");
+      });
+
+      // #2981: the web split. The browser side runs the token exchange (here,
+      // through the backend's fetch proxy) and the backend presents the
+      // tokens, so both must sign with the one key, which the backend stores.
+      it("signs the token exchange and the backend's requests with one DPoP key", async () => {
+        await setupRemoteServer();
+        mcpServer = new TestServerHttp({
+          ...getDefaultServerConfig(),
+          serverType: transport.serverType,
+          ...createOAuthTestServerConfig({
+            requireAuth: true,
+            dpop: true,
+            dpopRequireNonce: true,
+            staticClients: [
+              {
+                clientId: "test-dpop-remote",
+                clientSecret: "test-dpop-remote-secret",
+                redirectUris: [testRedirectUrl],
+              },
+            ],
+          }),
+        });
+        const port = await mcpServer.start();
+        const serverUrl = `http://localhost:${port}`;
+        await waitForOAuthWellKnown(serverUrl);
+
+        const remoteStorage = new RemoteOAuthStorage({
+          baseUrl: remoteBaseUrl!,
+          authToken: remoteAuthToken!,
+        });
+        const oauthConfig = createTestOAuthConfig({
+          mode: "static",
+          clientId: "test-dpop-remote",
+          clientSecret: "test-dpop-remote-secret",
+          redirectUrl: testRedirectUrl,
+        });
+        const mcpUrl = `${serverUrl}${transport.endpoint}`;
+        client = new InspectorClient(
+          { type: transport.clientType, url: mcpUrl } as MCPServerConfig,
+          {
+            environment: {
+              transport: createRemoteTransport({
+                baseUrl: remoteBaseUrl!,
+                authToken: remoteAuthToken!,
+              }),
+              fetch: createRemoteFetch({
+                baseUrl: remoteBaseUrl!,
+                authToken: remoteAuthToken!,
+              }),
+              oauth: {
+                storage: remoteStorage,
+                navigation: new ConsoleNavigation(),
+                redirectUrlProvider: oauthConfig.redirectUrlProvider,
+              },
+            },
+            oauth: {
+              clientId: oauthConfig.clientId,
+              clientSecret: oauthConfig.clientSecret,
+              scope: oauthConfig.scope,
+              dpop: true,
+            },
+          },
+        );
+
+        const authUrl = await client.authenticate();
+        if (!authUrl) throw new Error("Expected authorization URL");
+        const { code, iss } = await completeOAuthAuthorization(authUrl);
+        await client.completeOAuthFlow(code, iss);
+        await client.connect();
+        await client.listTools();
+
+        expect((await client.getOAuthTokens())?.token_type).toBe("DPoP");
+        const accepted = getAcceptedDpopProofs();
+        expect(accepted.token).toBe(1);
+        expect(accepted.resource).toBeGreaterThan(0);
+
+        // The key reached the backend's store, and not as plaintext: its
+        // private half is in the secret store, never the state files.
+        const key = await remoteStorage.getDpopKey(mcpUrl);
+        expect(key).toBeDefined();
+        for (const file of readdirSync(tempDir!, { recursive: true })) {
+          const path = join(tempDir!, String(file));
+          let text: string;
+          try {
+            text = readFileSync(path, "utf8");
+          } catch {
+            continue; // a directory
+          }
+          expect(text).not.toContain(key!.privateJwk.d);
+        }
       });
 
       it("should persist OAuth state and reload on new client instance", async () => {

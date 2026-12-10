@@ -21,6 +21,8 @@ import {
   PREREG_CLIENT_SECRET_FIELD,
   PREREG_REGISTRATION_TOKEN_FIELD,
   IDP_SESSION_FIELD,
+  DPOP_KEY_FIELD,
+  isUsableStoredSecret,
   splitServerOAuthState,
   joinServerOAuthState,
   splitIdpSession,
@@ -35,6 +37,7 @@ import {
 import type { ServerOAuthState } from "@inspector/core/auth/store.js";
 import type { OAuthTokens } from "@modelcontextprotocol/client";
 import type { OAuthPersistSnapshot } from "@inspector/core/auth/oauth-persist.js";
+import { createStoredDpopKey } from "@inspector/core/auth/dpop.js";
 
 const TOKENS = {
   access_token: "at",
@@ -405,6 +408,7 @@ describe("serverSecretFields", () => {
         clientCredentialStampField(LEGACY_REGISTRATION_TOKEN_FIELD),
         PREREG_CLIENT_SECRET_FIELD,
         PREREG_REGISTRATION_TOKEN_FIELD,
+        DPOP_KEY_FIELD,
       ].sort(),
     );
     const issuer = "https://as.example";
@@ -759,5 +763,84 @@ describe("registration_access_token split (RFC 7592)", () => {
       idpSessions: {},
     };
     expect(snapshotHasPlaintextSecrets(snapshot)).toBe(true);
+  });
+});
+
+/** A stored DPoP key without its private half, as the split leaves it. */
+function publicHalf(
+  key: NonNullable<ServerOAuthState["dpopKey"]>,
+): NonNullable<ServerOAuthState["dpopKey"]> {
+  return { alg: key.alg, publicJwk: key.publicJwk, thumbprint: key.thumbprint };
+}
+
+describe("DPoP key split (#2981)", () => {
+  it("moves the private JWK to the store and keeps the public record", async () => {
+    const key = await createStoredDpopKey();
+    const { residue, secrets } = splitServerOAuthState({ dpopKey: key }, "all");
+    expect(residue.dpopKey).toEqual({
+      alg: key.alg,
+      publicJwk: key.publicJwk,
+      thumbprint: key.thumbprint,
+    });
+    expect(JSON.parse(secrets[DPOP_KEY_FIELD]!)).toEqual(key.privateJwk);
+    expect(JSON.stringify(residue)).not.toContain(key.privateJwk.d);
+    expect(joinServerOAuthState(residue, secrets).dpopKey).toEqual(key);
+  });
+
+  it("keeps the key under policy access, and stores none under policy none", async () => {
+    const key = await createStoredDpopKey();
+    expect(
+      splitServerOAuthState({ dpopKey: key }, "access").secrets[DPOP_KEY_FIELD],
+    ).toBeDefined();
+    const none = splitServerOAuthState({ dpopKey: key }, "none");
+    expect(none.residue.dpopKey).toBeUndefined();
+    expect(none.secrets[DPOP_KEY_FIELD]).toBeUndefined();
+  });
+
+  it("splits a residue that already lacks the private half unchanged", async () => {
+    const key = await createStoredDpopKey();
+    const publicKey = publicHalf(key);
+    const { residue, secrets } = splitServerOAuthState(
+      { dpopKey: publicKey },
+      "all",
+    );
+    expect(residue.dpopKey).toEqual(publicKey);
+    expect(secrets[DPOP_KEY_FIELD]).toBeUndefined();
+  });
+
+  it("never resurrects a cleared key, and drops a corrupt stored value", async () => {
+    const key = await createStoredDpopKey();
+    const { residue, secrets } = splitServerOAuthState({ dpopKey: key }, "all");
+    expect(joinServerOAuthState({}, secrets).dpopKey).toBeUndefined();
+    expect(joinServerOAuthState(residue, {}).dpopKey).toEqual(residue.dpopKey);
+    expect(
+      joinServerOAuthState(residue, { [DPOP_KEY_FIELD]: "{not json" }).dpopKey,
+    ).toEqual(residue.dpopKey);
+    expect(
+      joinServerOAuthState(residue, { [DPOP_KEY_FIELD]: '{"kty":"EC"}' })
+        .dpopKey,
+    ).toEqual(residue.dpopKey);
+  });
+
+  it("judges a stored value usable only when it is a private EC JWK", async () => {
+    const key = await createStoredDpopKey();
+    expect(
+      isUsableStoredSecret(DPOP_KEY_FIELD, JSON.stringify(key.privateJwk)),
+    ).toBe(true);
+    expect(
+      isUsableStoredSecret(DPOP_KEY_FIELD, JSON.stringify(key.publicJwk)),
+    ).toBe(false);
+    expect(isUsableStoredSecret(DPOP_KEY_FIELD, "nope")).toBe(false);
+  });
+
+  it("counts a plaintext private JWK as a plaintext secret", async () => {
+    const key = await createStoredDpopKey();
+    const publicKey = publicHalf(key);
+    const snapshot = (dpopKey: ServerOAuthState["dpopKey"]) => ({
+      servers: { s: { dpopKey } },
+      idpSessions: {},
+    });
+    expect(snapshotHasPlaintextSecrets(snapshot(key))).toBe(true);
+    expect(snapshotHasPlaintextSecrets(snapshot(publicKey))).toBe(false);
   });
 });

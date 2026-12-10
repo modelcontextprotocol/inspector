@@ -11,7 +11,12 @@ import type {
   OAuthClientMetadata,
   OAuthTokens,
 } from "@modelcontextprotocol/client";
+import type { DpopSession } from "@modelcontextprotocol/client";
 import type { RemoteAuthState } from "../types.js";
+import {
+  dpopSessionFromStoredKey,
+  isCompleteDpopKey,
+} from "../../../auth/dpop.js";
 
 const REMOTE_OAUTH_STUB_METADATA: OAuthClientMetadata = {
   redirect_uris: [],
@@ -32,6 +37,7 @@ function cloneAuthState(state: RemoteAuthState): RemoteAuthState {
     ...(state.oauthClient && {
       oauthClient: { ...state.oauthClient },
     }),
+    ...(state.dpopKey && { dpopKey: state.dpopKey }),
   };
 }
 
@@ -48,6 +54,14 @@ export function createRemoteAuthProvider(
   }
 
   let authState = cloneAuthState(initialAuthState);
+  /**
+   * The session over the current {@link RemoteAuthState.dpopKey}, rebuilt
+   * when a pushed auth state carries a different key (#2981). Cached because
+   * the SDK asks on every request and the session remembers server nonces.
+   */
+  let dpopSession:
+    | { thumbprint: string; session: Promise<DpopSession> }
+    | undefined;
 
   const provider = {
     get clientMetadata(): OAuthClientMetadata {
@@ -58,6 +72,27 @@ export function createRemoteAuthProvider(
     },
     async tokens(): Promise<OAuthTokens | undefined> {
       return authState.oauthTokens as OAuthTokens | undefined;
+    },
+    // #2981: the SDK transport signs a DPoP proof for every request when this
+    // resolves to a session, and presents a `token_type: DPoP` token with the
+    // `DPoP` scheme. The browser ran the token exchange with this same key
+    // and pushed it with the tokens; without one, requests are unchanged.
+    async dpop(): Promise<DpopSession | undefined> {
+      const key = authState.dpopKey;
+      // The body is the browser's, so the key is shape-checked before use.
+      if (!isCompleteDpopKey(key)) return undefined;
+      if (dpopSession?.thumbprint !== key.thumbprint) {
+        const session = dpopSessionFromStoredKey(key);
+        const entry = { thumbprint: key.thumbprint, session };
+        dpopSession = entry;
+        // A failed import is not cached: the next request tries again. `void`
+        // because this branch only observes — the SDK awaits `session` itself
+        // and owns its rejection.
+        void session.catch(() => {
+          if (dpopSession === entry) dpopSession = undefined;
+        });
+      }
+      return dpopSession.session;
     },
     async clientInformation(): Promise<OAuthClientInformation | undefined> {
       if (!authState.oauthClient?.client_id) {

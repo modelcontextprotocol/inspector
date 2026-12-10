@@ -471,7 +471,8 @@ export function useConnectionLifecycle({
           savedSettings.enterpriseManaged ||
           savedSettings.oauthRequestRefreshToken === false ||
           savedSettings.oauthScopeOnRefresh === true ||
-          savedSettings.oauthSkipIssuerMetadataValidation === true)
+          savedSettings.oauthSkipIssuerMetadataValidation === true ||
+          savedSettings.oauthDpop === true)
           ? {
               ...(savedSettings.oauthClientId && {
                 clientId: savedSettings.oauthClientId,
@@ -509,6 +510,9 @@ export function useConnectionLifecycle({
               ...(savedSettings.oauthSkipIssuerMetadataValidation === true && {
                 skipIssuerMetadataValidation: true,
               }),
+              // #2981: only the opt-in is forwarded; omitting the key leaves
+              // every request without DPoP.
+              ...(savedSettings.oauthDpop === true && { dpop: true }),
             }
           : undefined;
       const oauth =

@@ -58,6 +58,8 @@ function createStorage(
     clearIdpSession: vi.fn(),
     clearEnterpriseManagedResourceServers: vi.fn(),
     takeRevocationSnapshot: vi.fn().mockResolvedValue({ byIssuer: {} }),
+    getDpopKey: vi.fn().mockResolvedValue(undefined),
+    saveDpopKey: vi.fn(),
     getCodeVerifier: vi.fn(),
     getDiscoveryState: vi.fn().mockResolvedValue(undefined),
     saveDiscoveryState: vi.fn(),

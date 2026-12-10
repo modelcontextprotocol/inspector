@@ -6866,6 +6866,8 @@ export class InspectorClient extends InspectorClientEventTarget {
     scopeOnRefresh?: boolean;
     /** Skip the RFC 8414 §3.3 issuer check on AS metadata (#2983). */
     skipIssuerMetadataValidation?: boolean;
+    /** Sender-constrain tokens with DPoP (#2981). */
+    dpop?: boolean;
   }): void {
     if (!this.oauthManager) {
       throw new Error(

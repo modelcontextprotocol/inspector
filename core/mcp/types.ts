@@ -283,6 +283,13 @@ export type StoredMCPServer = MCPServerConfig & {
      */
     skipIssuerMetadataValidation?: boolean;
     /**
+     * Whether the Inspector sender-constrains this server's tokens with DPoP
+     * (RFC 9449 / SEP-1932). Defaults to `false`; only `true` is written to
+     * disk. See {@link InspectorServerSettings.oauthDpop}. Inspector-specific.
+     * (#2981)
+     */
+    dpop?: boolean;
+    /**
      * Whether clearing this server's OAuth state also revokes the grant at the
      * authorization server (RFC 7009). Defaults to `true`; only `false` is
      * written to disk, so an entry that never touched the setting keeps a
@@ -771,6 +778,11 @@ export interface OAuthSettings {
    */
   skipIssuerMetadataValidation?: boolean;
   /**
+   * Whether tokens are sender-constrained with DPoP (#2981). Optional for the
+   * same reason as `authorizationParams`; `undefined` means the default, off.
+   */
+  dpop?: boolean;
+  /**
    * Whether clearing the stored OAuth state revokes the grant at the
    * authorization server (#2144). Optional for the same reason as
    * `authorizationParams`; `undefined` means the default, on.
@@ -1057,6 +1069,19 @@ export interface InspectorServerSettings {
    * rest of the OAuth block.
    */
   oauthSkipIssuerMetadataValidation?: boolean;
+  /**
+   * Whether the Inspector sender-constrains this server's tokens with DPoP
+   * (RFC 9449 / SEP-1932, #2981). `undefined` (the default) means off.
+   * Persisted as `oauth.dpop` only when on.
+   *
+   * On, the token request carries a DPoP proof signed with a per-server key,
+   * and a token the authorization server issues as `token_type: DPoP` is
+   * presented with the `DPoP` scheme plus a fresh proof on every request. A
+   * server that answers with a plain Bearer token is unaffected. The key is
+   * stored with the tokens and cleared with them; see `specification/dpop.md`.
+   * Read at connect time like the rest of the OAuth block.
+   */
+  oauthDpop?: boolean;
   /**
    * Whether clearing this server's stored OAuth state also revokes the grant
    * at the authorization server, per RFC 7009 (#2144). `undefined` (the
@@ -1604,6 +1629,11 @@ export interface InspectorClientOptions {
      * (#2983). Security-weakening; defaults to `false`.
      */
     skipIssuerMetadataValidation?: boolean;
+    /**
+     * Sender-constrain tokens with DPoP (RFC 9449, #2981). Defaults to
+     * `false`.
+     */
+    dpop?: boolean;
   };
 
   /**

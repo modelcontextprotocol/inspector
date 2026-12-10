@@ -616,6 +616,21 @@ describe("useConnectionLifecycle", () => {
       ).toBe(true);
     });
 
+    it("forwards the DPoP opt-in on its own (#2981)", () => {
+      // Now the last operand of the "is there any per-server OAuth?" chain.
+      const settings: InspectorServerSettings = {
+        ...EMPTY_SETTINGS,
+        oauthDpop: true,
+      };
+      const h = harness({
+        servers: [entry("a", { settings })],
+        persisted: { a: settings },
+      });
+
+      const client = h.published()!(entry("a", { settings }));
+      expect(client.getServerSettings()?.oauthDpop).toBe(true);
+    });
+
     it("threads the per-server authorization params and endpoint overrides", () => {
       const settings: InspectorServerSettings = {
         ...EMPTY_SETTINGS,

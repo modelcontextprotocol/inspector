@@ -2061,6 +2061,7 @@ export function createRemoteApp(
     requestRefreshToken?: boolean;
     scopeOnRefresh?: boolean;
     skipIssuerMetadataValidation?: boolean;
+    dpop?: boolean;
     revokeOnClear?: boolean;
   } => {
     if (v === null || typeof v !== "object" || Array.isArray(v)) return false;
@@ -2110,6 +2111,10 @@ export function createRemoteApp(
       o.skipIssuerMetadataValidation !== undefined &&
       typeof o.skipIssuerMetadataValidation !== "boolean"
     ) {
+      return false;
+    }
+    // #2981 — shape only; the read side keeps just an explicit `true`.
+    if (o.dpop !== undefined && typeof o.dpop !== "boolean") {
       return false;
     }
     // #2144 — shape only, same as the flag above: the read side keeps just an
@@ -2255,7 +2260,7 @@ export function createRemoteApp(
       if ("oauth" in valObj && !isOauthObject(valObj.oauth)) {
         logWarn(
           { route: "/api/servers", id, droppedKey: "oauth" },
-          "Dropping malformed `oauth` field — expected `{ clientId?, clientSecret?, clientPrivateKey?, scopes?, authorizationParams?, authorizationUrl?, tokenUrl?, enterpriseManaged?, onInsufficientScope?, requestRefreshToken?, scopeOnRefresh?, skipIssuerMetadataValidation?, revokeOnClear? }`.",
+          "Dropping malformed `oauth` field — expected `{ clientId?, clientSecret?, clientPrivateKey?, scopes?, authorizationParams?, authorizationUrl?, tokenUrl?, enterpriseManaged?, onInsufficientScope?, requestRefreshToken?, scopeOnRefresh?, skipIssuerMetadataValidation?, dpop?, revokeOnClear? }`.",
         );
         delete valObj.oauth;
       }
@@ -2615,6 +2620,12 @@ export function createRemoteApp(
         error: "settings.oauthSkipIssuerMetadataValidation must be a boolean",
       };
     }
+    if (obj.oauthDpop !== undefined && typeof obj.oauthDpop !== "boolean") {
+      return {
+        ok: false,
+        error: "settings.oauthDpop must be a boolean",
+      };
+    }
     if (
       obj.oauthRevokeOnClear !== undefined &&
       typeof obj.oauthRevokeOnClear !== "boolean"
@@ -2783,6 +2794,10 @@ export function createRemoteApp(
     // #2983: off by default, so only the opt-in travels.
     if (obj.oauthSkipIssuerMetadataValidation === true) {
       value.oauthSkipIssuerMetadataValidation = true;
+    }
+    // #2981: off by default, so only the opt-in travels.
+    if (obj.oauthDpop === true) {
+      value.oauthDpop = true;
     }
     // #2144: same shape — the default is on, so only the opt-out travels.
     if (obj.oauthRevokeOnClear === false) {

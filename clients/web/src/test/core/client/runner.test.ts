@@ -134,6 +134,24 @@ describe("runner client auth options", () => {
     expect(buildRunnerClientAuthOptions({}, base).oauth).toBeUndefined();
   });
 
+  it("forwards the per-server DPoP opt-in only when on (#2981)", () => {
+    const base: InspectorServerSettings = {
+      requestTimeout: 0,
+      connectionTimeout: 0,
+      taskTtl: 60000,
+      maxFetchRequests: 10,
+      metadata: {},
+      headers: [],
+      env: [],
+      roots: [],
+    };
+    expect(
+      buildRunnerClientAuthOptions({}, { ...base, oauthDpop: true }).oauth
+        ?.dpop,
+    ).toBe(true);
+    expect(buildRunnerClientAuthOptions({}, base).oauth).toBeUndefined();
+  });
+
   it("forwards the per-server issuer-check opt-out only when on (#2983)", () => {
     const base: InspectorServerSettings = {
       requestTimeout: 0,

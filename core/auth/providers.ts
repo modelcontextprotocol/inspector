@@ -7,6 +7,7 @@
  */
 
 import type {
+  DpopSession,
   OAuthClientProvider,
   OAuthClientInformationContext,
   StoredOAuthClientInformation,
@@ -24,6 +25,11 @@ import { generateOAuthState, parseOAuthState } from "./utils.js";
 import type { PkceFlowStore } from "./pkce-flow-store.js";
 import { applyAuthorizationParams } from "./authorizationParams.js";
 import { scopeForDeclinedRefreshGrant } from "./scopes.js";
+import {
+  createStoredDpopKey,
+  dpopSessionFromStoredKey,
+  type CompleteDpopKey,
+} from "./dpop.js";
 
 /**
  * Redirect URL provider. Returns the redirect URL for OAuth flows.
@@ -175,6 +181,14 @@ export type OAuthProviderConfig = {
    * same server cannot overwrite each other's. See `pkce-flow-store.ts`.
    */
   flowStore?: PkceFlowStore;
+  /**
+   * Per-server opt-in to DPoP (RFC 9449 / SEP-1932, #2981). Defaults to
+   * `false`. When on, {@link BaseOAuthClientProvider.dpop} hands the SDK a
+   * session over this server's persisted proof key, so the token request is
+   * proof-signed and a `token_type: DPoP` token is presented with the `DPoP`
+   * scheme. See `specification/dpop.md`.
+   */
+  dpop?: boolean;
 };
 
 /**
@@ -225,6 +239,16 @@ export class BaseOAuthClientProvider implements OAuthClientProvider {
   protected skipIssuerMetadataValidation: boolean;
   /** Per-flow verifier store (#2726); absent → the shared storage slot. */
   protected flowStore?: PkceFlowStore;
+  /** Whether DPoP is on for this server (#2981). */
+  protected dpopEnabled: boolean;
+  /**
+   * The key and session {@link dpop} resolved, cached for the provider's
+   * lifetime: the SDK asks on every request, and the session carries the
+   * per-origin nonces RFC 9449 §8 has it remember between them.
+   */
+  private dpopState:
+    | Promise<{ key: CompleteDpopKey; session: DpopSession }>
+    | undefined;
   /**
    * The authId of the flow this provider is driving: set by {@link state} on the
    * redirect leg and by {@link resumeAuthorizationFlow} on the callback leg.
@@ -244,6 +268,58 @@ export class BaseOAuthClientProvider implements OAuthClientProvider {
     this.skipIssuerMetadataValidation =
       oauthConfig.skipIssuerMetadataValidation === true;
     this.flowStore = oauthConfig.flowStore;
+    this.dpopEnabled = oauthConfig.dpop === true;
+  }
+
+  /**
+   * The SDK's DPoP hook (#2981). `undefined` — the answer whenever the
+   * server's switch is off — leaves every request exactly as it was. When on,
+   * the server's stored key is reused (a persisted DPoP-bound token is only
+   * usable with the key it was bound to), and the first call mints and stores
+   * one.
+   *
+   * A failure is not cached, so the next request tries again rather than
+   * running the rest of the provider's life without the key.
+   */
+  async dpop(): Promise<DpopSession | undefined> {
+    if (!this.dpopEnabled) return undefined;
+    return (await this.resolveDpopState()).session;
+  }
+
+  private resolveDpopState(): Promise<{
+    key: CompleteDpopKey;
+    session: DpopSession;
+  }> {
+    if (!this.dpopState) {
+      this.dpopState = this.loadDpopState().catch((error: unknown) => {
+        this.dpopState = undefined;
+        throw error;
+      });
+    }
+    return this.dpopState;
+  }
+
+  private async loadDpopState(): Promise<{
+    key: CompleteDpopKey;
+    session: DpopSession;
+  }> {
+    let key = await this.storage.getDpopKey(this.serverUrl);
+    if (!key) {
+      key = await createStoredDpopKey();
+      await this.storage.saveDpopKey(this.serverUrl, key);
+    }
+    return { key, session: await dpopSessionFromStoredKey(key) };
+  }
+
+  /**
+   * The stored DPoP key this provider signs with, for a holder that presents
+   * the tokens somewhere else — the web backend's transport, which receives
+   * it with the tokens (see `RemoteAuthState.dpopKey`). `undefined` when DPoP
+   * is off. Key material: never log the value.
+   */
+  async dpopKeyForRemote(): Promise<CompleteDpopKey | undefined> {
+    if (!this.dpopEnabled) return undefined;
+    return (await this.resolveDpopState()).key;
   }
 
   /**
@@ -621,6 +697,16 @@ export class BaseOAuthClientProvider implements OAuthClientProvider {
     await this.storage.saveTokens(this.serverUrl, tokens, {
       issuer: ctx?.issuer,
     });
+    // #2981: write the key these tokens were bound to back beside them. A
+    // failed refresh clears tokens (and with the last of them, the key) before
+    // the SDK re-authorizes, while this provider keeps signing with the key it
+    // cached — so without this the new tokens would persist bound to a key
+    // that no longer does.
+    // A key that failed to load signed nothing, so it has nothing to restore.
+    const dpopState = await this.dpopState?.catch(() => undefined);
+    if (dpopState) {
+      await this.storage.saveDpopKey(this.serverUrl, dpopState.key);
+    }
   }
 
   redirectToAuthorization(authorizationUrl: URL): void {

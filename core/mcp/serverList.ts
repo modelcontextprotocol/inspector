@@ -700,6 +700,10 @@ export function storedFieldsToInspectorSettings(
   if (stored.oauth?.skipIssuerMetadataValidation === true) {
     settings.oauthSkipIssuerMetadataValidation = true;
   }
+  // Default off: only an explicit `true` is carried through. (#2981)
+  if (stored.oauth?.dpop === true) {
+    settings.oauthDpop = true;
+  }
   // Same inverted default as the flag above: revocation is on unless the entry
   // explicitly opted out. (#2144)
   if (stored.oauth?.revokeOnClear === false) {
@@ -890,6 +894,10 @@ export function inspectorSettingsToStoredFields(
   // Same rule: off is the default, so only `true` is written. (#2983)
   if (settings.oauthSkipIssuerMetadataValidation === true) {
     oauthFields.skipIssuerMetadataValidation = true;
+  }
+  // Off is the default, so only `true` is written. (#2981)
+  if (settings.oauthDpop === true) {
+    oauthFields.dpop = true;
   }
   // Same omit-the-default rule as the flag above. (#2144)
   if (settings.oauthRevokeOnClear === false) {

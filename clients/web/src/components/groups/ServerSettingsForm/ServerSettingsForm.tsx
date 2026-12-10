@@ -648,6 +648,8 @@ export function ServerSettingsForm({
       // Unset means the default, off — only an explicit opt-in is stored.
       skipIssuerMetadataValidation:
         settings.oauthSkipIssuerMetadataValidation ?? false,
+      // Unset means the default, off — only an explicit opt-in is stored.
+      dpop: settings.oauthDpop ?? false,
       // Unset means the default, on — only an explicit opt-out is stored.
       revokeOnClear: settings.oauthRevokeOnClear ?? true,
     };
@@ -716,6 +718,19 @@ export function ServerSettingsForm({
       skipIssuerMetadataValidation: event.currentTarget.checked,
     });
   }
+
+  function handleDpopChange(event: ChangeEvent<HTMLInputElement>): void {
+    onOAuthChange({
+      ...currentOAuth(),
+      dpop: event.currentTarget.checked,
+    });
+  }
+
+  // #2981 — EMA mints its resource tokens with the Inspector's own token
+  // request, which carries no DPoP proof, so the switch has nothing to bind.
+  const dpopEmaNote = settings.enterpriseManaged
+    ? " Not applied while Enterprise-managed authorization is on: that flow mints its resource tokens with a token request that carries no DPoP proof."
+    : "";
 
   function handleRevokeOnClearChange(
     event: ChangeEvent<HTMLInputElement>,
@@ -1160,6 +1175,12 @@ export function ServerSettingsForm({
                 description="Weakens security: accepts authorization server metadata whose issuer does not match the URL it was fetched from, skipping the RFC 8414 check that guards against a document naming a different authorization server. Check it only for an authorization server you trust that is known to publish a non-matching issuer, such as Microsoft Entra ID's multi-tenant endpoints (/organizations/v2.0, /common/v2.0). Leave it unchecked otherwise. Applies on the next connect."
                 checked={settings.oauthSkipIssuerMetadataValidation ?? false}
                 onChange={handleSkipIssuerMetadataValidationChange}
+              />
+              <Checkbox
+                label="Use DPoP (sender-constrained tokens)"
+                description={`Signs the token request and every request to this server with a DPoP proof (RFC 9449), so an authorization server that supports DPoP binds the tokens to a key the Inspector holds and a stolen token is useless on its own. The key is stored with this server's tokens and cleared with them. Servers that issue ordinary Bearer tokens are unaffected. Applies on the next connect; clear the stored OAuth state after turning it off.${dpopEmaNote}`}
+                checked={settings.oauthDpop ?? false}
+                onChange={handleDpopChange}
               />
               <Checkbox
                 label="Revoke tokens on clear"
