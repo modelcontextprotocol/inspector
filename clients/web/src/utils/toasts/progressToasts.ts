@@ -1,3 +1,8 @@
+/**
+ * Toast ids and timing for `notifications/progress` toasts. Pure helpers,
+ * so `utils`; `useProgressToasts` does the actual showing.
+ */
+
 import type { Progress, ProgressToken } from "@modelcontextprotocol/client";
 
 // How long a progress toast lingers after its last tick. Each new tick on the

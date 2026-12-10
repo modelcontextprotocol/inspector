@@ -1,3 +1,9 @@
+/**
+ * Public entry point for core/mcp/state: re-exports the list and log state
+ * stores (managed and paged lists, message, fetch and stderr logs) and their
+ * event maps so callers import one path.
+ */
+
 export { ManagedToolsState } from "./managedToolsState.js";
 export type { ManagedToolsStateEventMap } from "./managedToolsState.js";
 export { MessageLogState } from "./messageLogState.js";

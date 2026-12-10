@@ -1,3 +1,9 @@
+/**
+ * Stable-identity wrapper that always calls the latest callback, so handlers
+ * passed to memoized rows do not defeat `memo`. See the comment on
+ * `useLatestCallback` below.
+ */
+
 import { useCallback, useInsertionEffect, useRef } from "react";
 
 /**

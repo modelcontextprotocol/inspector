@@ -1,3 +1,9 @@
+/**
+ * Node-only file readers for `--load-scenario` and `--load-args-file`. See the
+ * comment below the imports for why they are split from the browser-safe load
+ * engine (#2911).
+ */
+
 import { readFileSync } from "node:fs";
 import {
   loadScenarioError,

@@ -1,3 +1,11 @@
+/**
+ * The shared type model for core/mcp: server configs and catalog entries,
+ * connection state, Inspector server settings, message and fetch log entries,
+ * pending requests and tasks, and the transport factory contract. Kept in one
+ * module so every client and the web backend agree on these shapes; it is
+ * mostly types, with a few related constants and tiny helpers.
+ */
+
 import type {
   CallToolResult,
   ClientNotification,

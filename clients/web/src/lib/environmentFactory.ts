@@ -1,3 +1,10 @@
+/**
+ * Builds the browser's `InspectorClientEnvironment`, routing transport, fetch,
+ * logging and OAuth storage through the web backend. It is `lib` because it
+ * instantiates core runtime and touches `window` and `sessionStorage`. See the
+ * comment on `createWebEnvironment` below.
+ */
+
 import type { InspectorClientEnvironment } from "@inspector/core/mcp/index.js";
 import { getTabEventChannel } from "./tabEventChannel";
 import {

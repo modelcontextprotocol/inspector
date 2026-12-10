@@ -1,3 +1,9 @@
+/**
+ * Single-button filter dropdown for monitoring panels in the narrow sidebar
+ * (#3167), folding the full-size screens' filter controls into one menu. See
+ * the comment on `CompactFilter` below.
+ */
+
 import { useEffect, useRef, type RefObject } from "react";
 import {
   Button,

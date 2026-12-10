@@ -1,3 +1,9 @@
+/**
+ * The Protocol tab: the JSON-RPC message stream with pinning, replay and
+ * filters, also embedded in the monitoring sidebar. Filter state is lifted to
+ * App so it survives tab changes (#1417).
+ */
+
 import { useCallback, useMemo } from "react";
 import type { Tool } from "@modelcontextprotocol/client";
 import { Card, Flex, Stack } from "@mantine/core";

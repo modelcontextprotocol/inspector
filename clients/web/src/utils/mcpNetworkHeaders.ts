@@ -1,3 +1,10 @@
+/**
+ * Recognizes, decodes and validates the modern Streamable HTTP transport's
+ * mirrored `Mcp-*` headers and spec error codes for the Network and Protocol
+ * tabs. It is `utils` because it is pure logic with no rendering. See the
+ * module comment below the imports.
+ */
+
 import { ProtocolErrorCode } from "@modelcontextprotocol/client";
 import type { FetchRequestEntry } from "@inspector/core/mcp/types.js";
 import { EVENTS_ERROR_META } from "@inspector/core/extension/events/constants.js";

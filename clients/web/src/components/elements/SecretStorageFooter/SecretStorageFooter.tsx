@@ -1,3 +1,8 @@
+/**
+ * The permanent strip in the settings modals telling the user where entered
+ * secrets are stored (#1950). See the comment on `SecretStorageFooter` below.
+ */
+
 import type { ReactNode } from "react";
 import {
   CopyButton,

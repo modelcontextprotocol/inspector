@@ -1,3 +1,11 @@
+/**
+ * The TUI's Auth tab: the selected server's OAuth state and token details,
+ * plus the keys that authorize or cancel a pending step-up, copy the token
+ * and clear stored state. The OAuth work itself is App's; this tab renders
+ * state and calls back, and waits on the clear so it never reports "cleared"
+ * before revocation ends.
+ */
+
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { Box, useInput, type Key } from "ink";
 import { Text } from "./Text.js";

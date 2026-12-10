@@ -1,3 +1,9 @@
+/**
+ * Forwards a form-mode elicitation to a running MCP App (#1854), with the
+ * timeout the host allows for an answer. See the comments on
+ * `APP_ELICITATION_TIMEOUT_MS` and `requestAppElicitation` below.
+ */
+
 import type { AppBridge } from "@modelcontextprotocol/ext-apps/app-bridge";
 import type { ElicitRequest, ElicitResult } from "@modelcontextprotocol/client";
 import { ElicitResultSchema } from "@modelcontextprotocol/core";

@@ -1,3 +1,9 @@
+/**
+ * App-wide Mantine theme for `Flex`: the screen-level layout variants (`screen`,
+ * `scrollColumn` and the lead/side/follow grid variants) that the screens'
+ * side-by-side and stacked layouts are built from.
+ */
+
 import { Flex } from "@mantine/core";
 
 export const ThemeFlex = Flex.extend({

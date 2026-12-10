@@ -1,3 +1,10 @@
+/**
+ * Non-throwing check of a tool result's `structuredContent` against the tool's
+ * `outputSchema`, and the error type used when that check must fail a call. See
+ * the comment on `validateToolOutput` below for why MCP Apps need the advisory,
+ * non-fatal form.
+ */
+
 import {
   ProtocolError,
   ProtocolErrorCode,

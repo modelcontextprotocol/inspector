@@ -1,3 +1,9 @@
+/**
+ * MCP Apps tool detection and app info, shared by the web, CLI and TUI. Wraps
+ * the ext-apps helpers so every client classifies an App tool the same way and
+ * surfaces a malformed UI resource URI instead of silently dropping the tool.
+ */
+
 import { getToolUiResourceUri } from "@modelcontextprotocol/ext-apps/app-bridge";
 import type {
   McpUiResourceCsp,

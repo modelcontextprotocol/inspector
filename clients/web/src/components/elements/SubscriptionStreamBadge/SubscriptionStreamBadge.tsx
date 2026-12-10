@@ -1,3 +1,9 @@
+/**
+ * Badge for the modern-era resource-subscription listen stream (#1630). The
+ * status-to-copy mapping lives in `subscriptionStreamUtils`; see the comment on
+ * `SubscriptionStreamBadge` below.
+ */
+
 import { Badge, Tooltip } from "@mantine/core";
 import type { ResourceSubscriptionStreamStatus } from "../../../../../../core/mcp/types.js";
 import { subscriptionStreamPresentation } from "./subscriptionStreamUtils";

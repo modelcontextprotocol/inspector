@@ -1,3 +1,10 @@
+/**
+ * Selects a list's display source and pagination controls between the
+ * managed (all-pages) and paged stores by the `paginatedLists` setting. Pure
+ * derivation from store state; loading stays with the stores. See the comment
+ * on `usePaginatedList` below.
+ */
+
 import { useCallback } from "react";
 
 /**

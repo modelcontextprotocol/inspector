@@ -1,3 +1,9 @@
+/**
+ * MCP Apps runtime wiring for the web client: the sandbox bridge factories,
+ * the renderer handle and the app-rendered elicitation controller. See the
+ * comment on `useMcpApps` below.
+ */
+
 import {
   useCallback,
   useLayoutEffect,

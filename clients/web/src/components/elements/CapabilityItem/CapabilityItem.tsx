@@ -1,3 +1,10 @@
+/**
+ * One row of a capability list: a check or cross for whether the server or
+ * client advertises the capability, its display name, and, when known, the size
+ * of its list result (#2607), shown as a lower bound while more pages remain
+ * unloaded.
+ */
+
 import { Group, Text } from "@mantine/core";
 import type {
   ClientCapabilities,

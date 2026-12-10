@@ -1,3 +1,8 @@
+/**
+ * App-wide Mantine theme for `Group`: the `sectionHeader` pleat, which shares
+ * the `.filter-toggle` hover treatment, and the `stickyModalFooter` band.
+ */
+
 import { Group } from "@mantine/core";
 
 export const ThemeGroup = Group.extend({

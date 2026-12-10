@@ -1,3 +1,9 @@
+/**
+ * Recognizes a modern-era `subscriptions/listen` the server refused at the HTTP
+ * layer with a status no retry can change (#2722). See the comment below the
+ * imports; its sibling for the never-acknowledged close is subscriptionAck.ts.
+ */
+
 import { SdkErrorCode, SdkHttpError } from "@modelcontextprotocol/client";
 import type { SubscriptionListenRefusal } from "./types.js";
 

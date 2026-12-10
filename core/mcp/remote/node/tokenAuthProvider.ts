@@ -1,3 +1,10 @@
+/**
+ * The OAuth provider the web backend hands its MCP transport. The backend never
+ * runs interactive OAuth itself; the browser (or CLI) does and pushes the
+ * resulting tokens here, so this provider only injects them and can be
+ * hot-swapped as they change.
+ */
+
 import type { OAuthClientProvider } from "@modelcontextprotocol/client";
 import type {
   OAuthClientInformation,

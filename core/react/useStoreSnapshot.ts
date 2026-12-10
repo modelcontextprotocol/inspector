@@ -1,3 +1,9 @@
+/**
+ * The read-during-render subscription helper every core/react list and log hook
+ * is built on. See the comment on `useStoreSnapshot` below for the defects it
+ * replaced and why the snapshot is cached against the dispatch counter (#1955).
+ */
+
 import { useCallback, useRef, useSyncExternalStore } from "react";
 import { coalesce, type NotifyScheduler } from "./notifyScheduler.js";
 

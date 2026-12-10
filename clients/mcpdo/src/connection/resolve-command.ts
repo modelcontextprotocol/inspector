@@ -1,3 +1,9 @@
+/**
+ * Resolves a bare stdio command against the caller's `PATH` before the config
+ * is sent to the daemon. See the comment on `resolveCommandPath` below for why
+ * the daemon's own `PATH` cannot be trusted.
+ */
+
 import fs from "node:fs";
 import path from "node:path";
 

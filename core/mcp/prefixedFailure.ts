@@ -1,3 +1,9 @@
+/**
+ * Builds the error InspectorClient throws when it reports a failed request
+ * under its own prefix. See the comment on `prefixedFailure` below for why a
+ * server's JSON-RPC rejection must stay a `ProtocolError` (#3095, #3155).
+ */
+
 import { ProtocolError } from "@modelcontextprotocol/client";
 
 /**

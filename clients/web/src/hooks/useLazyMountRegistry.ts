@@ -1,3 +1,9 @@
+/**
+ * Context and hook providing the lazy-mount registry a scroll region's
+ * `LazyRow`s register with. See the comments on `LazyMountContext` and
+ * `useLazyMountRegistry` below.
+ */
+
 import {
   createContext,
   useEffect,

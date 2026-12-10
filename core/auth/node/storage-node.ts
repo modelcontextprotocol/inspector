@@ -1,3 +1,11 @@
+/**
+ * File-backed OAuthStorage for the Node clients (CLI, TUI, mcpdo, web backend),
+ * defaulting to ~/.mcp-inspector/storage/oauth.json. Instances are cached per
+ * resolved state-file path and share one memory store and coordination object,
+ * so two callers on the same file cannot overwrite each other's writes. See the
+ * comment on `getStateFilePath` below for path resolution.
+ */
+
 import {
   OAuthStorageBase,
   OAuthStorageCoordination,

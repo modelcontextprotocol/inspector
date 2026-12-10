@@ -1,3 +1,10 @@
+/**
+ * Shared OAuth types: the flow steps the guided OAuth view walks, flow and
+ * connection state, protocol (standard vs. enterprise-managed) and callback
+ * parameters. Types only plus a couple of trivial constructors, so every client
+ * and backend can import them without pulling in runtime OAuth code.
+ */
+
 import type {
   OAuthMetadata,
   OAuthClientInformation,

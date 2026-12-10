@@ -1,3 +1,8 @@
+/**
+ * The web load-test panel, a modal driving the shared `--load` engine. See the
+ * comment on `LoadTestModalProps` below.
+ */
+
 import { useEffect, useRef, useState } from "react";
 import {
   Alert,

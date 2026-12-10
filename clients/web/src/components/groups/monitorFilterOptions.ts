@@ -1,3 +1,9 @@
+/**
+ * Filter options and colors shared by the monitor screens' controls and the
+ * sidebar's compact filters. See the comment below for why this is its own
+ * module.
+ */
+
 import type { LoggingLevel } from "@modelcontextprotocol/client";
 import type {
   FetchRequestCategory,

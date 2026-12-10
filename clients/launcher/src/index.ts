@@ -1,5 +1,12 @@
 #!/usr/bin/env node
 
+/**
+ * The `mcp-inspector` bin: picks web, CLI or TUI from the mode flag and
+ * dynamically imports that client's built bundle in-process, forwarding the
+ * remaining argv unchanged. Arg parsing lives in parse-launcher-argv.ts so it
+ * can be unit-tested; this bootstrap is covered by the launcher smokes.
+ */
+
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { Command } from "commander";

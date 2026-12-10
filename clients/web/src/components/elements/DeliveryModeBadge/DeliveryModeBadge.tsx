@@ -1,3 +1,9 @@
+/**
+ * Badge naming an Events delivery mode (SEP-3415). The mode is
+ * server-controlled text, so unknown modes still render (in gray) and the color
+ * lookup is a Map; see the comments below.
+ */
+
 import { Badge } from "@mantine/core";
 import { filledBadgeColor } from "../filledBadgeColor";
 

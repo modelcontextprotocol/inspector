@@ -1,3 +1,9 @@
+/**
+ * Badge for an MCP task's status, with a human-readable label for each state
+ * (`input_required` reads "input required"). Uses the shared filled +
+ * `autoContrast` treatment so the label meets WCAG AA in both schemes.
+ */
+
 import { Badge } from "@mantine/core";
 import type { TaskStatus } from "@modelcontextprotocol/client";
 import { filledBadgeColor } from "../filledBadgeColor";

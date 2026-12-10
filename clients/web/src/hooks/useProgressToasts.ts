@@ -1,3 +1,9 @@
+/**
+ * Surfaces `notifications/progress` as one updating toast per progress stream.
+ * See the comments on `InspectorClientEventSource` and `useProgressToasts`
+ * below.
+ */
+
 import { useEffect, useRef } from "react";
 import { notifications } from "@mantine/notifications";
 import type { InspectorClientEventMap } from "@inspector/core/mcp/index.js";

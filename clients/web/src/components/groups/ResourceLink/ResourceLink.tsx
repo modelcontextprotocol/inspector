@@ -1,3 +1,8 @@
+/**
+ * Expandable card for a `resource_link` content block that reads the resource
+ * on demand. See the comment on `ResourceLink` below.
+ */
+
 import { useState } from "react";
 import { Alert, Card, Collapse, ScrollArea, Stack, Text } from "@mantine/core";
 import type { ReadResourceResult } from "@modelcontextprotocol/client";

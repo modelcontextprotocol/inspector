@@ -1,3 +1,8 @@
+/**
+ * Thin pure adapters from a web `ServerEntry` onto core's step-up predicates,
+ * plus the step-up modal's state types. Pure, so it is `utils`.
+ */
+
 import type { AuthChallenge } from "@inspector/core/auth/challenge.js";
 import {
   isEmaStepUp as isCoreEmaStepUp,

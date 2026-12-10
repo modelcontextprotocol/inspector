@@ -1,3 +1,12 @@
+/**
+ * The app's top header bar. Connected, it shows the server's name, status and
+ * latency, the screen tabs, Disconnect, and the Clear OAuth, active-sessions
+ * and monitoring-sidebar controls; disconnected, it shows the title and those
+ * controls. Display data is snapshotted so each region can animate out after
+ * disconnect, and newly appearing tabs glow, with a grace window so tabs loaded
+ * just after the handshake do not.
+ */
+
 import { useEffect, useState } from "react";
 import { useValueChange } from "../../../hooks/useValueChange";
 import {

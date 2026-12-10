@@ -1,3 +1,10 @@
+/**
+ * A pending `sampling/createMessage` request held by InspectorClient until the
+ * user answers it, plus the plain data interface the state and screen layers
+ * read. Mirrors elicitationCreateMessage.ts: the class owns the promise the
+ * server's request is waiting on, so the UI only has to respond or reject.
+ */
+
 import type {
   CreateMessageRequest,
   CreateMessageResult,

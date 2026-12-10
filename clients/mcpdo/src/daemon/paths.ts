@@ -1,3 +1,10 @@
+/**
+ * Filesystem and IPC locations for the mcpdo daemon — its directory, socket or
+ * named pipe, lock, token and log — and the env vars that select them. Private
+ * directories live under the tmp dir because Unix socket paths are length-capped;
+ * see the comments below.
+ */
+
 import { createHash, randomBytes } from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";

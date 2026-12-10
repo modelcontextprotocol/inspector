@@ -1,3 +1,8 @@
+/**
+ * All-on and all-off visible-level filters for the Logging screen. In their own
+ * module so LoggingScreen.tsx exports only a component; see the comment below.
+ */
+
 import type { LoggingLevel } from "@modelcontextprotocol/client";
 
 // Default visible-level filter: every level on. Shared by LoggingScreen (its

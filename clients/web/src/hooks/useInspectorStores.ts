@@ -1,3 +1,10 @@
+/**
+ * Creates and tears down the per-session state stores as one set, and reads
+ * the lists back through the `core/react` hooks, resolved for the active
+ * pagination mode. See the comments on `InspectorStores` and
+ * `useInspectorStores` below.
+ */
+
 import { useCallback, useRef, useState } from "react";
 import type {
   Prompt,
@@ -228,7 +235,7 @@ const readExcludedEventTypes = (
 /**
  * Owns the per-session state managers and the `core/react` hooks that read
  * them, so App.tsx sees one lifecycle (create / destroy) and the finished
- * lists rather than twelve state slots and their wiring.
+ * lists rather than a state slot per store and its wiring.
  *
  * The lists come back already resolved for the active mode: in paginated mode
  * the paged stores drive the panels, otherwise the aggregate ones do.

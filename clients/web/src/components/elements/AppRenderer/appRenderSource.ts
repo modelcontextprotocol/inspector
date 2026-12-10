@@ -1,3 +1,9 @@
+/**
+ * The source an MCP App renderer loads (a tool's UI resource, or a bare
+ * resource for an app-rendered elicitation) plus helpers to compare and title
+ * one. See the comment on `AppRenderSource` below.
+ */
+
 import type { Tool } from "@modelcontextprotocol/client";
 
 /**

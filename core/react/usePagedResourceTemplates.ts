@@ -1,3 +1,8 @@
+/**
+ * React hook over the paged resource templates store, used when lists are shown
+ * one page at a time: the loaded templates, page loading, and clearing.
+ */
+
 import { useCallback } from "react";
 import type { InspectorClientProtocol } from "../mcp/inspectorClientProtocol.js";
 import type { RequestMetadata } from "../mcp/types.js";

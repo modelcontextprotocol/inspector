@@ -1,3 +1,8 @@
+/**
+ * App-wide Mantine theme for `Textarea`: the `code` variant, monospace on the
+ * input only.
+ */
+
 import { Textarea } from "@mantine/core";
 
 export const ThemeTextarea = Textarea.extend({

@@ -1,3 +1,9 @@
+/**
+ * Routes the backend's verified webhook deliveries, received on the tab's
+ * event stream, into the session's subscription engine. See the comment on
+ * `useWebhookDeliveries` below.
+ */
+
 import { useEffect } from "react";
 import type { EventSubscriptionsState } from "@inspector/core/mcp/state/eventSubscriptionsState.js";
 import {

@@ -1,3 +1,10 @@
+/**
+ * Clears a server's stored OAuth state and revokes its grant, through the live
+ * client when it is the active connection or through the shared store
+ * otherwise. It is `lib` because it drives the `InspectorClient` and
+ * `OAuthStorage` runtime and makes network requests.
+ */
+
 import {
   clearAndPlanRevocation,
   executeOAuthRevocation,

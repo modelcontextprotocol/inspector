@@ -1,3 +1,9 @@
+/**
+ * sessionStorage-backed OAuthStorage for the web client, plus a shared
+ * singleton so every caller in the page sees one in-memory view of OAuth state
+ * rather than racing separate copies over the same sessionStorage keys.
+ */
+
 import { OAuthStorageBase } from "../oauth-storage.js";
 import { OAuthMemoryStore } from "../store.js";
 import { createSessionOAuthPersistBackend } from "../oauth-persist.js";

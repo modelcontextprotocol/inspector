@@ -1,3 +1,9 @@
+/**
+ * Vitest config for clients/tui. The whole Ink/React surface is under the
+ * per-file 90% coverage gate via ink-testing-library renderer tests; the only
+ * exclusion is a pure re-export module.
+ */
+
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";

@@ -1,3 +1,9 @@
+/**
+ * Left-hand list panel of the Apps screen: a searchable list of the server's
+ * MCP App tools with a refresh control. Presentational; the search text is
+ * owned by the parent so it survives tab navigation within a session.
+ */
+
 import {
   Group,
   ScrollArea,

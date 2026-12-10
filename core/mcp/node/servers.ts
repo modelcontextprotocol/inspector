@@ -1,3 +1,10 @@
+/**
+ * Loads the servers a Node runner can connect to — from a catalog or config
+ * file or an ad-hoc target — into SDK transport config plus Inspector server
+ * settings. Shared by the CLI and TUI so both apply the same file-to-settings
+ * resolution (#1482); see the comment on `loadServerEntries` below.
+ */
+
 import type { SecretStore } from "../../auth/node/secret-store.js";
 import { defaultSecretStore } from "../../auth/node/secret-store-selection.js";
 import type {

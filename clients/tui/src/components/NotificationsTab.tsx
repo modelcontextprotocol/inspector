@@ -1,3 +1,9 @@
+/**
+ * The TUI's Console tab: a scrollable view of the stdio server's stderr log
+ * lines. Reports its count to App through a ref'd callback so a new callback
+ * identity never re-fires the count effect.
+ */
+
 import React, { useEffect, useRef } from "react";
 import { Box, useInput, type Key } from "ink";
 import { Text } from "./Text.js";

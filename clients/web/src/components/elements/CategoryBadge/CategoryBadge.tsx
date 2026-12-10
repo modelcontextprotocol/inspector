@@ -1,3 +1,9 @@
+/**
+ * Badge tagging a Network entry's request category (transport or auth). Colors
+ * come from `--inspector-badge-*` tokens rather than a Mantine palette color so
+ * the chip stays legible in both schemes. See the comment on `CategoryBadge`.
+ */
+
 import { Badge } from "@mantine/core";
 import type { FetchRequestCategory } from "@inspector/core/mcp/types.js";
 

@@ -1,3 +1,9 @@
+/**
+ * Table preview for a `text/csv` resource, capped at `MAX_ROWS` and falling
+ * back to the raw text when it does not parse as a table. See the comment above
+ * `CsvTableProps`.
+ */
+
 import { Code, Table } from "@mantine/core";
 import { useMemo } from "react";
 import Papa from "papaparse";

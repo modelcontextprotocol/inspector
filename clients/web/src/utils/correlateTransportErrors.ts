@@ -1,3 +1,10 @@
+/**
+ * Links Protocol log entries to the Network log's transport fetches by
+ * JSON-RPC id, so the Protocol view can show errors the SDK throws instead of
+ * delivering. It is `utils` because it is pure; the per-entry `WeakMap` memo
+ * only caches parses and changes no result.
+ */
+
 import type {
   MessageEntry,
   FetchRequestEntry,

@@ -1,3 +1,9 @@
+/**
+ * The web client's shared OAuth store: a cached `RemoteOAuthStorage` backed by
+ * the backend's `/api/storage/oauth`, the same file the CLI and TUI use. It is
+ * `lib` because it wraps core's stateful storage runtime and does network I/O.
+ */
+
 import { RemoteOAuthStorage } from "@inspector/core/auth/remote/storage-remote.js";
 
 export interface WebRemoteOAuthStorageOptions {

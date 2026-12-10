@@ -1,3 +1,9 @@
+/**
+ * The web client's sanctioned way to re-sync local state from a prop during
+ * render, in place of a `setState`-in-effect. See the comment on
+ * `useValueChange` below.
+ */
+
 import { useState } from "react";
 
 /**

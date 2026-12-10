@@ -1,3 +1,9 @@
+/**
+ * React hooks over the Events extension's subscription registry: the live
+ * subscriptions and the received-event log. Read through `useStoreSnapshot`, so
+ * a server switch never paints the previous store's state.
+ */
+
 import type {
   EventLogEntry,
   EventSubscription,

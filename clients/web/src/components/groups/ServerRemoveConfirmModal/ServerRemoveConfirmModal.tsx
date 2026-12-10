@@ -1,3 +1,9 @@
+/**
+ * Confirmation dialog before removing a server from the catalog, summarizing
+ * the server being removed (its command or URL) and surfacing a failed removal
+ * instead of closing silently.
+ */
+
 import { useState } from "react";
 import { Button, Group, Modal, Paper, Stack, Text } from "@mantine/core";
 import type { ServerEntry } from "@inspector/core/mcp/types.js";

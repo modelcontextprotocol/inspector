@@ -1,3 +1,10 @@
+/**
+ * tsdown bundle config for clients/cli. It inlines `@inspector/core` source and
+ * leaves every npm package external; the EXTERNALS list must name each
+ * root-declared package `core/` imports, because tsdown only auto-externalizes
+ * what this client's own manifest declares. Each entry's reason is below.
+ */
+
 import { defineConfig } from "tsdown";
 import path from "node:path";
 import { fileURLToPath } from "node:url";

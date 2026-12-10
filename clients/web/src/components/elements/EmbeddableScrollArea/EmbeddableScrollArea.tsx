@@ -1,3 +1,9 @@
+/**
+ * The scroll region shared by the Logs, Protocol and Network stream panels in
+ * both their full-size and monitoring-sidebar hosts. See the comment on
+ * `EmbeddableScrollArea` below.
+ */
+
 import type { ReactNode, RefObject } from "react";
 import { ScrollArea, Stack } from "@mantine/core";
 import { LazyMountContext } from "../../../hooks/useLazyMountRegistry";

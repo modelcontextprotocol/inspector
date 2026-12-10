@@ -1,3 +1,10 @@
+/**
+ * The mcpdo daemon process's IPC server (`DaemonServer`): binds the endpoint,
+ * authenticates each client, and serves the ops in protocol.ts against the
+ * ConnectionRegistry it owns. It reports its release on every `ping` so a client
+ * from a different release can refuse to talk to it after an upgrade.
+ */
+
 import * as fs from "node:fs";
 import * as net from "node:net";
 import {
@@ -143,7 +150,8 @@ export type DaemonServerOptions = {
 };
 
 /**
- * Unix-socket NDJSON daemon that owns {@link ConnectionRegistry}.
+ * NDJSON daemon (Unix socket, or a named pipe on Windows) that owns
+ * {@link ConnectionRegistry}.
  */
 export class DaemonServer {
   readonly registry: ConnectionRegistry;

@@ -1,3 +1,8 @@
+/**
+ * Tabular rendering of a finished load run's summary. See the comment on
+ * `LoadTestSummaryProps` below.
+ */
+
 import { Alert, Stack, Table, Text } from "@mantine/core";
 import {
   loadSummaryWarnings,

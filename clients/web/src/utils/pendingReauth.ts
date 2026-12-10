@@ -1,3 +1,9 @@
+/**
+ * Type declarations for deferred and resumed OAuth recovery. Pure types live
+ * in `utils` so the only import between the two directories points from
+ * `lib` to `utils`; `lib/oauthResume` re-exports what it needs.
+ */
+
 import type { AuthChallenge } from "@inspector/core/auth/challenge.js";
 import type { OAuthRecoverySource } from "@inspector/core/auth/oauthUx.js";
 

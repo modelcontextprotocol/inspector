@@ -1,3 +1,9 @@
+/**
+ * Overlay for reading a resource template: a form built from the URI
+ * template's variables, then the read result or error. Error text is redacted
+ * before display, and an auth-recovery error is handed back to App.
+ */
+
 import React, { useState } from "react";
 import { Box, useInput, type Key } from "ink";
 import { Text } from "./Text.js";

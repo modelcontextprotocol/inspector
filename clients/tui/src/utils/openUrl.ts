@@ -1,3 +1,9 @@
+/**
+ * Opens the OAuth authorization page in a browser for the TUI without ever
+ * rejecting. See the comment on `openUrl` below for why a rejection must not
+ * escape.
+ */
+
 import { openUrl as openInBrowser } from "@inspector/core/node/openUrl.js";
 
 /** The note the TUI shows when it could not launch a browser for `href`. */

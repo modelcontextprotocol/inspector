@@ -1,3 +1,8 @@
+/**
+ * Load-run summary fixtures shared by the load-test panel's tests and stories.
+ * See the comment below.
+ */
+
 import type { LoadSummary } from "@inspector/core/cli/handlers/load-test.js";
 
 /**

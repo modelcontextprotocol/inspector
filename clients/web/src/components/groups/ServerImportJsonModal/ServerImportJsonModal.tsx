@@ -1,3 +1,8 @@
+/**
+ * Modal for importing a registry `server.json`. See the comment on
+ * `ServerImportJsonModal` below.
+ */
+
 import { Modal, Text } from "@mantine/core";
 import type { MCPServerConfig } from "@inspector/core/mcp/types.js";
 import { useServerJsonImport } from "../../../hooks/useServerJsonImport";

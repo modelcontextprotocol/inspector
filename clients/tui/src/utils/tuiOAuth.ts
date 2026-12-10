@@ -1,3 +1,9 @@
+/**
+ * Thin TUI adapters over core's step-up OAuth predicates and messages: they
+ * take the server's InspectorServerSettings and pass on only the
+ * `enterpriseManaged` flag core needs, so TUI call sites stay one-argument.
+ */
+
 import type { AuthChallenge } from "@inspector/core/auth/challenge.js";
 import {
   isStandardOAuthStepUp as isCoreStandardOAuthStepUp,

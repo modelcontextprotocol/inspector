@@ -1,3 +1,8 @@
+/**
+ * Resolver overriding Mantine's injected CSS variables for contrast. See the
+ * comment on `cssVariablesResolver` below for why it cannot live in App.css.
+ */
+
 import type { CSSVariablesResolver } from "@mantine/core";
 
 /**

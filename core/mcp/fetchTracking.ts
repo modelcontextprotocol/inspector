@@ -1,3 +1,11 @@
+/**
+ * HTTP fetch tracking for the Network log: wraps fetch to record each request
+ * and response, redacts credentials from headers, URLs and bodies, and bounds
+ * how much of any body is buffered. Redaction happens here, at recording time,
+ * so nothing downstream (UI, session storage, the browser) ever holds a secret
+ * the server or client sent.
+ */
+
 import type { FetchRequestEntryBase, FetchStreamState } from "./types.js";
 import { redactWebhookSecrets } from "../extension/events/webhookSecret.js";
 import {

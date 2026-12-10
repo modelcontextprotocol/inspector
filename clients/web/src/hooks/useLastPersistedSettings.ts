@@ -1,3 +1,9 @@
+/**
+ * Per-server record of the last settings write known to have reached disk,
+ * used as the rollback baseline when a later write fails. See the comment on
+ * `useLastPersistedSettings` below.
+ */
+
 import { useCallback, useEffect, useRef } from "react";
 import type {
   InspectorServerSettings,

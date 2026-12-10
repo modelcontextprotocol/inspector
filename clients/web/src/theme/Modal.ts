@@ -1,3 +1,9 @@
+/**
+ * App-wide Mantine theme for `Modal` and the compound `Modal.Root`: an
+ * accessible close-button name and the fade-down transition. See the comments
+ * on `ThemeModal` and `ThemeModalRoot` below.
+ */
+
 import { Modal } from "@mantine/core";
 
 /**

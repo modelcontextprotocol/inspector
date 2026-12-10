@@ -1,3 +1,9 @@
+/**
+ * Masked, copy-only display of an Events webhook signing secret (SEP-3415,
+ * #3031). See the comment on `WebhookSecretField` below for why the value is
+ * never rendered or typed.
+ */
+
 import { Button, Code, Group } from "@mantine/core";
 import { MASKED_WEBHOOK_SECRET } from "@inspector/core/extension/events/webhookSecret.js";
 import { CopyButton } from "../CopyButton/CopyButton";

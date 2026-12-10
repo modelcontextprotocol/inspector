@@ -1,3 +1,9 @@
+/**
+ * App-wide Mantine theme for `UnstyledButton`: the `listItem` and
+ * `filterToggle` variants, whose hover styling comes from auto-assigned App.css
+ * classes.
+ */
+
 import { UnstyledButton } from "@mantine/core";
 
 export const ThemeUnstyledButton = UnstyledButton.extend({

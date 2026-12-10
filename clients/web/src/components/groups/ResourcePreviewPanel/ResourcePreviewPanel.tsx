@@ -1,3 +1,11 @@
+/**
+ * Preview panel for a read resource on the Resources screen: its metadata, the
+ * rendered content, and the Refresh, View Source and Subscribe actions. View
+ * Source exists because the rendered previews (Markdown, CSV, sandboxed HTML)
+ * hide the underlying text; the card hugs short content and scrolls only its
+ * middle region, so the actions stay pinned.
+ */
+
 import {
   Button,
   CloseButton,

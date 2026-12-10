@@ -1,3 +1,10 @@
+/**
+ * Detail panel for the selected MCP App tool on the Apps screen: its
+ * description and an input form, plus the Open App button that launches it.
+ * Sized to fill its full-height card and scroll internally rather than overflow
+ * the viewport.
+ */
+
 import { Button, Divider, ScrollArea, Stack, Text } from "@mantine/core";
 import { useState } from "react";
 import { MdPlayArrow } from "react-icons/md";

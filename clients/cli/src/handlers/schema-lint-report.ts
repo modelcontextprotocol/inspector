@@ -1,3 +1,9 @@
+/**
+ * Schema-portability lint for a `tools/list` result in the CLI: extracts the
+ * tools from the opaque result, lints them, and reports on stderr so a
+ * `--format json` consumer on stdout is never contaminated.
+ */
+
 import type { Tool } from "@modelcontextprotocol/client";
 import {
   formatSchemaLintReport,

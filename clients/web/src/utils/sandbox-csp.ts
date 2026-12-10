@@ -1,3 +1,11 @@
+/**
+ * Builds an MCP App's sandboxed iframe document: the CSP and sandbox
+ * permissions approved from the app's untrusted `_meta.ui` metadata (dropping
+ * anything that does not match a safe shape) and the escaped HTML wrapper.
+ * It is `utils` because it is pure string validation and assembly (it only
+ * warns on bad input).
+ */
+
 import type {
   McpUiResourceCsp,
   McpUiResourcePermissions,

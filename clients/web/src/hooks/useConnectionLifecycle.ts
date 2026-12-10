@@ -1,3 +1,10 @@
+/**
+ * The web client's connection lifecycle: building, connecting and
+ * disconnecting the `InspectorClient` for a server, plus the handshake
+ * telemetry that has to exist before it. See the comments on
+ * `useHandshakeTelemetry` and `useConnectionLifecycle` below.
+ */
+
 import {
   useCallback,
   useEffect,

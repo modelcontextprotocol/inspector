@@ -1,3 +1,10 @@
+/**
+ * The web client's Mantine theme: the accessible color palettes, typography,
+ * shape defaults, and the per-component `Theme<Name>` extensions from the
+ * barrel. The palette tuples are the single source of literal hex; every
+ * `--inspector-*` token in App.css derives from them.
+ */
+
 import { createTheme, type MantineColorsTuple } from "@mantine/core";
 import {
   ThemeAccordion,

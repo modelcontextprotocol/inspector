@@ -1,3 +1,9 @@
+/**
+ * Lazily loaded syntax highlighting for text resources, with a plain code block
+ * while a grammar loads. See the comment above `CodeHighlightProps`, and the
+ * note in `LANGUAGE_LOADERS` on why JSON is not highlighted here.
+ */
+
 import { Code } from "@mantine/core";
 import { useEffect, useState } from "react";
 import type { ComponentType } from "react";

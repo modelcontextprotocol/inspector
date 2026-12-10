@@ -1,3 +1,10 @@
+/**
+ * The Logs screen's main panel: the server's log notifications, filtered by
+ * level and search, with sort, clear and export. Renders full-size on the Logs
+ * screen and compact inside the monitoring sidebar, where it fills its flex
+ * parent instead of sizing from the viewport.
+ */
+
 import { useMemo } from "react";
 import { Button, Group, Paper, Stack, Text, Title } from "@mantine/core";
 import type { LoggingLevel } from "@modelcontextprotocol/client";

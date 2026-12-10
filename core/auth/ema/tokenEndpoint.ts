@@ -1,3 +1,10 @@
+/**
+ * Raw token-endpoint POST and error parsing shared by the EMA legs. The EMA
+ * grants (token exchange, JWT bearer, the IdP's own refresh) are requests the
+ * SDK's `auth()` does not make, so client authentication is applied here using
+ * the SDK's own auth-method selection to stay consistent with it.
+ */
+
 import { selectClientAuthMethod } from "@modelcontextprotocol/client";
 import type {
   OAuthClientInformation,

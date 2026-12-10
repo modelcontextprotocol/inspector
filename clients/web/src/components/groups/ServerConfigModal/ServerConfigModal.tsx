@@ -1,3 +1,10 @@
+/**
+ * Add / Edit / Clone dialog for a server's catalog config: id, transport, and
+ * the stdio command, args and env or the remote URL. It validates id format and
+ * uniqueness and states where secrets go, since stdio env values are extracted
+ * into the secret store; custom headers live in `ServerSettingsForm`, not here.
+ */
+
 import { useMemo, useState, type ChangeEvent } from "react";
 import {
   Button,

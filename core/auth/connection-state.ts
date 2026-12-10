@@ -1,3 +1,11 @@
+/**
+ * Derives the per-server OAuth connection state the clients display (protocol,
+ * token validity, registration kind, EMA IdP login) from persisted storage.
+ * Holds both an optimistic and a pessimistic token-usability check, because
+ * displaying state and deciding to re-authorize need opposite defaults for
+ * tokens whose expiry cannot be read locally.
+ */
+
 import type {
   OAuthClientInformation,
   OAuthTokens,

@@ -1,3 +1,10 @@
+/**
+ * A pending `elicitation/create` request held by InspectorClient until the user
+ * answers it, plus the plain data interface the state and screen layers read.
+ * The class owns the promise the server's request is waiting on, so the UI only
+ * has to call respond or cancel.
+ */
+
 import type { ElicitRequest, ElicitResult } from "@modelcontextprotocol/client";
 import { RELATED_TASK_META_KEY } from "@modelcontextprotocol/client";
 import type { PendingRequestOrigin } from "./types.js";

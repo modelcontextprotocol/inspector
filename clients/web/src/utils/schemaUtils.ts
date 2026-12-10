@@ -1,3 +1,10 @@
+/**
+ * JSON-schema helpers for tools and forms: output-schema validation with Ajv,
+ * default values, `$ref` resolution and field labels. It sits in `utils` as
+ * pure schema logic, though it does keep a module-level cache of compiled
+ * output validators.
+ */
+
 import type { JsonValue, InspectorFormSchema, JsonObject } from "./jsonUtils";
 import Ajv from "ajv";
 import type { ValidateFunction } from "ajv";

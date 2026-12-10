@@ -1,3 +1,10 @@
+/**
+ * Renders a tool call's `CallToolResult`: its content blocks in order (runs of
+ * `resource_link` blocks grouped into one box), the structured output, and the
+ * arguments it was sent with. A dismissable panel that sits beside the input
+ * form; the scroll arrangement below avoids nested scrollbars on long results.
+ */
+
 import { useState } from "react";
 import {
   Alert,

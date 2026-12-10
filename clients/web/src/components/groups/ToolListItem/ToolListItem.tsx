@@ -1,3 +1,9 @@
+/**
+ * One selectable row in the Tools sidebar: the tool's icon and display label
+ * (with its name beneath when it has a title), plus a schema-portability flag
+ * so a tool with findings is visible without opening it.
+ */
+
 import {
   Group,
   Image,

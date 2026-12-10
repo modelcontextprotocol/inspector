@@ -1,3 +1,9 @@
+/**
+ * Interprets a JSON-object editor's draft text: the object to emit, or why it
+ * cannot be emitted (duplicate keys, numbers that would not survive the
+ * round trip). Pure text analysis, so it is `utils`.
+ */
+
 import type { StrictJsonObject } from "@inspector/core/json/jsonUtils.js";
 import { isSerializableJson } from "@inspector/core/json/jsonUtils.js";
 

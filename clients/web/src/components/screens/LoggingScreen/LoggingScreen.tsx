@@ -1,3 +1,10 @@
+/**
+ * The Logs tab: level filter and log-level controls beside the log stream, also
+ * embedded in the monitoring sidebar. On the modern era the level selector
+ * becomes a per-request opt-in (#1629); filter state is lifted to App so it
+ * survives tab changes (#1417).
+ */
+
 import { Card, Flex, Stack } from "@mantine/core";
 import type { LoggingLevel, ProtocolEra } from "@modelcontextprotocol/client";
 import { LogControls } from "../../groups/LogControls/LogControls";

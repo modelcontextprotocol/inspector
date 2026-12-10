@@ -1,3 +1,8 @@
+/**
+ * The Skills tab (SEP-2640): a conformance view of the skills a server exposes,
+ * with on-demand digest verification. See the comment on `SkillsScreen` below.
+ */
+
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Accordion,

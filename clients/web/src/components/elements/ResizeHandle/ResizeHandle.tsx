@@ -1,3 +1,8 @@
+/**
+ * Draggable, keyboard-operable divider that resizes the panel to its right. See
+ * the comment on `ResizeHandle` below for why it uses pointer capture.
+ */
+
 import {
   useEffect,
   useRef,

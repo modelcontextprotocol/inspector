@@ -1,3 +1,8 @@
+/**
+ * Layout shell for the pinned monitoring sidebar. See the comment on
+ * `MonitoringScreen` below.
+ */
+
 import type { ReactNode } from "react";
 import { Stack } from "@mantine/core";
 import { MonitoringControls } from "../MonitoringControls/MonitoringControls";

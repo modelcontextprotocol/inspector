@@ -1,3 +1,8 @@
+/**
+ * Paginated-mode switch and "Load next page" control for the Tools, Resources
+ * and Prompts lists. See the comment on `ListPaginationControls` below.
+ */
+
 import { Button, Group, Stack, Switch, Text } from "@mantine/core";
 
 export interface ListPaginationControlsProps {

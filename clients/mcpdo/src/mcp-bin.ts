@@ -1,5 +1,11 @@
 #!/usr/bin/env node
 
+/**
+ * Bin entry point for mcpdo: configures secret-store behavior for a
+ * multi-process session, then runs `runMcp` when executed directly. Excluded
+ * from the coverage gate as a bootstrap; the logic lives in connection/mcp.ts.
+ */
+
 import { realpathSync } from "fs";
 import { resolve } from "path";
 import { fileURLToPath } from "url";

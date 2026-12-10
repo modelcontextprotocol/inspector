@@ -1,3 +1,10 @@
+/**
+ * Sidebar controls for the Network screen: a search over captured HTTP requests
+ * and per-category (auth / transport) visibility filters, whose options and
+ * colors come from `monitorFilterOptions` so they match the sidebar's compact
+ * filter.
+ */
+
 import { Button, Group, Stack, TextInput, Title } from "@mantine/core";
 import { ClearButton } from "../../elements/ClearButton/ClearButton";
 import type { FetchRequestCategory } from "@inspector/core/mcp/types.js";

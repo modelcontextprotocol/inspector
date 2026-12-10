@@ -1,3 +1,11 @@
+/**
+ * Node transport factory: builds the stdio, SSE or Streamable HTTP transport
+ * for a server config and composes the fetch stack under it (request tracking,
+ * auth-challenge handling, proxying, destination guard and the protocol
+ * workarounds). Node-only because the stdio transport spawns a process; the
+ * browser reaches servers through the web backend instead.
+ */
+
 import { assertServerUrlScheme, getServerType } from "../config.js";
 import type {
   MCPServerConfig,

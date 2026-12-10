@@ -1,3 +1,9 @@
+/**
+ * List row that mounts only while near its scroll region's viewport (#2932),
+ * keeping the monitoring sidebar's long Protocol and Network lists cheap to
+ * render. See the comment on `LazyRow` below.
+ */
+
 import {
   useCallback,
   useContext,

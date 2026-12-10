@@ -1,3 +1,9 @@
+/**
+ * Overlays the unsaved settings draft onto a server entry, so actions in the
+ * Server Settings modal act on what the user sees. Pure, so it is `utils`.
+ * See the comment on the exported function below.
+ */
+
 import type {
   InspectorServerSettings,
   ServerEntry,

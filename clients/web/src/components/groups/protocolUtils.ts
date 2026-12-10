@@ -1,3 +1,11 @@
+/**
+ * Pure helpers over the transport-level `MessageEntry` log for the Protocol
+ * view: method extraction, the modern-era result and MRTR vocabulary, and the
+ * grouping of MRTR rounds into conversation rows. They classify individual
+ * frames and must not be used to decide a connection's era; see the comment
+ * below `extractMethod`.
+ */
+
 import type { MessageEntry, MessageMethod } from "@inspector/core/mcp/types.js";
 import type { SortDirection } from "../elements/SortToggle/SortToggle.js";
 import {

@@ -1,3 +1,8 @@
+/**
+ * App-wide Mantine theme for `AppShell`: no Main padding and a viewport-clamped,
+ * clipped Main, so only each screen's own scroll regions ever scroll.
+ */
+
 import { AppShell } from "@mantine/core";
 
 export const ThemeAppShell = AppShell.extend({

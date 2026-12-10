@@ -1,3 +1,11 @@
+/**
+ * The Prompts screen's argument form for the selected prompt, with optional
+ * live argument completions. When the server supports completions, each
+ * keystroke sends a debounced, abortable `completion/complete` request;
+ * completion state resets when the prompt changes, since the same argument name
+ * can mean different things across prompts.
+ */
+
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Autocomplete,

@@ -1,3 +1,9 @@
+/**
+ * Inline (non-modal) rendering of a pending elicitation request, for either
+ * form or URL mode, with its response actions. It applies the same submit gate
+ * as `ElicitationFormPanel`, of which it is the inline form.
+ */
+
 import {
   Badge,
   Button,

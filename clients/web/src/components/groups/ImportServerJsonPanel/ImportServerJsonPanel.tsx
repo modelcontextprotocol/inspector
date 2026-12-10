@@ -1,3 +1,11 @@
+/**
+ * Body of the server.json import dialog: paste or load a server.json, see its
+ * validation results, pick a package or remote, fill its env vars, and review
+ * exactly what will be saved and run. The launch preview and the
+ * runtime-control env-var confirmation exist because a package label alone does
+ * not describe the spawned process. See the comment on `LaunchPreview` below.
+ */
+
 import {
   Accordion,
   Alert,

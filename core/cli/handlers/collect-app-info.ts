@@ -1,3 +1,8 @@
+/**
+ * Builds the CLI's MCP Apps info for one tool. It never throws, so one bad tool
+ * cannot fail a whole tool listing; see the comment on `collectAppInfo` below.
+ */
+
 import { InspectorClient } from "../../mcp/index.js";
 import { extractAppInfo } from "../../mcp/apps.js";
 import type { AppInfo } from "../../mcp/apps.js";

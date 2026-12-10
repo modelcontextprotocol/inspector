@@ -1,3 +1,8 @@
+/**
+ * Detail and subscribe form for the selected event type on the Events screen.
+ * See the comment on `EventDetailPanel` below.
+ */
+
 import { useState } from "react";
 import {
   Accordion,

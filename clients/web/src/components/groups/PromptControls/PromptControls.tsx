@@ -1,3 +1,10 @@
+/**
+ * Sidebar for the Prompts screen: the server's prompts with search, the
+ * list-changed indicator, pagination, and warnings for a failed load or entries
+ * dropped for failing the MCP schema, so an empty panel never stands in for an
+ * error.
+ */
+
 import { Group, ScrollArea, Stack, TextInput, Title } from "@mantine/core";
 import { ClearButton } from "../../elements/ClearButton/ClearButton";
 import type { Prompt } from "@modelcontextprotocol/client";

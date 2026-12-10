@@ -1,3 +1,10 @@
+/**
+ * Fetch wrappers that turn an MCP HTTP auth challenge into a parsed
+ * `AuthChallenge`: one intercepts it and throws, the other only observes it so
+ * the `resource_metadata` URL survives to discovery (#2071). A bare 403 is a
+ * denial, not a challenge, and passes through (#2515).
+ */
+
 import {
   AuthChallengeError,
   parseAuthChallengeFromResponse,

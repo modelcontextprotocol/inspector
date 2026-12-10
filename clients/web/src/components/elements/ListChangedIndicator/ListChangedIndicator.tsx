@@ -1,3 +1,9 @@
+/**
+ * "List updated — Refresh" indicator a list panel's controls show after the
+ * server reports its list changed. Renders nothing while `visible` is false;
+ * the Refresh button hands the refetch back to the caller.
+ */
+
 import { Button, Group, Paper, Text } from "@mantine/core";
 
 export interface ListChangedIndicatorProps {

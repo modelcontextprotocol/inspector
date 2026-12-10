@@ -1,3 +1,8 @@
+/**
+ * App-wide Mantine theme for `Code`: an overridable code surface plus the
+ * `wrapping`, `wrapping-plain` and `nowrap` variants.
+ */
+
 import { Code } from "@mantine/core";
 
 export const ThemeCode = Code.extend({

@@ -1,3 +1,9 @@
+/**
+ * Public entry point for mcpdo's daemon layer: re-exports its auth, client,
+ * spawn, framing, path, protocol and server pieces so the front end imports
+ * one path.
+ */
+
 export {
   assertDaemonToken,
   generateDaemonToken,

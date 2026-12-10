@@ -1,3 +1,10 @@
+/**
+ * Wire types for the mcpdo front-end/daemon IPC protocol: the ops the daemon
+ * accepts, their params and results, the response envelope, and the frames a
+ * `stream` call sends after its initial response. Types only, shared by both
+ * ends so they cannot drift apart.
+ */
+
 import type {
   InspectorServerSettings,
   MCPServerConfig,

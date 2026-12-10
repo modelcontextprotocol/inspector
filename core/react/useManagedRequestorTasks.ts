@@ -1,3 +1,9 @@
+/**
+ * React hook over the managed store of tasks the Inspector created as
+ * requestor: the task list, refresh, and clearing completed tasks. Read through
+ * `useStoreSnapshot` so a server switch lands in the same frame.
+ */
+
 import { useCallback } from "react";
 import type { InspectorClientProtocol } from "../mcp/inspectorClientProtocol.js";
 import type { ManagedRequestorTasksState } from "../mcp/state/managedRequestorTasksState.js";

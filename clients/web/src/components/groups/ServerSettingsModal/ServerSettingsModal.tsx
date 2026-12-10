@@ -1,3 +1,10 @@
+/**
+ * Modal wrapper around `ServerSettingsForm` for one server's settings. It owns
+ * the expanded-section state, counting only the sections actually rendered for
+ * this server toward expand/collapse-all, and shows where secrets typed here
+ * are stored.
+ */
+
 import { useState } from "react";
 import { CloseButton, Group, Modal, ScrollArea } from "@mantine/core";
 import type { ProtocolEra } from "@modelcontextprotocol/client";

@@ -1,3 +1,10 @@
+/**
+ * The OAuthClientProvider handed to the MCP transport when a server uses
+ * enterprise-managed authorization. See the comment on
+ * `EmaTransportOAuthProvider` below for how it refreshes resource tokens and
+ * redirects to the IdP instead of the resource authorization server.
+ */
+
 import type { OAuthClientProvider } from "@modelcontextprotocol/client";
 import type {
   OAuthClientInformationContext,

@@ -1,3 +1,10 @@
+/**
+ * App-wide Mantine theme for `Card`: bordered defaults plus the card variants
+ * the screens use (selected, disabled, errored, highlighted, inset, preview,
+ * sidebar, responsive). Flat styles live here; `responsive` gets its App.css
+ * class auto-assigned.
+ */
+
 import { Card } from "@mantine/core";
 
 export const ThemeCard = Card.extend({

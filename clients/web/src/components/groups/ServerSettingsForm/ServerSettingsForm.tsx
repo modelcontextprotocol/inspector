@@ -1,3 +1,12 @@
+/**
+ * The body of the per-server Settings dialog: accordion sections for connection
+ * options, advertised extensions, environment, headers, default `_meta`,
+ * timeouts, skills verification limits, OAuth and roots. Controlled by
+ * `ServerSettingsModal`; sections that do not apply to the transport or the
+ * negotiated era are hidden, and the extension switches resolve defaults the
+ * same way the client does so they show what will actually be advertised.
+ */
+
 import {
   Accordion,
   ActionIcon,

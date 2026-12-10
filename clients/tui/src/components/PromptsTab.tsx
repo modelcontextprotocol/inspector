@@ -1,3 +1,10 @@
+/**
+ * The TUI's Prompts tab: a filterable prompt list beside a details pane. Enter
+ * fetches a prompt directly when it takes no arguments and otherwise asks App
+ * to open PromptTestModal; an auth-recovery error is handed back to App rather
+ * than shown as a plain failure.
+ */
+
 import React, { useState, useEffect, useRef } from "react";
 import { Box, useInput, type Key } from "ink";
 import { Text } from "./Text.js";

@@ -1,3 +1,10 @@
+/**
+ * Inline (non-modal) rendering of a pending sampling (`sampling/createMessage`)
+ * request: a preview of the request and of the drafted response, the model
+ * hints, and the respond actions. The era note distinguishes a legacy server
+ * request from a modern MRTR `input_required` round.
+ */
+
 import { Badge, Button, Group, Paper, Stack, Text } from "@mantine/core";
 import type {
   CreateMessageRequestParams,

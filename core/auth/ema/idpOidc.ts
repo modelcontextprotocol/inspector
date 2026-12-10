@@ -1,3 +1,10 @@
+/**
+ * The IdP leg of enterprise-managed authorization (EMA): OIDC discovery against
+ * the enterprise IdP, the authorization-code login, refresh, and a cached "give
+ * me a valid ID Token" accessor. The ID Token it yields is what the later legs
+ * exchange for resource-server tokens.
+ */
+
 import {
   discoverAuthorizationServerMetadata,
   exchangeAuthorization,

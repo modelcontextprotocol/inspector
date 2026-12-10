@@ -1,3 +1,12 @@
+/**
+ * The selected tool's panel on the Tools screen: its title, annotations and
+ * description, a schema-generated argument form, progress, and the Execute /
+ * Cancel footer, plus the run-as-task choice and the load-test entry point when
+ * offered. The header and footer stay pinned while the middle scrolls, and the
+ * form is reset by row key so two same-named tools never share in-progress
+ * text.
+ */
+
 import {
   ActionIcon,
   Button,

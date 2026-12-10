@@ -1,3 +1,8 @@
+/**
+ * Confirmation dialog for the one-click "Clear OAuth" actions. See the comment
+ * on the component below for why only these entry points confirm.
+ */
+
 import { Button, Group, Modal, Stack, Text } from "@mantine/core";
 
 /**

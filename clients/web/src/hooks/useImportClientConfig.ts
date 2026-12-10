@@ -1,3 +1,10 @@
+/**
+ * State and apply loop for the "Import from client config" wizard. It keeps
+ * `ServerImportConfigModal` a thin display component, while the reusable
+ * parsing and merge logic stays in `core/mcp/import`. See the comment on
+ * `useImportClientConfig` below.
+ */
+
 import { useMemo, useState } from "react";
 import {
   parseClientConfig,

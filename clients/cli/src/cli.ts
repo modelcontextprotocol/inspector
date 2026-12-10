@@ -1,3 +1,14 @@
+/**
+ * The one-shot CLI's command surface: `runCli` builds the commander program,
+ * resolves the target server and its settings, reuses or refreshes stored
+ * OAuth credentials, connects an InspectorClient, runs the requested method
+ * and writes the outcome. The method handlers themselves live in `core/cli/`,
+ * shared with mcpdo; this file owns argv parsing and the per-run wiring
+ * around them. `runCli` is imported in-process by the launcher and the test
+ * runner, so it must not leave process-wide state (e.g. `--quiet`'s muted
+ * `console.warn`) behind when it returns.
+ */
+
 import { Command, Option } from "commander";
 import {
   CATALOG_METHODS,

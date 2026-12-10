@@ -1,3 +1,10 @@
+/**
+ * Output writer for mcpdo commands, honouring `--format text|json`. Unlike the
+ * one-shot CLI, JSON output is the payload itself rather than a `{ result }`
+ * wrapper, and server-supplied text is sanitized for the terminal.
+ * See the comments on `formatConnectionJson` and `writeConnectionOutput` below.
+ */
+
 import {
   awaitableError,
   awaitableLog,

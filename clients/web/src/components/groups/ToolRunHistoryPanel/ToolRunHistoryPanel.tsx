@@ -1,3 +1,8 @@
+/**
+ * The selected tool's run history with re-run and compare. See the comment on
+ * `ToolRunHistoryPanel` below.
+ */
+
 import { useMemo, useState } from "react";
 import {
   Badge,
