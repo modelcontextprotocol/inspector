@@ -34,6 +34,7 @@ import type {
   SaveTokensOptions,
 } from "./storage.js";
 import { getOwnEntry, setOwnEntry } from "../storage/own-entry.js";
+import { isCompleteDpopKey, type CompleteDpopKey } from "./dpop.js";
 
 /**
  * Re-attach the `issuer` stamp (SEP-2352) that `OAuthTokensSchema` /
@@ -410,6 +411,34 @@ export class OAuthStorageBase implements OAuthStorage {
         .getState()
         .setServerState(serverUrl, { byIssuer, tokens: undefined });
     }
+    // #2981: the DPoP key goes with the last token. One issuer's clear leaves
+    // it while another issuer still holds tokens that may be bound to it.
+    if (!this.hasAnyTokens(this.memory.getState().getServerState(serverUrl))) {
+      this.memory.getState().setServerState(serverUrl, { dpopKey: undefined });
+    }
+    await this.persist({ servers: [serverUrl] });
+  }
+
+  /** Whether any token slot of this server — keyed or legacy — is filled. */
+  private hasAnyTokens(state: ServerOAuthState): boolean {
+    if (state.tokens !== undefined) return true;
+    return Object.values(state.byIssuer ?? {}).some(
+      (slot) => slot?.tokens !== undefined,
+    );
+  }
+
+  async getDpopKey(serverUrl: string): Promise<CompleteDpopKey | undefined> {
+    await this.ensureLoaded();
+    const { dpopKey } = this.memory.getState().getServerState(serverUrl);
+    // A residue without its private half (a secret store that lost the
+    // value, say) cannot sign; answering "none" makes the provider mint a
+    // fresh key, and the tokens bound to the lost one re-authorize.
+    return isCompleteDpopKey(dpopKey) ? dpopKey : undefined;
+  }
+
+  async saveDpopKey(serverUrl: string, key: CompleteDpopKey): Promise<void> {
+    await this.ensureLoaded();
+    this.memory.getState().setServerState(serverUrl, { dpopKey: key });
     await this.persist({ servers: [serverUrl] });
   }
 

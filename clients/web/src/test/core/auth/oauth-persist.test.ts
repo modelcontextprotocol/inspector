@@ -11,6 +11,7 @@ import {
   OAUTH_PERSIST_STORAGE_KEY,
 } from "@inspector/core/auth/oauth-persist.js";
 import type { OAuthPersistSnapshot } from "@inspector/core/auth/oauth-persist.js";
+import { createStoredDpopKey } from "@inspector/core/auth/dpop.js";
 
 const SNAPSHOT: OAuthPersistSnapshot = {
   servers: { "http://s": { scope: "read" } },
@@ -440,6 +441,24 @@ describe("parseOAuthStoreWriteBody", () => {
         sections: { servers: ["http://a"] },
         snapshot: { servers: ["bad"], idpSessions: {} },
       }),
+    ).toBeNull();
+  });
+
+  it("accepts a well-formed DPoP key and rejects a malformed one (#2981)", async () => {
+    const dpopKey = await createStoredDpopKey();
+    const withKey = (value: unknown) => ({
+      servers: { "http://a": { dpopKey: value } },
+      idpSessions: {},
+    });
+    expect(parseOAuthStoreWriteBody(withKey(dpopKey))).not.toBeNull();
+    expect(
+      parseOAuthStoreWriteBody(withKey({ ...dpopKey, alg: "none" })),
+    ).toBeNull();
+    // A private scalar in the public half would land in plaintext oauth.json.
+    expect(
+      parseOAuthStoreWriteBody(
+        withKey({ ...dpopKey, publicJwk: dpopKey.privateJwk }),
+      ),
     ).toBeNull();
   });
 

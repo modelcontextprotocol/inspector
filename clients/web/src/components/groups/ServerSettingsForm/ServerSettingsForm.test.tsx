@@ -990,6 +990,7 @@ describe("ServerSettingsForm", () => {
       requestRefreshToken: true,
       scopeOnRefresh: false,
       skipIssuerMetadataValidation: false,
+      dpop: false,
       revokeOnClear: true,
     });
   });
@@ -1075,6 +1076,49 @@ describe("ServerSettingsForm", () => {
     await user.click(screen.getByLabelText("Send scope on token refresh"));
     expect(onOAuthChange).toHaveBeenLastCalledWith(
       expect.objectContaining({ scopeOnRefresh: true }),
+    );
+  });
+
+  // #2981 — the DPoP opt-in. Off by default.
+  it("renders Use DPoP unchecked by default and checked when opted in", () => {
+    const { rerender } = renderWithMantine(
+      <ServerSettingsForm
+        {...baseHandlers}
+        settings={emptySettings}
+        expandedSections={["oauth"]}
+      />,
+    );
+    expect(
+      screen.getByLabelText("Use DPoP (sender-constrained tokens)"),
+    ).not.toBeChecked();
+    rerender(
+      <ServerSettingsForm
+        {...baseHandlers}
+        settings={{ ...emptySettings, oauthDpop: true }}
+        expandedSections={["oauth"]}
+      />,
+    );
+    expect(
+      screen.getByLabelText("Use DPoP (sender-constrained tokens)"),
+    ).toBeChecked();
+  });
+
+  it("toggles Use DPoP through onOAuthChange", async () => {
+    const user = userEvent.setup();
+    const onOAuthChange = vi.fn();
+    renderWithMantine(
+      <ServerSettingsForm
+        {...baseHandlers}
+        onOAuthChange={onOAuthChange}
+        settings={emptySettings}
+        expandedSections={["oauth"]}
+      />,
+    );
+    await user.click(
+      screen.getByLabelText("Use DPoP (sender-constrained tokens)"),
+    );
+    expect(onOAuthChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ dpop: true }),
     );
   });
 
@@ -1565,15 +1609,15 @@ describe("ServerSettingsForm", () => {
         expandedSections={["oauth"]}
       />,
     );
-    // Three controls carry this notice: the two endpoint overrides (#1906) and
-    // the refresh-token checkbox (#2068). The count is asserted rather than
-    // merely "present" so a control that stops annotating itself — or a new one
-    // that never starts — is caught here.
+    // Four controls carry this notice: the two endpoint overrides (#1906), the
+    // refresh-token checkbox (#2068) and the DPoP checkbox (#2981). The count
+    // is asserted rather than merely "present" so a control that stops
+    // annotating itself — or a new one that never starts — is caught here.
     expect(
       screen.getAllByText(
         /Not applied while Enterprise-managed authorization is on/,
       ),
-    ).toHaveLength(3);
+    ).toHaveLength(4);
 
     rerender(
       <ServerSettingsForm
@@ -1676,6 +1720,7 @@ describe("ServerSettingsForm", () => {
       requestRefreshToken: true,
       scopeOnRefresh: false,
       skipIssuerMetadataValidation: false,
+      dpop: false,
       revokeOnClear: true,
     });
   });
@@ -1911,6 +1956,7 @@ describe("ServerSettingsForm", () => {
       requestRefreshToken: true,
       scopeOnRefresh: false,
       skipIssuerMetadataValidation: false,
+      dpop: false,
       revokeOnClear: true,
     });
   });

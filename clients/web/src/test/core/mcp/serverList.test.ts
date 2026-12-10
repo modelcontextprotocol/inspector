@@ -1652,6 +1652,42 @@ describe("oauth.scopeOnRefresh (#2805)", () => {
   });
 });
 
+describe("oauth.dpop (#2981)", () => {
+  const baseSettings = {
+    headers: [],
+    env: [],
+    metadata: {},
+    connectionTimeout: 0,
+    requestTimeout: 0,
+    taskTtl: 60000,
+    maxFetchRequests: 1000,
+    roots: [],
+  };
+
+  it("lifts only an explicit true to settings.oauthDpop", () => {
+    expect(
+      storedFieldsToInspectorSettings({ oauth: { dpop: true } })?.oauthDpop,
+    ).toBe(true);
+    expect(
+      storedFieldsToInspectorSettings({ oauth: { clientId: "c", dpop: false } })
+        ?.oauthDpop,
+    ).toBeUndefined();
+  });
+
+  it("writes only the opt-in, and round-trips it", () => {
+    const stored = inspectorSettingsToStoredFields({
+      ...baseSettings,
+      oauthDpop: true,
+    });
+    expect(stored.oauth?.dpop).toBe(true);
+    expect(storedFieldsToInspectorSettings(stored)?.oauthDpop).toBe(true);
+    expect(
+      inspectorSettingsToStoredFields({ ...baseSettings, oauthDpop: false })
+        .oauth,
+    ).toBeUndefined();
+  });
+});
+
 describe("oauth.skipIssuerMetadataValidation (#2983)", () => {
   const baseSettings = {
     headers: [],

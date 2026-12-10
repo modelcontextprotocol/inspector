@@ -72,6 +72,8 @@ function createMockParams(
     getDiscoveryState: vi.fn().mockResolvedValue(undefined),
     saveDiscoveryState: vi.fn().mockResolvedValue(undefined),
     clearDiscoveryState: vi.fn().mockResolvedValue(undefined),
+    getDpopKey: vi.fn().mockResolvedValue(undefined),
+    saveDpopKey: vi.fn().mockResolvedValue(undefined),
   };
 
   const redirectUrlProvider = {
@@ -2413,6 +2415,39 @@ describe("OAuthManager", () => {
       const off = new OAuthManager(createMockParams());
       const offProvider = await off.createOAuthProviderForTransport();
       expect(await offProvider.scopeForRefresh?.(tokens)).toBeUndefined();
+    });
+
+    // #2981 — the DPoP opt-in reaches the provider, except under EMA, whose
+    // leg-3 token request carries no proof for a key to bind.
+    it("forwards the DPoP opt-in to the provider it builds, but not under EMA", async () => {
+      const providers = await import("@inspector/core/auth/providers.js");
+      // `getOAuthTokens` builds a provider and reads its tokens; the spy's
+      // recorded `this` is that provider.
+      const tokensSpy = vi
+        .spyOn(providers.BaseOAuthClientProvider.prototype, "tokens")
+        .mockResolvedValue(undefined);
+      const dpopOf = async (config: {
+        dpop?: boolean;
+        enterpriseManaged?: boolean;
+      }) => {
+        const manager = new OAuthManager(createMockParams());
+        manager.setOAuthConfig(config);
+        await manager.getOAuthTokens();
+        const built = tokensSpy.mock.contexts.at(-1);
+        if (!(built instanceof providers.BaseOAuthClientProvider)) {
+          throw new Error("expected the manager to build a provider");
+        }
+        return built.dpop();
+      };
+      try {
+        expect(await dpopOf({ dpop: true })).toBeDefined();
+        expect(
+          await dpopOf({ dpop: true, enterpriseManaged: true }),
+        ).toBeUndefined();
+        expect(await dpopOf({})).toBeUndefined();
+      } finally {
+        tokensSpy.mockRestore();
+      }
     });
 
     it("declares the refresh_token grant when the opt-out is not configured", async () => {

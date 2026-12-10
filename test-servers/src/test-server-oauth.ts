@@ -10,6 +10,14 @@ import type { Request, Response } from "express";
 import express from "express";
 import type { ServerConfig } from "./composable-test-server.js";
 import { ExternalAccessTokenValidator } from "./test-server-oauth-jwt.js";
+import {
+  DPOP_TEST_NONCE,
+  bindDpopToken,
+  clearDpopTestData,
+  getDpopTokenBinding,
+  recordAcceptedDpopProof,
+  verifyDpopProof,
+} from "./test-server-dpop.js";
 
 type OAuthRequest = Request & {
   oauthToken?: string;
@@ -480,6 +488,12 @@ export function createBearerTokenMiddleware(
     }
 
     const authHeader = req.headers.authorization;
+    // #2981: a DPoP-bound token arrives under the `DPoP` scheme with a proof,
+    // and is refused under `Bearer` (RFC 9449 §7.1).
+    if (config.dpop && authHeader?.startsWith("DPoP ")) {
+      checkDpopResourceRequest(config, req, res, authHeader.substring(5), next);
+      return;
+    }
     if (!authHeader || !authHeader.startsWith("Bearer ")) {
       // Return 401 - the SDK's transport should detect this and throw an error
       // For streamable-http, the SDK checks response status and throws StreamableHTTPError with code 401
@@ -499,6 +513,10 @@ export function createBearerTokenMiddleware(
     }
 
     const token = authHeader.substring(7); // Remove "Bearer " prefix
+    if (getDpopTokenBinding(token) !== undefined) {
+      sendDpopChallenge(res, "invalid_token");
+      return;
+    }
 
     let valid: boolean;
     let grantedScopes: string[] = [];
@@ -541,6 +559,89 @@ export function createBearerTokenMiddleware(
     oauthReq.oauthTokenScopes = grantedScopes;
     next();
   };
+}
+
+/** Answer a resource request with a `DPoP` challenge (RFC 9449 §7.1, §9). */
+function sendDpopChallenge(
+  res: Response,
+  error: "invalid_token" | "invalid_dpop_proof" | "use_dpop_nonce",
+): void {
+  res.status(401);
+  res.setHeader("Content-Type", "application/json");
+  res.setHeader("WWW-Authenticate", `DPoP error="${error}", algs="ES256"`);
+  if (error === "use_dpop_nonce") res.setHeader("DPoP-Nonce", DPOP_TEST_NONCE);
+  res.json({
+    jsonrpc: "2.0",
+    error: { code: -32603, message: `Unauthorized: ${error} (401)` },
+    id: null,
+  });
+}
+
+/**
+ * Accept a `DPoP`-scheme resource request (#2981): a live token, bound to the
+ * key that signed this request's proof, with the proof's `ath` naming it.
+ */
+function checkDpopResourceRequest(
+  config: OAuthConfig,
+  req: Request,
+  res: Response,
+  token: string,
+  next: express.NextFunction,
+): void {
+  const jkt = getDpopTokenBinding(token);
+  if (!isValidToken(token) || jkt === undefined) {
+    sendDpopChallenge(res, "invalid_token");
+    return;
+  }
+  const proof = verifyDpopProof(req.get("DPoP"), {
+    method: req.method,
+    url: `${req.protocol}://${req.get("host")}${req.originalUrl}`,
+    accessToken: token,
+    requireNonce: config.dpopRequireNonce === true,
+  });
+  if (proof.ok === false) {
+    sendDpopChallenge(res, proof.error);
+    return;
+  }
+  if (proof.jkt !== jkt) {
+    sendDpopChallenge(res, "invalid_token");
+    return;
+  }
+  recordAcceptedDpopProof("resource");
+  const oauthReq = req as OAuthRequest;
+  oauthReq.oauthToken = token;
+  oauthReq.oauthTokenScopes = getAccessTokenScopes(token);
+  next();
+}
+
+/**
+ * Verify the token request's DPoP proof when the fixture speaks DPoP (#2981).
+ * Returns the key to bind the issued tokens to, `null` for a request without
+ * a proof (answered with Bearer tokens), or `undefined` once it has already
+ * answered the request with an error.
+ */
+function tokenRequestDpopKey(
+  config: OAuthConfig,
+  req: Request,
+  res: Response,
+): string | null | undefined {
+  const header = req.get("DPoP");
+  if (!config.dpop || header === undefined) return null;
+  const proof = verifyDpopProof(header, {
+    method: req.method,
+    url: `${req.protocol}://${req.get("host")}${req.originalUrl}`,
+    requireNonce: config.dpopRequireNonce === true,
+  });
+  if (proof.ok === false) {
+    // RFC 9449 §8: a nonce request from the token endpoint is a 400.
+    if (proof.error === "use_dpop_nonce") {
+      res.setHeader("DPoP-Nonce", DPOP_TEST_NONCE);
+    }
+    res.status(400).json({ error: proof.error });
+    return undefined;
+  }
+  recordAcceptedDpopProof("token");
+  return proof.jkt;
 }
 
 /**
@@ -592,6 +693,8 @@ function setupMetadataEndpoints(
         ...(config.supportCIMD && {
           client_id_metadata_document_supported: true,
         }),
+        // RFC 9449 §5.1 (#2981).
+        ...(config.dpop && { dpop_signing_alg_values_supported: ["ES256"] }),
       };
 
       res.json(metadata);
@@ -924,6 +1027,11 @@ function setupTokenEndpoint(
         client_secret = secret;
       }
 
+      // #2981: checked before either grant is consumed, so a `use_dpop_nonce`
+      // answer leaves the code (or refresh token) for the retry to redeem.
+      const dpopJkt = tokenRequestDpopKey(config, req, res);
+      if (dpopJkt === undefined) return;
+
       if (grant_type === "authorization_code") {
         // Authorization code flow
         if (!code || !redirect_uri || !client_id) {
@@ -1012,10 +1120,11 @@ function setupTokenEndpoint(
           refresh_token?: string;
         } = {
           access_token: accessToken,
-          token_type: "Bearer",
+          token_type: dpopJkt ? "DPoP" : "Bearer",
           expires_in: tokenExpiration,
           scope: tokenScope,
         };
+        if (dpopJkt) bindDpopToken(accessToken, dpopJkt);
 
         // Add refresh token if supported
         if (config.supportRefreshTokens !== false) {
@@ -1026,6 +1135,8 @@ function setupTokenEndpoint(
             scope: authCodeData.scope,
             accessTokens: new Set([accessToken]),
           });
+          // RFC 9449 §5: a public client's refresh token is bound too.
+          if (dpopJkt) bindDpopToken(refreshToken, dpopJkt);
         }
 
         res.json(response);
@@ -1042,6 +1153,13 @@ function setupTokenEndpoint(
           return;
         }
 
+        const boundJkt = getDpopTokenBinding(refresh_token);
+        // A bound refresh token is usable only with a proof from its own key.
+        if (boundJkt !== undefined && dpopJkt !== boundJkt) {
+          res.status(400).json({ error: "invalid_grant" });
+          return;
+        }
+
         const tokenScope =
           refreshTokenData.scope || config.scopesSupported?.[0] || "mcp";
         const accessToken = generateAccessToken(tokenScope, client_id);
@@ -1049,10 +1167,11 @@ function setupTokenEndpoint(
         // token also kills the access token it just minted.
         refreshTokenData.accessTokens.add(accessToken);
         const tokenExpiration = config.tokenExpirationSeconds || 3600;
+        if (dpopJkt) bindDpopToken(accessToken, dpopJkt);
 
         res.json({
           access_token: accessToken,
-          token_type: "Bearer",
+          token_type: dpopJkt ? "DPoP" : "Bearer",
           expires_in: tokenExpiration,
           scope: tokenScope,
         });
@@ -1654,6 +1773,7 @@ export function createScopeCheckMiddleware(
  * Clear all OAuth test data (useful for test cleanup)
  */
 export function clearOAuthTestData(): void {
+  clearDpopTestData();
   authorizationCodes.clear();
   accessTokens.clear();
   accessTokenScopes.clear();

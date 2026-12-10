@@ -1,8 +1,9 @@
 /**
  * Splits acquired OAuth secrets out of the persisted `oauth.json` shape and
  * into the {@link SecretStore} (Step 2 of the token-storage plan): tokens,
- * DCR/legacy client secrets and registration access tokens (RFC 7592), and
- * IdP session tokens live in the secret store;
+ * DCR/legacy client secrets and registration access tokens (RFC 7592), the
+ * private half of a DPoP proof key (#2981), and IdP session tokens live in the
+ * secret store;
  * `oauth.json` keeps only non-secret state/cache (verifiers, metadata, scope,
  * issuer keys, public client ids). Pure split/join/field-enumeration helpers
  * — the orchestration (locked read-modify-write, migration, store IO) lives
@@ -11,7 +12,9 @@
  * Also owns `MCP_INSPECTOR_PERSIST_TOKENS=all|access|none`, the strip filter
  * for acquired tokens at the same boundary: `access` persists access tokens
  * but strips refresh tokens; `none` persists no acquired tokens at all
- * (token lifetime = process lifetime). Applied on the write side only —
+ * (token lifetime = process lifetime), and under `none` no DPoP key either,
+ * since one outliving every token it could bind would be key material kept
+ * for nothing. Applied on the write side only —
  * already-persisted tokens still load, and the next save under the stricter
  * policy deletes them (an absent field is a deletion).
  *
@@ -27,6 +30,7 @@ import { setOwnEntry } from "../../storage/own-entry.js";
 import type { OAuthPersistSnapshot } from "../oauth-persist.js";
 import type { IdpSessionState } from "../storage.js";
 import type { IssuerBoundOAuthState, ServerOAuthState } from "../store.js";
+import { isEs256Jwk } from "../dpop.js";
 
 /** `MCP_INSPECTOR_PERSIST_TOKENS` values — see the header for semantics. */
 export type PersistTokensPolicy = "all" | "access" | "none";
@@ -143,6 +147,12 @@ export const PREREG_CLIENT_SECRET_FIELD = "prereg-client-secret";
 export const PREREG_REGISTRATION_TOKEN_FIELD = "prereg-registration-token";
 /** One IdP issuer's session tokens (JSON `{ idToken?, refreshToken? }`). */
 export const IDP_SESSION_FIELD = "idp-session";
+/**
+ * The private JWK of the server's DPoP proof key (#2981), JSON-serialized.
+ * The public half and thumbprint stay in `oauth.json`, so the residue still
+ * records that a key exists and the join has a slot to restore it into.
+ */
+export const DPOP_KEY_FIELD = "dpop-key";
 
 /**
  * Field for the owner stamp stored beside a DCR client credential (#2734):
@@ -478,7 +488,34 @@ export function splitServerOAuthState(
     );
   }
 
+  if (state.dpopKey) {
+    const { privateJwk, ...publicKey } = state.dpopKey;
+    if (policy === "none") {
+      delete residue.dpopKey;
+    } else {
+      residue.dpopKey = publicKey;
+      if (privateJwk !== undefined) {
+        secrets[DPOP_KEY_FIELD] = JSON.stringify(privateJwk);
+      }
+    }
+  }
+
   return { residue, secrets };
+}
+
+/**
+ * Parse a stored `dpop-key` value: an EC P-256 private JWK, the only shape
+ * the split stores. Anything else is corrupt and reads as absent, which makes
+ * the provider mint a fresh key rather than fail to sign.
+ */
+function parseStoredDpopPrivateJwk(raw: string): JsonWebKey | undefined {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (isEs256Jwk(parsed, true)) return parsed as JsonWebKey;
+  } catch {
+    // Corrupt store entry — treat as absent.
+  }
+  return undefined;
 }
 
 function parseStoredTokens(raw: string): OAuthTokens | undefined {
@@ -552,6 +589,9 @@ export function isUsableStoredSecret(field: string, raw: string): boolean {
   if (field === IDP_SESSION_FIELD) {
     return parseStoredIdpSession(raw) !== undefined;
   }
+  if (field === DPOP_KEY_FIELD) {
+    return parseStoredDpopPrivateJwk(raw) !== undefined;
+  }
   return true;
 }
 
@@ -607,6 +647,13 @@ export function joinServerOAuthState(
       PREREG_CLIENT_INFO_FIELDS,
       secrets,
     );
+  }
+  // Only into a residue that still records the key: a stored private half
+  // whose public record was cleared must not resurrect it.
+  const dpopRaw = secrets[DPOP_KEY_FIELD];
+  if (joined.dpopKey && dpopRaw !== undefined) {
+    const privateJwk = parseStoredDpopPrivateJwk(dpopRaw);
+    if (privateJwk) joined.dpopKey = { ...joined.dpopKey, privateJwk };
   }
 
   return joined;
@@ -674,6 +721,7 @@ export function serverSecretFields(
     ...stamped(LEGACY_REGISTRATION_TOKEN_FIELD),
     PREREG_CLIENT_SECRET_FIELD,
     PREREG_REGISTRATION_TOKEN_FIELD,
+    DPOP_KEY_FIELD,
   ]);
   for (const issuer of Object.keys(state?.byIssuer ?? {})) {
     fields.add(issuerTokensField(issuer));
@@ -759,6 +807,7 @@ export function snapshotHasPlaintextSecrets(
 ): boolean {
   for (const state of Object.values(snapshot.servers)) {
     if (state.tokens) return true;
+    if (state.dpopKey?.privateJwk !== undefined) return true;
     if (clientInfoHasPlaintext(state.clientInformation)) return true;
     if (clientInfoHasPlaintext(state.preregisteredClientInformation)) {
       return true;

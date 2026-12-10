@@ -13,6 +13,7 @@ import type {
   OAuthDiscoveryState,
 } from "@modelcontextprotocol/client";
 import type { OAuthClientRegistrationKind } from "./types.js";
+import type { CompleteDpopKey } from "./dpop.js";
 
 /**
  * Abstract storage interface for OAuth state
@@ -140,9 +141,23 @@ export interface OAuthStorage {
 
   /**
    * Clear OAuth tokens. When `issuer` is set, clear only that AS's tokens; when
-   * omitted, clear every issuer's tokens plus the legacy unkeyed entry.
+   * omitted, clear every issuer's tokens plus the legacy unkeyed entry. The
+   * server's DPoP key (#2981) goes with the last of them: a key with no token
+   * left to present is not kept.
    */
   clearTokens(serverUrl: string, issuer?: string): Promise<void>;
+
+  /**
+   * Get the server's DPoP proof key (RFC 9449, #2981), or `undefined` when none
+   * is stored or the stored one cannot sign (its private half is missing).
+   */
+  getDpopKey(serverUrl: string): Promise<CompleteDpopKey | undefined>;
+
+  /**
+   * Save the server's DPoP proof key, beside its tokens. Cleared by
+   * {@link clearTokens} and {@link clear}, never on its own.
+   */
+  saveDpopKey(serverUrl: string, key: CompleteDpopKey): Promise<void>;
 
   /**
    * Get code verifier (for PKCE)

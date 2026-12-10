@@ -193,6 +193,43 @@ describe("ServerSettingsModal", () => {
     );
   });
 
+  // #2981 — same shape: only the opt-in persists.
+  it("persists the DPoP opt-in, and clears it to undefined", async () => {
+    const user = userEvent.setup();
+    const onSettingsChange = vi.fn();
+    const { rerender } = renderWithMantine(
+      <ServerSettingsModal
+        opened
+        settings={initialSettings}
+        serverType="streamable-http"
+        isStdio={false}
+        onClose={vi.fn()}
+        onSettingsChange={onSettingsChange}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: /OAuth Settings/i }));
+    const label = "Use DPoP (sender-constrained tokens)";
+    await user.click(screen.getByLabelText(label));
+    expect(onSettingsChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ oauthDpop: true }),
+    );
+
+    rerender(
+      <ServerSettingsModal
+        opened
+        settings={{ ...initialSettings, oauthDpop: true }}
+        serverType="streamable-http"
+        isStdio={false}
+        onClose={vi.fn()}
+        onSettingsChange={onSettingsChange}
+      />,
+    );
+    await user.click(screen.getByLabelText(label));
+    expect(onSettingsChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ oauthDpop: undefined }),
+    );
+  });
+
   // #2983 — only the opt-in is written; unchecking clears the field.
   it("persists the issuer-check opt-out only when checked", async () => {
     const user = userEvent.setup();

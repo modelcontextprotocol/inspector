@@ -1232,6 +1232,33 @@ describe("server.ts supplemental coverage", () => {
       expect(await readScopeOnRefresh()).toBeUndefined();
     });
 
+    it("rejects a non-boolean oauthDpop (#2981)", async () => {
+      const res = await postSettings({ ...base, oauthDpop: "yes" });
+      expect((await res.json()).error).toMatch(/oauthDpop/);
+    });
+
+    async function readDpop(): Promise<unknown> {
+      const res = await fetch(`${h.baseUrl}/api/servers`);
+      const body = (await res.json()) as {
+        mcpServers: Record<string, { oauth?: Record<string, unknown> }>;
+      };
+      return body.mcpServers.srv?.oauth?.dpop;
+    }
+
+    it("persists the DPoP opt-in through a save (#2981)", async () => {
+      expect((await postSettings({ ...base, oauthDpop: true })).status).toBe(
+        200,
+      );
+      expect(await readDpop()).toBe(true);
+    });
+
+    it("writes no DPoP field when the setting is off (#2981)", async () => {
+      expect((await postSettings({ ...base, oauthDpop: false })).status).toBe(
+        200,
+      );
+      expect(await readDpop()).toBeUndefined();
+    });
+
     it("rejects a non-boolean oauthSkipIssuerMetadataValidation (#2983)", async () => {
       const res = await postSettings({
         ...base,
@@ -1574,6 +1601,30 @@ describe("server.ts supplemental coverage", () => {
               type: "streamable-http",
               url: "https://x.test/mcp",
               oauth: { scopeOnRefresh: "yes" },
+            },
+          },
+        }),
+      });
+      try {
+        const res = await fetch(`${h.baseUrl}/api/servers`);
+        const body = (await res.json()) as {
+          mcpServers: Record<string, Record<string, unknown>>;
+        };
+        expect(body.mcpServers.srv).not.toHaveProperty("oauth");
+      } finally {
+        await stop(h);
+      }
+    });
+
+    // #2981 — same all-or-nothing rule for the DPoP opt-in.
+    it("drops oauth whose dpop is not a boolean", async () => {
+      const h = await start({
+        seedConfig: JSON.stringify({
+          mcpServers: {
+            srv: {
+              type: "streamable-http",
+              url: "https://x.test/mcp",
+              oauth: { dpop: "yes" },
             },
           },
         }),

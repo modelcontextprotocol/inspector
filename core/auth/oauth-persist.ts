@@ -21,6 +21,7 @@ import { setOwnEntry, getOwnEntry } from "../storage/own-entry.js";
 import { OAuthTokensSchema } from "@modelcontextprotocol/core";
 import type { IdpSessionState } from "./storage.js";
 import type { ServerOAuthState } from "./store.js";
+import { isStoredDpopKey } from "./dpop.js";
 
 export const OAUTH_PERSIST_STORAGE_KEY = "mcp-inspector-oauth";
 
@@ -242,6 +243,12 @@ function snapshotHasValidSecretPayloads(
   for (const entry of Object.values(snapshot.servers)) {
     const record = entry as Record<string, unknown>;
     if (!isValidTokens(record.tokens)) return false;
+    // #2981: the Node split stores a DPoP key's private half and the join
+    // serves it back only in this shape, so anything else would be accepted
+    // and then read as "no key".
+    if (record.dpopKey !== undefined && !isStoredDpopKey(record.dpopKey)) {
+      return false;
+    }
     if (isRecord(record.byIssuer)) {
       for (const slot of Object.values(record.byIssuer)) {
         if (isRecord(slot) && !isValidTokens(slot.tokens)) return false;

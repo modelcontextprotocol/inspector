@@ -133,6 +133,8 @@ export class OAuthManager {
     scopeOnRefresh?: boolean;
     /** Skip the RFC 8414 §3.3 issuer check on AS metadata (#2983). */
     skipIssuerMetadataValidation?: boolean;
+    /** Sender-constrain tokens with DPoP (#2981). */
+    dpop?: boolean;
   }): void {
     this.oauthConfig = {
       ...this.oauthConfig,
@@ -234,6 +236,12 @@ export class OAuthManager {
       configuredScope: this.oauthConfig.scope,
       // #2726: in-flight PKCE verifiers keyed by flow, not by server URL.
       flowStore: this.oauthConfig.flowStore,
+      // #2981: per-server opt-in to DPoP. Pure config off mcp.json; the key
+      // it signs with lives in OAuth storage beside the tokens. Not under
+      // EMA: its resource tokens come from the Inspector's own leg-3 token
+      // request (`emaFlow`), which carries no proof, so a key would bind
+      // nothing.
+      dpop: this.oauthConfig.dpop === true && !this.isEnterpriseManaged(),
     });
 
     provider.setEventTarget(this.params.getEventTarget());

@@ -218,6 +218,8 @@ export function ServerSettingsModal({
       // #2983: same shape — `undefined` means off, so only the opt-in persists.
       oauthSkipIssuerMetadataValidation:
         oauth.skipIssuerMetadataValidation === true ? true : undefined,
+      // #2981: same shape — `undefined` means off, so only the opt-in persists.
+      oauthDpop: oauth.dpop === true ? true : undefined,
       // #2144: same shape — `undefined` means on, so only the opt-out persists.
       oauthRevokeOnClear: oauth.revokeOnClear === false ? false : undefined,
     });

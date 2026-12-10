@@ -7,6 +7,7 @@
  */
 
 import type {
+  DpopSession,
   OAuthClientProvider,
   OAuthClientInformationContext,
   StoredOAuthClientInformation,
@@ -24,6 +25,11 @@ import { generateOAuthState, parseOAuthState } from "./utils.js";
 import type { PkceFlowStore } from "./pkce-flow-store.js";
 import { applyAuthorizationParams } from "./authorizationParams.js";
 import { scopeForDeclinedRefreshGrant } from "./scopes.js";
+import {
+  createStoredDpopKey,
+  dpopSessionFromStoredKey,
+  type CompleteDpopKey,
+} from "./dpop.js";
 
 /**
  * Redirect URL provider. Returns the redirect URL for OAuth flows.
@@ -175,6 +181,14 @@ export type OAuthProviderConfig = {
    * same server cannot overwrite each other's. See `pkce-flow-store.ts`.
    */
   flowStore?: PkceFlowStore;
+  /**
+   * Per-server opt-in to DPoP (RFC 9449 / SEP-1932, #2981). Defaults to
+   * `false`. When on, {@link BaseOAuthClientProvider.dpop} hands the SDK a
+   * session over this server's persisted proof key, so the token request is
+   * proof-signed and a `token_type: DPoP` token is presented with the `DPoP`
+   * scheme. See `specification/dpop.md`.
+   */
+  dpop?: boolean;
 };
 
 /**
@@ -194,6 +208,46 @@ function issuerMatchesAuthorizationServerUrl(
     (authorizationServerUrl.endsWith("/") &&
       issuer === authorizationServerUrl.slice(0, -1))
   );
+}
+
+/**
+ * DPoP key creations in flight, per storage and server (#2981), so providers
+ * sharing a storage that holds no key yet all end up with the same one rather
+ * than each minting and caching its own.
+ */
+const dpopKeyCreations = new WeakMap<
+  OAuthStorage,
+  Map<string, Promise<CompleteDpopKey>>
+>();
+
+/**
+ * Mint and store a DPoP key for a server whose storage holds none, joining a
+ * creation already under way for the same storage and server. Re-reads the
+ * storage after writing, so a key some other holder stored concurrently wins
+ * over this one.
+ */
+function createSharedDpopKey(
+  storage: OAuthStorage,
+  serverUrl: string,
+): Promise<CompleteDpopKey> {
+  let creations = dpopKeyCreations.get(storage);
+  if (!creations) {
+    creations = new Map();
+    dpopKeyCreations.set(storage, creations);
+  }
+  const inFlight = creations.get(serverUrl);
+  if (inFlight) return inFlight;
+  const created = (async () => {
+    const existing = await storage.getDpopKey(serverUrl);
+    if (existing) return existing;
+    const key = await createStoredDpopKey();
+    await storage.saveDpopKey(serverUrl, key);
+    return (await storage.getDpopKey(serverUrl)) ?? key;
+  })().finally(() => {
+    creations.delete(serverUrl);
+  });
+  creations.set(serverUrl, created);
+  return created;
 }
 
 /**
@@ -225,6 +279,15 @@ export class BaseOAuthClientProvider implements OAuthClientProvider {
   protected skipIssuerMetadataValidation: boolean;
   /** Per-flow verifier store (#2726); absent → the shared storage slot. */
   protected flowStore?: PkceFlowStore;
+  /** Whether DPoP is on for this server (#2981). */
+  protected dpopEnabled: boolean;
+  /**
+   * The key and session {@link dpop} last resolved. The session is reused
+   * while the stored key is unchanged — it carries the per-origin nonces RFC
+   * 9449 §8 has it remember between requests — and rebuilt when another
+   * provider has stored a different one.
+   */
+  private dpopState: { key: CompleteDpopKey; session: DpopSession } | undefined;
   /**
    * The authId of the flow this provider is driving: set by {@link state} on the
    * redirect leg and by {@link resumeAuthorizationFlow} on the callback leg.
@@ -244,6 +307,48 @@ export class BaseOAuthClientProvider implements OAuthClientProvider {
     this.skipIssuerMetadataValidation =
       oauthConfig.skipIssuerMetadataValidation === true;
     this.flowStore = oauthConfig.flowStore;
+    this.dpopEnabled = oauthConfig.dpop === true;
+  }
+
+  /**
+   * The SDK's DPoP hook (#2981). `undefined` — the answer whenever the
+   * server's switch is off — leaves every request exactly as it was. When on,
+   * it signs with the key **currently stored** for the server, read on every
+   * call: the stored key is the one the stored tokens are bound to (they are
+   * saved together, see {@link saveTokens}), so a provider that cached its
+   * own key would present tokens another provider re-authorized with a key
+   * they are not bound to. With none stored, one is minted and stored, once
+   * per storage and server however many providers ask at the same time.
+   */
+  async dpop(): Promise<DpopSession | undefined> {
+    if (!this.dpopEnabled) return undefined;
+    return (await this.currentDpopState()).session;
+  }
+
+  private async currentDpopState(): Promise<{
+    key: CompleteDpopKey;
+    session: DpopSession;
+  }> {
+    const key =
+      (await this.storage.getDpopKey(this.serverUrl)) ??
+      (await createSharedDpopKey(this.storage, this.serverUrl));
+    if (this.dpopState?.key.thumbprint === key.thumbprint) {
+      return this.dpopState;
+    }
+    const state = { key, session: await dpopSessionFromStoredKey(key) };
+    this.dpopState = state;
+    return state;
+  }
+
+  /**
+   * The stored DPoP key this provider signs with, for a holder that presents
+   * the tokens somewhere else — the web backend's transport, which receives
+   * it with the tokens (see `RemoteAuthState.dpopKey`). `undefined` when DPoP
+   * is off. Key material: never log the value.
+   */
+  async dpopKeyForRemote(): Promise<CompleteDpopKey | undefined> {
+    if (!this.dpopEnabled) return undefined;
+    return (await this.currentDpopState()).key;
   }
 
   /**
@@ -621,6 +726,13 @@ export class BaseOAuthClientProvider implements OAuthClientProvider {
     await this.storage.saveTokens(this.serverUrl, tokens, {
       issuer: ctx?.issuer,
     });
+    // #2981: store the key that signed this token request beside the tokens
+    // it bound, so the pair stays consistent even when another provider
+    // stored a different key in the meantime — the last tokens saved win, and
+    // their key with them.
+    if (this.dpopEnabled && this.dpopState) {
+      await this.storage.saveDpopKey(this.serverUrl, this.dpopState.key);
+    }
   }
 
   redirectToAuthorization(authorizationUrl: URL): void {
