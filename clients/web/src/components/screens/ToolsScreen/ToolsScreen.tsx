@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Card, Flex, ScrollArea, Stack, Text } from "@mantine/core";
+import { Card, Flex, Stack, Text } from "@mantine/core";
 import type { MalformedListItem } from "@inspector/core/mcp";
 import type {
   CallToolResult,
@@ -202,19 +202,12 @@ const FormStack = Stack.withProps({
   mih: 0,
 });
 
-// Stacked layout (#3172): one column holding the form, then the result, then
-// the run history. The column scrolls as a whole and each card takes its
-// natural height, rather than three cards dividing one screen's height.
-const StackedScroll = ScrollArea.withProps({
-  flex: 1,
-  mih: 0,
-  scrollbars: "y",
-  offsetScrollbars: true,
-});
-
-const StackedColumn = Stack.withProps({
-  gap: "md",
-});
+// Stacked layout (#3172): the form pane becomes one column holding the form,
+// then the result, then the run history, and scrolls as a whole (the Flex
+// `scrollColumn` variant) while each card takes its natural height. The form
+// stays under the same ancestors in both layouts, so crossing the breakpoint
+// re-renders it rather than remounting it and losing an unfinished draft.
+const STACKED_PANE_VARIANT = "scrollColumn";
 
 const EmptyState = Text.withProps({
   c: "dimmed",
@@ -389,29 +382,24 @@ export function ToolsScreen({
         </SidebarCard>
       </Sidebar>
 
-      {stacked && (selectedTool || resultNode) ? (
-        // Narrow screen (#3172): form, result and history in one scrolling
-        // column, so the result gets the full content width.
-        <ContentPane mah={SCROLL_MAX_HEIGHT}>
-          <StackedScroll>
-            <StackedColumn data-testid="tools-stacked-column">
-              {formNode}
-              {resultNode}
-              {historyNode}
-            </StackedColumn>
-          </StackedScroll>
-        </ContentPane>
-      ) : selectedTool || resultNode ? (
+      {selectedTool || resultNode ? (
         <>
           {selectedTool && (
-            <ContentPane mah={SCROLL_MAX_HEIGHT}>
-              <FormStack>
+            <ContentPane
+              mah={SCROLL_MAX_HEIGHT}
+              variant={stacked ? STACKED_PANE_VARIANT : undefined}
+            >
+              <FormStack
+                flex={stacked ? "0 0 auto" : 1}
+                data-testid={stacked ? "tools-stacked-column" : undefined}
+              >
                 {formNode}
+                {stacked && resultNode}
                 {historyNode}
               </FormStack>
             </ContentPane>
           )}
-          {resultNode && (
+          {resultNode && (!stacked || !selectedTool) && (
             <ContentPane mah={SCROLL_MAX_HEIGHT}>{resultNode}</ContentPane>
           )}
         </>

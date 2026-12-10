@@ -743,16 +743,17 @@ describe("responsive layout (#3172)", () => {
     ).toBeTruthy();
   });
 
-  it("stacks a result with no selected tool", () => {
+  it("shows a result with no selected tool alone on a narrow screen", () => {
     measured.width = 900;
     renderWithMantine(
       <ToolsScreen {...withResult} ui={EMPTY_TOOLS_UI} runHistory={{}} />,
     );
-    const column = screen.getByTestId("tools-stacked-column");
-    expect(within(column).getByText("Results")).toBeInTheDocument();
-    expect(
-      within(column).queryByRole("button", { name: /Execute/ }),
-    ).toBeNull();
+    expect(screen.getByTestId("tools-screen")).toHaveAttribute(
+      "data-layout",
+      "stacked",
+    );
+    expect(screen.getByText("Results")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Execute/ })).toBeNull();
   });
 
   it("shows the empty state on a narrow screen with nothing selected", () => {
@@ -762,5 +763,23 @@ describe("responsive layout (#3172)", () => {
       screen.getByText("Select a tool to view details"),
     ).toBeInTheDocument();
     expect(screen.queryByTestId("tools-stacked-column")).toBeNull();
+  });
+
+  it("keeps the form mounted when the screen crosses the breakpoint", () => {
+    // A remount would drop the form's local state — an unfinished JSON draft,
+    // a chosen union branch — so the form must keep its DOM node.
+    measured.width = TOOLS_STACKED_LAYOUT_BELOW;
+    const { rerender } = renderWithMantine(<ToolsScreen {...withResult} />);
+    const execute = screen.getByRole("button", { name: /Execute/ });
+    measured.width = 900;
+    rerender(<ToolsScreen {...withResult} />);
+    expect(screen.getByTestId("tools-screen")).toHaveAttribute(
+      "data-layout",
+      "stacked",
+    );
+    expect(screen.getByRole("button", { name: /Execute/ })).toBe(execute);
+    measured.width = TOOLS_STACKED_LAYOUT_BELOW;
+    rerender(<ToolsScreen {...withResult} />);
+    expect(screen.getByRole("button", { name: /Execute/ })).toBe(execute);
   });
 });

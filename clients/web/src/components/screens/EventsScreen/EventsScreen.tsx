@@ -181,20 +181,20 @@ const SubscriptionsTitle = Title.withProps({
   size: "h5",
 });
 
-// Stacked layout (#3172): one column holding the detail form, then the
-// subscriptions, then the occurrence log. The column scrolls as a whole and
-// the cards take their natural height — except the log, which keeps a
-// screen-high card so a long log scrolls inside it rather than growing the
-// column without bound.
-const StackedScroll = ScrollArea.withProps({
-  flex: 1,
-  mih: 0,
-  scrollbars: "y",
-  offsetScrollbars: true,
-});
+// Stacked layout (#3172): the detail pane becomes one column holding the
+// detail form, then the subscriptions, then the occurrence log, and scrolls as
+// a whole (the Flex `scrollColumn` variant) while the cards take their natural
+// height — except the log, which keeps a screen-high card so a long log
+// scrolls inside it rather than growing the column without bound. The form
+// stays under the same ancestors in both layouts, so crossing the breakpoint
+// re-renders it rather than remounting it and losing an unfinished draft.
+const STACKED_PANE_VARIANT = "scrollColumn";
 
-const StackedColumn = Stack.withProps({
+// The detail pane's body: the detail card alone when side by side (filling
+// the pane, so the placeholder card can stretch), every card when stacked.
+const DetailStack = Stack.withProps({
   gap: "md",
+  mih: 0,
 });
 
 const EmptyState = Text.withProps({
@@ -386,7 +386,12 @@ export function EventsScreen({
   );
 
   const logNode = (
-    <LogCard h={stacked ? SCROLL_MAX_HEIGHT : undefined}>
+    // Stacked, a fixed screen-high card (`0 0 auto` so the column's auto
+    // height cannot flex it away); side by side, it fills the activity column.
+    <LogCard
+      flex={stacked ? "0 0 auto" : 1}
+      h={stacked ? SCROLL_MAX_HEIGHT : undefined}
+    >
       <EventLogPanel
         entries={entries}
         subscriptions={subscriptions}
@@ -427,28 +432,26 @@ export function EventsScreen({
         </SidebarCard>
       </Sidebar>
 
-      {stacked ? (
-        // Narrow screen (#3172): every card in one scrolling column, so none
-        // is squeezed to a few words per line.
-        <ContentPane mah={SCROLL_MAX_HEIGHT}>
-          <StackedScroll>
-            <StackedColumn data-testid="events-stacked-column">
-              {detailNode}
-              {subscriptionsNode}
-              {logNode}
-            </StackedColumn>
-          </StackedScroll>
-        </ContentPane>
-      ) : (
-        <>
-          <ContentPane mah={SCROLL_MAX_HEIGHT}>{detailNode}</ContentPane>
-          <ActivityPane mah={SCROLL_MAX_HEIGHT}>
-            <ActivityStack>
-              {subscriptionsNode}
-              {logNode}
-            </ActivityStack>
-          </ActivityPane>
-        </>
+      <ContentPane
+        mah={SCROLL_MAX_HEIGHT}
+        variant={stacked ? STACKED_PANE_VARIANT : undefined}
+      >
+        <DetailStack
+          flex={stacked ? "0 0 auto" : 1}
+          data-testid={stacked ? "events-stacked-column" : undefined}
+        >
+          {detailNode}
+          {stacked && subscriptionsNode}
+          {stacked && logNode}
+        </DetailStack>
+      </ContentPane>
+      {!stacked && (
+        <ActivityPane mah={SCROLL_MAX_HEIGHT}>
+          <ActivityStack>
+            {subscriptionsNode}
+            {logNode}
+          </ActivityStack>
+        </ActivityPane>
       )}
     </ScreenLayout>
   );

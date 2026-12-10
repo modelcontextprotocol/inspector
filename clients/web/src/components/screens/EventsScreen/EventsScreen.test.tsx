@@ -426,4 +426,26 @@ describe("responsive layout (#3172)", () => {
       within(column).getByText("Select an event type to subscribe"),
     ).toBeInTheDocument();
   });
+
+  it("keeps the detail form mounted when the screen crosses the breakpoint", () => {
+    // A remount would drop the form's local state, such as an unfinished
+    // draft, so the detail panel must keep its DOM node.
+    const props = {
+      ...baseProps(),
+      ui: { ...EMPTY_EVENTS_UI, selectedEventName: eventTypes[0].name },
+    };
+    measured.width = EVENTS_STACKED_LAYOUT_BELOW;
+    const { rerender } = renderWithMantine(<EventsScreen {...props} />);
+    const subscribe = screen.getByRole("button", { name: /^Subscribe/ });
+    measured.width = 900;
+    rerender(<EventsScreen {...props} />);
+    expect(screen.getByTestId("events-screen")).toHaveAttribute(
+      "data-layout",
+      "stacked",
+    );
+    expect(screen.getByRole("button", { name: /^Subscribe/ })).toBe(subscribe);
+    measured.width = EVENTS_STACKED_LAYOUT_BELOW;
+    rerender(<EventsScreen {...props} />);
+    expect(screen.getByRole("button", { name: /^Subscribe/ })).toBe(subscribe);
+  });
 });
