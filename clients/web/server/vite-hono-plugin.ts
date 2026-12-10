@@ -331,6 +331,8 @@ export function honoMiddlewarePlugin(config: WebServerConfig): Plugin {
                 }
               }
             };
+            // void: the pump runs in the background so the handler can return; pump()
+            // handles its own stream read/write errors.
             void pump();
           } else {
             res.end();

@@ -827,7 +827,9 @@ export function wireSkillsHandlers(
 
   // Wrapped, not registered: a `skill://` URI is answered here and everything
   // else falls through to whatever the SDK registered, so a config can serve
-  // ordinary resources alongside its skills.
+  // ordinary resources alongside its skills. `Server` has no public API to wrap
+  // a registered handler, so the double cast reaches the private
+  // `_requestHandlers` map (`RawHandlerHost`), as the task-server siblings do.
   const registry = (lowLevel as unknown as RawHandlerHost)._requestHandlers;
   const sdkResourcesRead = registry.get("resources/read");
   registry.set("resources/read", async (request, ctx) => {

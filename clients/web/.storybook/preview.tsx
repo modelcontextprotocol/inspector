@@ -9,7 +9,7 @@ import { theme } from "../src/theme/theme";
 import { cssVariablesResolver } from "../src/theme/cssVariables";
 import { useEffect } from "react";
 
-// eslint-disable-next-line react-refresh/only-export-components
+// eslint-disable-next-line react-refresh/only-export-components -- Storybook requires this module to export its `preview` config, so the local wrapper cannot live in a components-only file
 function ColorSchemeWrapper({
   colorScheme,
   children,

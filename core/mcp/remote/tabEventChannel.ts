@@ -135,6 +135,8 @@ export class TabEventChannel {
    * become starved since (another tab opened while this one was hidden).
    */
   probe(): void {
+    // void: probe() is synchronous. The ping settles both ways; only a starved
+    // listener throwing in timed()'s finally could reject, and that is uncaught.
     void this.timed(
       this.fetchFn(`${this.baseUrl}${TAB_PING_PATH}`, {
         headers: this.headers(false),
@@ -248,6 +250,8 @@ export class TabEventChannel {
     });
     // The hello frame is this tab's first proof it holds a connection.
     void this.timed(hello);
+    // void: open() is synchronous. consume() catches stream failures; an onEnd
+    // handler throwing inside dropped() is not caught.
     void this.consume(controller, resolveHello).finally(() => {
       resolveHello();
       if (generation === this.generation) this.dropped(controller);

@@ -184,6 +184,7 @@ export function AuthTab({
   }, [inspectorClient]);
 
   useEffect(() => {
+    // void: an effect body cannot await; a getOAuthState rejection is uncaught.
     void refreshOAuthState();
   }, [refreshOAuthState, oauthRevision, connectionStatus]);
 
@@ -206,6 +207,7 @@ export function AuthTab({
     if (!inspectorClient) return;
 
     const update = () => {
+      // void: a listener cannot await; a getOAuthState rejection is uncaught.
       void refreshOAuthState();
     };
     inspectorClient.addEventListener("oauthComplete", update);

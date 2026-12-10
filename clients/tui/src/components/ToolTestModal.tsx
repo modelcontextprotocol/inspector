@@ -419,6 +419,7 @@ export function ToolTestModal({
                 active={inputActive}
                 customManagers={FORM_FIELD_MANAGERS}
                 onSubmit={(value: object) =>
+                  // void: onSubmit is synchronous; handleFormSubmit owns its failures.
                   void handleFormSubmit(value as Record<string, JsonValue>)
                 }
               />

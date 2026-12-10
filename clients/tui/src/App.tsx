@@ -601,6 +601,7 @@ function App({
   // Cleanup: destroy managers and disconnect all clients on unmount
   useEffect(() => {
     return () => {
+      // void: an effect cleanup cannot await; stop() never rejects.
       void callbackServerRef.current?.stop();
       callbackServerRef.current = null;
       Object.values(managedToolsStates).forEach((manager) => {
@@ -1103,6 +1104,7 @@ function App({
         error.emaStepUpConfirm ||
         isStepUpConfirmation(error.authChallenge, settings);
       if (needsStepUpConfirm) {
+        // void: a callback cannot await; a checkAuthChallengeSatisfied rejection is uncaught.
         void (async () => {
           if (
             client &&
@@ -1122,6 +1124,7 @@ function App({
         })();
         return;
       }
+      // void: a callback cannot await; a checkAuthChallengeSatisfied rejection is uncaught.
       void (async () => {
         if (
           client &&
@@ -1985,6 +1988,7 @@ function App({
         input.toLowerCase() === "d" &&
         (inspectorStatus === "connected" || inspectorStatus === "connecting")
       ) {
+        // void: an Ink key handler cannot await; handleDisconnect owns its failures.
         void handleDisconnect();
       }
     }
@@ -2309,6 +2313,7 @@ function App({
                     pendingStepUp;
                   setPendingStepUp(null);
                   setOauthStatus("authenticating");
+                  // void: a key handler cannot await; this IIFE owns its failures.
                   void (async () => {
                     try {
                       if (enterpriseManaged) {

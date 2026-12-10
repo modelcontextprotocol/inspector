@@ -43,6 +43,7 @@ export class PagedRequestorTasksState extends TypedEventTarget<PagedRequestorTas
       }
     };
     const onTasksListChanged = (): void => {
+      // void: a listener cannot await; a loadPage rejection is uncaught.
       void this.loadPage(undefined);
     };
     const onTaskStatusChange = (

@@ -147,6 +147,7 @@ export function RootsModal({
           setError("Connect to the server to change its roots");
           return;
         }
+        // void: an Ink key handler cannot await; save() owns its failures.
         void save(roots.filter((_, i) => i !== selectedIndex));
       }
     },

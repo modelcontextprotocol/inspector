@@ -1113,6 +1113,8 @@ function App() {
       // buffers it until the view's `initialized` event, releasing input before
       // result.
       await Promise.resolve();
+      // void: the handle sends now or buffers until the view is ready, without
+      // awaiting delivery, so it never rejects.
       void appRendererRef.current?.sendToolInput(args);
       try {
         // skipOutputValidation: the result is forwarded verbatim to the running
@@ -1128,6 +1130,8 @@ function App() {
           { skipOutputValidation: true },
         );
         if (invocation.success && invocation.result) {
+          // void: the handle sends now or buffers until the view is ready, without
+          // awaiting delivery, so it never rejects.
           void appRendererRef.current?.sendToolResult(invocation.result);
         }
         // Leniency above keeps the app rendering, but surface the schema
@@ -1185,6 +1189,7 @@ function App() {
   );
 
   const onCloseApp = useCallback(() => {
+    // void: a callback cannot await; teardown() owns its failures (disposeBridge).
     void appRendererRef.current?.teardown();
   }, [appRendererRef]);
 
@@ -1877,12 +1882,14 @@ function App() {
 
   const onSamplingRespond = useCallback(
     (result: CreateMessageResult) => {
+      // void: a modal callback cannot await; respond() rejects only on a double settle, uncaught here.
       void pendingSamples[0]?.respond(result);
     },
     [pendingSamples],
   );
 
   const onSamplingReject = useCallback(() => {
+    // void: a modal callback cannot await; reject() rejects only on a double settle, uncaught here.
     void pendingSamples[0]?.reject(
       new Error("Sampling request rejected by user."),
     );
@@ -1903,9 +1910,11 @@ function App() {
         pending.taskId &&
         inspectorClient
       ) {
+        // void: a modal callback cannot await; a failed cancel is not caught here.
         void inspectorClient.cancelRequestorTask(pending.taskId);
         return;
       }
+      // void: a modal callback cannot await; respond() rejects only on a double settle, uncaught here.
       void pending.respond(result);
     },
     [pendingElicitations, inspectorClient],

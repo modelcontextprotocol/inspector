@@ -268,9 +268,11 @@ export function useServers(opts: UseServersOptions): UseServersResult {
   // sole source of truth for the list shape.
   useEffect(() => {
     if (subscribeServerChanges) {
+      // void: a change listener cannot await; refreshInternal owns its failures.
       return subscribeServerChanges(() => void refreshInternal(true));
     }
     const controller = new AbortController();
+    // void: an effect body cannot await; this IIFE owns its failures.
     void (async () => {
       try {
         const res = await doFetch(`${base}/api/servers/events`, {
@@ -311,6 +313,7 @@ export function useServers(opts: UseServersOptions): UseServersResult {
             if (isSseDataFrame(frame)) sawFrame = true;
             boundary = findSseFrameEnd(buffer);
           }
+          // void: keep reading the stream; refreshInternal owns its failures.
           if (sawFrame) void refreshInternal(true);
         }
       } catch {

@@ -33,7 +33,7 @@
 
 const CONTROL_CHARS =
   // C0 minus \t (0x09) and \n (0x0A), plus DEL and the C1 range.
-  // eslint-disable-next-line no-control-regex
+  // eslint-disable-next-line no-control-regex -- matching control characters is the point
   /[\u0000-\u0008\u000B-\u001F\u007F-\u009F]/g;
 
 function visibleControl(ch: string): string {

@@ -103,6 +103,7 @@ export class ElicitationCreateMessage {
    */
   completeIfPending(): void {
     if (this.resolvePromise) {
+      // void: synchronous caller; the guard above keeps respond() from throwing.
       void this.respond({ action: "accept" });
     }
   }
