@@ -1784,6 +1784,46 @@ describe("App (OAuth flows)", () => {
     expect(h.clientSpies.setOAuthConfig).toHaveBeenCalledTimes(1);
   });
 
+  it("drops a failed connect's cached transport before reconnecting in the toggled mode (#3193)", async () => {
+    h.connect
+      .mockRejectedValueOnce(new Error("ECONNREFUSED"))
+      .mockResolvedValue(undefined);
+    const r = await mount(oneHttp());
+    await press(r, ["c"]);
+    await waitUntil(() => h.connect.mock.calls.length > 0);
+    await tick();
+    expect(h.disconnect).not.toHaveBeenCalled();
+    await press(r, ["a", "x", "c"]);
+    await waitUntil(() => h.connect.mock.calls.length > 1);
+    expect(h.clientSpies.setOAuthConfig).toHaveBeenCalledWith({ dpop: true });
+    // disconnect() is what discards the transport the failed attempt cached
+    // with an auth provider in the old mode; connect() would reuse it.
+    const order = [
+      h.disconnect.mock.invocationCallOrder[0]!,
+      h.clientSpies.setOAuthConfig.mock.invocationCallOrder[0]!,
+      h.connect.mock.invocationCallOrder[1]!,
+    ];
+    expect(order).toEqual([...order].sort((x, y) => x - y));
+  });
+
+  it("does not dial in a stale DPoP mode when the teardown fails (#3193)", async () => {
+    h.disconnect.mockRejectedValueOnce(new Error("teardown broke"));
+    const r = await mount(oneHttp());
+    await press(r, ["a", "x", "c"]);
+    await expectFrame(r, "teardown broke");
+    expect(h.clientSpies.setOAuthConfig).not.toHaveBeenCalled();
+    expect(h.connect).not.toHaveBeenCalled();
+  });
+
+  it("does not re-apply a DPoP mode the client already connected with (#3193)", async () => {
+    const r = await mount(oneHttp());
+    await press(r, ["a", "x", "x", "c"]);
+    await waitUntil(() => h.connect.mock.calls.length > 0);
+    // Toggled back to the configured mode: nothing to tear down or apply.
+    expect(h.disconnect).not.toHaveBeenCalled();
+    expect(h.clientSpies.setOAuthConfig).not.toHaveBeenCalled();
+  });
+
   it("leaves the client's OAuth config alone on connect when DPoP was never toggled (#3193)", async () => {
     const r = await mount(oneHttp());
     await press(r, ["c"]);

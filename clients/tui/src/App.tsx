@@ -748,6 +748,9 @@ function App({
   const [dpopOverrides, setDpopOverrides] = useState<Record<string, boolean>>(
     {},
   );
+  // The mode each client was last connected with, once the toggle has been
+  // applied to it. A ref: it is bookkeeping for `handleConnect`, never shown.
+  const appliedDpopRef = useRef<Record<string, boolean>>({});
   const selectedDpop = selectedServer
     ? (dpopOverrides[selectedServer] ??
       selectedServerEntry?.settings?.oauthDpop === true)
@@ -1244,11 +1247,28 @@ function App({
     // user started, and not mid-session. Only an OAuth-capable server has
     // the OAuth manager `setOAuthConfig` writes to.
     const pendingDpop = dpopOverrides[selectedServer];
+    const appliedDpop =
+      appliedDpopRef.current[selectedServer] ??
+      selectedServerEntry?.settings?.oauthDpop === true;
     if (
       pendingDpop !== undefined &&
+      pendingDpop !== appliedDpop &&
       isOAuthCapableServerConfig(selectedServerConfig)
     ) {
+      // A failed connect leaves its transport cached, and `connect()` reuses
+      // one that already has an auth provider, built in the old mode. Only
+      // `disconnect()` drops it, so tear it down first; if that fails, do not
+      // dial in a mode other than the one the Auth tab shows.
+      // The failure is a disconnect's, so it is reported where one is: the
+      // header line, which shows whatever the connection status.
+      try {
+        await disconnectInspector();
+      } catch (err) {
+        setDisconnectError(errorMessage(err));
+        return;
+      }
       selectedInspectorClient.setOAuthConfig({ dpop: pendingDpop });
+      appliedDpopRef.current[selectedServer] = pendingDpop;
     }
 
     const finishConnect = async () => {
@@ -1316,6 +1336,7 @@ function App({
     selectedServer,
     selectedInspectorClient,
     selectedServerConfig,
+    selectedServerEntry,
     dpopOverrides,
     connectInspector,
     disconnectInspector,
