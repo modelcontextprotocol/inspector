@@ -14,6 +14,7 @@ import type {
   MCPServerConfig,
   ServerEntry,
 } from "../mcp/types.js";
+import { REMOTE_AUTH_HEADER } from "../mcp/remote/constants.js";
 
 export interface UseServersOptions {
   /** Base URL of the remote server (typically `window.location.origin`). */
@@ -103,7 +104,7 @@ function buildHeaders(
 ): Record<string, string> {
   const headers: Record<string, string> = {};
   if (includeJsonBody) headers["Content-Type"] = "application/json";
-  if (authToken) headers["x-mcp-remote-auth"] = `Bearer ${authToken}`;
+  if (authToken) headers[REMOTE_AUTH_HEADER] = `Bearer ${authToken}`;
   return headers;
 }
 
