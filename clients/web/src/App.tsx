@@ -1113,7 +1113,8 @@ function App() {
       // buffers it until the view's `initialized` event, releasing input before
       // result.
       await Promise.resolve();
-      // void: the handle only buffers the input, so it never rejects.
+      // void: the handle sends now or buffers until the view is ready, without
+      // awaiting delivery, so it never rejects.
       void appRendererRef.current?.sendToolInput(args);
       try {
         // skipOutputValidation: the result is forwarded verbatim to the running
@@ -1129,7 +1130,8 @@ function App() {
           { skipOutputValidation: true },
         );
         if (invocation.success && invocation.result) {
-          // void: the handle only buffers the result, so it never rejects.
+          // void: the handle sends now or buffers until the view is ready, without
+          // awaiting delivery, so it never rejects.
           void appRendererRef.current?.sendToolResult(invocation.result);
         }
         // Leniency above keeps the app rendering, but surface the schema

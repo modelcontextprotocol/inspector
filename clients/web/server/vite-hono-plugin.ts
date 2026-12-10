@@ -331,7 +331,8 @@ export function honoMiddlewarePlugin(config: WebServerConfig): Plugin {
                 }
               }
             };
-            // void: a request handler cannot await; pump() owns its failures.
+            // void: the pump runs in the background so the handler can return; pump()
+            // handles its own stream read/write errors.
             void pump();
           } else {
             res.end();

@@ -249,7 +249,8 @@ export class TabEventChannel {
     });
     // The hello frame is this tab's first proof it holds a connection.
     void this.timed(hello);
-    // void: open() is synchronous; consume() owns its failures.
+    // void: open() is synchronous. consume() catches stream failures; an onEnd
+    // handler throwing inside dropped() is not caught.
     void this.consume(controller, resolveHello).finally(() => {
       resolveHello();
       if (generation === this.generation) this.dropped(controller);
