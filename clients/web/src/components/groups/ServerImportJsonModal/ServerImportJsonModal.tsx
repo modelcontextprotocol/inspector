@@ -33,6 +33,14 @@ export function ServerImportJsonModal({
 }: ServerImportJsonModalProps) {
   const vm = useServerJsonImport({ opened, existingIds, onAddServer });
 
+  const addAndClose = () => {
+    // void: a click handler cannot await; submit() shows its own failure
+    // and resolves false, so the chain only closes on success.
+    void vm.submit().then((added) => {
+      if (added) onClose();
+    });
+  };
+
   return (
     <AppModalLg
       opened={opened}
@@ -56,13 +64,7 @@ export function ServerImportJsonModal({
         onEnvVarChange={vm.setEnvVar}
         onServerNameChange={vm.setServerName}
         defaultServerName={vm.defaultServerName}
-        onAddServer={() => {
-          // void: a click handler cannot await; submit() shows its own failure
-          // and resolves false, so the chain only closes on success.
-          void vm.submit().then((added) => {
-            if (added) onClose();
-          });
-        }}
+        onAddServer={addAndClose}
         // void: pickFile shows its own failure.
         onPickFile={(file) => void vm.pickFile(file)}
       />

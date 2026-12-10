@@ -1060,6 +1060,17 @@ export function SkillsScreen({
     );
   }, [manifest, manifestKey, openConformance, verifyRow, isSelfResource]);
 
+  // One row's Verify button: open the section on the gesture, then verify.
+  const verifyRowFromClick = (
+    index: number,
+    resource: SkillResource,
+    key: string,
+  ) => {
+    openConformance();
+    // void: verifyRow owns its failures (see the button).
+    void verifyRow(index, resource, key, isSelfResource(resource));
+  };
+
   /**
    * Put one of the skill's files in the viewer. Driven both by the effect that
    * loads `SKILL.md` on selection and by the manifest's URI buttons.
@@ -1504,6 +1515,8 @@ export function SkillsScreen({
     [isDynamic, onReadResourceDirectory, previewParts, skillRoot],
   );
   const allSectionsOpen = sectionIds.every((id) => openSections.includes(id));
+  const toggleAllSections = () =>
+    setOpenSections(allSectionsOpen ? [] : [...ALL_SECTIONS]);
 
   // Files whose bytes disagree with what the manifest advertised. A *runtime*
   // count, unlike the static findings beside it: it only exists once a
@@ -1743,9 +1756,7 @@ export function SkillsScreen({
                   compact={!allSectionsOpen}
                   // Expands to the COMPLETE section set, not the visible one —
                   // see `sectionIds` for what writing the visible set dropped.
-                  onToggle={() =>
-                    setOpenSections(allSectionsOpen ? [] : [...ALL_SECTIONS])
-                  }
+                  onToggle={toggleAllSections}
                 />
               </InlineRow>
             </SectionControlsRow>
@@ -2133,16 +2144,13 @@ export function SkillsScreen({
                                     // section is opened HERE, on the gesture,
                                     // not inside `verifyRow` — see
                                     // `openConformance`.
-                                    onClick={() => {
-                                      openConformance();
-                                      // void: verifyRow owns its failures (see above).
-                                      void verifyRow(
+                                    onClick={() =>
+                                      verifyRowFromClick(
                                         index,
                                         resource,
                                         manifestKey,
-                                        isSelfResource(resource),
-                                      );
-                                    }}
+                                      )
+                                    }
                                   >
                                     Verify
                                   </RowVerifyButton>
@@ -2288,6 +2296,19 @@ export function SkillsScreen({
                                 const listed = manifestIdentities.has(
                                   skillUriIdentity(child.uri),
                                 );
+                                // Takes the NORMALIZED URI, which is what
+                                // `directChild` and `inRoot` were decided on.
+                                // Descending by the raw one instead meant "Up"
+                                // did its path arithmetic on an identity
+                                // nothing had validated — from
+                                // `skill://r/a/../templates` the first Up
+                                // produced `skill://r/a/..` and the second
+                                // walked into `skill://r/a` (Copilot). A file
+                                // still opens in the viewer by its own URI.
+                                const openChild = (normalizedUri: string) =>
+                                  isDir
+                                    ? readDirectory(normalizedUri, manifestKey)
+                                    : showResource(child.uri, manifestKey);
                                 return (
                                   // Index-keyed for the same reason the
                                   // manifest rows are: a server repeating a URI
@@ -2320,29 +2341,7 @@ export function SkillsScreen({
                                               ? `Open directory ${child.uri}`
                                               : `View ${child.uri}`
                                           }
-                                          onClick={() =>
-                                            isDir
-                                              ? // ⚠️ The NORMALIZED URI, which
-                                                // is what `directChild` and
-                                                // `inRoot` were decided on.
-                                                // Storing the raw one instead
-                                                // meant "Up" did its path
-                                                // arithmetic on an identity
-                                                // nothing had validated — from
-                                                // `skill://r/a/../templates`
-                                                // the first Up produced
-                                                // `skill://r/a/..` and the
-                                                // second walked into
-                                                // `skill://r/a` (Copilot).
-                                                readDirectory(
-                                                  childUri,
-                                                  manifestKey,
-                                                )
-                                              : showResource(
-                                                  child.uri,
-                                                  manifestKey,
-                                                )
-                                          }
+                                          onClick={() => openChild(childUri)}
                                         >
                                           {isDir
                                             ? `${child.name}/`

@@ -178,6 +178,13 @@ function EditReplayForm({
   );
   const parsed = parseParamsDraft(method, draft, tools);
 
+  const handleSend = () => {
+    /* v8 ignore next -- Send is disabled while the draft is invalid */
+    if (!parsed.ok) return;
+    onSend(parsed.value);
+    onClose();
+  };
+
   return (
     <Stack gap="sm">
       <MethodText>{method}</MethodText>
@@ -208,12 +215,7 @@ function EditReplayForm({
           // gate — so invalid text disables Send rather than quietly sending
           // the last value that parsed. Same reasoning as `SchemaJsonField`.
           disabled={!parsed.ok}
-          onClick={() => {
-            /* v8 ignore next -- Send is disabled while the draft is invalid */
-            if (!parsed.ok) return;
-            onSend(parsed.value);
-            onClose();
-          }}
+          onClick={handleSend}
         >
           Send
         </Button>

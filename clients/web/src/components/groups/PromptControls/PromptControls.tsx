@@ -19,6 +19,7 @@ import {
 import { PromptListItem } from "../PromptListItem/PromptListItem";
 import { useScrollMemory } from "../../../hooks/useScrollMemory";
 import { formatCountedLabel, listCountOf } from "../../../utils/listCount";
+import { selectIfChanged } from "../../../utils/listSelection";
 
 // h2 under the page's visually hidden h1 (#2827), sized as the h4 it was so
 // the look is unchanged; sections below it are h3 (axe `heading-order`).
@@ -129,9 +130,9 @@ export function PromptControls({
               key={prompt.name}
               prompt={prompt}
               selected={prompt.name === selectedName}
-              onClick={() => {
-                if (prompt.name !== selectedName) onSelectPrompt(prompt.name);
-              }}
+              onClick={() =>
+                selectIfChanged(prompt.name, selectedName, onSelectPrompt)
+              }
             />
           ))}
         </Stack>

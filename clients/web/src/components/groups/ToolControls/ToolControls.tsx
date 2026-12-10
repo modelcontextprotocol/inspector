@@ -36,6 +36,7 @@ import {
   toolRowKey,
 } from "../../../utils/toolUtils";
 import { formatCountedLabel, listCountOf } from "../../../utils/listCount";
+import { selectIfChanged } from "../../../utils/listSelection";
 
 export interface ToolControlsProps {
   tools: Tool[];
@@ -223,9 +224,7 @@ export function ToolControls({
               key={key}
               tool={tool}
               selected={key === selectedKey}
-              onClick={() => {
-                if (key !== selectedKey) onSelectTool(key);
-              }}
+              onClick={() => selectIfChanged(key, selectedKey, onSelectTool)}
             />
           ))}
           {filteredExcluded.length > 0 && (

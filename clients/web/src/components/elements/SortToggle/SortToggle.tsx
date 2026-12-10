@@ -37,17 +37,18 @@ export function SortToggle({
   "aria-label": ariaLabel = "Sort direction",
 }: SortToggleProps) {
   const Icon = value === "newest-first" ? TbSortDescending2 : TbSortAscending2;
+  const handleSelect = (next: string | null) => {
+    // The guard's false arm is unreachable through the UI: Mantine's `data`
+    // only holds the two valid SortDirection values and allowDeselect={false}
+    // prevents a null deselect, so isSortDirection() is always true here.
+    /* v8 ignore next */
+    if (isSortDirection(next)) onChange(next);
+  };
   return (
     <SortSelect
       data={OPTIONS}
       value={value}
-      onChange={(next) => {
-        // The guard's false arm is unreachable through the UI: Mantine's `data`
-        // only holds the two valid SortDirection values and allowDeselect={false}
-        // prevents a null deselect, so isSortDirection() is always true here.
-        /* v8 ignore next */
-        if (isSortDirection(next)) onChange(next);
-      }}
+      onChange={handleSelect}
       rightSection={<Icon size={16} />}
       aria-label={ariaLabel}
     />

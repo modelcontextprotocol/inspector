@@ -24,6 +24,14 @@ const STATUS_OPTIONS: TaskStatus[] = [
   "cancelled",
 ];
 
+// The Select's value as a status filter: a cleared (or unknown) value means
+// no filter.
+function toStatusFilter(value: string | null): TaskStatus | undefined {
+  return value && STATUS_OPTIONS.includes(value as TaskStatus)
+    ? (value as TaskStatus)
+    : undefined;
+}
+
 const ToolbarButton = Button.withProps({
   variant: "subtle",
   size: "sm",
@@ -85,13 +93,7 @@ export function TaskControls({
       <StatusSelect
         data={STATUS_OPTIONS}
         value={statusFilter ?? null}
-        onChange={(value) =>
-          onStatusFilterChange(
-            value && STATUS_OPTIONS.includes(value as TaskStatus)
-              ? (value as TaskStatus)
-              : undefined,
-          )
-        }
+        onChange={(value) => onStatusFilterChange(toStatusFilter(value))}
       />
     </Stack>
   );

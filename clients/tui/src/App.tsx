@@ -171,6 +171,25 @@ const NO_EVENT_TYPES: EventType[] = [];
 const readEventTypes = (state: ManagedEventsState): EventType[] =>
   state.getEventTypes();
 
+/** Stops each of the given event subscriptions (the Events tab's `x` key). */
+function stopSubscriptions(
+  state: EventSubscriptionsState,
+  ids: readonly string[],
+): void {
+  for (const id of ids) state.stop(id);
+}
+
+/** The details-modal title for a History entry: its method, where it has one. */
+function messageDetailsLabel(message: MessageEntry): string {
+  return message.direction === "request" && "method" in message.message
+    ? message.message.method
+    : message.direction === "response"
+      ? "Response"
+      : message.direction === "notification" && "method" in message.message
+        ? message.message.method
+        : "Message";
+}
+
 // Focus management types
 type FocusArea =
   | "serverList"
@@ -189,6 +208,23 @@ type FocusArea =
   // sampling/elicitation request (#2829) is open. No pane matches it, so every
   // tab's own key handler goes inert underneath. Never stored in `paneFocus`.
   | "overlay";
+
+/**
+ * A tab's `focusedPane`: `"details"` while its details pane holds focus, the
+ * tab's own list-pane name while its list does, and `null` otherwise.
+ */
+function focusedPaneFor<ListPane extends string>(
+  focus: FocusArea,
+  listArea: FocusArea,
+  detailsArea: FocusArea,
+  listPane: ListPane,
+): ListPane | "details" | null {
+  return focus === detailsArea
+    ? "details"
+    : focus === listArea
+      ? listPane
+      : null;
+}
 
 interface AppProps {
   mcpServers: Record<string, TuiServer>;
@@ -2028,6 +2064,63 @@ function App({
   const serverDetailsMinHeight = 3;
   const contentHeight = availableHeight - serverDetailsMinHeight;
 
+  // Which pane of the active tab holds focus, as each tab's `focusedPane` prop
+  // names it. Computed once per render rather than restated at every tab.
+  const tabContentPane = focusedPaneFor(
+    focus,
+    "tabContentList",
+    "tabContentDetails",
+    "list",
+  );
+  const messagesPane = focusedPaneFor(
+    focus,
+    "messagesList",
+    "messagesDetail",
+    "messages",
+  );
+  const requestsPane = focusedPaneFor(
+    focus,
+    "requestsList",
+    "requestsDetail",
+    "requests",
+  );
+
+  // A tab's `onCountChange`: records its item count for the tab bar.
+  const tabCountSetter = (tab: keyof typeof tabCounts) => (count: number) =>
+    setTabCounts((prev) => ({ ...prev, [tab]: count }));
+
+  // A test modal's `onAuthRecoveryRequired`: hand the error to the shared
+  // recovery flow, then close the modal that raised it.
+  const recoverAuthAndClose =
+    (closeModal: (none: null) => void) =>
+    (error: AuthRecoveryRequiredError) => {
+      onAuthRecoveryRequired(error);
+      closeModal(null);
+    };
+
+  const viewResourceDetails = (
+    resource: Parameters<typeof renderResourceDetails>[0],
+  ) =>
+    setDetailsModal({
+      title: `Resource: ${"uri" in resource ? resource.name || resource.uri || "Unknown" : "Resource content"}`,
+      content: renderResourceDetails(resource),
+      copyText: toCopyText(resource),
+    });
+
+  const viewTaskDetails = (task: Task, result: CallToolResult | null) =>
+    setDetailsModal({
+      title: `Task: ${task.taskId}`,
+      content: renderTaskDetails(task, result),
+      copyText: toCopyText(result === null ? task : { task, result }),
+    });
+
+  const viewMessageDetails = (message: MessageEntry) =>
+    setDetailsModal({
+      title: `Message: ${messageDetailsLabel(message)}`,
+      content: renderMessageDetails(message),
+      copyText: toCopyText(message),
+    });
+
   const getStatusColor = (status: string) => {
     switch (status) {
       case "connected":
@@ -2414,23 +2507,9 @@ function App({
                 inspectorClient={selectedInspectorClient}
                 width={contentWidth}
                 height={contentHeight}
-                onCountChange={(count) =>
-                  setTabCounts((prev) => ({ ...prev, resources: count }))
-                }
-                focusedPane={
-                  focus === "tabContentDetails"
-                    ? "details"
-                    : focus === "tabContentList"
-                      ? "list"
-                      : null
-                }
-                onViewDetails={(resource) =>
-                  setDetailsModal({
-                    title: `Resource: ${"uri" in resource ? resource.name || resource.uri || "Unknown" : "Resource content"}`,
-                    content: renderResourceDetails(resource),
-                    copyText: toCopyText(resource),
-                  })
-                }
+                onCountChange={tabCountSetter("resources")}
+                focusedPane={tabContentPane}
+                onViewDetails={viewResourceDetails}
                 onFetchResource={() => {
                   // Resource fetching is handled internally by ResourcesTab
                   // This callback is just for triggering the fetch
@@ -2463,13 +2542,7 @@ function App({
                 inspectorClient={selectedInspectorClient}
                 width={contentWidth}
                 height={contentHeight}
-                focusedPane={
-                  focus === "tabContentDetails"
-                    ? "details"
-                    : focus === "tabContentList"
-                      ? "list"
-                      : null
-                }
+                focusedPane={tabContentPane}
                 modalOpen={!!detailsModal}
                 onAuthRecoveryRequired={onAuthRecoveryRequired}
               />
@@ -2482,25 +2555,11 @@ function App({
                 inspectorClient={selectedInspectorClient}
                 width={contentWidth}
                 height={contentHeight}
-                focusedPane={
-                  focus === "tabContentDetails"
-                    ? "details"
-                    : focus === "tabContentList"
-                      ? "list"
-                      : null
-                }
+                focusedPane={tabContentPane}
                 modalOpen={!!detailsModal}
                 onRefresh={refreshRequestorTasks}
                 onClearCompleted={clearCompletedRequestorTasks}
-                onViewDetails={(task, result) =>
-                  setDetailsModal({
-                    title: `Task: ${task.taskId}`,
-                    content: renderTaskDetails(task, result),
-                    copyText: toCopyText(
-                      result === null ? task : { task, result },
-                    ),
-                  })
-                }
+                onViewDetails={viewTaskDetails}
                 onAuthRecoveryRequired={onAuthRecoveryRequired}
               />
             ) : activeTab === "events" &&
@@ -2514,19 +2573,12 @@ function App({
                 loadError={eventTypesError}
                 width={contentWidth}
                 height={contentHeight}
-                focusedPane={
-                  focus === "tabContentDetails"
-                    ? "details"
-                    : focus === "tabContentList"
-                      ? "list"
-                      : null
-                }
+                focusedPane={tabContentPane}
                 modalOpen={!!(eventSubscribeModal || detailsModal)}
                 onSubscribe={setEventSubscribeModal}
-                onStop={(ids) => {
-                  for (const id of ids)
-                    selectedEventSubscriptionsState.stop(id);
-                }}
+                onStop={(ids) =>
+                  stopSubscriptions(selectedEventSubscriptionsState, ids)
+                }
                 onClearLog={() => selectedEventSubscriptionsState.clearLog()}
               />
             ) : activeTab === "skills" &&
@@ -2542,13 +2594,7 @@ function App({
                 inspectorClient={selectedInspectorClient}
                 width={contentWidth}
                 height={contentHeight}
-                focusedPane={
-                  focus === "tabContentDetails"
-                    ? "details"
-                    : focus === "tabContentList"
-                      ? "list"
-                      : null
-                }
+                focusedPane={tabContentPane}
                 onAuthRecoveryRequired={onAuthRecoveryRequired}
                 modalOpen={
                   !!(
@@ -2570,16 +2616,8 @@ function App({
                 inspectorClient={selectedInspectorClient}
                 width={contentWidth}
                 height={contentHeight}
-                onCountChange={(count) =>
-                  setTabCounts((prev) => ({ ...prev, prompts: count }))
-                }
-                focusedPane={
-                  focus === "tabContentDetails"
-                    ? "details"
-                    : focus === "tabContentList"
-                      ? "list"
-                      : null
-                }
+                onCountChange={tabCountSetter("prompts")}
+                focusedPane={tabContentPane}
                 onViewDetails={(prompt) =>
                   setDetailsModal({
                     title: `Prompt: ${prompt.name || "Unknown"}`,
@@ -2614,16 +2652,8 @@ function App({
                 isConnected={inspectorStatus === "connected"}
                 width={contentWidth}
                 height={contentHeight}
-                onCountChange={(count) =>
-                  setTabCounts((prev) => ({ ...prev, tools: count }))
-                }
-                focusedPane={
-                  focus === "tabContentDetails"
-                    ? "details"
-                    : focus === "tabContentList"
-                      ? "list"
-                      : null
-                }
+                onCountChange={tabCountSetter("tools")}
+                focusedPane={tabContentPane}
                 onTestTool={(tool) =>
                   setToolTestModal({
                     tool,
@@ -2645,34 +2675,10 @@ function App({
                 messages={inspectorMessages}
                 width={contentWidth}
                 height={contentHeight}
-                onCountChange={(count) =>
-                  setTabCounts((prev) => ({ ...prev, messages: count }))
-                }
-                focusedPane={
-                  focus === "messagesDetail"
-                    ? "details"
-                    : focus === "messagesList"
-                      ? "messages"
-                      : null
-                }
+                onCountChange={tabCountSetter("messages")}
+                focusedPane={messagesPane}
                 modalOpen={!!(toolTestModal || detailsModal)}
-                onViewDetails={(message) => {
-                  const label =
-                    message.direction === "request" &&
-                    "method" in message.message
-                      ? message.message.method
-                      : message.direction === "response"
-                        ? "Response"
-                        : message.direction === "notification" &&
-                            "method" in message.message
-                          ? message.message.method
-                          : "Message";
-                  setDetailsModal({
-                    title: `Message: ${label}`,
-                    content: renderMessageDetails(message),
-                    copyText: toCopyText(message),
-                  });
-                }}
+                onViewDetails={viewMessageDetails}
               />
             ) : activeTab === "requests" &&
               selectedInspectorClient &&
@@ -2683,16 +2689,8 @@ function App({
                 requests={inspectorFetchRequests}
                 width={contentWidth}
                 height={contentHeight}
-                onCountChange={(count) =>
-                  setTabCounts((prev) => ({ ...prev, requests: count }))
-                }
-                focusedPane={
-                  focus === "requestsDetail"
-                    ? "details"
-                    : focus === "requestsList"
-                      ? "requests"
-                      : null
-                }
+                onCountChange={tabCountSetter("requests")}
+                focusedPane={requestsPane}
                 modalOpen={!!(toolTestModal || detailsModal)}
                 onViewDetails={(request) => {
                   setDetailsModal({
@@ -2707,9 +2705,7 @@ function App({
                 stderrLogs={inspectorStderrLogs}
                 width={contentWidth}
                 height={contentHeight}
-                onCountChange={(count) =>
-                  setTabCounts((prev) => ({ ...prev, logging: count }))
-                }
+                onCountChange={tabCountSetter("logging")}
                 focused={
                   focus === "tabContentList" || focus === "tabContentDetails"
                 }
@@ -2728,10 +2724,7 @@ function App({
           height={dimensions.height}
           onClose={() => setToolTestModal(null)}
           inputActive={!pendingRequestOpen}
-          onAuthRecoveryRequired={(error) => {
-            onAuthRecoveryRequired(error);
-            setToolTestModal(null);
-          }}
+          onAuthRecoveryRequired={recoverAuthAndClose(setToolTestModal)}
         />
       )}
 
@@ -2744,10 +2737,7 @@ function App({
           height={dimensions.height}
           onClose={() => setResourceTestModal(null)}
           inputActive={!pendingRequestOpen}
-          onAuthRecoveryRequired={(error) => {
-            onAuthRecoveryRequired(error);
-            setResourceTestModal(null);
-          }}
+          onAuthRecoveryRequired={recoverAuthAndClose(setResourceTestModal)}
         />
       )}
 
@@ -2759,10 +2749,7 @@ function App({
           height={dimensions.height}
           onClose={() => setPromptTestModal(null)}
           inputActive={!pendingRequestOpen}
-          onAuthRecoveryRequired={(error) => {
-            onAuthRecoveryRequired(error);
-            setPromptTestModal(null);
-          }}
+          onAuthRecoveryRequired={recoverAuthAndClose(setPromptTestModal)}
         />
       )}
 

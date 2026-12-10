@@ -301,6 +301,12 @@ export function EventDetailPanel({
     hasInvalidDraft ||
     !isTuningValid(mode, tuning);
 
+  const handleModeSelect = (value: string) => {
+    const picked = modes.find((m) => m === value);
+    /* v8 ignore next -- the control only offers `modes` */
+    if (picked) onModeChange(picked);
+  };
+
   return (
     <PanelStack>
       <PinnedHeader>
@@ -380,11 +386,7 @@ export function EventDetailPanel({
               <SegmentedControl
                 aria-label="Delivery mode"
                 value={mode}
-                onChange={(value) => {
-                  const picked = modes.find((m) => m === value);
-                  /* v8 ignore next -- the control only offers `modes` */
-                  if (picked) onModeChange(picked);
-                }}
+                onChange={handleModeSelect}
                 data={modes.map((m) => ({ value: m, label: MODE_LABELS[m] }))}
               />
               <TuningRow>

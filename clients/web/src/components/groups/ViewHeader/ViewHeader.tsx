@@ -357,6 +357,12 @@ export function ViewHeader(props: ViewHeaderProps) {
   // connected prompt clears the live client's credentials, the disconnected
   // one the selected entry's, and those can be different URLs.
   useValueChange(props.connected, () => setClearOAuthConfirmOpen(false));
+  // Takes the clear as an argument: the modal that calls this is mounted only
+  // while `clearOAuth` is set, so the narrowing happens at that call site.
+  const confirmClearOAuth = (onClear: () => void) => {
+    setClearOAuthConfirmOpen(false);
+    onClear();
+  };
 
   // The glow only arms once the connection has settled (GLOW_GRACE_MS after
   // connect), so tabs whose lists resolve asynchronously just after the
@@ -577,10 +583,7 @@ export function ViewHeader(props: ViewHeaderProps) {
           // Disconnected, there is no session for the clear to end (#3099).
           disconnects={props.connected}
           revokes={clearOAuth.revokes}
-          onConfirm={() => {
-            setClearOAuthConfirmOpen(false);
-            clearOAuth.onClear();
-          }}
+          onConfirm={() => confirmClearOAuth(clearOAuth.onClear)}
           onCancel={() => setClearOAuthConfirmOpen(false)}
         />
       )}

@@ -521,6 +521,11 @@ function SchemaJsonField({
     draft.trim() === "" ? null : describeJsonDraftProblem(draft);
   useDraftValidity(fieldName, draftProblem === null, onValidityChange);
 
+  const handleDraftChange = (text: string) => {
+    setDraft(text);
+    onChange(parseJsonDraft(text));
+  };
+
   return (
     <JsonEditor
       {...inputProps}
@@ -529,10 +534,7 @@ function SchemaJsonField({
       error={draftProblem ?? undefined}
       minLines={4}
       maxLines={16}
-      onChange={(text) => {
-        setDraft(text);
-        onChange(parseJsonDraft(text));
-      }}
+      onChange={handleDraftChange}
     />
   );
 }
@@ -638,6 +640,11 @@ function SchemaNumberInput({
   const invalidDraft = hasInvalidNumericDraft(draft);
   useDraftValidity(fieldName, !invalidDraft, onValidityChange);
 
+  const handleDraftChange = (next: string | number) => {
+    setDraft(next);
+    onChange(toNumericValue(next));
+  };
+
   return (
     <NumberInput
       {...inputProps}
@@ -645,10 +652,7 @@ function SchemaNumberInput({
       error={
         invalidDraft ? "Not a number — this field will be omitted" : undefined
       }
-      onChange={(next) => {
-        setDraft(next);
-        onChange(toNumericValue(next));
-      }}
+      onChange={handleDraftChange}
     />
   );
 }
@@ -1050,6 +1054,14 @@ function RawArgumentsField({
     return () => onInvalidChange(false);
   }, [parsed.ok, onInvalidChange]);
 
+  const handleDraftChange = (text: string) => {
+    setDraft(text);
+    const next = parseRawArgumentsDraft(text, coercionSchema);
+    if (!next.ok) return;
+    setEchoed(serializeJson(next.value));
+    onChange(next.value);
+  };
+
   return (
     <JsonEditor
       ariaLabel="Arguments JSON"
@@ -1058,13 +1070,7 @@ function RawArgumentsField({
       error={parsed.ok ? undefined : parsed.error}
       minLines={8}
       maxLines={24}
-      onChange={(text) => {
-        setDraft(text);
-        const next = parseRawArgumentsDraft(text, coercionSchema);
-        if (!next.ok) return;
-        setEchoed(serializeJson(next.value));
-        onChange(next.value);
-      }}
+      onChange={handleDraftChange}
     />
   );
 }
@@ -1422,6 +1428,12 @@ export function SchemaForm({
    * every branch — and the incoming branch's defaults (a discriminator `const`
    * among them) are seeded the way the initial ones were.
    */
+  // The branch picker's option values are the branch indexes, as strings.
+  function handleBranchSelect(value: string | null) {
+    /* v8 ignore next -- Select only ever reports one of its own options */
+    if (value !== null) handleBranchChange(Number(value));
+  }
+
   function handleBranchChange(nextIndex: number) {
     const nextBranch = branches[nextIndex];
     /* v8 ignore next -- the Select's options are built from `branches` */
@@ -1496,6 +1508,12 @@ export function SchemaForm({
       // equally happy without it. So it gets the one choice it has, clearable —
       // the user can opt in or leave it out, and cannot type anything else.
       if (!isRequired) {
+        // Clearing the one choice leaves the property out altogether.
+        const handleConstPick = (picked: string | null) =>
+          handleFieldChange(
+            fieldName,
+            picked === null ? undefined : constValue,
+          );
         return (
           <Select
             key={fieldName}
@@ -1510,12 +1528,7 @@ export function SchemaForm({
                 ? constText
                 : null
             }
-            onChange={(picked) =>
-              handleFieldChange(
-                fieldName,
-                picked === null ? undefined : constValue,
-              )
-            }
+            onChange={handleConstPick}
           />
         );
       }
@@ -1907,10 +1920,7 @@ export function SchemaForm({
           }))}
           value={String(branches.indexOf(activeBranch))}
           disabled={disabled}
-          onChange={(value) =>
-            /* v8 ignore next -- Select only ever reports one of its own options */
-            value === null ? undefined : handleBranchChange(Number(value))
-          }
+          onChange={handleBranchSelect}
         />
       )}
       {rawJsonMode ? (
