@@ -1,8 +1,7 @@
 /**
  * App-wide Mantine theme for `Card`: bordered defaults plus the card variants
  * the screens use (selected, disabled, errored, highlighted, inset, preview,
- * sidebar, responsive). Flat styles live here; `responsive` gets its App.css
- * class auto-assigned.
+ * sidebar). All of them are flat styles, so none needs an App.css class.
  */
 
 import { Card } from "@mantine/core";
@@ -12,10 +11,6 @@ export const ThemeCard = Card.extend({
     padding: "lg",
     radius: "md",
     withBorder: true,
-  },
-  classNames: (_theme, props) => {
-    if (props.variant === "responsive") return { root: "card-responsive" };
-    return {};
   },
   styles: (_theme, props) => {
     if (props.variant === "disabled") {

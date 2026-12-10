@@ -160,6 +160,9 @@ const EmptyState = Text.withProps({
 // without touching the shared token or the variant logic. `alignItems: start`
 // keeps rows top-aligned so a taller card (e.g. one whose action row wrapped)
 // doesn't stretch its shorter row-mates.
+// Kept as `styles` here rather than a SimpleGrid theme variant on purpose: the
+// token override is the server list's own choice of card tone, which is domain
+// semantics, and AGENTS.md keeps those out of `src/theme/`.
 const GRID_SURFACE_STYLES = {
   root: {
     "--inspector-surface-card": "var(--inspector-surface-card-server)",

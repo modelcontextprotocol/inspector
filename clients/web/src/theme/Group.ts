@@ -1,6 +1,7 @@
 /**
  * App-wide Mantine theme for `Group`: the `sectionHeader` pleat, which shares
- * the `.filter-toggle` hover treatment, and the `stickyModalFooter` band.
+ * the `.filter-toggle` hover treatment, the `stickyModalFooter` band, and
+ * `stackCell`, a cell that shares one grid area with its siblings.
  */
 
 import { Group } from "@mantine/core";
@@ -47,6 +48,12 @@ export const ThemeGroup = Group.extend({
           flexShrink: 0,
         },
       };
+    }
+    // `stackCell` puts every such Group in the same single grid cell,
+    // centered, so siblings overlay one another and one can replace another in
+    // place (the header's tab bar / title crossfade). Its parent is the grid.
+    if (props.variant === "stackCell") {
+      return { root: { gridArea: "1 / 1", placeSelf: "center" } };
     }
     return { root: {} };
   },
