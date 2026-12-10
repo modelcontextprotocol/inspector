@@ -32,6 +32,7 @@ import {
   callbackUrlError,
   formatPayload,
   isTuningValid,
+  isUsableCallbackUrl,
   mirroredEventHeaders,
   optionalWholeNumber,
   subscribableModes,
@@ -72,9 +73,17 @@ export interface EventDetailPanelProps {
   /**
    * The Inspector's own webhook receiver URL (#3064). When set, the form
    * offers it as the callback URL, and deliveries to it are shown in the
-   * occurrence log.
+   * occurrence log. It is offered only once it is usable as a callback
+   * (https, public host); until then the form shows it as the address a
+   * tunnel must forward to (#3137).
    */
   webhookReceiverUrl?: string;
+  /**
+   * Opens Client Settings at the webhook receiver section, where the
+   * receiver's public address is set. Offered in place of the fill button
+   * while {@link webhookReceiverUrl} is not usable as a callback (#3137).
+   */
+  onSetWebhookReceiverAddress?: () => void;
 }
 
 // Header pinned, body scrolls, Subscribe footer pinned — ToolDetailPanel's
@@ -222,6 +231,11 @@ const UseReceiverButton = Button.withProps({
   size: "compact-sm",
 });
 
+const SetAddressButton = Button.withProps({
+  variant: "light",
+  size: "compact-sm",
+});
+
 const ReceiverUrlText = Text.withProps({
   size: "xs",
   c: "var(--inspector-text-secondary)",
@@ -257,11 +271,15 @@ export function EventDetailPanel({
   webhookSecret,
   onRegenerateWebhookSecret,
   webhookReceiverUrl,
+  onSetWebhookReceiverAddress,
 }: EventDetailPanelProps) {
   const { name, description, delivery, inputSchema, payloadSchema } = eventType;
   const formSchema = toFormSchema(inputSchema) ?? {};
   const modes = subscribableModes(eventType);
   const mirrored = mirroredEventHeaders(eventType);
+  // A plain local launch reports the bind address (`http://127.0.0.1:…`),
+  // which the form would refuse, so it is offered only once usable (#3137).
+  const receiverUsable = isUsableCallbackUrl(webhookReceiverUrl);
   // A field holding text it could not turn into a value (#2020).
   const [hasInvalidDraft, setHasInvalidDraft] = useState(false);
 
@@ -432,7 +450,7 @@ export function EventDetailPanel({
                       })
                     }
                   />
-                  {webhookReceiverUrl !== undefined && (
+                  {webhookReceiverUrl !== undefined && receiverUsable && (
                     <ReceiverRow>
                       <UseReceiverButton
                         disabled={tuning.callbackUrl === webhookReceiverUrl}
@@ -447,6 +465,18 @@ export function EventDetailPanel({
                       </UseReceiverButton>
                       <ReceiverUrlText title={webhookReceiverUrl}>
                         {webhookReceiverUrl}
+                      </ReceiverUrlText>
+                    </ReceiverRow>
+                  )}
+                  {webhookReceiverUrl !== undefined && !receiverUsable && (
+                    <ReceiverRow>
+                      {onSetWebhookReceiverAddress && (
+                        <SetAddressButton onClick={onSetWebhookReceiverAddress}>
+                          Set a public address…
+                        </SetAddressButton>
+                      )}
+                      <ReceiverUrlText title={webhookReceiverUrl}>
+                        Tunnel forwards to: {webhookReceiverUrl}
                       </ReceiverUrlText>
                     </ReceiverRow>
                   )}
