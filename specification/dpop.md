@@ -27,6 +27,10 @@ A DPoP-bound token can only be presented with a proof from the key it is bound t
 
 `oauth.dpop` in `mcp.json` (`oauthDpop` in `InspectorServerSettings`), written only when `true`, with a checkbox in the web Server Settings. When it is off the provider exposes no `dpop()` and nothing changes. When it is on but the authorization server returns Bearer tokens, the SDK presents them as Bearer. It is not applied under enterprise-managed authorization, whose leg-3 token request is minted by the Inspector rather than the SDK.
 
+## Challenges
+
+A resource server challenges a DPoP-bound token under the `DPoP` scheme (RFC 9449 §7.1), possibly alongside a `Bearer` challenge in the same header. `parseWwwAuthenticateBearer` (`core/auth/challenge.ts`) reads either scheme's auth-params, preferring the challenge that carries an `error`, so `insufficient_scope` step-up, `resource_metadata` discovery and `error_description` behave the same under both (#3195). A `use_dpop_nonce` 401 is not a challenge to recover from: the intercept fetch passes it through to the SDK's nonce retry.
+
 ## Testing
 
-`test-servers/src/test-server-dpop.ts` gives the composable OAuth test server a DPoP mode (`oauth.dpop`, `oauth.dpopRequireNonce`) that verifies proofs, binds tokens to the proof key, and demands its nonce on both the token endpoint and the resource. End-to-end tests run the Node path (`inspectorClient-oauth-e2e.test.ts`) and the web split (`inspectorClient-oauth-remote-storage-e2e.test.ts`) against it.
+`test-servers/src/test-server-dpop.ts` gives the composable OAuth test server a DPoP mode (`oauth.dpop`, `oauth.dpopRequireNonce`) that verifies proofs, binds tokens to the proof key, and demands its nonce on both the token endpoint and the resource. End-to-end tests run the Node path (`inspectorClient-oauth-e2e.test.ts`) and the web split (`inspectorClient-oauth-remote-storage-e2e.test.ts`) against it. The scope check answers a DPoP-bound token's `insufficient_scope` under the `DPoP` scheme, and the direct mid-session step-up test (`inspectorClient-oauth-direct-mid-session-e2e.test.ts`) runs under both schemes.

@@ -195,30 +195,123 @@ export interface WwwAuthenticateBearerParams {
   errorDescription?: string;
 }
 
-/** Parse the first `WWW-Authenticate: Bearer …` challenge (RFC 6750). */
+/** One challenge from a `WWW-Authenticate` header: its scheme and auth-params. */
+interface ParsedChallenge {
+  /** Lowercased auth-scheme (`bearer`, `dpop`, `basic`, …). */
+  scheme: string;
+  /** Auth-params by lowercased name; a quoted-string value is unescaped. */
+  params: Map<string, string>;
+}
+
+/** RFC 9110 §5.6.2 `token` characters. */
+const TOKEN = /[!#$%&'*+.^_`|~\w-]+/y;
+/** RFC 9110 §5.6.4 `quoted-string`, with backslash escapes. */
+const QUOTED_STRING = /"((?:[^"\\]|\\.)*)"/y;
+/**
+ * An unquoted auth-param value. Wider than `token`: servers send unquoted
+ * scopes such as `scope=weather:read`, which the parser has always accepted.
+ */
+const BARE_VALUE = /[^\s,"]+/y;
+/** Separators between challenges and between auth-params. */
+const SEPARATORS = /[\s,]*/y;
+/** Optional whitespace around `=`. */
+const OWS = /[ \t]*/y;
+
+/** Match a sticky pattern at `at`; the matched text, or `undefined`. */
+function matchAt(
+  pattern: RegExp,
+  input: string,
+  at: number,
+): RegExpExecArray | undefined {
+  pattern.lastIndex = at;
+  return pattern.exec(input) ?? undefined;
+}
+
+/** Index of the first character after any run of `pattern` at `at`. */
+function skip(pattern: RegExp, input: string, at: number): number {
+  return at + (matchAt(pattern, input, at)?.[0].length ?? 0);
+}
+
+/**
+ * Split a `WWW-Authenticate` header into its challenges (RFC 9110 §11.6.1).
+ *
+ * A header may carry several, comma-separated — RFC 9449 §7.1 has a resource
+ * server that accepts both schemes answer with `Bearer …, DPoP …` — and the
+ * comma also separates auth-params, so a challenge starts at a token that is
+ * not followed by `=`. A `token68` credential parses as a param with an empty
+ * value, which nothing here reads. Every iteration consumes at least one
+ * character, so malformed input ends the loop rather than hanging it.
+ */
+function splitChallenges(header: string): ParsedChallenge[] {
+  const challenges: ParsedChallenge[] = [];
+  let current: ParsedChallenge | undefined;
+  let at = skip(SEPARATORS, header, 0);
+  while (at < header.length) {
+    const token = matchAt(TOKEN, header, at);
+    if (!token) {
+      // Not a token (a stray `=` or quote): skip one character and resync.
+      at = skip(SEPARATORS, header, at + 1);
+      continue;
+    }
+    const name = token[0].toLowerCase();
+    at = skip(OWS, header, at + token[0].length);
+    if (header[at] !== "=") {
+      current = { scheme: name, params: new Map() };
+      challenges.push(current);
+      at = skip(SEPARATORS, header, at);
+      continue;
+    }
+    at = skip(OWS, header, at + 1);
+    const quoted = matchAt(QUOTED_STRING, header, at);
+    const bare = quoted ? undefined : matchAt(BARE_VALUE, header, at);
+    const raw = quoted ?? bare;
+    at = skip(SEPARATORS, header, at + (raw?.[0].length ?? 0));
+    const value = quoted
+      ? quoted[1].replace(/\\(.)/g, "$1")
+      : (bare?.[0] ?? "");
+    // An auth-param before any scheme belongs to no challenge; a repeated
+    // name is invalid (RFC 9110 §11.2), so the first occurrence stands.
+    if (current && !current.params.has(name)) {
+      current.params.set(name, value);
+    }
+  }
+  return challenges;
+}
+
+/**
+ * Parse the OAuth challenge in a `WWW-Authenticate` header: a `Bearer`
+ * (RFC 6750 §3) or a `DPoP` (RFC 9449 §7.1) one. Both schemes carry the same
+ * auth-params, so a resource server that issued a DPoP-bound token and answers
+ * under the `DPoP` scheme drives step-up and metadata discovery exactly as a
+ * Bearer one does (#3195).
+ *
+ * When the header holds more than one such challenge — a server accepting
+ * both schemes sends both — the first carrying an `error` is the one that
+ * describes this failure, so its params win; otherwise the first one's do.
+ * `resource_metadata` describes the resource rather than the failure, so it is
+ * taken from whichever challenge advertises it.
+ */
 export function parseWwwAuthenticateBearer(
   header: string,
 ): WwwAuthenticateBearerParams {
-  const match = header.match(/Bearer\s+(.+)/i);
-  if (!match) {
+  const oauth = splitChallenges(header).filter(
+    (challenge) => challenge.scheme === "bearer" || challenge.scheme === "dpop",
+  );
+  const primary =
+    oauth.find((challenge) => challenge.params.has("error")) ?? oauth[0];
+  if (!primary) {
     return {};
   }
-
-  const params: Record<string, string> = {};
-  const paramRegex = /([\w-]+)(?:="([^"]*)"|=([^\s,]+))?/g;
-  let m: RegExpExecArray | null;
-  while ((m = paramRegex.exec(match[1])) !== null) {
-    const value = m[2] ?? m[3];
-    if (value !== undefined) {
-      params[m[1].toLowerCase()] = value;
-    }
-  }
-
+  const { params } = primary;
   return {
-    error: params.error,
-    scope: params.scope,
-    resourceMetadata: params.resource_metadata,
-    errorDescription: params.error_description,
+    error: params.get("error"),
+    scope: params.get("scope"),
+    resourceMetadata:
+      params.get("resource_metadata") ??
+      oauth
+        .find((challenge) => challenge.params.has("resource_metadata"))
+        ?.params.get("resource_metadata"),
+    errorDescription: params.get("error_description"),
   };
 }
 
