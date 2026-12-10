@@ -24,6 +24,7 @@ import type { ClientConfig } from "../client/types.js";
 import { EmaClientNotConfiguredError } from "../auth/ema/clientConfigError.js";
 import {
   completeEmaIdpAuthorizationAndMint,
+  emaDpopBinding,
   refreshEmaResourceTokens,
   startEmaIdpAuthorization,
   trySilentEmaAuth,
@@ -302,7 +303,7 @@ export class OAuthManager {
       // #3194: leg 3 signs with the server's stored DPoP key, resolved (and
       // minted on first use) by the same provider code the SDK path uses.
       ...(this.oauthConfig.dpop === true && {
-        dpop: async () => (await this.createOAuthProvider()).dpop(),
+        dpop: async () => emaDpopBinding(await this.createOAuthProvider()),
       }),
       fetchFn: this.params.effectiveAuthFetch,
     };
@@ -1208,7 +1209,7 @@ export class OAuthManager {
         ...emaConfig,
         // #3194: the transport's refreshes sign with the session it presents
         // proofs from, rather than building a fresh one per refresh.
-        ...(emaConfig.dpop && { dpop: () => provider.dpop() }),
+        ...(emaConfig.dpop && { dpop: () => emaDpopBinding(provider) }),
       });
     }
     return provider;

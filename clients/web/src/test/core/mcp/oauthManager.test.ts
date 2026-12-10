@@ -620,8 +620,8 @@ describe("OAuthManager", () => {
         await emaDpopManager(true).trySilentEnterpriseManagedAuth();
         const onConfig = silentSpy.mock.calls.at(-1)![0];
         expect(onConfig.dpop).toBeTypeOf("function");
-        const session = await onConfig.dpop!();
-        expect(session?.thumbprint).toBeTruthy();
+        const binding = await onConfig.dpop!();
+        expect(binding?.session.thumbprint).toBe(binding?.key.thumbprint);
 
         await emaDpopManager(false).trySilentEnterpriseManagedAuth();
         expect(silentSpy.mock.calls.at(-1)![0].dpop).toBeUndefined();
@@ -644,7 +644,7 @@ describe("OAuthManager", () => {
         // transport's own session.
         await transportProvider.tokens();
         const refreshConfig = refreshSpy.mock.calls.at(-1)![0];
-        expect(await refreshConfig.dpop!()).toBe(session);
+        expect((await refreshConfig.dpop!())?.session).toBe(session);
 
         const off =
           await emaDpopManager(false).createOAuthProviderForTransport();
