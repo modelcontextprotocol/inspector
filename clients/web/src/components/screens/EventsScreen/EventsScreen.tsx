@@ -28,6 +28,7 @@ import {
   type SubscribeTuning,
 } from "../../../utils/eventsUtils";
 import { useStackedLayout } from "../../../hooks/useStackedLayout";
+import { ScreenLayout } from "../screenLayout";
 
 /**
  * The Events tab's selection, form and filter state, lifted to App so it
@@ -96,13 +97,6 @@ export interface EventsScreenProps {
 // than pushing the page (ToolsScreen's arrangement).
 const SCROLL_MAX_HEIGHT =
   "calc(100dvh - var(--app-shell-header-height, 0px) - var(--app-shell-footer-height, 0px) - var(--mantine-spacing-xl) * 2)";
-
-const ScreenLayout = Flex.withProps({
-  variant: "screen",
-  h: "calc(100dvh - var(--app-shell-header-height, 0px) - var(--app-shell-footer-height, 0px))",
-  gap: "md",
-  p: "xl",
-});
 
 const SIDEBAR_WIDTH = 300;
 

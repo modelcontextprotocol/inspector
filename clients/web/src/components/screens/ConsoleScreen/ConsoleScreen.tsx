@@ -8,7 +8,6 @@ import { useMemo } from "react";
 import {
   Button,
   Card,
-  Flex,
   Group,
   Paper,
   Stack,
@@ -24,6 +23,7 @@ import {
 } from "../../elements/SortToggle/SortToggle";
 import { EmbeddableScrollArea } from "../../elements/EmbeddableScrollArea/EmbeddableScrollArea";
 import { useScrollMemory } from "../../../hooks/useScrollMemory";
+import { ScreenLayout } from "../screenLayout";
 
 // h2 under the page's visually hidden h1 (#2827), sized as the h4 it was so
 // the look is unchanged; sections below it are h3 (axe `heading-order`).
@@ -47,13 +47,6 @@ export interface ConsoleScreenProps {
 export interface ConsoleUiState {
   filterText: string;
 }
-
-const ScreenLayout = Flex.withProps({
-  variant: "screen",
-  h: "calc(100dvh - var(--app-shell-header-height, 0px) - var(--app-shell-footer-height, 0px))",
-  gap: "md",
-  p: "xl",
-});
 
 const Sidebar = Stack.withProps({
   w: 340,

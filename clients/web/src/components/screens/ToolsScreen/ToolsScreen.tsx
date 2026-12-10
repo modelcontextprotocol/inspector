@@ -35,6 +35,7 @@ import {
   type ToolRun,
   type ToolRunHistory,
 } from "../../../utils/toolRunHistory";
+import { ScreenLayout } from "../screenLayout";
 
 export interface ToolCallState {
   status: "idle" | "pending" | "ok" | "error";
@@ -125,17 +126,6 @@ export interface ToolsScreenProps {
    */
   onRunLoadTest?: RunLoadTest;
 }
-
-// No `align` override: children stretch to the row's full height, giving each
-// column pane a definite height. That definite height is what lets a column's
-// inner ScrollArea know how much it can shrink into (a bare `mah` doesn't —
-// see the Prompts/Resources preview panes this mirrors).
-const ScreenLayout = Flex.withProps({
-  variant: "screen",
-  h: "calc(100dvh - var(--app-shell-header-height, 0px) - var(--app-shell-footer-height, 0px))",
-  gap: "md",
-  p: "xl",
-});
 
 // Widened from 340 to comfortably fit the pagination controls
 // (Load-next-page button + status) without cramping list entries (#1721).

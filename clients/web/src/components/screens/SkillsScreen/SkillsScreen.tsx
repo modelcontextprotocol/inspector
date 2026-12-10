@@ -11,7 +11,6 @@ import {
   Button,
   Card,
   Code,
-  Flex,
   Group,
   NavLink,
   Paper,
@@ -62,6 +61,7 @@ import {
 } from "../../../utils/inferMimeFromUri";
 import { tryDecodeBase64ToUtf8 } from "../../elements/ContentViewer/contentViewerUtils";
 import { errorMessage } from "../../../utils/errorFormat";
+import { TopAlignedScreenLayout } from "../screenLayout";
 
 /**
  * How many skill files are read at once by "Verify all". A conforming manifest
@@ -254,14 +254,6 @@ export interface SkillsUiState {
   selectedSkillUri?: string;
   search: string;
 }
-
-const ScreenLayout = Flex.withProps({
-  variant: "screen",
-  h: "calc(100dvh - var(--app-shell-header-height, 0px) - var(--app-shell-footer-height, 0px))",
-  gap: "md",
-  p: "xl",
-  align: "flex-start",
-});
 
 const Sidebar = Stack.withProps({
   w: 340,
@@ -1637,7 +1629,7 @@ export function SkillsScreen({
   return (
     // `data-*` readiness contract for the headless tab smoke (#2148); see
     // clients/web/README.md#core-tab-automation-contract.
-    <ScreenLayout
+    <TopAlignedScreenLayout
       data-testid="skills-screen"
       data-skill-count={skills.length}
       data-skill-page-count={pageCount}
@@ -2514,6 +2506,6 @@ export function SkillsScreen({
           </DetailColumn>
         )}
       </DetailCard>
-    </ScreenLayout>
+    </TopAlignedScreenLayout>
   );
 }

@@ -24,6 +24,8 @@ import { inlineLocalRefs } from "@inspector/core/json/localRefs.js";
 import { redactErrorText, redactedJson } from "../utils/errorText.js";
 import type { ResultFileFormat } from "@inspector/core/mcp/resultFile.js";
 import { untitledForm } from "../utils/formHeader.js";
+import { scrollByKey } from "../utils/scrollKeys.js";
+import { useTerminalDimensions } from "../hooks/useTerminalDimensions.js";
 import {
   defaultResultFileName,
   saveResultToFile,
@@ -96,24 +98,7 @@ export function ToolTestModal({
   const toolName = tool?.name || "tool";
 
   // Use full terminal dimensions instead of passed dimensions
-  const [terminalDimensions, setTerminalDimensions] = React.useState({
-    width: process.stdout.columns || width,
-    height: process.stdout.rows || height,
-  });
-
-  React.useEffect(() => {
-    const updateDimensions = () => {
-      setTerminalDimensions({
-        width: process.stdout.columns || width,
-        height: process.stdout.rows || height,
-      });
-    };
-    process.stdout.on("resize", updateDimensions);
-    updateDimensions();
-    return () => {
-      process.stdout.off("resize", updateDimensions);
-    };
-  }, [width, height]);
+  const terminalDimensions = useTerminalDimensions(width, height);
 
   // Same-document `$ref`s inlined once, for the form and the decode alike: a
   // property declared as a bare `$ref` has no `type` to build a field from, so
@@ -175,17 +160,7 @@ export function ToolTestModal({
         return;
       }
       // Allow scrolling in results view
-      if (key.downArrow) {
-        scrollViewRef.current?.scrollBy(1);
-      } else if (key.upArrow) {
-        scrollViewRef.current?.scrollBy(-1);
-      } else if (key.pageDown) {
-        const viewportHeight = scrollViewRef.current?.getViewportHeight() || 1;
-        scrollViewRef.current?.scrollBy(viewportHeight);
-      } else if (key.pageUp) {
-        const viewportHeight = scrollViewRef.current?.getViewportHeight() || 1;
-        scrollViewRef.current?.scrollBy(-viewportHeight);
-      }
+      scrollByKey(scrollViewRef.current, key);
     }
   };
   useInput((input: string, key: Key) => handleInputRef.current(input, key), {

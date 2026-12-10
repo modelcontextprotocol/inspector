@@ -23,6 +23,7 @@ import type { IdpSessionState } from "./storage.js";
 import type { ServerOAuthState } from "./store.js";
 import { isStoredDpopKey } from "./dpop.js";
 import { REMOTE_AUTH_HEADER } from "../mcp/remote/constants.js";
+import { isRecord } from "../json/isRecord.js";
 
 export const OAUTH_PERSIST_STORAGE_KEY = "mcp-inspector-oauth";
 
@@ -127,10 +128,6 @@ export function parseOAuthPersistSections(
     sections.idpSessions = value.idpSessions;
   }
   return sections;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /** A `servers`/`idpSessions` map: a record whose entry values are records. */

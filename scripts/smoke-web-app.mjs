@@ -81,7 +81,9 @@ import { stopChild } from "./lib/child-cleanup.mjs";
 import {
   attachPageDiagnostics,
   loadBrowser,
-  resolveBrowserName,
+  logBenignConsole,
+  resolveSmokeBrowser,
+  withPageDiagnostics,
 } from "./lib/headless-browser.mjs";
 import {
   APP_TOOL,
@@ -97,15 +99,7 @@ const repoRoot = resolve(import.meta.dirname, "..");
 // immediately rather than after a web server and two MCP servers are up. Every
 // message this smoke prints carries the engine, so a failure names which one
 // broke rather than leaving the reader to remember what they invoked it with.
-let BROWSER;
-try {
-  BROWSER = resolveBrowserName();
-} catch (err) {
-  console.error(
-    `smoke:web:app FAILED — ${err instanceof Error ? err.message : String(err)}`,
-  );
-  process.exit(1);
-}
+const BROWSER = resolveSmokeBrowser("smoke:web:app");
 const LABEL = `smoke:web:app [${BROWSER}]`;
 
 // Resolved exactly as the runtime does, from the built runner's directory.
@@ -277,11 +271,7 @@ try {
       ...diagnostics.fatalConsole().map((m) => `console: ${m}`),
       ...diagnostics.benignConsole().map((m) => `console (non-fatal): ${m}`),
     ];
-    await fail(
-      `${err instanceof Error ? err.message : String(err)}${
-        notes.length ? ` — page diagnostics: ${notes.join("; ")}` : ""
-      }`,
-    );
+    await fail(withPageDiagnostics(err, notes));
   }
 
   // Hard failures: any uncaught sync page error, plus the console errors that
@@ -293,12 +283,7 @@ try {
 
   // Non-fatal console errors: surface them so a real problem isn't invisible,
   // without failing on benign subresource/warning noise.
-  const benign = diagnostics.benignConsole();
-  if (benign.length > 0) {
-    console.log(
-      `${LABEL} note — ${benign.length} non-fatal console error(s): ${benign.join("; ")}`,
-    );
-  }
+  logBenignConsole(LABEL, diagnostics);
 
   console.log(
     `${LABEL} OK — connected to ${mcpUrl}, opened "${APP_TOOL}", ` +

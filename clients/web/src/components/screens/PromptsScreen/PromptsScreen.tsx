@@ -20,6 +20,7 @@ import { PromptControls } from "../../groups/PromptControls/PromptControls";
 import type { ListPaginationControlsProps } from "../../elements/ListPaginationControls/ListPaginationControls";
 import { PromptArgumentsForm } from "../../groups/PromptArgumentsForm/PromptArgumentsForm";
 import { PromptMessagesDisplay } from "../../groups/PromptMessagesDisplay/PromptMessagesDisplay";
+import { ScreenLayout } from "../screenLayout";
 
 export interface GetPromptState {
   status: "idle" | "pending" | "ok" | "error";
@@ -70,13 +71,6 @@ export interface PromptsUiState {
   submittedFor?: string;
   search: string;
 }
-
-const ScreenLayout = Flex.withProps({
-  variant: "screen",
-  h: "calc(100dvh - var(--app-shell-header-height, 0px) - var(--app-shell-footer-height, 0px))",
-  gap: "md",
-  p: "xl",
-});
 
 const Sidebar = Stack.withProps({
   // Widened from 340 to comfortably fit the pagination controls
