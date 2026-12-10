@@ -51,4 +51,15 @@ describe("MonitoringOverflowMenu", () => {
     expect(screen.getByRole("menuitem", { name: "Clear" })).toBeDisabled();
     expect(screen.getByRole("menuitem", { name: "Export" })).toBeEnabled();
   });
+
+  it("marks the active sort order for screen readers (#3167)", async () => {
+    renderMenu({ sortDirection: "oldest-first" });
+    await openMenu();
+    expect(
+      screen.getByRole("menuitem", { name: "Oldest First" }),
+    ).toHaveAttribute("aria-current", "true");
+    expect(
+      screen.getByRole("menuitem", { name: "Newest First" }),
+    ).not.toHaveAttribute("aria-current");
+  });
 });

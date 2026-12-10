@@ -203,4 +203,62 @@ describe("CompactFilter", () => {
       expect(screen.queryByRole("option", { name: "debug" })).toBeNull(),
     );
   });
+
+  describe("screen reader semantics (#3167)", () => {
+    function selectedStates() {
+      return screen
+        .getAllByRole("option")
+        .map((o) => [o.textContent, o.getAttribute("aria-selected")]);
+    }
+
+    it("keeps each option's selected state while the keyboard moves the highlight", async () => {
+      const user = userEvent.setup();
+      const group = levels({ debug: true, info: false, error: true });
+      renderWithMantine(<CompactFilter aria-label="Filter" groups={[group]} />);
+      await user.click(trigger());
+      await screen.findByRole("option", { name: "debug" });
+      const before = selectedStates();
+      expect(before).toEqual([
+        ["Select All", "false"],
+        ["debug", "true"],
+        ["info", "false"],
+        ["error", "true"],
+      ]);
+      // Down onto every option and back up again: Mantine marks each
+      // highlighted option aria-selected; the filter restores the real state.
+      for (let i = 0; i < 4; i++) await user.keyboard("{ArrowDown}");
+      expect(selectedStates()).toEqual(before);
+      for (let i = 0; i < 2; i++) await user.keyboard("{ArrowUp}");
+      expect(selectedStates()).toEqual(before);
+      // The highlight itself is still announced, through the trigger.
+      expect(trigger()).toHaveAttribute("aria-activedescendant");
+      // Four down and two up leaves the highlight on debug: Enter acts on it
+      // without disturbing the others' state.
+      await user.keyboard("{Enter}");
+      expect(group.onToggle).toHaveBeenCalledWith("debug", false);
+      expect(selectedStates()).toEqual(before);
+    });
+
+    it("declares the listbox multi-selectable only with a multi-choice group", async () => {
+      const user = userEvent.setup();
+      const { unmount } = renderWithMantine(
+        <CompactFilter
+          aria-label="Filter"
+          groups={[levels(ALL), methods(undefined)]}
+        />,
+      );
+      await user.click(trigger());
+      expect(
+        await screen.findByRole("listbox", { name: "Filter" }),
+      ).toHaveAttribute("aria-multiselectable", "true");
+      unmount();
+      renderWithMantine(
+        <CompactFilter aria-label="Filter" groups={[methods(undefined)]} />,
+      );
+      await user.click(trigger());
+      expect(
+        await screen.findByRole("listbox", { name: "Filter" }),
+      ).toHaveAttribute("aria-multiselectable", "false");
+    });
+  });
 });

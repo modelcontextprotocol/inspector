@@ -1,3 +1,4 @@
+import { useRef, type RefObject } from "react";
 import {
   Button,
   CheckIcon,
@@ -6,6 +7,7 @@ import {
   ScrollArea,
   Text,
   useCombobox,
+  type ComboboxStore,
 } from "@mantine/core";
 import { TbChevronDown, TbFilter } from "react-icons/tb";
 import { accessibleTextColor } from "../accessibleTextColor";
@@ -187,6 +189,7 @@ function renderOption(
       value={optionKey(groupIndex, option.value)}
       active={active}
       aria-selected={active}
+      data-checked={active}
     >
       <OptionContent option={option} active={active} />
     </Combobox.Option>
@@ -203,6 +206,8 @@ function renderGroupAction(
     <Combobox.Option
       value={optionKey(groupIndex, ALL_VALUE)}
       disabled={disabled}
+      aria-selected={false}
+      data-checked={false}
     >
       <OptionRow>
         <CheckSlot />
@@ -236,6 +241,51 @@ function renderGroup(group: CompactFilterGroup, groupIndex: number) {
   );
 }
 
+// Restores every option's `aria-selected` to its checked state, which each
+// option carries in `data-checked`.
+function restoreCheckedState(list: HTMLElement | null) {
+  list?.querySelectorAll("[data-combobox-option]").forEach((option) => {
+    option.setAttribute(
+      "aria-selected",
+      option.getAttribute("data-checked") === "true" ? "true" : "false",
+    );
+  });
+}
+
+/**
+ * Mantine's combobox store (8.3.x) marks the keyboard-highlighted option
+ * `aria-selected="true"` and strips the attribute from the option it leaves,
+ * because in its own single-choice Select the highlighted option is the one
+ * Enter picks. Here `aria-selected` is the filter's checked state, so that
+ * would announce an unchecked level as selected, and a checked one as not.
+ * The highlight is already announced through the trigger's
+ * `aria-activedescendant`, so after every highlight change the checked state
+ * is put back (#3167). Only the keyboard moves the highlight; hover does not.
+ */
+function useCheckedStateCombobox(
+  listRef: RefObject<HTMLDivElement | null>,
+): ComboboxStore {
+  const store = useCombobox({
+    onDropdownClose: () => store.resetSelectedOption(),
+  });
+  function restoringAfter<A extends unknown[], R>(fn: (...args: A) => R) {
+    return (...args: A): R => {
+      const result = fn(...args);
+      restoreCheckedState(listRef.current);
+      return result;
+    };
+  }
+  return {
+    ...store,
+    selectOption: restoringAfter(store.selectOption),
+    selectActiveOption: restoringAfter(store.selectActiveOption),
+    selectFirstOption: restoringAfter(store.selectFirstOption),
+    selectNextOption: restoringAfter(store.selectNextOption),
+    selectPreviousOption: restoringAfter(store.selectPreviousOption),
+    resetSelectedOption: restoringAfter(store.resetSelectedOption),
+  };
+}
+
 /**
  * A compact filter dropdown for the narrow monitoring sidebar (#3167). The
  * full-size Logging/Protocol/Network screens show each filter as a stack of
@@ -251,9 +301,12 @@ export function CompactFilter({
   "aria-label": ariaLabel,
   groups,
 }: CompactFilterProps) {
-  const combobox = useCombobox({
-    onDropdownClose: () => combobox.resetSelectedOption(),
-  });
+  const listRef = useRef<HTMLDivElement>(null);
+  const combobox = useCheckedStateCombobox(listRef);
+  // Several options can be checked at once whenever a multi-choice group is
+  // present, so the listbox must say so (`aria-multiselectable` defaults to
+  // false).
+  const multiselectable = groups.some((g) => g.kind === "multi");
 
   function handleSubmit(key: string) {
     const { groupIndex, value } = parseOptionKey(key);
@@ -285,7 +338,11 @@ export function CompactFilter({
         </TriggerButton>
       </Combobox.Target>
       <Combobox.Dropdown>
-        <Combobox.Options aria-label={ariaLabel}>
+        <Combobox.Options
+          ref={listRef}
+          aria-label={ariaLabel}
+          aria-multiselectable={multiselectable}
+        >
           <OptionsScroll>{groups.map(renderGroup)}</OptionsScroll>
         </Combobox.Options>
       </Combobox.Dropdown>

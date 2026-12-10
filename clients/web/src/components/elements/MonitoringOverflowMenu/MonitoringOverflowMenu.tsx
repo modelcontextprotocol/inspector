@@ -68,8 +68,14 @@ export function MonitoringOverflowMenu({
             key={value}
             leftSection={<Icon size={16} />}
             rightSection={
-              value === sortDirection ? <CheckIcon size={12} /> : null
+              value === sortDirection ? (
+                <CheckIcon size={12} aria-hidden />
+              ) : null
             }
+            // The check is decorative; `aria-current` is what tells a screen
+            // reader which order is active. Mantine fixes the item's role at
+            // `menuitem`, so `menuitemradio` + `aria-checked` isn't available.
+            aria-current={value === sortDirection ? "true" : undefined}
             onClick={() => onSortChange(value)}
           >
             {label}
