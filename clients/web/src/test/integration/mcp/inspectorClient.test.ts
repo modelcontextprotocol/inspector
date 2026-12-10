@@ -820,8 +820,16 @@ describe("InspectorClient", () => {
       });
 
       await client.connect();
-      // Settle: drain pending microtasks so the listTools response can fold.
-      await new Promise((r) => setTimeout(r, 100));
+      // Wait for the listTools response to arrive and fold into its request.
+      await vi.waitFor(() =>
+        expect(
+          messageLogState
+            .getMessages()
+            .find(
+              (m) => (m.message as { method?: string }).method === "tools/list",
+            )?.response,
+        ).toBeDefined(),
+      );
 
       const requests = messageLogState
         .getMessages()

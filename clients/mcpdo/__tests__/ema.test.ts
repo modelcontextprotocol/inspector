@@ -333,7 +333,15 @@ describe("mcpdo ema helpers", () => {
     );
 
     const { emaLogin } = await import("../src/connection/ema.js");
-    const result = await emaLogin({ relogin: true });
+    // The flow prints its sign-in prompt to stderr; keep it out of the run.
+    const originalWrite = process.stderr.write;
+    process.stderr.write = (() => true) as typeof process.stderr.write;
+    let result: Awaited<ReturnType<typeof emaLogin>>;
+    try {
+      result = await emaLogin({ relogin: true });
+    } finally {
+      process.stderr.write = originalWrite;
+    }
     expect(result.alreadyLoggedIn).toBe(false);
     expect(result.loginState).toBe("logged_in");
     expect(runRunnerInteractiveOAuth).toHaveBeenCalledOnce();

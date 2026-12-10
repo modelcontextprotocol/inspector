@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, afterEach } from "vitest";
+import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { AuthRecoveryRequiredError } from "@inspector/core/auth/challenge.js";
 import { MutableRedirectUrlProvider } from "@inspector/core/auth/index.js";
 import * as runnerInteractive from "@inspector/core/auth/node/runner-interactive-oauth.js";
@@ -100,6 +100,13 @@ const STDIO_CONFIG = {
 const INTERACTIVE = { isTTY: true as const };
 
 describe("cliOAuth", () => {
+  // The flows print their step-up prompt and "Authorization complete." to
+  // stderr; silence it for every test. A test asserting on that output
+  // re-spies the same method and reads its own calls.
+  beforeEach(() => {
+    vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+  });
+
   afterEach(() => {
     vi.restoreAllMocks();
     mockQuestion.mockReset();

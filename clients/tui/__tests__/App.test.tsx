@@ -490,6 +490,10 @@ import {
 } from "@inspector/core/auth/challenge.js";
 import { EmaClientNotConfiguredError } from "@inspector/core/auth/ema/clientConfigError.js";
 
+// A fixed settle for Ink's asynchronous stdin -> state -> frame pipeline, shared
+// by this file's ~30 interaction steps. It is not condition-based; converting
+// each step to a wait on the frame it expects is recorded on #3140 (#3150) as a
+// repeated pattern rather than done piecemeal here. Never scale this value.
 const tick = () => new Promise((r) => setTimeout(r, 25));
 const callbackUrlConfig = { hostname: "127.0.0.1", port: 0, pathname: "/cb" };
 const emptyClientConfig = {};
