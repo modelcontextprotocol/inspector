@@ -1589,7 +1589,7 @@ function App({
           </Text>
         </Box>
       )}
-      <Box marginTop={1} flexShrink={0}>
+      <Box marginTop={1} flexShrink={0} flexDirection="column">
         <Text bold>Request Headers:</Text>
         {Object.entries(request.requestHeaders).map(([key, value]) => (
           <Box key={key} marginTop={0} paddingLeft={2} flexShrink={0}>

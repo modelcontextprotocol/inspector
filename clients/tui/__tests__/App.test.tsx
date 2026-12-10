@@ -1499,6 +1499,32 @@ describe("App (status, layout, modals)", () => {
     expect(f).toContain("Status: 200");
   });
 
+  it("lays the Network zoom's request headers out one per line (#3132)", async () => {
+    h.ctrl.status = "connected";
+    h.ctrl.fetchRequests = [
+      {
+        ...bareRequest,
+        requestHeaders: {
+          accept: "application/json",
+          "content-type": "application/json",
+        },
+      },
+    ];
+    const r = await mount(oneHttp());
+    await press(r, ["n", TAB, TAB, "+"]);
+    await expectFrame(r, "accept: application/json");
+    const lines = (r.lastFrame() ?? "").split("\n");
+    // Without a column layout the label and every header share one row.
+    expect(
+      lines.filter(
+        (l) => l.includes("Request Headers:") && l.includes("accept:"),
+      ),
+    ).toEqual([]);
+    expect(
+      lines.filter((l) => l.includes("accept:") && l.includes("content-type:")),
+    ).toEqual([]);
+  });
+
   it("opens error-request details (error branch + unparseable bodies)", async () => {
     h.ctrl.status = "connected";
     h.ctrl.fetchRequests = [errorRequest];
