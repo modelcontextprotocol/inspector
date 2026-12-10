@@ -44,7 +44,7 @@ function captureWrite(append: (text: string) => void) {
  * {@link DAEMON_COMMAND_MS} inside a suite whose budget is
  * {@link DAEMON_TEST_MS} or larger.
  */
-export const DEFAULT_COMMAND_MS = (TIMEOUTS.testTimeout * 2) / 3;
+const DEFAULT_COMMAND_MS = (TIMEOUTS.testTimeout * 2) / 3;
 
 /**
  * Deadline for one `runMcp` call that reaches the auto-spawned daemon. Every
