@@ -23,11 +23,11 @@ import {
   runScenarioLoad,
   type LoadCallOutcome,
 } from "@inspector/core/cli/handlers/load-test.js";
+import type { InspectorClient } from "@inspector/core/mcp/index.js";
 import type {
-  InspectorClient,
   PromptGetInvocation,
   ResourceReadInvocation,
-} from "@inspector/core/mcp/index.js";
+} from "@inspector/core/mcp/types.js";
 import { CliExitCodeError } from "@inspector/core/cli/error-handler.js";
 import { partialMock } from "@inspector/core/__tests__/partialMock.js";
 
