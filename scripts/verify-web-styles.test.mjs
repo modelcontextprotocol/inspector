@@ -139,3 +139,30 @@ test("main exits 0 on a clean tree and 1 on a finding", (t) => {
     rmSync(dirty, { recursive: true, force: true });
   }
 });
+
+test("a destructured classNames parameter does not hide the classes it assigns", () => {
+  const theme = src(
+    "export const ThemeX = X.extend({",
+    '  classNames: (_theme, { variant = "plain" }) =>',
+    '    variant === "a" ? { root: "missing-rule" } : {},',
+    "});",
+  );
+  assert.deepEqual([...themeClassNames(theme)], ["missing-rule"]);
+});
+
+test("a // inside a string does not hide the token after it", () => {
+  const source =
+    'const bg = "url(//cdn.example/bg.png) var(--inspector-used)";\n';
+  assert.deepEqual([...sourceReadTokens(source)], ["--inspector-used"]);
+});
+
+test("multiline and partly interpolated templates are still checked", () => {
+  const source = src(
+    "const a = `",
+    "  var(--mantine-color-body)",
+    "`;",
+    "const b = `${width}px solid var(--mantine-color-red-6)`;",
+    "const c = `light-dark(var(--mantine-color-${c}-light), var(--mantine-color-${c}-filled))`;",
+  );
+  assert.deepEqual(fixedMantineColors(source), [1, 4]);
+});

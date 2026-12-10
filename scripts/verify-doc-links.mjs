@@ -61,10 +61,14 @@ export function anchorsOf(text) {
         .replace(/<[^>]+>/g, "")
         .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
         .replace(/[`*]/g, "");
-      const slug = githubSlug(plain);
-      const n = seen.get(slug) ?? 0;
-      seen.set(slug, n + 1);
-      anchors.add(n === 0 ? slug : `${slug}-${n}`);
+      // GitHub suffixes a repeat with the first free `-N`, checked against
+      // every anchor already issued, so `A`, `A`, `A-1` is `a`, `a-1`, `a-1-1`.
+      const base = githubSlug(plain);
+      let n = seen.get(base) ?? 0;
+      let slug = n === 0 ? base : `${base}-${n}`;
+      while (anchors.has(slug)) slug = `${base}-${++n}`;
+      seen.set(base, n + 1);
+      anchors.add(slug);
     }
     for (const m of line.matchAll(/<a\s+(?:id|name)\s*=\s*"([^"]+)"/g))
       anchors.add(m[1]);
@@ -72,7 +76,10 @@ export function anchorsOf(text) {
   return anchors;
 }
 
-/** Relative link targets in a Markdown document, as `[target, line]`. */
+/**
+ * Relative link targets in a Markdown document, as `[target, line]`: inline
+ * links and reference definitions.
+ */
 export function linksOf(text) {
   const links = [];
   for (const [line, i] of proseLines(text)) {
@@ -81,6 +88,10 @@ export function linksOf(text) {
       /\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)/g,
     ))
       if (!EXTERNAL.test(m[1])) links.push([m[1], i + 1]);
+    // A reference definition (`[label]: target`) is where a reference-style
+    // link's target lives, so checking every definition covers those links.
+    const def = /^\s{0,3}\[[^\]]+\]:\s*<?([^\s>]+)>?/.exec(line);
+    if (def && !EXTERNAL.test(def[1])) links.push([def[1], i + 1]);
   }
   return links;
 }

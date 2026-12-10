@@ -142,3 +142,11 @@ test("main exits 0 on a clean tree and 1 on a finding", (t) => {
     rmSync(dirty, { recursive: true, force: true });
   }
 });
+
+test("a // inside a string on the void's line is not a comment", () => {
+  const text = src(
+    'void fetch("https://example.com");',
+    'void fetch("https://example.com"); // void: fire-and-forget beacon',
+  );
+  assert.deepEqual(unexplainedVoids("a.ts", text), [1]);
+});

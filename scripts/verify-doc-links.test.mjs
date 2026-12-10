@@ -108,3 +108,25 @@ test("main exits 0 on a clean tree and 1 on a broken link", (t) => {
     rmSync(dirty, { recursive: true, force: true });
   }
 });
+
+test("a repeated heading takes the first free suffix, as GitHub's slugger does", () => {
+  const doc = md("## Setup", "## Setup", "## Setup-1");
+  assert.deepEqual([...anchorsOf(doc)], ["setup", "setup-1", "setup-1-1"]);
+});
+
+test("reference definitions are checked like inline links", () => {
+  const files = {
+    "a.md": md(
+      "See [the guide][guide] and [elsewhere][ext].",
+      "",
+      "[guide]: missing.md#install",
+      "[ext]: https://example.com/x.md",
+    ),
+  };
+  const problems = check(
+    ["a.md"],
+    (f) => files[f],
+    (f) => f in files,
+  );
+  assert.deepEqual(problems, ["a.md:3: missing.md#install — no such file"]);
+});

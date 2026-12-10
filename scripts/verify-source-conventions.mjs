@@ -177,8 +177,15 @@ export function unexplainedVoids(file, text) {
   const source = parse(file, text);
   const lines = text.split("\n");
   const found = [];
-  const explained = (line, start) => {
-    if (/\/\/|\/\*/.test(lines[line].slice(start))) return true;
+  // Lines (0-based) holding a real comment that is not a bare directive,
+  // read off the syntax tree so a `//` inside a string (a URL) never counts.
+  const commented = new Set(
+    comments(source)
+      .filter((c) => !DIRECTIVE_ONLY.test(c.text))
+      .map((c) => c.line - 1),
+  );
+  const explained = (line) => {
+    if (commented.has(line)) return true;
     for (let i = line - 1; i >= 0 && COMMENT_LINE.test(lines[i]); i--)
       if (!DIRECTIVE_ONLY.test(lines[i])) return true;
     return false;
@@ -189,10 +196,8 @@ export function unexplainedVoids(file, text) {
       containsCall(node.expression) &&
       !handlesRejection(node.expression)
     ) {
-      const { line, character } = source.getLineAndCharacterOfPosition(
-        node.getStart(),
-      );
-      if (!explained(line, character)) found.push(line + 1);
+      const { line } = source.getLineAndCharacterOfPosition(node.getStart());
+      if (!explained(line)) found.push(line + 1);
     }
     ts.forEachChild(node, visit);
   };
