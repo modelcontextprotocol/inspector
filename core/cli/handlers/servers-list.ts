@@ -1,3 +1,10 @@
+/**
+ * `servers/list` and `servers/show` over the server catalog or a `--config`
+ * file, shared by the one-shot CLI and mcpdo. Shown configs and settings are
+ * sanitized first, so env values, sensitive header values and OAuth client
+ * secrets never reach the output.
+ */
+
 import type {
   InspectorServerSettings,
   MCPServerConfig,

@@ -1,3 +1,10 @@
+/**
+ * Orchestrates the Enterprise-Managed Authorization (EMA) flow: the IdP
+ * sign-in (leg 1), then minting and refreshing MCP resource tokens through the
+ * ID-JAG exchange (leg 2) and its redemption (leg 3). The wire calls themselves
+ * are in `wire.ts`.
+ */
+
 import type { OAuthTokens } from "@modelcontextprotocol/client";
 import type { OAuthStorage } from "../storage.js";
 import type { EnterpriseManagedAuthIdpConfig } from "../../client/types.js";

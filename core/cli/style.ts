@@ -1,3 +1,9 @@
+/**
+ * ANSI and OSC 8 styling for the CLIs' human-readable output, collapsing to
+ * plain text when styling is off. See the comment on `Style` below for which
+ * client uses which helpers.
+ */
+
 import type { OutputFormat } from "./handlers/format-output.js";
 
 /**

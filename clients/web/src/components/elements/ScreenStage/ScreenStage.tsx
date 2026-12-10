@@ -1,3 +1,9 @@
+/**
+ * The shared `fade-up` stage that crossfades one screen out and the next in,
+ * keeping both mounted while they overlap. See the comment on `ScreenStage`
+ * below.
+ */
+
 import type { ReactNode } from "react";
 import { Flex, Transition } from "@mantine/core";
 

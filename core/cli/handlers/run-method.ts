@@ -1,3 +1,9 @@
+/**
+ * `runMethod`, the one dispatch from an MCP method name and its arguments to
+ * an `InspectorClient` call, shared by the one-shot CLI and mcpdo. See the
+ * comment on `runMethod` below for which client admits which methods.
+ */
+
 import type { InspectorClient } from "../../mcp/index.js";
 import type { Root } from "@modelcontextprotocol/client";
 import {

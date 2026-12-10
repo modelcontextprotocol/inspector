@@ -1,3 +1,9 @@
+/**
+ * `--load-subscribe`: notification fan-out load, measuring how a server
+ * delivers `notifications/resources/updated` to many subscribed sessions. See
+ * the comment below the imports.
+ */
+
 import type { InspectorClient } from "../../mcp/index.js";
 import type { MethodArgs } from "./method-types.js";
 import { UsageError } from "../exit-codes.js";

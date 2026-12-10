@@ -1,3 +1,9 @@
+/**
+ * Judges a finished `--load` summary against the opt-in `--load-max-*`
+ * thresholds, so the exit code carries the verdict. See the comment below the
+ * imports for why it is kept apart from the engine.
+ */
+
 import { CliExitCodeError, EXIT_CODES, UsageError } from "../exit-codes.js";
 import { positiveNumberParser } from "./load-parsers.js";
 import type { LoadSummary } from "./load-test.js";
