@@ -94,6 +94,7 @@ export function ServerRemoveConfirmModal({
           <Button
             color="red"
             onClick={() => {
+              // void: a click handler cannot await; handleConfirm shows its own failure.
               void handleConfirm();
             }}
             loading={submitting}

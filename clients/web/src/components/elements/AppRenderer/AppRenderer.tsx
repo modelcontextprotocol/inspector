@@ -143,6 +143,15 @@ function toError(err: unknown): Error {
   return err instanceof Error ? err : new Error(String(err));
 }
 
+/**
+ * Terminates a host-to-view notification nobody can await (#3190). They are
+ * fire-and-forget by protocol, with no response to wait for, and one fails
+ * only when the view can no longer receive it — its transport has closed,
+ * which the bridge lifecycle already handles — so the failure is dropped
+ * here rather than left an unhandled rejection.
+ */
+function dropUndeliverable(): void {}
+
 async function disposeBridge(bridge: AppBridge): Promise<void> {
   // Best-effort: still close the transport even if teardownResource fails,
   // otherwise the iframe unmount would leak MessagePort listeners.
@@ -241,18 +250,18 @@ export function AppRenderer({
     // Partial-input fragments first, in staged order, BEFORE the complete
     // tool-input — the spec requires partials to precede the final input.
     for (const args of pendingPartialsRef.current) {
-      void bridge.sendToolInputPartial({ arguments: args });
+      bridge.sendToolInputPartial({ arguments: args }).catch(dropUndeliverable);
     }
     pendingPartialsRef.current = [];
     if (pendingInputRef.current !== null) {
       const args = pendingInputRef.current;
       pendingInputRef.current = null;
-      void bridge.sendToolInput({ arguments: args });
+      bridge.sendToolInput({ arguments: args }).catch(dropUndeliverable);
     }
     if (pendingResultRef.current !== null) {
       const result = pendingResultRef.current;
       pendingResultRef.current = null;
-      void bridge.sendToolResult(result);
+      bridge.sendToolResult(result).catch(dropUndeliverable);
     }
   }, []);
 
@@ -276,6 +285,7 @@ export function AppRenderer({
       initializedRef.current = false;
       lastDepsRef.current = null;
       pendingPartialsRef.current = [];
+      // void: a microtask cannot await; disposeBridge swallows its own failures.
       if (bridge) void disposeBridge(bridge);
     });
   }, []);
@@ -316,6 +326,7 @@ export function AppRenderer({
       const old = bridgeRef.current;
       bridgeRef.current = null;
       initializedRef.current = false;
+      // void: an effect body cannot await; disposeBridge swallows its own failures.
       if (old) void disposeBridge(old);
     }
 
@@ -342,6 +353,7 @@ export function AppRenderer({
     pending
       .then((bridge) => {
         if (buildIdRef.current !== buildId) {
+          // void: disposeBridge swallows its own failures.
           void disposeBridge(bridge);
           return;
         }
@@ -362,7 +374,9 @@ export function AppRenderer({
             ? measureContainerDimensions(container)
             : undefined;
           if (containerDimensions) {
-            void bridge.sendHostContextChange({ containerDimensions });
+            bridge
+              .sendHostContextChange({ containerDimensions })
+              .catch(dropUndeliverable);
           }
           flushPending();
         });
@@ -448,10 +462,12 @@ export function AppRenderer({
     const observer = new MutationObserver(() => {
       if (!initializedRef.current) return;
       const styles = currentStyles();
-      void bridgeRef.current?.sendHostContextChange({
-        theme: currentTheme(),
-        ...(styles ? { styles } : {}),
-      });
+      bridgeRef.current
+        ?.sendHostContextChange({
+          theme: currentTheme(),
+          ...(styles ? { styles } : {}),
+        })
+        .catch(dropUndeliverable);
     });
     observer.observe(document.documentElement, {
       attributes: true,
@@ -481,9 +497,9 @@ export function AppRenderer({
         return;
       }
       last = next;
-      void bridgeRef.current?.sendHostContextChange({
-        containerDimensions: next,
-      });
+      bridgeRef.current
+        ?.sendHostContextChange({ containerDimensions: next })
+        .catch(dropUndeliverable);
     });
     observer.observe(target);
     return () => observer.disconnect();
@@ -494,7 +510,9 @@ export function AppRenderer({
   useEffect(() => {
     if (displayMode === undefined) return;
     if (!initializedRef.current) return;
-    void bridgeRef.current?.sendHostContextChange({ displayMode });
+    bridgeRef.current
+      ?.sendHostContextChange({ displayMode })
+      .catch(dropUndeliverable);
   }, [displayMode]);
 
   useImperativeHandle(

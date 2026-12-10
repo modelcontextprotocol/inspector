@@ -350,6 +350,7 @@ export function createAppBridgeFactory(
     // the host can show something better than a blank frame. The bridge stays
     // live so a retry path remains possible.
     bridge.addEventListener("sandboxready", () => {
+      // void: a listener cannot await; the body catches and reports its failure.
       void (async () => {
         try {
           const uri = resolveSourceUri(source);

@@ -457,6 +457,7 @@ export function ServerConfigModal({
           </Button>
           <Button
             onClick={() => {
+              // void: a click handler cannot await; handleSubmit shows its own failure.
               void handleSubmit();
             }}
             loading={submitting}

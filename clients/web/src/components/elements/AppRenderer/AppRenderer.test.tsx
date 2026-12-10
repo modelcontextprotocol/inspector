@@ -174,6 +174,41 @@ describe("AppRenderer", () => {
     });
   });
 
+  it("drops a notification the view can no longer receive (#3190)", async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => {
+      unhandled.push(reason);
+    };
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      const bridge = createMockBridge();
+      const closed = new Error("Not connected");
+      bridge.sendToolInput.mockRejectedValue(closed);
+      bridge.sendHostContextChange.mockRejectedValue(closed);
+      const ref = createRef<AppRendererHandle>();
+      renderWithMantine(
+        <AppRenderer
+          ref={ref}
+          sandboxPath="/sandbox.html"
+          source={{ kind: "tool", tool }}
+          bridgeFactory={() => asBridge(bridge)}
+        />,
+      );
+      await flushAsync();
+      await act(async () => {
+        await ref.current?.sendToolInput({ city: "NYC" });
+        bridge.emit("initialized");
+      });
+      expect(bridge.sendToolInput).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
+  });
+
   it("forwards sendToolResult through the bridge once initialized", async () => {
     const bridge = createMockBridge();
     const ref = createRef<AppRendererHandle>();

@@ -55,6 +55,7 @@ export function StepUpAuthModal({
 }: StepUpAuthModalProps) {
   const additionalScopes = challenge ? stepUpAdditionalScopes(challenge) : [];
   const ema = enterpriseManaged === true;
+  // void: a click handler cannot await; the authorize handler reports its own failures.
   const handleAuthorize = () => void onAuthorize();
 
   // SEP-2350: `authorizationScopes` is the union the client will re-authorize

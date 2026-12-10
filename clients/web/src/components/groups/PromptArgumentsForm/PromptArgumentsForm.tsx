@@ -173,6 +173,7 @@ export function PromptArgumentsForm({
       timersRef.current.delete(argName);
       // Build context at fire time so sibling values that arrived
       // between schedule and fire are picked up.
+      // void: a timer cannot await; runCompletion catches its own failures.
       void runCompletion(argName, value, buildContext(argName));
     }, COMPLETION_DEBOUNCE_MS);
     timersRef.current.set(argName, timer);
@@ -189,6 +190,7 @@ export function PromptArgumentsForm({
       timersRef.current.delete(argName);
     }
     const value = argumentValuesRef.current[argName] ?? "";
+    // void: a handler cannot await; runCompletion catches its own failures.
     void runCompletion(argName, value, buildContext(argName));
   }
 

@@ -1520,6 +1520,174 @@ describe("App pending server-initiated request modal", () => {
   });
 });
 
+// #3190: the modal callbacks cannot await, so a rejected respond()/reject()
+// or `tasks/cancel` is reported as a toast rather than left unhandled.
+describe("App pending-request settle failures (#3190)", () => {
+  const captureUnhandled = () => {
+    const seen: unknown[] = [];
+    const onUnhandled = (reason: unknown) => {
+      seen.push(reason);
+    };
+    process.on("unhandledRejection", onUnhandled);
+    return {
+      seen,
+      stop: () => {
+        process.off("unhandledRejection", onUnhandled);
+      },
+    };
+  };
+  const settle = async () => {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  };
+
+  beforeEach(() => {
+    clientInstances.length = 0;
+    notificationsMock.show.mockClear();
+  });
+
+  const connectWithSample = async (sample: unknown) => {
+    const user = userEvent.setup();
+    renderWithMantine(<App />);
+    await user.click(screen.getByText("connect"));
+    await waitFor(() => expect(clientInstances).toHaveLength(1));
+    act(() => {
+      enqueuePendingSamples(clientInstances[0], [sample]);
+    });
+    await waitFor(() =>
+      expect(screen.getByText("Sampling Request")).toBeInTheDocument(),
+    );
+    return user;
+  };
+
+  const sampleWith = (overrides: Record<string, unknown>) => ({
+    id: "sample-1",
+    request: {
+      params: {
+        messages: [{ role: "user", content: { type: "text", text: "Hi" } }],
+        maxTokens: 256,
+      },
+    },
+    respond: vi.fn().mockResolvedValue(undefined),
+    reject: vi.fn().mockResolvedValue(undefined),
+    ...overrides,
+  });
+
+  it.each([
+    ["Send Response", "respond", "Failed to send the sampling response"],
+    ["Reject", "reject", "Failed to reject the sampling request"],
+  ] as const)(
+    "reports a rejected sampling %s",
+    async (button, method, title) => {
+      const unhandled = captureUnhandled();
+      try {
+        const user = await connectWithSample(
+          sampleWith({
+            [method]: vi.fn().mockRejectedValue(new Error("already resolved")),
+          }),
+        );
+        await user.click(screen.getByRole("button", { name: button }));
+        await waitFor(() =>
+          expect(notificationsMock.show).toHaveBeenCalledWith(
+            expect.objectContaining({
+              title,
+              message: "already resolved",
+              color: "red",
+            }),
+          ),
+        );
+        await settle();
+        expect(unhandled.seen).toEqual([]);
+      } finally {
+        unhandled.stop();
+      }
+    },
+  );
+
+  const elicitationWith = (overrides: Record<string, unknown>) => ({
+    id: "elicitation-1",
+    request: {
+      params: {
+        message: "Approve this before it continues?",
+        requestedSchema: {
+          type: "object",
+          properties: { approved: { type: "boolean", title: "Approved" } },
+        },
+      },
+    },
+    respond: vi.fn().mockResolvedValue(undefined),
+    ...overrides,
+  });
+
+  const connectWithElicitation = async (elicitation: unknown) => {
+    const user = userEvent.setup();
+    renderWithMantine(<App />);
+    await user.click(screen.getByText("connect"));
+    await waitFor(() => expect(clientInstances).toHaveLength(1));
+    act(() => {
+      enqueuePendingElicitations(clientInstances[0], [elicitation]);
+    });
+    await waitFor(() =>
+      expect(
+        screen.getByText(/Approve this before it continues/),
+      ).toBeInTheDocument(),
+    );
+    return user;
+  };
+
+  it("reports a rejected elicitation respond()", async () => {
+    const unhandled = captureUnhandled();
+    try {
+      const user = await connectWithElicitation(
+        elicitationWith({
+          respond: vi.fn().mockRejectedValue(new Error("already resolved")),
+        }),
+      );
+      await user.click(screen.getByRole("button", { name: "Decline" }));
+      await waitFor(() =>
+        expect(notificationsMock.show).toHaveBeenCalledWith(
+          expect.objectContaining({
+            title: "Failed to send the elicitation response",
+            message: "already resolved",
+          }),
+        ),
+      );
+      await settle();
+      expect(unhandled.seen).toEqual([]);
+    } finally {
+      unhandled.stop();
+    }
+  });
+
+  it("reports a failed task cancel from a task-input-required elicitation", async () => {
+    const unhandled = captureUnhandled();
+    try {
+      const user = await connectWithElicitation(
+        elicitationWith({ origin: "task-input-required", taskId: "task-9" }),
+      );
+      (
+        clientInstances[0] as EventTarget & {
+          cancelRequestorTask: ReturnType<typeof vi.fn>;
+        }
+      ).cancelRequestorTask.mockRejectedValueOnce(new Error("cancel refused"));
+      await user.click(screen.getByRole("button", { name: "Cancel" }));
+      await waitFor(() =>
+        expect(notificationsMock.show).toHaveBeenCalledWith(
+          expect.objectContaining({
+            title: "Failed to cancel task",
+            message: "cancel refused",
+          }),
+        ),
+      );
+      await settle();
+      expect(unhandled.seen).toEqual([]);
+    } finally {
+      unhandled.stop();
+    }
+  });
+});
+
 describe("App task wiring", () => {
   beforeEach(() => {
     clientInstances.length = 0;

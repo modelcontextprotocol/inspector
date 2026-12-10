@@ -720,6 +720,42 @@ describe("runWeb", () => {
     await vi.waitFor(() => expect(exitCode).toBe(0));
   });
 
+  it("reports a failed close() on SIGTERM and exits 1 (#3190)", async () => {
+    // Non-throwing for this case: the real process.exit never returns, and a
+    // throw from inside the rejection handler would itself go unhandled.
+    exitSpy.mockImplementation((code) => {
+      exitCode = Number(code);
+      return undefined as never;
+    });
+    mockClose.mockRejectedValueOnce(new Error("close boom"));
+    void runWeb(["node", "run-web"]);
+    await expectServerStarted(startHonoServer);
+
+    signalHandlers.get("SIGTERM")!();
+    await vi.waitFor(() => expect(exitCode).toBe(1));
+    expect(
+      errorLines.some((l) => l.includes("shutdown failed: close boom")),
+    ).toBe(true);
+  });
+
+  it("reports a non-Error close() rejection by its string form", async () => {
+    exitSpy.mockImplementation((code) => {
+      exitCode = Number(code);
+      return undefined as never;
+    });
+    mockClose.mockRejectedValueOnce("plain close failure");
+    void runWeb(["node", "run-web"]);
+    await expectServerStarted(startHonoServer);
+
+    signalHandlers.get("SIGINT")!();
+    await vi.waitFor(() => expect(exitCode).toBe(1));
+    expect(
+      errorLines.some((l) =>
+        l.includes("shutdown failed: plain close failure"),
+      ),
+    ).toBe(true);
+  });
+
   it("does not create any temp file for an ad-hoc launch", async () => {
     void runWeb([
       "node",

@@ -149,6 +149,7 @@ export function CodeHighlight({ language, code }: CodeHighlightProps) {
 
   useEffect(() => {
     let cancelled = false;
+    // void: an effect body cannot await; ensureLanguage never rejects.
     void ensureLanguage(language).then(() => {
       if (!cancelled) bumpTick((t) => t + 1);
     });

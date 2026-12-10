@@ -1053,6 +1053,7 @@ export function SkillsScreen({
     // The concurrency cap is per invocation, so without the button being
     // disabled below, a second click would start a second pool of four and a
     // third would make it twelve — the flood the cap exists to prevent.
+    // void: a click handler cannot await; each verifyRow records its own failure.
     void Promise.all(Array.from({ length: workers }, () => worker())).finally(
       // Clears only ITS OWN invocation: matched on the token as well as the
       // key, so an earlier batch settling cannot free a button a later one is
@@ -1094,6 +1095,7 @@ export function SkillsScreen({
       // being fetched while the read is still running, rather than continuing
       // to announce the previous one for as long as the read takes.
       writePreview({ uri });
+      // void: a click handler cannot await; the chain ends in its own catch.
       void onReadSkillFile(uri)
         .then((contents) => {
           writePreview({ uri, contents });
@@ -1303,6 +1305,7 @@ export function SkillsScreen({
     // Claimed before the request goes out — see `showSkillMd` for why settling
     // is too late.
     writeFetched({});
+    // void: a click handler cannot await; the chain ends in its own catch.
     void onGetSkill(selected.uri)
       .then((entry) => {
         // The fetched entry is checked ON ITS OWN before being compared. A
@@ -2140,6 +2143,7 @@ export function SkillsScreen({
                                     // `openConformance`.
                                     onClick={() => {
                                       openConformance();
+                                      // void: verifyRow owns its failures (see above).
                                       void verifyRow(
                                         index,
                                         resource,

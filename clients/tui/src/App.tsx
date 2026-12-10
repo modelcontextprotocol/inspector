@@ -1101,9 +1101,14 @@ function App({
       const needsStepUpConfirm =
         error.emaStepUpConfirm ||
         isStepUpConfirmation(error.authChallenge, settings);
+      // A rejected `checkAuthChallengeSatisfied` (or anything else escaping
+      // either chain below) is shown on the Auth tab, not left unhandled (#3190).
+      const reportRecoveryFailure = (err: unknown) => {
+        setOauthStatus("error");
+        setOauthMessage(errorMessage(err));
+      };
       if (needsStepUpConfirm) {
-        // void: a callback cannot await; a checkAuthChallengeSatisfied rejection is uncaught.
-        void (async () => {
+        (async () => {
           if (
             client &&
             (await client.checkAuthChallengeSatisfied(error.authChallenge))
@@ -1119,11 +1124,10 @@ function App({
             error.authorizationUrl,
             settings?.enterpriseManaged,
           );
-        })();
+        })().catch(reportRecoveryFailure);
         return;
       }
-      // void: a callback cannot await; a checkAuthChallengeSatisfied rejection is uncaught.
-      void (async () => {
+      (async () => {
         if (
           client &&
           (await client.checkAuthChallengeSatisfied(error.authChallenge))
@@ -1165,7 +1169,7 @@ function App({
           setOauthStatus("error");
           setOauthMessage(authMsg);
         }
-      })();
+      })().catch(reportRecoveryFailure);
     },
     [presentStepUpForServer, runOAuthAuthentication],
   );

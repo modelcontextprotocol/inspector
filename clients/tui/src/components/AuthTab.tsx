@@ -121,9 +121,12 @@ export function AuthTab({
   const [oauthEntry, setOauthEntry] = useState<{
     client: InspectorClient | null;
     state: OAuthConnectionState | undefined;
+    readError?: string;
   }>({ client: null, state: undefined });
   const oauthState =
     oauthEntry.client === inspectorClient ? oauthEntry.state : undefined;
+  const oauthReadError =
+    oauthEntry.client === inspectorClient ? oauthEntry.readError : undefined;
   const inspectorClientRef = useRef(inspectorClient);
   useEffect(() => {
     inspectorClientRef.current = inspectorClient;
@@ -184,7 +187,21 @@ export function AuthTab({
       setOauthEntry({ client: null, state: undefined });
       return;
     }
-    const state = await inspectorClient.getOAuthState();
+    let state: OAuthConnectionState | undefined;
+    try {
+      state = await inspectorClient.getOAuthState();
+    } catch (err) {
+      // The read failed (malformed stored state, a backend error). Clear
+      // rather than keep the last read — a stale answer is indistinguishable
+      // from a fresh one — and say why (#3190, the web half was #2221).
+      if (inspectorClientRef.current !== inspectorClient) return;
+      setOauthEntry({
+        client: inspectorClient,
+        state: undefined,
+        readError: errorMessage(err),
+      });
+      return;
+    }
     // A read that settles after the selection moved on belongs to a server
     // no longer on screen; storing it would overwrite the current one's.
     if (inspectorClientRef.current !== inspectorClient) return;
@@ -192,7 +209,7 @@ export function AuthTab({
   }, [inspectorClient]);
 
   useEffect(() => {
-    // void: an effect body cannot await; a getOAuthState rejection is uncaught.
+    // void: an effect body cannot await; refreshOAuthState catches its own failures.
     void refreshOAuthState();
   }, [refreshOAuthState, oauthRevision, connectionStatus]);
 
@@ -214,7 +231,7 @@ export function AuthTab({
     if (!inspectorClient) return;
 
     const update = () => {
-      // void: a listener cannot await; a getOAuthState rejection is uncaught.
+      // void: a listener cannot await; refreshOAuthState catches its own failures.
       void refreshOAuthState();
     };
     inspectorClient.addEventListener("oauthComplete", update);
@@ -526,6 +543,11 @@ export function AuthTab({
           ) : (
             oauthStatus !== "authenticating" && (
               <Box marginTop={1} flexDirection="column" gap={0}>
+                {oauthReadError && (
+                  <Text color="red">
+                    Could not read OAuth state: {oauthReadError}
+                  </Text>
+                )}
                 <Text dimColor>No OAuth information yet.</Text>
                 <Text dimColor>
                   Connect (C) to authorize when this server requires it.
