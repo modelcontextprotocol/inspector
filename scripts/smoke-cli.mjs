@@ -451,9 +451,10 @@ try {
       `bad --callback-url should emit a JSON {"error":…} envelope as the last stderr line through the launcher; got:\n${badCallback.stderr}`,
     );
   }
-  if (envelope?.error?.code !== "error") {
+  // `usage`, like every refusal of the command line (#3138).
+  if (envelope?.error?.code !== "usage") {
     fail(
-      `bad --callback-url envelope should be code "error", got ${JSON.stringify(envelope)}`,
+      `bad --callback-url envelope should be code "usage", got ${JSON.stringify(envelope)}`,
     );
   }
 
