@@ -18,7 +18,11 @@ import { EmbeddableScrollArea } from "../../elements/EmbeddableScrollArea/Embedd
 import { useScrollMemory } from "../../../hooks/useScrollMemory";
 import { EmbeddedPanelHeader } from "../EmbeddedPanelHeader/EmbeddedPanelHeader";
 import type { CompactFilterGroup } from "../../elements/CompactFilter/CompactFilter";
-import { LEVEL_COLORS, LOG_LEVELS } from "../monitorFilterOptions";
+import {
+  isLoggingLevel,
+  LEVEL_COLORS,
+  LOG_LEVELS,
+} from "../monitorFilterOptions";
 
 // h2 under the page's visually hidden h1 (#2827), sized as the h4 it was so
 // the look is unchanged; sections below it are h3 (axe `heading-order`).
@@ -73,10 +77,6 @@ const LEVEL_FILTER_OPTIONS = LOG_LEVELS.map((level) => ({
   label: level,
   color: LEVEL_COLORS[level].c,
 }));
-
-function isLoggingLevel(value: string): value is LoggingLevel {
-  return (LOG_LEVELS as string[]).includes(value);
-}
 
 function matchesFilters(
   entry: LogEntryData,

@@ -127,6 +127,11 @@ export function ServerImportConfigModal({
   });
   const { plan } = vm;
 
+  const importSelectedSource = () => {
+    // void: a click handler cannot await; pickSource shows its own failure.
+    if (vm.selectedType) void vm.pickSource(vm.selectedType);
+  };
+
   return (
     <AppModalLg
       opened={opened}
@@ -153,10 +158,7 @@ export function ServerImportConfigModal({
               />
               <Button
                 disabled={!vm.selectedType}
-                onClick={() => {
-                  // void: a click handler cannot await; pickSource shows its own failure.
-                  if (vm.selectedType) void vm.pickSource(vm.selectedType);
-                }}
+                onClick={importSelectedSource}
               >
                 Import
               </Button>

@@ -228,6 +228,11 @@ export function ServerConfigModal({
     };
   const clearTextField = (field: TextField) => () =>
     setForm((f) => ({ ...f, [field]: "" }));
+  const setTransport = (value: string | null) =>
+    setForm((f) => ({
+      ...f,
+      transport: (value ?? "stdio") as TransportChoice,
+    }));
 
   // Reset the form whenever the modal opens, or whenever `initial` changes
   // while it is open. Keying on `opened ? initial : undefined` collapses both
@@ -355,12 +360,7 @@ export function ServerConfigModal({
               { value: "streamable-http", label: "streamable-http" },
             ]}
             value={form.transport}
-            onChange={(value) =>
-              setForm((f) => ({
-                ...f,
-                transport: (value ?? "stdio") as TransportChoice,
-              }))
-            }
+            onChange={setTransport}
             allowDeselect={false}
             disabled={submitting}
           />

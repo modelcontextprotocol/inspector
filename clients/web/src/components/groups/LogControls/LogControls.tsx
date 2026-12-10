@@ -18,7 +18,11 @@ import { ClearButton } from "../../elements/ClearButton/ClearButton";
 import type { LoggingLevel, ProtocolEra } from "@modelcontextprotocol/client";
 import { FilterToggleButton } from "../../elements/FilterToggleButton/FilterToggleButton";
 import { isModernEra } from "../../elements/EraBadge/eraUtils";
-import { LEVEL_COLORS, LOG_LEVELS } from "../monitorFilterOptions";
+import {
+  isLoggingLevel,
+  LEVEL_COLORS,
+  LOG_LEVELS,
+} from "../monitorFilterOptions";
 
 // h2 under the page's visually hidden h1 (#2827), sized as the h4 it was so
 // the look is unchanged; sections below it are h3 (axe `heading-order`).
@@ -85,25 +89,26 @@ export interface LogControlsProps {
 const LegacyLevelControl = ({
   currentLevel,
   onSetLevel,
-}: Pick<LogControlsProps, "currentLevel" | "onSetLevel">) => (
-  <>
-    <SubHeading>Set Active Level</SubHeading>
-    <Group wrap="nowrap">
-      <ActiveLevelSelect
-        data={LEVEL_OPTIONS}
-        value={currentLevel}
-        onChange={(value) => {
-          if (value && LOG_LEVELS.includes(value as LoggingLevel)) {
-            onSetLevel(value as LoggingLevel);
-          }
-        }}
-      />
-      <Button size="sm" onClick={() => onSetLevel(currentLevel)}>
-        Set
-      </Button>
-    </Group>
-  </>
-);
+}: Pick<LogControlsProps, "currentLevel" | "onSetLevel">) => {
+  const handleLevelSelect = (value: string | null) => {
+    if (value && isLoggingLevel(value)) onSetLevel(value);
+  };
+  return (
+    <>
+      <SubHeading>Set Active Level</SubHeading>
+      <Group wrap="nowrap">
+        <ActiveLevelSelect
+          data={LEVEL_OPTIONS}
+          value={currentLevel}
+          onChange={handleLevelSelect}
+        />
+        <Button size="sm" onClick={() => onSetLevel(currentLevel)}>
+          Set
+        </Button>
+      </Group>
+    </>
+  );
+};
 
 // Modern: per-request opt-in via the `io.modelcontextprotocol/logLevel` `_meta`
 // key. There is no session level and no `Set` — the chosen level is stamped on
@@ -111,30 +116,33 @@ const LegacyLevelControl = ({
 const ModernLevelControl = ({
   modernLogLevel,
   onSetModernLogLevel,
-}: Pick<LogControlsProps, "modernLogLevel" | "onSetModernLogLevel">) => (
-  <>
-    <SubHeading>Log Level per Request</SubHeading>
-    <HelpText>
-      Modern servers only emit logs for requests that opt in. The level you
-      choose is stamped on every request, and logs arrive on the originating
-      request&apos;s stream. Choose Off to stop requesting logs.
-    </HelpText>
-    <PerRequestLevelSelect
-      data={[
-        { value: MODERN_OFF_VALUE, label: "Off (no logs)" },
-        ...LEVEL_OPTIONS,
-      ]}
-      value={modernLogLevel ?? MODERN_OFF_VALUE}
-      onChange={(value) => {
-        if (value === MODERN_OFF_VALUE) {
-          onSetModernLogLevel?.(null);
-        } else if (value && LOG_LEVELS.includes(value as LoggingLevel)) {
-          onSetModernLogLevel?.(value as LoggingLevel);
-        }
-      }}
-    />
-  </>
-);
+}: Pick<LogControlsProps, "modernLogLevel" | "onSetModernLogLevel">) => {
+  const handleLevelSelect = (value: string | null) => {
+    if (value === MODERN_OFF_VALUE) {
+      onSetModernLogLevel?.(null);
+    } else if (value && isLoggingLevel(value)) {
+      onSetModernLogLevel?.(value);
+    }
+  };
+  return (
+    <>
+      <SubHeading>Log Level per Request</SubHeading>
+      <HelpText>
+        Modern servers only emit logs for requests that opt in. The level you
+        choose is stamped on every request, and logs arrive on the originating
+        request&apos;s stream. Choose Off to stop requesting logs.
+      </HelpText>
+      <PerRequestLevelSelect
+        data={[
+          { value: MODERN_OFF_VALUE, label: "Off (no logs)" },
+          ...LEVEL_OPTIONS,
+        ]}
+        value={modernLogLevel ?? MODERN_OFF_VALUE}
+        onChange={handleLevelSelect}
+      />
+    </>
+  );
+};
 
 export function LogControls({
   currentLevel,

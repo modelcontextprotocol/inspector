@@ -27,6 +27,11 @@ export const LOG_LEVELS: LoggingLevel[] = [
   "emergency",
 ];
 
+/** Whether a Select value names one of the MCP logging levels. */
+export function isLoggingLevel(value: string): value is LoggingLevel {
+  return (LOG_LEVELS as string[]).includes(value);
+}
+
 export const LEVEL_COLORS: Record<LoggingLevel, { c: string }> = {
   debug: { c: "dimmed" },
   info: { c: "blue" },

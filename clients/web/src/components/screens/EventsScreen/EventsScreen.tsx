@@ -315,6 +315,12 @@ export function EventsScreen({
     if (ui.logFilter === id) onUiChange({ ...ui, logFilter: undefined });
   };
 
+  const toggleLogFilter = (id: string) =>
+    onUiChange({
+      ...ui,
+      logFilter: filtered?.id === id ? undefined : id,
+    });
+
   const detailNode = selected ? (
     <ContentCard>
       <EventDetailPanel
@@ -371,15 +377,7 @@ export function EventsScreen({
                     onRefreshWebhook &&
                     (() => onRefreshWebhook(subscription.id))
                   }
-                  onToggleLogFilter={() =>
-                    onUiChange({
-                      ...ui,
-                      logFilter:
-                        filtered?.id === subscription.id
-                          ? undefined
-                          : subscription.id,
-                    })
-                  }
+                  onToggleLogFilter={() => toggleLogFilter(subscription.id)}
                 />
               ))}
             </Stack>

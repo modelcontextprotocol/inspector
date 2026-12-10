@@ -240,6 +240,13 @@ function SamplingRequest({
     }
   });
 
+  const handleSubmit = (values: object) => {
+    if (prompt.submitBlocked()) return;
+    settle(() =>
+      sample.respond(samplingResultFromForm(values as Record<string, unknown>)),
+    );
+  };
+
   const summaryHeight = Math.max(3, Math.floor((height - 8) * 0.4));
   return (
     <ModalFrame
@@ -267,17 +274,7 @@ function SamplingRequest({
         <DismissPrompt choices="Reject this sampling request? r: reject   any other key: back" />
       )}
       <Box flexGrow={1} width="100%">
-        <Form
-          form={SAMPLING_RESPONSE_FORM}
-          onSubmit={(values: object) => {
-            if (prompt.submitBlocked()) return;
-            settle(() =>
-              sample.respond(
-                samplingResultFromForm(values as Record<string, unknown>),
-              ),
-            );
-          }}
-        />
+        <Form form={SAMPLING_RESPONSE_FORM} onSubmit={handleSubmit} />
       </Box>
     </ModalFrame>
   );

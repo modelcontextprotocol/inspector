@@ -778,20 +778,19 @@ function App() {
         return;
       }
       headersReconnectToastRef.current = id;
+      const reconnectFromToast = () => {
+        notifications.hide(id);
+        onReconnectRef
+          .current(serverId)
+          .catch(reportDispatchFailure("Failed to reconnect"));
+      };
       notifications.show({
         id,
         title: "Reconnect to apply header changes",
         color: "yellow",
         autoClose: false,
         message: (
-          <HeadersReconnectToastMessage
-            onReconnect={() => {
-              notifications.hide(id);
-              onReconnectRef
-                .current(serverId)
-                .catch(reportDispatchFailure("Failed to reconnect"));
-            }}
-          />
+          <HeadersReconnectToastMessage onReconnect={reconnectFromToast} />
         ),
       });
     },
@@ -820,6 +819,10 @@ function App() {
         "fetchRequestBodyDropped"
       >,
     ) => {
+      const openNetworkLogSettings = () => {
+        notifications.hide(bodyDroppedToastId(activeServerId));
+        setSettingsModalTargetId(activeServerId);
+      };
       notifications.show({
         id: bodyDroppedToastId(activeServerId),
         title: "Network log: response body dropped",
@@ -831,10 +834,7 @@ function App() {
         message: (
           <FetchBodyDroppedToastMessage
             maxFetchRequests={event.detail.maxFetchRequests}
-            onAdjust={() => {
-              notifications.hide(bodyDroppedToastId(activeServerId));
-              setSettingsModalTargetId(activeServerId);
-            }}
+            onAdjust={openNetworkLogSettings}
           />
         ),
       });
@@ -1950,6 +1950,11 @@ function App() {
     setImportConfigOpen(true);
   }, []);
 
+  const onImportConfigClose = useCallback(() => {
+    setImportConfigOpen(false);
+    refreshInitialConfig();
+  }, [refreshInitialConfig]);
+
   const onServerImportJson = useCallback(() => {
     setHighlightedServerIds([]);
     setImportJsonOpen(true);
@@ -2421,10 +2426,7 @@ function App() {
         // the batch boundary: the modal must be dismissed before the settings
         // footer that reads this descriptor can be reached, and closing also
         // covers a partially-failed batch (#1950 review r26).
-        onClose={() => {
-          setImportConfigOpen(false);
-          refreshInitialConfig();
-        }}
+        onClose={onImportConfigClose}
         onFetchSource={importSource}
         onAddServer={addServerHighlighted}
         onUpdateServer={updateServer}

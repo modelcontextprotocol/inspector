@@ -761,6 +761,28 @@ export function ServerSettingsForm({
     );
   }
 
+  function handleProtocolEraSelect(value: string | null): void {
+    // Select emits `string | null`; the null (cleared) case is
+    // unreachable here — the field is not clearable and the value
+    // always resolves to a known era.
+    /* v8 ignore next -- Select never emits an out-of-range value */
+    if (isProtocolEra(value)) onProtocolEraChange(value);
+  }
+
+  function handleModernLogLevelSelect(value: string | null): void {
+    // Select emits `string | null`; not clearable, so the value
+    // always resolves to a known option.
+    /* v8 ignore next -- Select never emits an out-of-range value */
+    if (isModernLogLevelValue(value)) onModernLogLevelChange(value);
+  }
+
+  function handleInsufficientScopeSelect(value: string | null): void {
+    onOAuthChange({
+      ...currentOAuth(),
+      onInsufficientScope: value === "throw" ? "throw" : "reauthorize",
+    });
+  }
+
   return (
     // Stays inline: Accordion is a compound, `multiple`-discriminated generic,
     // so `.withProps({ multiple: true, ... })` loses its JSX call signature
@@ -782,13 +804,7 @@ export function ServerSettingsForm({
               description="Which MCP protocol era to negotiate with this server (independent of the transport). Legacy uses the 2025-11-25 initialize handshake; Auto probes server/discover and falls back to legacy; Modern pins the 2026-07-28 sessionless protocol. Defaults to Legacy — debugging tools should not auto-probe."
               data={PROTOCOL_ERA_OPTIONS}
               value={settings.protocolEra ?? DEFAULT_PROTOCOL_ERA}
-              onChange={(value) => {
-                // Select emits `string | null`; the null (cleared) case is
-                // unreachable here — the field is not clearable and the value
-                // always resolves to a known era.
-                /* v8 ignore next -- Select never emits an out-of-range value */
-                if (isProtocolEra(value)) onProtocolEraChange(value);
-              }}
+              onChange={handleProtocolEraSelect}
               allowDeselect={false}
             />
             {showModernLogLevel && (
@@ -797,13 +813,7 @@ export function ServerSettingsForm({
                 description="Modern-era only. On 2026-07-28 servers there is no logging/setLevel — the client opts into logs per request by stamping this level in each request's _meta, and logs arrive on the originating request's stream. Off requests no logs. Defaults to Debug so a modern connection surfaces server logs out of the box. Legacy servers ignore this and use Set Active Level."
                 data={MODERN_LOG_LEVEL_OPTIONS}
                 value={settings.modernLogLevel ?? DEFAULT_MODERN_LOG_LEVEL}
-                onChange={(value) => {
-                  // Select emits `string | null`; not clearable, so the value
-                  // always resolves to a known option.
-                  /* v8 ignore next -- Select never emits an out-of-range value */
-                  if (isModernLogLevelValue(value))
-                    onModernLogLevelChange(value);
-                }}
+                onChange={handleModernLogLevelSelect}
                 allowDeselect={false}
               />
             )}
@@ -1292,13 +1302,7 @@ export function ServerSettingsForm({
                   { value: "throw", label: "Throw (surface the error)" },
                 ]}
                 value={settings.oauthOnInsufficientScope ?? "reauthorize"}
-                onChange={(value) =>
-                  onOAuthChange({
-                    ...currentOAuth(),
-                    onInsufficientScope:
-                      value === "throw" ? "throw" : "reauthorize",
-                  })
-                }
+                onChange={handleInsufficientScopeSelect}
                 allowDeselect={false}
               />
               {onClearStoredOAuth ? (
