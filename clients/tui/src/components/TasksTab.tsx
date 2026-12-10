@@ -17,6 +17,7 @@ import React, { useState, useEffect, useRef } from "react";
 import { Box, useInput, type Key } from "ink";
 import { Text } from "./Text.js";
 import { ScrollView, type ScrollViewRef } from "ink-scroll-view";
+import { scrollByKey } from "../utils/scrollKeys.js";
 import type { CallToolResult, Task } from "@modelcontextprotocol/client";
 import type { InspectorClient } from "@inspector/core/mcp/index.js";
 import { AuthRecoveryRequiredError } from "@inspector/core/auth/challenge.js";
@@ -172,17 +173,7 @@ export function TasksTab({
         onViewDetails(selectedTask, selectedResult);
         return;
       }
-      if (key.upArrow) {
-        scrollViewRef.current?.scrollBy(-1);
-      } else if (key.downArrow) {
-        scrollViewRef.current?.scrollBy(1);
-      } else if (key.pageUp) {
-        const viewportHeight = scrollViewRef.current?.getViewportHeight() || 1;
-        scrollViewRef.current?.scrollBy(-viewportHeight);
-      } else if (key.pageDown) {
-        const viewportHeight = scrollViewRef.current?.getViewportHeight() || 1;
-        scrollViewRef.current?.scrollBy(viewportHeight);
-      }
+      scrollByKey(scrollViewRef.current, key);
     },
     {
       isActive:

@@ -87,6 +87,7 @@ import {
   oauthSecretServerId,
   stampedOwner,
 } from "./oauth-secrets.js";
+import { isRecord } from "../../json/isRecord.js";
 
 /** The ledger's path, derived from the state file it belongs to. */
 export const namespaceLedgerPath = (stateFilePath: string): string =>
@@ -249,10 +250,6 @@ function warnLedgerFailure(what: string, error: unknown): void {
 /** Test seam: forget which ledger-failure warnings have been emitted. */
 export function resetNamespaceLedgerWarnings(): void {
   warnedLedgerFailures.clear();
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function parseOwners(value: unknown): ClientCredentialOwners {

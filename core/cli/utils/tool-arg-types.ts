@@ -32,6 +32,7 @@
 import type { JsonValue } from "../../mcp/index.js";
 import { isSerializableJson } from "../../json/jsonUtils.js";
 import { CliExitCodeError, EXIT_CODES, UsageError } from "../exit-codes.js";
+import { isRecord } from "../../json/isRecord.js";
 
 /**
  * The JSON half of a client's `key=value` parser: text in, typed value out.
@@ -235,10 +236,6 @@ function article(type: ToolArgType): string {
   return type === "integer" || type === "object" || type === "array"
     ? "an"
     : "a";
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
 /**

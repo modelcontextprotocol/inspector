@@ -17,6 +17,7 @@ import React, { useEffect, useMemo, useRef } from "react";
 import { Box, useInput, type Key } from "ink";
 import { Text } from "./Text.js";
 import { ScrollView, type ScrollViewRef } from "ink-scroll-view";
+import { scrollByKey } from "../utils/scrollKeys.js";
 import type { EventType } from "@inspector/core/extension/events/schemas.js";
 import type {
   EventLogEntry,
@@ -122,11 +123,7 @@ export function EventsTab({
         }
         return;
       }
-      const viewport = scrollViewRef.current?.getViewportHeight() || 1;
-      if (key.upArrow) scrollViewRef.current?.scrollBy(-1);
-      else if (key.downArrow) scrollViewRef.current?.scrollBy(1);
-      else if (key.pageUp) scrollViewRef.current?.scrollBy(-viewport);
-      else if (key.pageDown) scrollViewRef.current?.scrollBy(viewport);
+      scrollByKey(scrollViewRef.current, key);
     },
     {
       isActive:

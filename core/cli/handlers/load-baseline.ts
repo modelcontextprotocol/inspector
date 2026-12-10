@@ -7,6 +7,7 @@
 import { readFileSync } from "node:fs";
 import { CliExitCodeError, EXIT_CODES, UsageError } from "../exit-codes.js";
 import { LOAD_FLAG_CONFLICT, type LoadSummary } from "./load-test.js";
+import { isRecord } from "../../json/isRecord.js";
 
 /**
  * `--load-baseline <file>` (#2910): compare a finished `--load` run against
@@ -136,10 +137,6 @@ function invalid(source: string, problem: string): CliExitCodeError {
     `--load-baseline ${source}: ${problem}`,
     { code: LOAD_BASELINE_INVALID },
   );
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /** The counts and figures a summary must carry for this module to read it. */

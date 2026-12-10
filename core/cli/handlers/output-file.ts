@@ -25,6 +25,7 @@ import { base64ToBytes } from "../../extension/skills/conformance.js";
 import { CliExitCodeError, EXIT_CODES, UsageError } from "../error-handler.js";
 import type { McpResponse } from "./method-types.js";
 import { stringifySafe } from "../sanitize.js";
+import { resultPayloads } from "../../mcp/resultFile.js";
 
 export type OutputFileFormat = "raw" | "json";
 
@@ -93,31 +94,6 @@ export function validateOutputOptions(options: OutputOptionsInput): void {
   }
 }
 
-type Payload = { text?: string; binary?: string };
-
-function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
-}
-
-/**
- * One payload per block: its text, or its base64 binary. A `tools/call` block
- * carries text on `text`, binary on `data` (image/audio), and an embedded
- * resource nests either under `resource`; a `resources/read` entry carries
- * `text` or `blob` directly. A `resource_link` carries neither and is skipped.
- */
-function blockPayload(block: unknown): Payload | undefined {
-  const b = asRecord(block);
-  if (!b) return undefined;
-  const nested = asRecord(b.resource);
-  if (nested) return blockPayload(nested);
-  if (typeof b.text === "string") return { text: b.text };
-  if (typeof b.data === "string") return { binary: b.data };
-  if (typeof b.blob === "string") return { binary: b.blob };
-  return undefined;
-}
-
 /**
  * Extract the `raw` bytes of a result: the text of its text-bearing blocks
  * joined by newlines, or the decoded bytes of its single binary block when it
@@ -128,15 +104,12 @@ export function renderRaw(
   result: McpResponse,
   method: string,
 ): string | Buffer {
-  const list = method === "resources/read" ? result.contents : result.content;
-  const payloads = (Array.isArray(list) ? list : [])
-    .map(blockPayload)
-    .filter((p): p is Payload => p !== undefined);
-  const texts = payloads.flatMap((p) => (p.text !== undefined ? [p.text] : []));
+  // Extraction is the shared half (`core/mcp/resultFile.ts`); the strict
+  // decode and the CLI's exit-coded refusals below are this module's own.
+  const payloads = resultPayloads(result, method);
+  const texts = payloads.flatMap((p) => ("text" in p ? [p.text] : []));
   if (texts.length > 0) return texts.join("\n");
-  const binaries = payloads.flatMap((p) =>
-    p.binary !== undefined ? [p.binary] : [],
-  );
+  const binaries = payloads.flatMap((p) => ("binary" in p ? [p.binary] : []));
   if (binaries.length === 1) {
     // Strict decode: `Buffer.from(…, "base64")` silently drops invalid
     // characters, so a malformed payload would be "written successfully" as

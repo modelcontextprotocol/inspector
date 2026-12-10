@@ -8,6 +8,8 @@ import React, { useRef } from "react";
 import { Box, useInput, type Key } from "ink";
 import { Text } from "./Text.js";
 import { ScrollView, type ScrollViewRef } from "ink-scroll-view";
+import { scrollByKey } from "../utils/scrollKeys.js";
+import { useTerminalDimensions } from "../hooks/useTerminalDimensions.js";
 import { copyStatusColor, useCopyKeys } from "../hooks/useCopyKeys.js";
 
 interface DetailsModalProps {
@@ -43,25 +45,8 @@ export function DetailsModal({
     "details",
   );
 
-  // Use full terminal dimensions
-  const [terminalDimensions, setTerminalDimensions] = React.useState({
-    width: process.stdout.columns || width,
-    height: process.stdout.rows || height,
-  });
-
-  React.useEffect(() => {
-    const updateDimensions = () => {
-      setTerminalDimensions({
-        width: process.stdout.columns || width,
-        height: process.stdout.rows || height,
-      });
-    };
-    process.stdout.on("resize", updateDimensions);
-    updateDimensions();
-    return () => {
-      process.stdout.off("resize", updateDimensions);
-    };
-  }, [width, height]);
+  // Use full terminal dimensions instead of passed dimensions
+  const terminalDimensions = useTerminalDimensions(width, height);
 
   // Handle escape to close and scrolling
   useInput(
@@ -70,16 +55,8 @@ export function DetailsModal({
         onClose();
       } else if (handleCopyKey(input)) {
         return;
-      } else if (key.downArrow) {
-        scrollViewRef.current?.scrollBy(1);
-      } else if (key.upArrow) {
-        scrollViewRef.current?.scrollBy(-1);
-      } else if (key.pageDown) {
-        const viewportHeight = scrollViewRef.current?.getViewportHeight() || 1;
-        scrollViewRef.current?.scrollBy(viewportHeight);
-      } else if (key.pageUp) {
-        const viewportHeight = scrollViewRef.current?.getViewportHeight() || 1;
-        scrollViewRef.current?.scrollBy(-viewportHeight);
+      } else {
+        scrollByKey(scrollViewRef.current, key);
       }
     },
     { isActive: inputActive },
