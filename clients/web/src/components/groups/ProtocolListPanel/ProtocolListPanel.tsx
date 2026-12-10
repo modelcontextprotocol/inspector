@@ -464,14 +464,13 @@ export function ProtocolListPanel({
   const methodFilterGroup: CompactFilterGroup = {
     kind: "single",
     label: "Method",
-    allLabel: "All methods",
     options: availableMethods.map((method) => ({
       value: method,
       label: method,
     })),
     value: methodFilter,
     // Resolve the option's string back to the typed method it was built from;
-    // undefined (the "All methods" option) clears the filter.
+    // undefined (Deselect, or the chosen method clicked again) clears it.
     onChange: (value) =>
       onMethodFilterChange?.(availableMethods.find((m) => m === value)),
   };

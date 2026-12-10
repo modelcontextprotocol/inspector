@@ -42,9 +42,9 @@ export interface CompactFilterSingleGroup {
   options: CompactFilterOption[];
   /** The chosen option's value, or undefined when nothing narrows the list. */
   value: string | undefined;
+  /** Receives the newly chosen value, or undefined when the choice is cleared
+   *  (by Deselect, or by clicking the chosen option again). */
   onChange: (value: string | undefined) => void;
-  /** Label of the leading "no narrowing" option (e.g. "All methods"). */
-  allLabel: string;
 }
 
 export type CompactFilterGroup =
@@ -62,7 +62,7 @@ export interface CompactFilterProps {
 const KEY_SEPARATOR = "::";
 
 // Option value of each group's leading group-wide entry: a multi group's
-// Select All / Deselect All, a single group's "All …". No real option (a level,
+// Select All / Deselect All, a single group's Deselect. No real option (a level,
 // a category, a direction, a JSON-RPC method) has an empty value.
 const ALL_VALUE = "";
 
@@ -74,9 +74,10 @@ const TriggerButton = Button.withProps({
   rightSection: <TbChevronDown size={14} />,
 });
 
-// Select All / Deselect All reads as a link rather than as a filter value. It
-// is an option, not a button, because a listbox may contain only options.
-const ToggleAllLabel = Text.withProps({
+// Select All / Deselect All / Deselect reads as a link rather than as a filter
+// value. It is an option, not a button, because a listbox may contain only
+// options.
+const GroupActionLabel = Text.withProps({
   size: "xs",
   fw: 600,
   c: accessibleTextColor("blue"),
@@ -192,12 +193,30 @@ function renderOption(
   );
 }
 
+// The group-wide action leading each group, aligned with the option labels.
+function renderGroupAction(
+  groupIndex: number,
+  label: string,
+  disabled = false,
+) {
+  return (
+    <Combobox.Option
+      value={optionKey(groupIndex, ALL_VALUE)}
+      disabled={disabled}
+    >
+      <OptionRow>
+        <CheckSlot />
+        <GroupActionLabel>{label}</GroupActionLabel>
+      </OptionRow>
+    </Combobox.Option>
+  );
+}
+
 function renderGroup(group: CompactFilterGroup, groupIndex: number) {
   if (group.kind === "single") {
-    const allOption = { value: ALL_VALUE, label: group.allLabel };
     return (
       <Combobox.Group key={group.label} label={group.label}>
-        {renderOption(groupIndex, allOption, group.value === undefined)}
+        {renderGroupAction(groupIndex, "Deselect", group.value === undefined)}
         {group.options.map((option) =>
           renderOption(groupIndex, option, option.value === group.value),
         )}
@@ -206,14 +225,10 @@ function renderGroup(group: CompactFilterGroup, groupIndex: number) {
   }
   return (
     <Combobox.Group key={group.label} label={group.label}>
-      <Combobox.Option value={optionKey(groupIndex, ALL_VALUE)}>
-        <OptionRow>
-          <CheckSlot />
-          <ToggleAllLabel>
-            {allSelected(group) ? "Deselect All" : "Select All"}
-          </ToggleAllLabel>
-        </OptionRow>
-      </Combobox.Option>
+      {renderGroupAction(
+        groupIndex,
+        allSelected(group) ? "Deselect All" : "Select All",
+      )}
       {group.options.map((option) =>
         renderOption(groupIndex, option, Boolean(group.selected[option.value])),
       )}
@@ -228,8 +243,9 @@ function renderGroup(group: CompactFilterGroup, groupIndex: number) {
  * the sidebar; this folds the same state into one button whose dropdown lists
  * every option with a check. A multi-choice group (levels, categories,
  * directions) leads with a Select All / Deselect All option; a single-choice
- * group (method) with an "All …" option. The dropdown stays open while options are
- * toggled so several can be changed in one visit.
+ * group (method) with a Deselect option, disabled while nothing is chosen, and
+ * clicking its chosen option again also clears it. The dropdown stays open
+ * while options are toggled so several can be changed in one visit.
  */
 export function CompactFilter({
   "aria-label": ariaLabel,
@@ -243,7 +259,9 @@ export function CompactFilter({
     const { groupIndex, value } = parseOptionKey(key);
     const group = groups[groupIndex];
     if (group.kind === "single") {
-      group.onChange(value === ALL_VALUE ? undefined : value);
+      // Deselect, or a click on the chosen option, clears the choice.
+      const clears = value === ALL_VALUE || value === group.value;
+      group.onChange(clears ? undefined : value);
     } else if (value === ALL_VALUE) {
       group.onToggleAll();
     } else {

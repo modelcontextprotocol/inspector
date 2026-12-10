@@ -653,7 +653,7 @@ describe("ProtocolListPanel", () => {
       expect(onToggleAllDirections).toHaveBeenCalledTimes(1);
       await user.click(screen.getByRole("option", { name: "resources/read" }));
       expect(onMethodFilterChange).toHaveBeenLastCalledWith("resources/read");
-      await user.click(screen.getByRole("option", { name: "All methods" }));
+      await user.click(screen.getByRole("option", { name: "Deselect" }));
       expect(onMethodFilterChange).toHaveBeenLastCalledWith(undefined);
     });
 

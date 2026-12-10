@@ -91,7 +91,6 @@ function ProtocolDemo({ initialMethod }: { initialMethod?: string }) {
         {
           kind: "single",
           label: "Method",
-          allLabel: "All methods",
           options: METHOD_OPTIONS,
           value: method,
           onChange: setMethod,

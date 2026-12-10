@@ -33,7 +33,6 @@ function methods(
   return {
     kind: "single",
     label: "Method",
-    allLabel: "All methods",
     // No color: the label takes the default text color.
     options: [
       { value: "tools/call", label: "tools/call" },
@@ -140,7 +139,7 @@ describe("CompactFilter", () => {
     expect(group.onToggleAll).toHaveBeenCalledTimes(1);
   });
 
-  it("chooses a single-choice option, and clears it with the All option", async () => {
+  it("chooses a single-choice option, and clears it with Deselect", async () => {
     const user = userEvent.setup();
     const group = methods("tools/list");
     renderWithMantine(<CompactFilter aria-label="Filter" groups={[group]} />);
@@ -150,8 +149,28 @@ describe("CompactFilter", () => {
     ).toHaveAttribute("aria-selected", "true");
     await user.click(screen.getByRole("option", { name: "tools/call" }));
     expect(group.onChange).toHaveBeenLastCalledWith("tools/call");
-    await user.click(screen.getByRole("option", { name: "All methods" }));
+    await user.click(screen.getByRole("option", { name: "Deselect" }));
     expect(group.onChange).toHaveBeenLastCalledWith(undefined);
+  });
+
+  it("clears a single-choice option when the chosen one is clicked again", async () => {
+    const user = userEvent.setup();
+    const group = methods("tools/list");
+    renderWithMantine(<CompactFilter aria-label="Filter" groups={[group]} />);
+    await user.click(trigger());
+    await user.click(await screen.findByRole("option", { name: "tools/list" }));
+    expect(group.onChange).toHaveBeenCalledWith(undefined);
+  });
+
+  it("disables Deselect while no single-choice option is chosen", async () => {
+    const user = userEvent.setup();
+    const group = methods(undefined);
+    renderWithMantine(<CompactFilter aria-label="Filter" groups={[group]} />);
+    await user.click(trigger());
+    const deselect = await screen.findByRole("option", { name: "Deselect" });
+    expect(deselect).toHaveAttribute("data-combobox-disabled");
+    await user.click(deselect);
+    expect(group.onChange).not.toHaveBeenCalled();
   });
 
   it("keeps two groups' options apart when they share a value", async () => {
