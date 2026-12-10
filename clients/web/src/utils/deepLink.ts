@@ -35,6 +35,21 @@ export const DEEP_LINK_SERVER_ID = "deep-link";
 
 const ALLOWED_TRANSPORTS = new Set(["http", "sse"]);
 
+/**
+ * The query parameter names a deep link is read from. Kept here so the parser
+ * and the {@link deepLinkParseStatus} classifier cannot drift apart. The
+ * builders live outside the browser bundle (the CLI's `--web` link and the
+ * smoke helpers under `scripts/lib/`) and spell the same names.
+ */
+const DEEP_LINK_PARAM = {
+  serverUrl: "serverUrl",
+  autoConnect: "autoConnect",
+  transport: "transport",
+  openApp: "openApp",
+  appArgs: "appArgs",
+  autoOpen: "autoOpen",
+} as const;
+
 function decodeAppArgs(encoded: string | null): Record<string, unknown> {
   if (!encoded) return {};
   // base64url → base64
@@ -156,7 +171,8 @@ export function deepLinkParseStatus(
 ): DeepLinkParseStatus {
   if (parsed) return "parsed";
   const params = new URLSearchParams(search);
-  return params.has("serverUrl") || params.has("autoConnect")
+  return params.has(DEEP_LINK_PARAM.serverUrl) ||
+    params.has(DEEP_LINK_PARAM.autoConnect)
     ? "rejected"
     : "none";
 }
@@ -183,8 +199,8 @@ export function parseDeepLink(
   authToken: string | undefined,
 ): DeepLink | undefined {
   const params = new URLSearchParams(search);
-  const rawServerUrl = params.get("serverUrl");
-  const autoConnect = params.get("autoConnect");
+  const rawServerUrl = params.get(DEEP_LINK_PARAM.serverUrl);
+  const autoConnect = params.get(DEEP_LINK_PARAM.autoConnect);
   if (!rawServerUrl || !autoConnect) return undefined;
 
   if (!authToken || !constantTimeEqual(autoConnect, authToken)) {
@@ -194,7 +210,7 @@ export function parseDeepLink(
   const serverUrl = validateServerUrl(rawServerUrl);
   if (!serverUrl) return undefined;
 
-  const transportParam = params.get("transport") ?? "http";
+  const transportParam = params.get(DEEP_LINK_PARAM.transport) ?? "http";
   const transport = ALLOWED_TRANSPORTS.has(transportParam)
     ? transportParam
     : "http";
@@ -203,11 +219,11 @@ export function parseDeepLink(
       ? { type: "sse", url: serverUrl }
       : { type: "streamable-http", url: serverUrl };
 
-  const openApp = params.get("openApp") ?? undefined;
-  const appArgs = decodeAppArgs(params.get("appArgs"));
+  const openApp = params.get(DEEP_LINK_PARAM.openApp) ?? undefined;
+  const appArgs = decodeAppArgs(params.get(DEEP_LINK_PARAM.appArgs));
   // autoOpen is gated on the same per-launch token as autoConnect, and
   // compared the same constant-time way (#2429).
-  const autoOpenParam = params.get("autoOpen");
+  const autoOpenParam = params.get(DEEP_LINK_PARAM.autoOpen);
   const autoOpen =
     autoOpenParam !== null && constantTimeEqual(autoOpenParam, authToken);
 

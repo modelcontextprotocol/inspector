@@ -38,6 +38,13 @@ import type {
   ElicitationResponseFrame,
 } from "./protocol.js";
 
+/**
+ * Default client-side deadline for one daemon request: the
+ * `DaemonClientOptions.timeoutMs` default for both {@link callDaemon} and the
+ * long-lived `stream` op in `stream-client.ts`.
+ */
+export const DEFAULT_DAEMON_TIMEOUT_MS = 60_000;
+
 export type DaemonClientOptions = {
   socketPath?: string;
   /**
@@ -51,7 +58,8 @@ export type DaemonClientOptions = {
   /** Per-request timeout in ms. */
   /**
    * Client-side deadline for the whole request; `0` disables it. Defaults to
-   * 60s, which suits short control ops (ping, status, list). Callers of ops
+   * {@link DEFAULT_DAEMON_TIMEOUT_MS} (60s), which suits short control ops
+   * (ping, status, list). Callers of ops
    * whose duration is governed by configured MCP timeouts the daemon already
    * enforces (`connect` honouring `--connect-timeout`, `rpc` honouring the
    * request timeout — either may validly run past 60s or be unlimited) must
@@ -176,7 +184,7 @@ export async function callDaemon<T = unknown>(
   options: DaemonClientOptions = {},
 ): Promise<T> {
   const socketPath = options.socketPath ?? getDaemonSocketPath();
-  const timeoutMs = options.timeoutMs ?? 60_000;
+  const timeoutMs = options.timeoutMs ?? DEFAULT_DAEMON_TIMEOUT_MS;
   const id = randomUUID();
   const { token, tokenPath } = resolveDaemonToken(options);
   const request: DaemonRequest = { id, op, params, token };

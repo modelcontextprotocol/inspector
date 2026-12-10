@@ -4,6 +4,7 @@
 
 import { parseClientConfig, serializeClientConfig } from "./config-parse.js";
 import type { ClientConfig } from "./types.js";
+import { REMOTE_AUTH_HEADER } from "../mcp/remote/constants.js";
 
 export interface RemoteClientConfigOptions {
   /** Base URL of the remote server (e.g. http://localhost:3000) */
@@ -23,7 +24,7 @@ export async function loadClientConfigRemote(
   const fetchFn = options.fetchFn ?? globalThis.fetch;
   const headers: Record<string, string> = {};
   if (options.authToken) {
-    headers["x-mcp-remote-auth"] = `Bearer ${options.authToken}`;
+    headers[REMOTE_AUTH_HEADER] = `Bearer ${options.authToken}`;
   }
 
   const res = await fetchFn(`${baseUrl}/api/storage/client`, {
@@ -60,7 +61,7 @@ export async function saveClientConfigRemote(
     "Content-Type": "application/json",
   };
   if (options.authToken) {
-    headers["x-mcp-remote-auth"] = `Bearer ${options.authToken}`;
+    headers[REMOTE_AUTH_HEADER] = `Bearer ${options.authToken}`;
   }
 
   const res = await fetchFn(`${baseUrl}/api/storage/client`, {

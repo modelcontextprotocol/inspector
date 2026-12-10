@@ -31,6 +31,7 @@ import {
   isFetchTargetRefusedWire,
 } from "../../auth/fetchRefusal.js";
 import { redactUrlQuery } from "../fetchTracking.js";
+import { REMOTE_AUTH_HEADER } from "./constants.js";
 
 export interface RemoteFetchOptions {
   /** Base URL of the remote server (e.g. http://localhost:3000) */
@@ -141,7 +142,7 @@ export function createRemoteFetch(options: RemoteFetchOptions): typeof fetch {
       ...headers,
     };
     if (options.authToken) {
-      reqHeaders["x-mcp-remote-auth"] = `Bearer ${options.authToken}`;
+      reqHeaders[REMOTE_AUTH_HEADER] = `Bearer ${options.authToken}`;
     }
 
     // #2319: forward the caller's cancellation onto the proxy hop. Without it
