@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { DpopSession } from "@modelcontextprotocol/client";
 import type { OAuthStorage } from "@inspector/core/auth/storage.js";
 import {
   mintEmaResourceTokens,
@@ -195,6 +196,33 @@ describe("emaFlow", () => {
     );
 
     expect(tokens.access_token).toBe("resource-access-token");
+  });
+
+  // #3194: with DPoP on, leg 3 carries a proof from the configured session;
+  // leg 2 (the IdP's token exchange) never does.
+  it("mintEmaResourceTokens signs only the leg-3 token request with DPoP", async () => {
+    const exp = Math.floor(Date.now() / 1000) + 3600;
+    const idToken = jwtWithExp(exp);
+    idpSessions[IDP_ISSUER] = { idToken };
+    const session = await DpopSession.create();
+    const baseFetch = mockEmaFetch(idToken);
+    const dpopByUrl = new Map<string, string | null>();
+    const fetchFn = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (init?.method === "POST") {
+          dpopByUrl.set(String(input), new Headers(init.headers).get("DPoP"));
+        }
+        return baseFetch(input, init);
+      },
+    ) as typeof fetch;
+
+    await mintEmaResourceTokens(
+      { ...baseConfig(storage), fetchFn, dpop: async () => session },
+      resourceContext(),
+    );
+
+    expect(dpopByUrl.get(`${AS_ISSUER}/token`)).toMatch(/^ey/);
+    expect(dpopByUrl.get(`${IDP_ISSUER}/token`)).toBeNull();
   });
 
   it("mintEmaResourceTokens throws when IdP session is missing", async () => {

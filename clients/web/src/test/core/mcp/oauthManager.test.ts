@@ -14,6 +14,7 @@ import {
   emaClientNotConfiguredMessage,
 } from "@inspector/core/auth/ema/clientConfigError.js";
 import * as emaFlow from "@inspector/core/auth/ema/emaFlow.js";
+import { EmaTransportOAuthProvider } from "@inspector/core/auth/ema/transportProvider.js";
 import { mcpAuth } from "@inspector/core/auth/mcpAuth.js";
 import type { OAuthTokens } from "@modelcontextprotocol/client";
 
@@ -583,6 +584,76 @@ describe("OAuthManager", () => {
       await expect(manager.trySilentEnterpriseManagedAuth()).rejects.toThrow(
         "OAuth environment components (storage, redirectUrlProvider) are required.",
       );
+    });
+  });
+
+  // #3194 — under EMA, leg 3 signs with the server's DPoP key.
+  describe("EMA DPoP (#3194)", () => {
+    function emaDpopManager(dpop: boolean): OAuthManager {
+      const params = createMockParams({
+        enterpriseManagedAuth: {
+          idp: {
+            issuer: "https://idp.example.com",
+            clientId: "app-client",
+            clientSecret: "secret",
+          },
+        },
+      });
+      // A storage that keeps the key it is given, so every provider built
+      // for this server resolves the same one.
+      let storedKey: unknown;
+      const storage = storageOf(params);
+      storage.saveDpopKey!.mockImplementation(async (_url, key) => {
+        storedKey = key;
+      });
+      storage.getDpopKey!.mockImplementation(async () => storedKey);
+      const manager = new OAuthManager(params);
+      manager.setOAuthConfig({ enterpriseManaged: true, dpop });
+      return manager;
+    }
+
+    it("hands the EMA flow a DPoP session getter only with DPoP on", async () => {
+      const silentSpy = vi
+        .spyOn(emaFlow, "trySilentEmaAuth")
+        .mockResolvedValue({ status: "no_idp_session" });
+      try {
+        await emaDpopManager(true).trySilentEnterpriseManagedAuth();
+        const onConfig = silentSpy.mock.calls.at(-1)![0];
+        expect(onConfig.dpop).toBeTypeOf("function");
+        const session = await onConfig.dpop!();
+        expect(session?.thumbprint).toBeTruthy();
+
+        await emaDpopManager(false).trySilentEnterpriseManagedAuth();
+        expect(silentSpy.mock.calls.at(-1)![0].dpop).toBeUndefined();
+      } finally {
+        silentSpy.mockRestore();
+      }
+    });
+
+    it("gives the EMA transport provider the inner provider's DPoP session", async () => {
+      const refreshSpy = vi
+        .spyOn(emaFlow, "refreshEmaResourceTokens")
+        .mockResolvedValue(undefined);
+      try {
+        const transportProvider =
+          await emaDpopManager(true).createOAuthProviderForTransport();
+        expect(transportProvider).toBeInstanceOf(EmaTransportOAuthProvider);
+        const session = await transportProvider.dpop();
+        expect(session).toBeDefined();
+        // No stored tokens, so `tokens()` refreshes through legs 2–3 with the
+        // transport's own session.
+        await transportProvider.tokens();
+        const refreshConfig = refreshSpy.mock.calls.at(-1)![0];
+        expect(await refreshConfig.dpop!()).toBe(session);
+
+        const off =
+          await emaDpopManager(false).createOAuthProviderForTransport();
+        expect(await off.dpop()).toBeUndefined();
+        await off.tokens();
+        expect(refreshSpy.mock.calls.at(-1)![0].dpop).toBeUndefined();
+      } finally {
+        refreshSpy.mockRestore();
+      }
     });
   });
 
@@ -2417,9 +2488,9 @@ describe("OAuthManager", () => {
       expect(await offProvider.scopeForRefresh?.(tokens)).toBeUndefined();
     });
 
-    // #2981 — the DPoP opt-in reaches the provider, except under EMA, whose
-    // leg-3 token request carries no proof for a key to bind.
-    it("forwards the DPoP opt-in to the provider it builds, but not under EMA", async () => {
+    // #2981 — the DPoP opt-in reaches the provider. Under EMA too since
+    // #3194: leg 3 signs its token request with the same key.
+    it("forwards the DPoP opt-in to the provider it builds, EMA included", async () => {
       const providers = await import("@inspector/core/auth/providers.js");
       // `getOAuthTokens` builds a provider and reads its tokens; the spy's
       // recorded `this` is that provider.
@@ -2443,7 +2514,7 @@ describe("OAuthManager", () => {
         expect(await dpopOf({ dpop: true })).toBeDefined();
         expect(
           await dpopOf({ dpop: true, enterpriseManaged: true }),
-        ).toBeUndefined();
+        ).toBeDefined();
         expect(await dpopOf({})).toBeUndefined();
       } finally {
         tokensSpy.mockRestore();

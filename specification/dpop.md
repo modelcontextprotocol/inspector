@@ -25,7 +25,11 @@ A DPoP-bound token can only be presented with a proof from the key it is bound t
 
 ## 3. Switch — opt-in per server, default off
 
-`oauth.dpop` in `mcp.json` (`oauthDpop` in `InspectorServerSettings`), written only when `true`, with a checkbox in the web Server Settings. When it is off the provider exposes no `dpop()` and nothing changes. When it is on but the authorization server returns Bearer tokens, the SDK presents them as Bearer. It is not applied under enterprise-managed authorization, whose leg-3 token request is minted by the Inspector rather than the SDK.
+`oauth.dpop` in `mcp.json` (`oauthDpop` in `InspectorServerSettings`), written only when `true`, with a checkbox in the web Server Settings. When it is off the provider exposes no `dpop()` and nothing changes. When it is on but the authorization server returns Bearer tokens, the SDK presents them as Bearer.
+
+## 4. Enterprise-managed authorization (#3194)
+
+EMA's leg-3 token request — redeeming the ID-JAG at the resource AS (`core/auth/ema/wire.ts`, `redeemIdJagForAccessToken`) — is built by the Inspector, not by SDK `auth()`, so the SDK cannot sign it. With `oauth.dpop` on, `EmaFlowConfig.dpop` hands leg 3 the server's `DpopSession` from the same stored key the provider uses, and leg 3 mirrors the SDK's token-request handling: a proof from `DpopSession.buildProof` in the `DPoP` header, one retry on `error: "use_dpop_nonce"` with the supplied nonce and a fresh proof (and a fresh `private_key_jwt` assertion), and every response's `DPoP-Nonce` remembered. `EmaTransportOAuthProvider` exposes `dpop()` and `dpopKeyForRemote()` from its inner provider, so the transport's `withDpopFromProvider` presents a `token_type: DPoP` token with proofs, and the web backend receives the key with the tokens. The IdP legs (sign-in and the ID-JAG token exchange) are not signed: the ID-JAG is a grant redeemed at the resource AS, never a token presented to the MCP server.
 
 ## Challenges
 
@@ -33,4 +37,4 @@ A resource server challenges a DPoP-bound token under the `DPoP` scheme (RFC 944
 
 ## Testing
 
-`test-servers/src/test-server-dpop.ts` gives the composable OAuth test server a DPoP mode (`oauth.dpop`, `oauth.dpopRequireNonce`) that verifies proofs, binds tokens to the proof key, and demands its nonce on both the token endpoint and the resource. End-to-end tests run the Node path (`inspectorClient-oauth-e2e.test.ts`) and the web split (`inspectorClient-oauth-remote-storage-e2e.test.ts`) against it. The scope check answers a DPoP-bound token's `insufficient_scope` under the `DPoP` scheme, and the direct mid-session step-up test (`inspectorClient-oauth-direct-mid-session-e2e.test.ts`) runs under both schemes.
+`test-servers/src/test-server-dpop.ts` gives the composable OAuth test server a DPoP mode (`oauth.dpop`, `oauth.dpopRequireNonce`) that verifies proofs, binds tokens to the proof key, and demands its nonce on both the token endpoint and the resource. `wire.test.ts` covers the signed leg-3 request and its nonce retry. End-to-end tests run the Node path (`inspectorClient-oauth-e2e.test.ts`) and the web split (`inspectorClient-oauth-remote-storage-e2e.test.ts`) against it. The scope check answers a DPoP-bound token's `insufficient_scope` under the `DPoP` scheme, and the direct mid-session step-up test (`inspectorClient-oauth-direct-mid-session-e2e.test.ts`) runs under both schemes.

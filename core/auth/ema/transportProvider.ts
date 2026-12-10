@@ -7,6 +7,7 @@
 
 import type { OAuthClientProvider } from "@modelcontextprotocol/client";
 import type {
+  DpopSession,
   OAuthClientInformationContext,
   OAuthClientInformationMixed,
   OAuthClientMetadata,
@@ -15,6 +16,7 @@ import type {
   StoredOAuthTokens,
 } from "@modelcontextprotocol/client";
 import type { BaseOAuthClientProvider } from "../providers.js";
+import type { CompleteDpopKey } from "../dpop.js";
 import {
   refreshEmaResourceTokens,
   startEmaIdpAuthorization,
@@ -113,6 +115,20 @@ export class EmaTransportOAuthProvider implements OAuthClientProvider {
   // refresh an EMA connection's resource tokens with no `scope` regardless.
   scopeForRefresh(tokens: StoredOAuthTokens): Promise<string | undefined> {
     return this.inner.scopeForRefresh(tokens);
+  }
+
+  // #3194: the transport's `withDpopFromProvider` presents a `token_type:
+  // DPoP` token with proofs from this session — the same stored per-server
+  // key leg 3 signed its token request with (`EmaFlowConfig.dpop`), so the
+  // proof matches the token's `cnf.jkt`. `undefined` with DPoP off.
+  dpop(): Promise<DpopSession | undefined> {
+    return this.inner.dpop();
+  }
+
+  // #3194: the web backend presents the tokens, so it needs the key too
+  // (`RemoteClientTransport` attaches it to the auth state it pushes).
+  dpopKeyForRemote(): Promise<CompleteDpopKey | undefined> {
+    return this.inner.dpopKeyForRemote();
   }
 
   saveTokens(tokens: OAuthTokens): void | Promise<void> {

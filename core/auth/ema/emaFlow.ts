@@ -5,7 +5,7 @@
  * are in `wire.ts`.
  */
 
-import type { OAuthTokens } from "@modelcontextprotocol/client";
+import type { DpopSession, OAuthTokens } from "@modelcontextprotocol/client";
 import type { OAuthStorage } from "../storage.js";
 import type { EnterpriseManagedAuthIdpConfig } from "../../client/types.js";
 import {
@@ -31,6 +31,13 @@ export interface EmaFlowConfig {
   scope?: string;
   redirectUrl: string;
   storage: OAuthStorage;
+  /**
+   * The server's DPoP session when `oauth.dpop` is on (#3194), from the same
+   * stored per-server key the transport presents proofs with. Leg 3 signs its
+   * token request with it; the IdP legs (1 and 2) never do — the ID-JAG is
+   * not a token presented to the MCP server.
+   */
+  dpop?: () => Promise<DpopSession | undefined>;
   fetchFn?: typeof fetch;
 }
 
@@ -121,6 +128,7 @@ export async function mintEmaResourceTokens(
     resourceClientPrivateKey: config.resourceClientPrivateKey,
     resource: ctx.resourceUrl?.href,
     scope: ctx.scope,
+    dpop: await config.dpop?.(),
     fetchFn: config.fetchFn,
   });
   return { tokens, requestedScope: ctx.scope };

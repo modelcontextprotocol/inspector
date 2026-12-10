@@ -4,9 +4,13 @@
  * `emaFlow.ts` sequences them; see the comment on each function below.
  */
 
-import { discoverAndRequestJwtAuthGrant } from "@modelcontextprotocol/client";
+import {
+  discoverAndRequestJwtAuthGrant,
+  OAuthErrorCode,
+} from "@modelcontextprotocol/client";
 import type {
   AuthorizationServerMetadata,
+  DpopSession,
   OAuthClientInformation,
   OAuthTokens,
 } from "@modelcontextprotocol/client";
@@ -14,6 +18,7 @@ import { OAuthTokensSchema } from "@modelcontextprotocol/core";
 import type { EnterpriseManagedAuthIdpConfig } from "../../client/types.js";
 import { createClientAssertion } from "./clientAssertion.js";
 import { GRANT_TYPE_JWT_BEARER } from "./constants.js";
+import { isRecord } from "../../json/isRecord.js";
 import { parseHttpUrl } from "../utils.js";
 import { discoverResourceAsMetadata } from "./resourceContext.js";
 import { normalizeIdpIssuer } from "./storage.js";
@@ -89,6 +94,14 @@ export async function exchangeIdJag(params: {
  * (`private_key_jwt`, RFC 7523 §2.2 — #2989), then a client secret
  * (`client_secret_post`), then none. With a key set no secret is sent, even
  * when one is configured too.
+ *
+ * With a `dpop` session (#3194) the request carries a DPoP proof (RFC 9449
+ * §5) signed by the SDK's `DpopSession`, so a DPoP-capable resource AS binds
+ * the access token to that key. This is the token request SDK `auth()` would
+ * sign for an ordinary connection; EMA builds it here, so the SDK's own
+ * handling is mirrored: one retry on a `use_dpop_nonce` error with the nonce
+ * the AS supplied and a fresh proof, and the `DPoP-Nonce` of every response
+ * remembered.
  */
 export async function redeemIdJagForAccessToken(params: {
   resourceAsUrl: URL;
@@ -101,6 +114,8 @@ export async function redeemIdJagForAccessToken(params: {
   resourceClientPrivateKey?: string;
   resource?: string;
   scope?: string;
+  /** Signs a DPoP proof on the request when set (#3194). */
+  dpop?: DpopSession;
   fetchFn?: typeof fetch;
 }): Promise<OAuthTokens> {
   const asMetadata =
@@ -134,23 +149,40 @@ export async function redeemIdJagForAccessToken(params: {
   if (params.resource) {
     body.set("resource", params.resource);
   }
-  if (privateKey) {
-    const assertion = await createClientAssertion({
-      privateKey,
-      clientId: params.resourceClientId,
+  const dpop = params.dpop;
+  // Each attempt signs afresh: a DPoP proof and a client assertion each carry
+  // a `jti` the AS may refuse to see twice (RFC 9449 §11.1, RFC 7523 §3).
+  const requestOnce = async (): Promise<Response> => {
+    if (privateKey) {
+      const assertion = await createClientAssertion({
+        privateKey,
+        clientId: params.resourceClientId,
+        tokenEndpoint,
+      });
+      body.set("client_assertion_type", assertion.client_assertion_type);
+      body.set("client_assertion", assertion.client_assertion);
+    }
+    const dpopHeaders = dpop
+      ? {
+          DPoP: await dpop.buildProof({ htm: "POST", htu: tokenEndpoint }),
+        }
+      : undefined;
+    return postOAuthTokenRequest(
       tokenEndpoint,
-    });
-    body.set("client_assertion_type", assertion.client_assertion_type);
-    body.set("client_assertion", assertion.client_assertion);
-  }
+      body,
+      asMetadata,
+      clientInformation,
+      params.fetchFn,
+      dpopHeaders,
+    );
+  };
 
-  const response = await postOAuthTokenRequest(
-    tokenEndpoint,
-    body,
-    asMetadata,
-    clientInformation,
-    params.fetchFn,
-  );
+  let response = await requestOnce();
+  if (dpop && (await isUseDpopNonceError(response))) {
+    dpop.observeNonce(response, tokenEndpoint);
+    response = await requestOnce();
+  }
+  dpop?.observeNonce(response, tokenEndpoint);
   if (!response.ok) {
     throw await parseOAuthTokenErrorResponse(
       response,
@@ -159,4 +191,18 @@ export async function redeemIdJagForAccessToken(params: {
   }
 
   return OAuthTokensSchema.parse(await response.json());
+}
+
+/**
+ * Whether a token response is the AS asking for a DPoP nonce (RFC 9449 §8):
+ * HTTP 400 with `error: "use_dpop_nonce"`. Reads a clone, so the response
+ * stays readable for the error path.
+ */
+async function isUseDpopNonceError(response: Response): Promise<boolean> {
+  if (response.status !== 400) return false;
+  const body: unknown = await response
+    .clone()
+    .json()
+    .catch(() => undefined);
+  return isRecord(body) && body.error === OAuthErrorCode.UseDpopNonce;
 }
