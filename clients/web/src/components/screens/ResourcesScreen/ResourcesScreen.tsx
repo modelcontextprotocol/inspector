@@ -30,6 +30,7 @@ import { ResourceControls } from "../../groups/ResourceControls/ResourceControls
 import type { ListPaginationControlsProps } from "../../elements/ListPaginationControls/ListPaginationControls";
 import { ResourcePreviewPanel } from "../../groups/ResourcePreviewPanel/ResourcePreviewPanel";
 import { ResourceTemplatePanel } from "../../groups/ResourceTemplatePanel/ResourceTemplatePanel";
+import { ScreenLayout } from "../screenLayout";
 
 export interface ReadResourceState {
   status: "idle" | "pending" | "ok" | "error";
@@ -101,13 +102,6 @@ export interface ResourcesUiState {
   search: string;
   openSections?: string[];
 }
-
-const ScreenLayout = Flex.withProps({
-  variant: "screen",
-  h: "calc(100dvh - var(--app-shell-header-height, 0px) - var(--app-shell-footer-height, 0px))",
-  gap: "md",
-  p: "xl",
-});
 
 const Sidebar = Stack.withProps({
   // Widened from 340 to comfortably fit the pagination controls

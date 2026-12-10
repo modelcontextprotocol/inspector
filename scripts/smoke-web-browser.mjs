@@ -68,7 +68,9 @@ import { BROWSER_TIMEOUTS } from "./lib/browser-timeouts.mjs";
 import {
   attachPageDiagnostics,
   loadBrowser,
-  resolveBrowserName,
+  logBenignConsole,
+  resolveSmokeBrowser,
+  withPageDiagnostics,
 } from "./lib/headless-browser.mjs";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -76,15 +78,7 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 // Resolved before the web server is started, so an unsupported SMOKE_BROWSER
 // fails immediately. Every message carries the engine, so a failure names which
 // one broke.
-let BROWSER;
-try {
-  BROWSER = resolveBrowserName();
-} catch (err) {
-  console.error(
-    `smoke:web:browser FAILED — ${err instanceof Error ? err.message : String(err)}`,
-  );
-  process.exit(1);
-}
+const BROWSER = resolveSmokeBrowser("smoke:web:browser");
 const LABEL = `smoke:web:browser [${BROWSER}]`;
 
 const HOST = "127.0.0.1";
@@ -165,11 +159,7 @@ try {
       ...diagnostics.pageErrors,
       ...diagnostics.consoleErrors.map((m) => `console: ${m}`),
     ];
-    await fail(
-      `${err instanceof Error ? err.message : String(err)}${
-        notes.length ? ` — page diagnostics: ${notes.join("; ")}` : ""
-      }`,
-    );
+    await fail(withPageDiagnostics(err, notes));
   }
 
   // Hard failures: any uncaught (sync) page error, plus console errors that are
@@ -181,12 +171,7 @@ try {
 
   // Non-fatal console errors: surface them so a real problem isn't invisible,
   // without failing the smoke on benign subresource/warning noise.
-  const benign = diagnostics.benignConsole();
-  if (benign.length > 0) {
-    console.log(
-      `${LABEL} note — ${benign.length} non-fatal console error(s): ${benign.join("; ")}`,
-    );
-  }
+  logBenignConsole(LABEL, diagnostics);
 
   console.log(
     `${LABEL} OK — app booted at ${server.baseUrl}, rendered "Add Servers" with no uncaught errors (sync page error or unhandled rejection)`,

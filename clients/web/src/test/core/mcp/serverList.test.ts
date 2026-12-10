@@ -18,6 +18,7 @@ import {
   stdioConfigFieldsFromSettings,
   oauthAuthorizationParamsFromSettings,
   oauthEndpointOverridesFromSettings,
+  oauthOptionsFromSettings,
   serverEntriesToMcpConfig,
   serializeMcpConfig,
   storedFieldsToInspectorSettings,
@@ -2500,5 +2501,74 @@ describe("stdio env/cwd settings → config mapping (#2096)", () => {
       // an empty mirror would clear an env the file does hold.
       expect(applyStdioSettingsToConfig(stdio, undefined)).toBe(stdio);
     });
+  });
+});
+
+describe("oauthOptionsFromSettings (#3203)", () => {
+  it("returns undefined with no settings, or none of the OAuth fields set", () => {
+    expect(oauthOptionsFromSettings(undefined)).toBeUndefined();
+    expect(
+      oauthOptionsFromSettings(
+        storedFieldsToInspectorSettings({ requestTimeout: 5 }),
+      ),
+    ).toBeUndefined();
+  });
+
+  it("maps every persisted OAuth field onto the client option shape", () => {
+    const settings = storedFieldsToInspectorSettings({
+      oauth: {
+        clientId: "cid",
+        clientSecret: "secret",
+        clientPrivateKey: "pem",
+        scopes: "a b",
+        authorizationParams: { audience: "api" },
+        authorizationUrl: "https://as.example/authorize",
+        tokenUrl: "https://as.example/token",
+        enterpriseManaged: true,
+        requestRefreshToken: false,
+        scopeOnRefresh: true,
+        skipIssuerMetadataValidation: true,
+        dpop: true,
+      },
+    });
+    expect(oauthOptionsFromSettings(settings)).toEqual({
+      clientId: "cid",
+      clientSecret: "secret",
+      clientPrivateKey: "pem",
+      scope: "a b",
+      authorizationParams: { audience: "api" },
+      authorizationUrl: "https://as.example/authorize",
+      tokenUrl: "https://as.example/token",
+      enterpriseManaged: true,
+      requestRefreshToken: false,
+      scopeOnRefresh: true,
+      skipIssuerMetadataValidation: true,
+      dpop: true,
+    });
+  });
+
+  it("does not treat a private key alone as an OAuth config", () => {
+    const settings = storedFieldsToInspectorSettings({
+      oauth: { clientPrivateKey: "pem" },
+    });
+    expect(oauthOptionsFromSettings(settings)).toBeUndefined();
+  });
+
+  it.each([
+    [{ clientSecret: "s" }, { clientSecret: "s" }],
+    [{ scopes: "x" }, { scope: "x" }],
+    [{ authorizationParams: { a: "b" } }, { authorizationParams: { a: "b" } }],
+    [{ tokenUrl: "https://t.example" }, { tokenUrl: "https://t.example" }],
+    [{ enterpriseManaged: true }, { enterpriseManaged: true }],
+    [{ requestRefreshToken: false }, { requestRefreshToken: false }],
+    [{ scopeOnRefresh: true }, { scopeOnRefresh: true }],
+    [
+      { skipIssuerMetadataValidation: true },
+      { skipIssuerMetadataValidation: true },
+    ],
+    [{ dpop: true }, { dpop: true }],
+  ])("one field alone is enough: %j", (oauth, expected) => {
+    const settings = storedFieldsToInspectorSettings({ oauth });
+    expect(oauthOptionsFromSettings(settings)).toEqual(expected);
   });
 });

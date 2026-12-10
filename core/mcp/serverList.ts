@@ -516,6 +516,89 @@ export function oauthEndpointOverridesFromSettings(
 }
 
 /**
+ * A server's persisted OAuth settings as the `InspectorClientOptions.oauth`
+ * shape, or `undefined` when none of them is set. Shared by the web
+ * (`useConnectionLifecycle`) and Node (`buildRunnerClientAuthOptions`) paths,
+ * which each carried the same block (#3203); each then layers its own
+ * client-metadata URL (and, for the runners, CLI flag overrides) on top.
+ */
+export function oauthOptionsFromSettings(
+  savedSettings: InspectorServerSettings | undefined,
+):
+  | {
+      clientId?: string;
+      clientSecret?: string;
+      clientPrivateKey?: string;
+      scope?: string;
+      authorizationParams?: Record<string, string>;
+      authorizationUrl?: string;
+      tokenUrl?: string;
+      enterpriseManaged?: true;
+      requestRefreshToken?: false;
+      scopeOnRefresh?: true;
+      skipIssuerMetadataValidation?: true;
+      dpop?: true;
+    }
+  | undefined {
+  if (!savedSettings) return undefined;
+  const serverAuthorizationParams =
+    oauthAuthorizationParamsFromSettings(savedSettings);
+  const serverEndpointOverrides =
+    oauthEndpointOverridesFromSettings(savedSettings);
+  if (
+    !(
+      savedSettings.oauthClientId ||
+      savedSettings.oauthClientSecret ||
+      savedSettings.oauthScopes ||
+      serverAuthorizationParams ||
+      serverEndpointOverrides ||
+      savedSettings.enterpriseManaged ||
+      savedSettings.oauthRequestRefreshToken === false ||
+      savedSettings.oauthScopeOnRefresh === true ||
+      savedSettings.oauthSkipIssuerMetadataValidation === true ||
+      savedSettings.oauthDpop === true
+    )
+  ) {
+    return undefined;
+  }
+  return {
+    ...(savedSettings.oauthClientId && {
+      clientId: savedSettings.oauthClientId,
+    }),
+    ...(savedSettings.oauthClientSecret && {
+      clientSecret: savedSettings.oauthClientSecret,
+    }),
+    // #2989: used only at EMA leg 3, so it never decides on its own whether an
+    // OAuth config exists — `enterpriseManaged` does.
+    ...(savedSettings.oauthClientPrivateKey && {
+      clientPrivateKey: savedSettings.oauthClientPrivateKey,
+    }),
+    ...(savedSettings.oauthScopes && { scope: savedSettings.oauthScopes }),
+    ...(serverAuthorizationParams && {
+      authorizationParams: serverAuthorizationParams,
+    }),
+    ...serverEndpointOverrides,
+    ...(savedSettings.enterpriseManaged && { enterpriseManaged: true }),
+    // #2068: only the explicit opt-out is forwarded; omitting the key leaves
+    // the provider's default (declare `refresh_token`) in place.
+    ...(savedSettings.oauthRequestRefreshToken === false && {
+      requestRefreshToken: false,
+    }),
+    // #2805: only the opt-in is forwarded; omitting the key leaves the SDK's
+    // default refresh request (no `scope`) in place.
+    ...(savedSettings.oauthScopeOnRefresh === true && { scopeOnRefresh: true }),
+    // #2983: only the opt-in is forwarded; omitting the key leaves the SDK's
+    // RFC 8414 §3.3 issuer check on.
+    ...(savedSettings.oauthSkipIssuerMetadataValidation === true && {
+      skipIssuerMetadataValidation: true,
+    }),
+    // #2981: only the opt-in is forwarded; omitting the key leaves the token
+    // request and every resource request without DPoP.
+    ...(savedSettings.oauthDpop === true && { dpop: true }),
+  };
+}
+
+/**
  * Lift the Inspector-extension fields off a freshly-read `StoredMCPServer`
  * into the pair-array / flat-OAuth `InspectorServerSettings` shape the form
  * and the rest of the in-memory layer consume. Returns `undefined` when none

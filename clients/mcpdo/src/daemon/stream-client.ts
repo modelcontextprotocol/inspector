@@ -22,10 +22,10 @@ import type {
 import type { DaemonClientOptions } from "./client.js";
 import {
   DEFAULT_DAEMON_TIMEOUT_MS,
-  relayedEnvelope,
+  daemonUnreachableError,
+  relayedDaemonError,
   resolveDaemonToken,
 } from "./client.js";
-import { sanitizeText } from "../connection/sanitize.js";
 
 export type StreamDaemonOptions = DaemonClientOptions & {
   /**
@@ -120,13 +120,7 @@ export async function streamDaemon(
         }
         if (response.id !== id && response.id !== "?") return;
         if (!response.ok) {
-          fail(
-            new CliExitCodeError(
-              response.error.exitCode ?? EXIT_CODES.USAGE,
-              sanitizeText(response.error.message),
-              relayedEnvelope(response.error),
-            ),
-          );
+          fail(relayedDaemonError(response.error));
           return;
         }
         streaming = true;
@@ -186,13 +180,7 @@ export async function streamDaemon(
         );
         return;
       }
-      fail(
-        new CliExitCodeError(
-          EXIT_CODES.UNREACHABLE,
-          `Cannot reach connection daemon at ${socketPath}: ${err.message}`,
-          { code: "daemon_unreachable" },
-        ),
-      );
+      fail(daemonUnreachableError(socketPath, err));
     });
 
     socket.on("close", () => {

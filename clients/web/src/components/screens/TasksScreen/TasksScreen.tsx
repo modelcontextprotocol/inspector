@@ -4,11 +4,12 @@
  * it survives tab changes (#1417).
  */
 
-import { Card, Flex, Stack } from "@mantine/core";
+import { Card, Stack } from "@mantine/core";
 import type { Task, TaskStatus } from "@modelcontextprotocol/client";
 import { TaskControls } from "../../groups/TaskControls/TaskControls";
 import { TaskListPanel } from "../../groups/TaskListPanel/TaskListPanel";
 import type { TaskProgress } from "../../groups/TaskCard/TaskCard";
+import { ScreenLayout } from "../screenLayout";
 
 export interface TasksScreenProps {
   tasks: Task[];
@@ -32,13 +33,6 @@ export interface TasksUiState {
   search: string;
   statusFilter?: TaskStatus;
 }
-
-const ScreenLayout = Flex.withProps({
-  variant: "screen",
-  h: "calc(100dvh - var(--app-shell-header-height, 0px) - var(--app-shell-footer-height, 0px))",
-  gap: "md",
-  p: "xl",
-});
 
 const Sidebar = Stack.withProps({
   w: 340,

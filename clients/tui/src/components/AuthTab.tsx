@@ -32,6 +32,7 @@ import {
   stepUpModalTitle,
 } from "../utils/tuiOAuth.js";
 import { errorMessage } from "../utils/errorText.js";
+import { scrollByKey } from "../utils/scrollKeys.js";
 import { useStoreSnapshot } from "@inspector/core/react/useStoreSnapshot.js";
 import { useValueChange } from "@inspector/core/react/useValueChange.js";
 import {
@@ -292,17 +293,8 @@ export function AuthTab({
 
       if (handleCopyKey(input)) return;
 
-      if (key.upArrow && scrollViewRef.current) {
-        scrollViewRef.current.scrollBy(-1);
-      } else if (key.downArrow && scrollViewRef.current) {
-        scrollViewRef.current.scrollBy(1);
-      } else if (key.pageUp && scrollViewRef.current) {
-        const h = scrollViewRef.current.getViewportHeight() || 1;
-        scrollViewRef.current.scrollBy(-h);
-      } else if (key.pageDown && scrollViewRef.current) {
-        const h = scrollViewRef.current.getViewportHeight() || 1;
-        scrollViewRef.current.scrollBy(h);
-      } else if (input.toLowerCase() === "s") {
+      if (scrollByKey(scrollViewRef.current, key)) return;
+      if (input.toLowerCase() === "s") {
         // Ignore repeats while one is in flight: the second would race the
         // first over the same store entry, and the user cannot see that the
         // first is still running except by the pending line below.

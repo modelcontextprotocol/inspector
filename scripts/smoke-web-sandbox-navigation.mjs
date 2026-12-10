@@ -55,19 +55,11 @@ import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 import { startProdWebServer } from "./lib/prod-web-server.mjs";
 import { BROWSER_TIMEOUTS } from "./lib/browser-timeouts.mjs";
-import { loadBrowser, resolveBrowserName } from "./lib/headless-browser.mjs";
+import { loadBrowser, resolveSmokeBrowser } from "./lib/headless-browser.mjs";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
-let BROWSER;
-try {
-  BROWSER = resolveBrowserName();
-} catch (err) {
-  console.error(
-    `smoke:web:sandbox FAILED — ${err instanceof Error ? err.message : String(err)}`,
-  );
-  process.exit(1);
-}
+const BROWSER = resolveSmokeBrowser("smoke:web:sandbox");
 const LABEL = `smoke:web:sandbox [${BROWSER}]`;
 
 const HOST = "127.0.0.1";

@@ -39,7 +39,13 @@
 import { resolve } from "node:path";
 import { startProdWebServer } from "./lib/prod-web-server.mjs";
 import { stopChild } from "./lib/child-cleanup.mjs";
-import { attachPageDiagnostics, loadBrowser } from "./lib/headless-browser.mjs";
+import {
+  attachPageDiagnostics,
+  loadBrowser,
+  logBenignConsole,
+  resolveSmokeBrowser,
+  withPageDiagnostics,
+} from "./lib/headless-browser.mjs";
 import { resolveRequestedBrowser } from "./install-smoke-browser.mjs";
 import {
   buildConnectDeepLink,
@@ -52,15 +58,9 @@ const repoRoot = resolve(import.meta.dirname, "..");
 
 // An explicit argument wins over `SMOKE_BROWSER`, as in `smoke:web:tabs`, so
 // an ambient variable cannot redirect a tier that claims to be Chromium-only.
-let BROWSER;
-try {
-  BROWSER = resolveRequestedBrowser(process.argv.slice(2), process.env);
-} catch (err) {
-  console.error(
-    `smoke:web:events FAILED — ${err instanceof Error ? err.message : String(err)}`,
-  );
-  process.exit(1);
-}
+const BROWSER = resolveSmokeBrowser("smoke:web:events", () =>
+  resolveRequestedBrowser(process.argv.slice(2), process.env),
+);
 const LABEL = `smoke:web:events [${BROWSER}]`;
 
 const HOST = "127.0.0.1";
@@ -244,23 +244,14 @@ try {
       ...diagnostics.pageErrors,
       ...diagnostics.fatalConsole().map((m) => `console: ${m}`),
     ];
-    await fail(
-      `${err instanceof Error ? err.message : String(err)}${
-        notes.length ? ` — page diagnostics: ${notes.join("; ")}` : ""
-      }`,
-    );
+    await fail(withPageDiagnostics(err, notes));
   }
 
   const fatal = diagnostics.fatal();
   if (fatal.length > 0) {
     await fail(`page logged uncaught error(s): ${fatal.join("; ")}`);
   }
-  const benign = diagnostics.benignConsole();
-  if (benign.length > 0) {
-    console.log(
-      `${LABEL} note — ${benign.length} non-fatal console error(s): ${benign.join("; ")}`,
-    );
-  }
+  logBenignConsole(LABEL, diagnostics);
 
   console.log(
     `${LABEL} OK — connected to ${mcpUrl} on the modern era; Events listed, ` +

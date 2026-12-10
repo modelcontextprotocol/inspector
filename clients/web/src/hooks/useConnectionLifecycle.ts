@@ -28,8 +28,7 @@ import {
 import {
   applyStdioSettingsToConfig,
   cleanRoots,
-  oauthAuthorizationParamsFromSettings,
-  oauthEndpointOverridesFromSettings,
+  oauthOptionsFromSettings,
 } from "@inspector/core/mcp/serverList.js";
 import type { ClientConfig } from "@inspector/core/client/types.js";
 import {
@@ -456,66 +455,7 @@ export function useConnectionLifecycle({
       // Per-server default `_meta` is already a JSON object (#1910) — no
       // pair-array flattening left to do; `{}` means "no defaults".
       const defaultMetadata = savedSettings?.metadata;
-      const serverAuthorizationParams = savedSettings
-        ? oauthAuthorizationParamsFromSettings(savedSettings)
-        : undefined;
-      const serverEndpointOverrides = savedSettings
-        ? oauthEndpointOverridesFromSettings(savedSettings)
-        : undefined;
-      const oauthFromServer =
-        savedSettings &&
-        (savedSettings.oauthClientId ||
-          savedSettings.oauthClientSecret ||
-          savedSettings.oauthScopes ||
-          serverAuthorizationParams ||
-          serverEndpointOverrides ||
-          savedSettings.enterpriseManaged ||
-          savedSettings.oauthRequestRefreshToken === false ||
-          savedSettings.oauthScopeOnRefresh === true ||
-          savedSettings.oauthSkipIssuerMetadataValidation === true ||
-          savedSettings.oauthDpop === true)
-          ? {
-              ...(savedSettings.oauthClientId && {
-                clientId: savedSettings.oauthClientId,
-              }),
-              ...(savedSettings.oauthClientSecret && {
-                clientSecret: savedSettings.oauthClientSecret,
-              }),
-              // #2989: used only at EMA leg 3, so it never decides on its own
-              // whether an OAuth config exists — `enterpriseManaged` does.
-              ...(savedSettings.oauthClientPrivateKey && {
-                clientPrivateKey: savedSettings.oauthClientPrivateKey,
-              }),
-              ...(savedSettings.oauthScopes && {
-                scope: savedSettings.oauthScopes,
-              }),
-              ...(serverAuthorizationParams && {
-                authorizationParams: serverAuthorizationParams,
-              }),
-              ...serverEndpointOverrides,
-              ...(savedSettings.enterpriseManaged && {
-                enterpriseManaged: true,
-              }),
-              // #2068: only the explicit opt-out is forwarded; omitting the key
-              // leaves the provider's default (declare `refresh_token`) in place.
-              ...(savedSettings.oauthRequestRefreshToken === false && {
-                requestRefreshToken: false,
-              }),
-              // #2805: only the opt-in is forwarded; omitting the key leaves the
-              // SDK's default refresh request (no `scope`) in place.
-              ...(savedSettings.oauthScopeOnRefresh === true && {
-                scopeOnRefresh: true,
-              }),
-              // #2983: only the opt-in is forwarded; omitting the key leaves the
-              // SDK's RFC 8414 §3.3 issuer check on.
-              ...(savedSettings.oauthSkipIssuerMetadataValidation === true && {
-                skipIssuerMetadataValidation: true,
-              }),
-              // #2981: only the opt-in is forwarded; omitting the key leaves
-              // every request without DPoP.
-              ...(savedSettings.oauthDpop === true && { dpop: true }),
-            }
-          : undefined;
+      const oauthFromServer = oauthOptionsFromSettings(savedSettings);
       const oauth =
         oauthFromServer || activeCimdUrl
           ? {

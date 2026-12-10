@@ -61,7 +61,8 @@ import { BROWSER_TIMEOUTS } from "./lib/browser-timeouts.mjs";
 import {
   attachPageDiagnostics,
   loadBrowser,
-  resolveBrowserName,
+  resolveSmokeBrowser,
+  withPageDiagnostics,
 } from "./lib/headless-browser.mjs";
 import {
   ensureTestServers,
@@ -77,15 +78,7 @@ const repoRoot = resolve(import.meta.dirname, "..");
 // Resolved before anything is started, so an unsupported SMOKE_BROWSER fails
 // immediately rather than after a web server and two MCP servers are up. Every
 // message carries the engine, so a failure names which one broke.
-let BROWSER;
-try {
-  BROWSER = resolveBrowserName();
-} catch (err) {
-  console.error(
-    `smoke:web:elicit FAILED — ${err instanceof Error ? err.message : String(err)}`,
-  );
-  process.exit(1);
-}
+const BROWSER = resolveSmokeBrowser("smoke:web:elicit");
 const LABEL = `smoke:web:elicit [${BROWSER}]`;
 
 const composableServer = testServerEntryPath(repoRoot, "composable");
@@ -315,11 +308,7 @@ try {
       ...diagnostics.pageErrors,
       ...diagnostics.fatalConsole().map((m) => `console: ${m}`),
     ];
-    await fail(
-      `${err instanceof Error ? err.message : String(err)}${
-        notes.length ? ` — page diagnostics: ${notes.join("; ")}` : ""
-      }`,
-    );
+    await fail(withPageDiagnostics(err, notes));
   }
 
   // A drive that reached all of its assertions still fails if the page threw on

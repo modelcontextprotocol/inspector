@@ -85,6 +85,53 @@ export function attachPageDiagnostics(page) {
   };
 }
 
+/**
+ * A smoke's failure message: the error's text, with the page's diagnostic
+ * notes appended when there are any. Each web smoke built this inline in its
+ * race-against-the-launcher catch (#3203); which notes it passes stays its own
+ * choice.
+ */
+export function withPageDiagnostics(err, notes) {
+  const message = err instanceof Error ? err.message : String(err);
+  return notes.length > 0
+    ? `${message} — page diagnostics: ${notes.join("; ")}`
+    : message;
+}
+
+/**
+ * Print the page's non-fatal console errors as a note, so a real problem is
+ * not invisible on a passing run. Prints nothing when there are none.
+ */
+export function logBenignConsole(label, diagnostics, log = console.log) {
+  const benign = diagnostics.benignConsole();
+  if (benign.length > 0) {
+    log(
+      `${label} note — ${benign.length} non-fatal console error(s): ${benign.join("; ")}`,
+    );
+  }
+}
+
+/**
+ * Resolve a smoke's engine with `resolve`, or print `<smoke> FAILED — …` and
+ * exit 1 — before anything is started, so an unsupported engine fails at once
+ * rather than after the servers are up. Every web smoke opened with this
+ * block (#3203).
+ */
+export function resolveSmokeBrowser(
+  smoke,
+  resolve = () => resolveBrowserName(),
+  { error = console.error, exit = process.exit } = {},
+) {
+  try {
+    return resolve();
+  } catch (err) {
+    error(
+      `${smoke} FAILED — ${err instanceof Error ? err.message : String(err)}`,
+    );
+    return exit(1);
+  }
+}
+
 /** The supported engine set. Anything else is a typo, not a request. */
 export const SUPPORTED_BROWSERS = ["chromium", "firefox", "webkit"];
 

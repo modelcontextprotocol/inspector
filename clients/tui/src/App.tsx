@@ -101,6 +101,7 @@ import { oauthMessageToneFor } from "./oauthMessageTone.js";
 import { getTuiLogger } from "./logger.js";
 import { openUrl } from "./utils/openUrl.js";
 import { tuiServerSettings } from "./utils/tuiServerSettings.js";
+import { useTerminalDimensions } from "./hooks/useTerminalDimensions.js";
 import {
   isStepUpConfirmation,
   stepUpInsufficientScopeMessage,
@@ -372,24 +373,7 @@ function App({
   const [eventSubscriptionsStates, setEventSubscriptionsStates] = useState<
     Record<string, EventSubscriptionsState>
   >({});
-  const [dimensions, setDimensions] = useState({
-    width: process.stdout.columns || 80,
-    height: process.stdout.rows || 24,
-  });
-
-  useEffect(() => {
-    const updateDimensions = () => {
-      setDimensions({
-        width: process.stdout.columns || 80,
-        height: process.stdout.rows || 24,
-      });
-    };
-
-    process.stdout.on("resize", updateDimensions);
-    return () => {
-      process.stdout.off("resize", updateDimensions);
-    };
-  }, []);
+  const dimensions = useTerminalDimensions(80, 24);
 
   const serverNames = Object.keys(mcpServers);
   const selectedServerEntry = selectedServer
