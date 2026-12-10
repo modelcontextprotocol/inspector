@@ -331,6 +331,7 @@ export function honoMiddlewarePlugin(config: WebServerConfig): Plugin {
                 }
               }
             };
+            // void: a request handler cannot await; pump() owns its failures.
             void pump();
           } else {
             res.end();

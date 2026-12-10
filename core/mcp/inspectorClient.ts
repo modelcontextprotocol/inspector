@@ -2146,6 +2146,7 @@ export class InspectorClient extends InspectorClientEventTarget {
             pushAuthState: () => this.pushRemoteAuthState(),
           });
           baseTransport.setOnAuthChallenge((challenge) => {
+            // void: a transport callback cannot await; the handler owns its failures.
             void this.handleAmbientAuthChallenge(challenge);
           });
         }

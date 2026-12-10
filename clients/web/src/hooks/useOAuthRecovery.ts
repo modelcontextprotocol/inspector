@@ -1374,6 +1374,7 @@ export function useOAuthRecovery({
       return;
     }
 
+    // void: an effect body cannot await; this IIFE catches each failing step.
     void (async () => {
       // Same reason as the connect path: whether this client may advertise
       // app-rendered elicitation is fixed at construction.

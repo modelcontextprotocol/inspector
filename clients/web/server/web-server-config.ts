@@ -217,7 +217,10 @@ function transportDefaults(config: WebServerConfig): InitialConfigPayload {
   // launcher hasn't taught us about yet, prefer streamable-http (the most
   // permissive shape with `url`) over throwing. Worst case the UI shows the
   // URL the user supplied; throwing here would deny the user a hint at
-  // startup. Add a real branch above once the type is known.
+  // startup. Add a real branch above once the type is known. The double cast
+  // is the point of the branch: TS does not narrow `mc` to `never` after the
+  // checks above (it still reports the stdio arm, which has no `url`), and an
+  // unknown future shape is exactly what no single cast can describe.
   const c = mc as unknown as { url: string };
   return {
     defaultTransport: "streamable-http",

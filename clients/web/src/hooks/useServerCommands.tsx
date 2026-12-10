@@ -808,6 +808,7 @@ export function useServerCommands({
       // doesn't re-cancel the now-terminating task (which would surface a
       // spurious "Failed to cancel task" toast).
       activeToolCallTaskIdRef.current = undefined;
+      // void: a click handler cannot await; onCancelTask owns its failures.
       void onCancelTask(taskId);
       return;
     }

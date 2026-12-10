@@ -960,6 +960,7 @@ export function createRemoteApp(
       awaitWriteFinish: { stabilityThreshold: 100, pollInterval: 50 },
     });
     mcpConfigWatcher.on("all", (event) => {
+      // void: a chokidar listener cannot await; the handler owns its failures.
       void handleWatcherEvent(event);
     });
     mcpConfigWatcher.on("error", handleWatcherError);
@@ -3833,6 +3834,7 @@ export function createRemoteApp(
   app.get("/api/servers/events", async (c) => {
     return streamSSE(c, async (stream) => {
       const send = (data: string): void => {
+        // void: Hono's writeSSE swallows write errors, so this never rejects.
         void stream.writeSSE({ event: "change", data });
       };
       // An in-memory ad-hoc list never changes and has no file to watch, so we
@@ -3991,6 +3993,7 @@ export function createRemoteApp(
       tab.sessions.delete(sessionId);
       session.detachEventConsumer(consumer);
       const data: TabSessionEnd = { sessionId };
+      // void: never rejects; lastWrite and this write both end in a catch.
       void lastWrite.then(() =>
         tab.write(TAB_STREAM_EVENTS.sessionEnd, data).catch(() => {}),
       );

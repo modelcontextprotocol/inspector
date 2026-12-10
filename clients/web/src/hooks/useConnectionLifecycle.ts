@@ -329,6 +329,7 @@ export function useConnectionLifecycle({
   useEffect(() => {
     return () => {
       if (inspectorClient) {
+        // void: an effect cleanup cannot await; disconnect() catches its close().
         void inspectorClient.disconnect();
       }
     };
@@ -1120,6 +1121,7 @@ export function useConnectionLifecycle({
     // session never reached "connected", so connecting is always the right
     // toggle direction here.
     if (bannerKind === "lost_authorization_state") {
+      // void: a banner callback cannot await; this IIFE owns its failures.
       void (async () => {
         const server = sessionRef.current.servers.find(
           (s) => s.id === serverId,
@@ -1160,6 +1162,7 @@ export function useConnectionLifecycle({
       connectionStatus === "connected" &&
       inspectorClient
     ) {
+      // void: a banner callback cannot await; this IIFE owns its failures.
       void (async () => {
         const server = servers.find((s) => s.id === serverId);
         try {
@@ -1214,6 +1217,7 @@ export function useConnectionLifecycle({
       return;
     }
 
+    // void: a banner callback cannot await; retryConnect owns its failures.
     void retryConnect(serverId);
   }, [
     sessionRef,

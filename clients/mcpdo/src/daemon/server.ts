@@ -198,6 +198,7 @@ export class DaemonServer {
     this.parks = new ElicitationParkRegistry(options.elicitationTtlMs);
     this.onShutdown = options.onShutdown ?? null;
     this.registry.setIdleHandler(() => {
+      // void: the idle handler cannot await; doStop settles each teardown.
       void this.stop("idle");
     });
   }
@@ -619,6 +620,7 @@ export class DaemonServer {
       }
       case "daemon/stop":
         queueMicrotask(() => {
+          // void: a microtask cannot await; the stop reply must go out first.
           void this.stop("stop");
         });
         return {

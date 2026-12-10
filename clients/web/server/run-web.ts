@@ -318,6 +318,7 @@ export async function runWeb(argv: string[]): Promise<number> {
   }
 
   const shutdown = () => {
+    // void: a signal listener cannot await; a rejected close() is uncaught.
     void handle.close().then(() => process.exit(0));
   };
   process.on("SIGINT", shutdown);

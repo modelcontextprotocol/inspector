@@ -359,6 +359,7 @@ export class OAuthCallbackServer {
         cb({ code: params.code, state, iss: params.iss })
           .then(() => {
             send(200, SUCCESS_HTML);
+            // void: stop() never rejects (it resolves on close).
             void this.stop();
           })
           .catch((err) => {
@@ -369,10 +370,12 @@ export class OAuthCallbackServer {
               source: "callback",
             });
             send(500, exchangeErrorHtml(msg));
+            // void: stop() never rejects (it resolves on close).
             void this.stop();
           });
       } else {
         send(200, SUCCESS_HTML);
+        // void: stop() never rejects (it resolves on close).
         void this.stop();
       }
       return;

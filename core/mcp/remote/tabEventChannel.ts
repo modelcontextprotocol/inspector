@@ -135,6 +135,7 @@ export class TabEventChannel {
    * become starved since (another tab opened while this one was hidden).
    */
   probe(): void {
+    // void: probe() is synchronous; the ping settles both ways, so this never rejects.
     void this.timed(
       this.fetchFn(`${this.baseUrl}${TAB_PING_PATH}`, {
         headers: this.headers(false),
@@ -248,6 +249,7 @@ export class TabEventChannel {
     });
     // The hello frame is this tab's first proof it holds a connection.
     void this.timed(hello);
+    // void: open() is synchronous; consume() owns its failures.
     void this.consume(controller, resolveHello).finally(() => {
       resolveHello();
       if (generation === this.generation) this.dropped(controller);

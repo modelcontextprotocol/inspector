@@ -37,6 +37,7 @@ async function main(): Promise<void> {
   process.chdir(server.dir);
 
   const shutdown = () => {
+    // void: a signal listener cannot await; a rejected stop() is uncaught.
     void server.stop("signal").then(() => process.exit(0));
   };
   process.on("SIGINT", shutdown);

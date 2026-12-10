@@ -377,7 +377,9 @@ export function createSandboxController(
               : /* v8 ignore next -- unreachable for a TCP listen: `address()`
                    always returns an `AddressInfo` object with `port`. The
                    string form only occurs for unix-socket/pipe listens, which
-                   this controller never performs. */
+                   this controller never performs. The double cast only
+                   satisfies the `number` result type on that dead arm
+                   (`string | null` has no overlap with `number`). */
                 (addr as unknown as number);
           // Advertise `localhost` for a wildcard bind: the sandbox URL is
           // served to the browser (via /api/config) and printed in the banner,
