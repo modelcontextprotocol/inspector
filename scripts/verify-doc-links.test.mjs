@@ -13,6 +13,7 @@ import {
   anchorsOf,
   check,
   githubSlug,
+  headingText,
   linksOf,
   main,
 } from "./verify-doc-links.mjs";
@@ -183,4 +184,11 @@ test("an explicit id in a code span is an example; a real one matches exactly", 
     (f) => f in files,
   );
   assert.deepEqual(problems, ["a.md:3: #removed-section — no such heading"]);
+});
+
+test("headingText is linear on a label of repeated backticks, and drops stray angle brackets", () => {
+  const started = Date.now();
+  headingText("[" + "``".repeat(5000));
+  assert.ok(Date.now() - started < 1000);
+  assert.equal(headingText("a <<b>> <script c"), "a  script c");
 });

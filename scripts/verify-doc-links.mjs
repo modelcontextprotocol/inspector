@@ -70,18 +70,27 @@ function proseLines(text) {
  */
 export function headingText(markdown) {
   // Links first, across code-span boundaries: a label may itself be code.
-  return markdown
-    .replace(/!?\[((?:`[^`]*`|[^\]])*)\]\([^)]*\)/g, "$1")
-    .split(/(`[^`]*`)/)
-    .map((part, i) =>
-      i % 2 === 1
-        ? part.slice(1, -1)
-        : part
-            .replace(/<[^>]+>/g, "")
-            .replace(/\*/g, "")
-            .replace(/(^|[^\w])(_{1,2})(?=\S)(.+?)(?<=\S)\2(?![\w])/g, "$1$3"),
-    )
-    .join("");
+  return (
+    markdown
+      // The two label alternatives are disjoint (a backtick only opens a code
+      // span), so the match cannot backtrack exponentially.
+      .replace(/!?\[((?:`[^`]*`|[^\]`])*)\]\([^)]*\)/g, "$1")
+      .split(/(`[^`]*`)/)
+      .map((part, i) =>
+        i % 2 === 1
+          ? part.slice(1, -1)
+          : part
+              // Tags, then any stray angle bracket: a slug keeps neither.
+              .replace(/<[^>]*>/g, "")
+              .replace(/[<>]/g, "")
+              .replace(/\*/g, "")
+              .replace(
+                /(^|[^\w])(_{1,2})(?=\S)(.+?)(?<=\S)\2(?![\w])/g,
+                "$1$3",
+              ),
+      )
+      .join("")
+  );
 }
 
 /** Every anchor a Markdown document defines. */
