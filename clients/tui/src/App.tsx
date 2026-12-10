@@ -2169,6 +2169,91 @@ function App({
       closeModal(null);
     };
 
+  // AuthTab's `onAuthorizeStepUp`: run the pending step-up challenge —
+  // through EMA when the server is enterprise-managed, otherwise the
+  // interactive OAuth flow — and report the outcome on the Auth tab.
+  const handleAuthorizeStepUp = () => {
+    if (!pendingStepUp || !selectedInspectorClient) return;
+    const { challenge, authorizationUrl, enterpriseManaged } = pendingStepUp;
+    setPendingStepUp(null);
+    setOauthStatus("authenticating");
+    // void: a key handler cannot await; this IIFE owns its failures.
+    void (async () => {
+      try {
+        if (enterpriseManaged) {
+          const outcome = await selectedInspectorClient.handleAuthChallenge(
+            challenge,
+            { confirmedStepUp: true },
+          );
+          if (outcome.kind === "satisfied") {
+            await disconnectInspector().catch(() => {});
+            await connectInspector();
+            setOauthStatus("idle");
+            setOauthMessage(
+              "Step-up authorization succeeded. Retry your action.",
+            );
+            setOauthRevision((n) => n + 1);
+            return;
+          }
+          if (outcome.kind === "interactive") {
+            const oauthResult = await runOAuthAuthentication({
+              challenge: outcome.challenge,
+              authorizationUrl: outcome.authorizationUrl,
+            });
+            if (
+              oauthResult === "success" ||
+              oauthResult === "already_authorized"
+            ) {
+              setOauthStatus("idle");
+              setOauthMessage(
+                "Step-up authorization succeeded. Retry your action.",
+              );
+            } else if (oauthResult === "skipped") {
+              setOauthStatus("idle");
+              setOauthMessage("OAuth already in progress.");
+            }
+            return;
+          }
+          if (outcome.kind === "failed") {
+            setOauthStatus("error");
+            setOauthMessage(
+              emaStepUpFailureMessage(errorMessage(outcome.error)),
+            );
+            return;
+          }
+          setOauthStatus("idle");
+          setOauthMessage(
+            "Step-up authorization succeeded. Retry your action.",
+          );
+          return;
+        }
+        const oauthResult = await runOAuthAuthentication({
+          challenge,
+          authorizationUrl,
+        });
+        if (oauthResult === "success" || oauthResult === "already_authorized") {
+          setOauthStatus("idle");
+          setOauthMessage(
+            "Step-up authorization succeeded. Retry your action.",
+          );
+        } else if (oauthResult === "skipped") {
+          setOauthStatus("idle");
+          setOauthMessage("OAuth already in progress.");
+        }
+      } catch (authErr) {
+        const authMsg = errorMessage(authErr);
+        setOauthStatus("error");
+        setOauthMessage(authMsg);
+      }
+    })();
+  };
+
+  // AuthTab's `onCancelStepUp`: drop the pending challenge and say so.
+  const handleCancelStepUp = () => {
+    setPendingStepUp(null);
+    setOauthMessage("Authorization cancelled.");
+  };
+
   const viewResourceDetails = (
     resource: Parameters<typeof renderResourceDetails>[0],
   ) =>
@@ -2466,92 +2551,8 @@ function App({
                       }
                     : null
                 }
-                onAuthorizeStepUp={() => {
-                  if (!pendingStepUp || !selectedInspectorClient) return;
-                  const { challenge, authorizationUrl, enterpriseManaged } =
-                    pendingStepUp;
-                  setPendingStepUp(null);
-                  setOauthStatus("authenticating");
-                  // void: a key handler cannot await; this IIFE owns its failures.
-                  void (async () => {
-                    try {
-                      if (enterpriseManaged) {
-                        const outcome =
-                          await selectedInspectorClient.handleAuthChallenge(
-                            challenge,
-                            { confirmedStepUp: true },
-                          );
-                        if (outcome.kind === "satisfied") {
-                          await disconnectInspector().catch(() => {});
-                          await connectInspector();
-                          setOauthStatus("idle");
-                          setOauthMessage(
-                            "Step-up authorization succeeded. Retry your action.",
-                          );
-                          setOauthRevision((n) => n + 1);
-                          return;
-                        }
-                        if (outcome.kind === "interactive") {
-                          const oauthResult = await runOAuthAuthentication({
-                            challenge: outcome.challenge,
-                            authorizationUrl: outcome.authorizationUrl,
-                          });
-                          if (
-                            oauthResult === "success" ||
-                            oauthResult === "already_authorized"
-                          ) {
-                            setOauthStatus("idle");
-                            setOauthMessage(
-                              "Step-up authorization succeeded. Retry your action.",
-                            );
-                          } else if (oauthResult === "skipped") {
-                            setOauthStatus("idle");
-                            setOauthMessage("OAuth already in progress.");
-                          }
-                          return;
-                        }
-                        if (outcome.kind === "failed") {
-                          setOauthStatus("error");
-                          setOauthMessage(
-                            emaStepUpFailureMessage(
-                              errorMessage(outcome.error),
-                            ),
-                          );
-                          return;
-                        }
-                        setOauthStatus("idle");
-                        setOauthMessage(
-                          "Step-up authorization succeeded. Retry your action.",
-                        );
-                        return;
-                      }
-                      const oauthResult = await runOAuthAuthentication({
-                        challenge,
-                        authorizationUrl,
-                      });
-                      if (
-                        oauthResult === "success" ||
-                        oauthResult === "already_authorized"
-                      ) {
-                        setOauthStatus("idle");
-                        setOauthMessage(
-                          "Step-up authorization succeeded. Retry your action.",
-                        );
-                      } else if (oauthResult === "skipped") {
-                        setOauthStatus("idle");
-                        setOauthMessage("OAuth already in progress.");
-                      }
-                    } catch (authErr) {
-                      const authMsg = errorMessage(authErr);
-                      setOauthStatus("error");
-                      setOauthMessage(authMsg);
-                    }
-                  })();
-                }}
-                onCancelStepUp={() => {
-                  setPendingStepUp(null);
-                  setOauthMessage("Authorization cancelled.");
-                }}
+                onAuthorizeStepUp={handleAuthorizeStepUp}
+                onCancelStepUp={handleCancelStepUp}
                 width={contentWidth}
                 height={contentHeight}
                 focused={
