@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { Card, Flex, ScrollArea, Stack, Text } from "@mantine/core";
-import { useElementSize } from "@mantine/hooks";
 import type { MalformedListItem } from "@inspector/core/mcp";
 import type {
   CallToolResult,
@@ -20,6 +19,7 @@ import { resultHasResourceLinks } from "../../groups/ToolResultPanel/toolResultU
 import { ToolRunHistoryPanel } from "../../groups/ToolRunHistoryPanel/ToolRunHistoryPanel";
 import { LoadTestModal } from "../../groups/LoadTestModal/LoadTestModal";
 import type { RunLoadTest } from "../../../lib/loadTest";
+import { useStackedLayout } from "../../../hooks/useStackedLayout";
 import { collectSchemaDefaults, toFormSchema } from "../../../utils/jsonUtils";
 import { effectiveRunAsTask, findToolByRowKey } from "../../../utils/toolUtils";
 import {
@@ -152,17 +152,6 @@ const MIN_SIDE_BY_SIDE_PANE_WIDTH = 480;
 export const TOOLS_STACKED_LAYOUT_BELOW =
   SIDEBAR_WIDTH + 2 * 32 + 2 * 16 + 2 * MIN_SIDE_BY_SIDE_PANE_WIDTH;
 
-/**
- * Whether the Tools screen, measured at `width` CSS pixels, stacks the result
- * under the form in one column (#3172). Keyed on the screen's own width rather
- * than the viewport's, since the resizable Monitor sidebar takes its share of
- * the window too. A width of 0 means "not measured yet" (the first render, or
- * an environment with no layout) and keeps the side-by-side default.
- */
-export function isStackedToolsLayout(width: number): boolean {
-  return width > 0 && width < TOOLS_STACKED_LAYOUT_BELOW;
-}
-
 const Sidebar = Stack.withProps({
   w: SIDEBAR_WIDTH,
   flex: "0 0 auto",
@@ -266,8 +255,9 @@ export function ToolsScreen({
   const [rerunCount, setRerunCount] = useState(0);
   // Open, and whether the form's arguments were sendable when it opened.
   const [loadTest, setLoadTest] = useState<{ argsReady: boolean } | null>(null);
-  const { ref: layoutRef, width: layoutWidth } = useElementSize();
-  const stacked = isStackedToolsLayout(layoutWidth);
+  const { ref: layoutRef, stacked } = useStackedLayout(
+    TOOLS_STACKED_LAYOUT_BELOW,
+  );
 
   const handleSelectTool = (key: string) => {
     // Seed the form with the tool's schema defaults so default-only fields the

@@ -22,6 +22,7 @@ import {
   resolveSubscribeMode,
   type SubscribeTuning,
 } from "../../../utils/eventsUtils";
+import { useStackedLayout } from "../../../hooks/useStackedLayout";
 
 /**
  * The Events tab's selection, form and filter state, lifted to App so it
@@ -96,8 +97,21 @@ const ScreenLayout = Flex.withProps({
   p: "xl",
 });
 
+const SIDEBAR_WIDTH = 300;
+
+// The narrowest the detail column may be before the screen stacks its columns
+// (#3172); the activity column beside it takes 1.4× that (its `flex`). Below
+// this both squeeze to a few words per line, so they go into one column.
+const MIN_SIDE_BY_SIDE_DETAIL_WIDTH = 400;
+
+// The screen width that fits the sidebar plus both columns at that minimum:
+// `ScreenLayout`'s `xl` padding on both sides (2 × 32px) and its `md` gap
+// between the three columns (2 × 16px).
+export const EVENTS_STACKED_LAYOUT_BELOW =
+  SIDEBAR_WIDTH + 2 * 32 + 2 * 16 + 2.4 * MIN_SIDE_BY_SIDE_DETAIL_WIDTH;
+
 const Sidebar = Stack.withProps({
-  w: 300,
+  w: SIDEBAR_WIDTH,
   flex: "0 0 auto",
 });
 
@@ -167,6 +181,22 @@ const SubscriptionsTitle = Title.withProps({
   size: "h5",
 });
 
+// Stacked layout (#3172): one column holding the detail form, then the
+// subscriptions, then the occurrence log. The column scrolls as a whole and
+// the cards take their natural height — except the log, which keeps a
+// screen-high card so a long log scrolls inside it rather than growing the
+// column without bound.
+const StackedScroll = ScrollArea.withProps({
+  flex: 1,
+  mih: 0,
+  scrollbars: "y",
+  offsetScrollbars: true,
+});
+
+const StackedColumn = Stack.withProps({
+  gap: "md",
+});
+
 const EmptyState = Text.withProps({
   c: "dimmed",
   ta: "center",
@@ -226,6 +256,9 @@ export function EventsScreen({
         )
       : undefined;
   const entries = filterEventLog(log, filtered?.id);
+  const { ref: layoutRef, stacked } = useStackedLayout(
+    EVENTS_STACKED_LAYOUT_BELOW,
+  );
 
   // A refusal is either thrown or a rejection; both land beside the form.
   const reportRefusal = (attempt: () => void | Promise<void>) => {
@@ -280,12 +313,99 @@ export function EventsScreen({
     if (ui.logFilter === id) onUiChange({ ...ui, logFilter: undefined });
   };
 
+  const detailNode = selected ? (
+    <ContentCard>
+      <EventDetailPanel
+        eventType={selected}
+        formValues={ui.formValues}
+        onFormChange={(formValues) => onUiChange({ ...ui, formValues })}
+        mode={mode}
+        onModeChange={(next) => onUiChange({ ...ui, mode: next })}
+        tuning={ui.tuning}
+        onTuningChange={(tuning) => onUiChange({ ...ui, tuning })}
+        onSubscribe={handleSubscribe}
+        onUnsubscribe={
+          liveMatch ? () => onStopSubscription(liveMatch.id) : undefined
+        }
+        subscribeError={subscribeError}
+        webhookSecret={webhookSecret}
+        onRegenerateWebhookSecret={onRegenerateWebhookSecret}
+        webhookReceiverUrl={webhookReceiverUrl}
+      />
+    </ContentCard>
+  ) : (
+    <ContentCard flex={stacked ? undefined : 1}>
+      <EmptyState>Select an event type to subscribe</EmptyState>
+    </ContentCard>
+  );
+
+  const subscriptionsNode = (
+    <SubscriptionsCard>
+      <SubscriptionsStack>
+        <SubscriptionsTitle>
+          Subscriptions ({subscriptions.length})
+        </SubscriptionsTitle>
+        {subscriptions.length === 0 ? (
+          <EmptySubscriptions>No subscriptions yet.</EmptySubscriptions>
+        ) : (
+          <SubscriptionsScroll>
+            <Stack gap="xs">
+              {subscriptions.map((subscription) => (
+                <EventSubscriptionCard
+                  key={subscription.id}
+                  subscription={subscription}
+                  logFiltered={filtered?.id === subscription.id}
+                  onStop={() => onStopSubscription(subscription.id)}
+                  onResume={() => handleResume(subscription.id)}
+                  onRemove={() => handleRemove(subscription.id)}
+                  webhookSecret={
+                    subscription.mode === "webhook"
+                      ? getWebhookSecret?.(subscription.id)
+                      : undefined
+                  }
+                  onRefresh={
+                    onRefreshWebhook &&
+                    (() => onRefreshWebhook(subscription.id))
+                  }
+                  onToggleLogFilter={() =>
+                    onUiChange({
+                      ...ui,
+                      logFilter:
+                        filtered?.id === subscription.id
+                          ? undefined
+                          : subscription.id,
+                    })
+                  }
+                />
+              ))}
+            </Stack>
+          </SubscriptionsScroll>
+        )}
+      </SubscriptionsStack>
+    </SubscriptionsCard>
+  );
+
+  const logNode = (
+    <LogCard h={stacked ? SCROLL_MAX_HEIGHT : undefined}>
+      <EventLogPanel
+        entries={entries}
+        subscriptions={subscriptions}
+        filteredTo={
+          filtered ? `${filtered.name} (${filtered.mode})` : undefined
+        }
+        onClear={onClearLog}
+      />
+    </LogCard>
+  );
+
   return (
     // `data-*` readiness contract for the headless Events smoke; see
     // clients/web/README.md#core-tab-automation-contract. Passed here because
     // `data-*` attributes are not part of a component's typed props.
     <ScreenLayout
+      ref={layoutRef}
       data-testid="events-screen"
+      data-layout={stacked ? "stacked" : "side-by-side"}
       data-event-count={eventTypes.length}
       data-subscription-count={subscriptions.length}
       data-log-count={log.length}
@@ -307,91 +427,29 @@ export function EventsScreen({
         </SidebarCard>
       </Sidebar>
 
-      <ContentPane mah={SCROLL_MAX_HEIGHT}>
-        {selected ? (
-          <ContentCard>
-            <EventDetailPanel
-              eventType={selected}
-              formValues={ui.formValues}
-              onFormChange={(formValues) => onUiChange({ ...ui, formValues })}
-              mode={mode}
-              onModeChange={(next) => onUiChange({ ...ui, mode: next })}
-              tuning={ui.tuning}
-              onTuningChange={(tuning) => onUiChange({ ...ui, tuning })}
-              onSubscribe={handleSubscribe}
-              onUnsubscribe={
-                liveMatch ? () => onStopSubscription(liveMatch.id) : undefined
-              }
-              subscribeError={subscribeError}
-              webhookSecret={webhookSecret}
-              onRegenerateWebhookSecret={onRegenerateWebhookSecret}
-              webhookReceiverUrl={webhookReceiverUrl}
-            />
-          </ContentCard>
-        ) : (
-          <ContentCard flex={1}>
-            <EmptyState>Select an event type to subscribe</EmptyState>
-          </ContentCard>
-        )}
-      </ContentPane>
-
-      <ActivityPane mah={SCROLL_MAX_HEIGHT}>
-        <ActivityStack>
-          <SubscriptionsCard>
-            <SubscriptionsStack>
-              <SubscriptionsTitle>
-                Subscriptions ({subscriptions.length})
-              </SubscriptionsTitle>
-              {subscriptions.length === 0 ? (
-                <EmptySubscriptions>No subscriptions yet.</EmptySubscriptions>
-              ) : (
-                <SubscriptionsScroll>
-                  <Stack gap="xs">
-                    {subscriptions.map((subscription) => (
-                      <EventSubscriptionCard
-                        key={subscription.id}
-                        subscription={subscription}
-                        logFiltered={filtered?.id === subscription.id}
-                        onStop={() => onStopSubscription(subscription.id)}
-                        onResume={() => handleResume(subscription.id)}
-                        onRemove={() => handleRemove(subscription.id)}
-                        webhookSecret={
-                          subscription.mode === "webhook"
-                            ? getWebhookSecret?.(subscription.id)
-                            : undefined
-                        }
-                        onRefresh={
-                          onRefreshWebhook &&
-                          (() => onRefreshWebhook(subscription.id))
-                        }
-                        onToggleLogFilter={() =>
-                          onUiChange({
-                            ...ui,
-                            logFilter:
-                              filtered?.id === subscription.id
-                                ? undefined
-                                : subscription.id,
-                          })
-                        }
-                      />
-                    ))}
-                  </Stack>
-                </SubscriptionsScroll>
-              )}
-            </SubscriptionsStack>
-          </SubscriptionsCard>
-          <LogCard>
-            <EventLogPanel
-              entries={entries}
-              subscriptions={subscriptions}
-              filteredTo={
-                filtered ? `${filtered.name} (${filtered.mode})` : undefined
-              }
-              onClear={onClearLog}
-            />
-          </LogCard>
-        </ActivityStack>
-      </ActivityPane>
+      {stacked ? (
+        // Narrow screen (#3172): every card in one scrolling column, so none
+        // is squeezed to a few words per line.
+        <ContentPane mah={SCROLL_MAX_HEIGHT}>
+          <StackedScroll>
+            <StackedColumn data-testid="events-stacked-column">
+              {detailNode}
+              {subscriptionsNode}
+              {logNode}
+            </StackedColumn>
+          </StackedScroll>
+        </ContentPane>
+      ) : (
+        <>
+          <ContentPane mah={SCROLL_MAX_HEIGHT}>{detailNode}</ContentPane>
+          <ActivityPane mah={SCROLL_MAX_HEIGHT}>
+            <ActivityStack>
+              {subscriptionsNode}
+              {logNode}
+            </ActivityStack>
+          </ActivityPane>
+        </>
+      )}
     </ScreenLayout>
   );
 }

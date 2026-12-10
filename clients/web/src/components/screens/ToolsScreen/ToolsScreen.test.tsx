@@ -10,7 +10,6 @@ import {
 import { setAceTextByLabel } from "../../../test/aceEditor";
 import { noopPagination } from "../../../test/fixtures/pagination";
 import {
-  isStackedToolsLayout,
   TOOLS_STACKED_LAYOUT_BELOW,
   ToolsScreen,
   type ToolsScreenProps,
@@ -686,14 +685,6 @@ describe("automation contract (#2148)", () => {
 describe("responsive layout (#3172)", () => {
   afterEach(() => {
     measured.width = 0;
-  });
-
-  it("stacks only a measured screen narrower than the threshold", () => {
-    expect(isStackedToolsLayout(0)).toBe(false);
-    expect(isStackedToolsLayout(900)).toBe(true);
-    expect(isStackedToolsLayout(TOOLS_STACKED_LAYOUT_BELOW - 1)).toBe(true);
-    expect(isStackedToolsLayout(TOOLS_STACKED_LAYOUT_BELOW)).toBe(false);
-    expect(isStackedToolsLayout(2000)).toBe(false);
   });
 
   const history: ToolRunHistory = {
