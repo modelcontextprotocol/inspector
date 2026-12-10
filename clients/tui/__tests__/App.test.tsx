@@ -1806,6 +1806,24 @@ describe("App (OAuth flows)", () => {
     expect(order).toEqual([...order].sort((x, y) => x - y));
   });
 
+  it("ignores a second connect while a DPoP teardown is pending (#3193)", async () => {
+    let finishTeardown!: () => void;
+    h.disconnect.mockImplementationOnce(
+      () => new Promise<void>((resolve) => (finishTeardown = resolve)),
+    );
+    const r = await mount(oneHttp());
+    await press(r, ["a", "x", "c"]);
+    await waitUntil(() => h.disconnect.mock.calls.length > 0);
+    await press(r, ["c"]);
+    expect(h.disconnect).toHaveBeenCalledTimes(1);
+    expect(h.connect).not.toHaveBeenCalled();
+    finishTeardown();
+    await waitUntil(() => h.connect.mock.calls.length > 0);
+    await tick();
+    expect(h.connect).toHaveBeenCalledTimes(1);
+    expect(h.clientSpies.setOAuthConfig).toHaveBeenCalledTimes(1);
+  });
+
   it("does not dial in a stale DPoP mode when the teardown fails (#3193)", async () => {
     h.disconnect.mockRejectedValueOnce(new Error("teardown broke"));
     const r = await mount(oneHttp());
