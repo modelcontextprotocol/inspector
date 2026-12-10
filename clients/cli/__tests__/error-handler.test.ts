@@ -841,7 +841,7 @@ describe("unsupported URL scheme classification (#3070)", () => {
     );
     expect(exitCode).toBe(EXIT_CODES.USAGE);
     expect(envelope).toEqual({
-      code: "error",
+      code: "usage",
       message:
         "Unsupported server URL scheme: aborted:. Use an http:// or https:// URL.",
       url: "aborted://x/mcp",

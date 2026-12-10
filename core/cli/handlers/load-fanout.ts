@@ -1,5 +1,6 @@
 import type { InspectorClient } from "../../mcp/index.js";
 import type { MethodArgs } from "./method-types.js";
+import { UsageError } from "../exit-codes.js";
 import { summarizeLatency, LatencyRecorder } from "./load-latency.js";
 import {
   ErrorTally,
@@ -165,7 +166,7 @@ export async function runFanoutLoadTest(
     !triggered &&
     (options.durationMs === undefined || options.requests !== undefined)
   ) {
-    throw new Error(
+    throw new UsageError(
       "--load-subscribe without a tool listens for --load-duration; --load-requests has no calls to count.",
     );
   }

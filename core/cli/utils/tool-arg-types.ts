@@ -31,7 +31,7 @@
  */
 import type { JsonValue } from "../../mcp/index.js";
 import { isSerializableJson } from "../../json/jsonUtils.js";
-import { CliExitCodeError, EXIT_CODES } from "../exit-codes.js";
+import { CliExitCodeError, EXIT_CODES, UsageError } from "../exit-codes.js";
 
 /**
  * The JSON half of a client's `key=value` parser: text in, typed value out.
@@ -54,7 +54,7 @@ export const parseToolArgJson: ToolArgValueParser = (key, raw) => {
     return raw;
   }
   if (!isSerializableJson(value)) {
-    throw new Error(
+    throw new UsageError(
       `Invalid value for "${key}": numbers must be finite (a literal like 1e400 overflows to Infinity and cannot be sent).`,
     );
   }
@@ -92,7 +92,9 @@ export function collectToolArgText(
 ): Record<string, string> {
   const eq = pair.indexOf("=");
   if (eq <= 0) {
-    throw new Error(`Invalid parameter format: ${pair}. Use key=value format.`);
+    throw new UsageError(
+      `Invalid parameter format: ${pair}. Use key=value format.`,
+    );
   }
   return { ...previous, [pair.slice(0, eq)]: pair.slice(eq + 1) };
 }

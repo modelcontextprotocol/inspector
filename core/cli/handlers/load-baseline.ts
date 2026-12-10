@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { CliExitCodeError, EXIT_CODES } from "../exit-codes.js";
+import { CliExitCodeError, EXIT_CODES, UsageError } from "../exit-codes.js";
 import { LOAD_FLAG_CONFLICT, type LoadSummary } from "./load-test.js";
 
 /**
@@ -117,7 +117,7 @@ export function maxRegressionParser(value: string): number {
   const trimmed = value.trim().replace(/%$/, "").trim();
   const n = trimmed === "" ? NaN : Number(trimmed);
   if (!Number.isFinite(n) || n < 0) {
-    throw new Error(
+    throw new UsageError(
       "--load-max-regression must be a percentage of 0 or more, e.g. 10 or 10%.",
     );
   }

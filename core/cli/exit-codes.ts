@@ -11,7 +11,8 @@
  * on the failure class without regex-scraping stderr:
  *
  *  - 0: success
- *  - 1: usage / unexpected error (the catch-all; same as before this map)
+ *  - 1: the command line was refused (envelope `code: "usage"`, see
+ *       {@link UsageError}), or an unexpected error (`error`, the catch-all)
  *  - 2: `--app-info` probe found no MCP App on the tool
  *  - 3: authentication failed or is required (401 / WWW-Authenticate, an
  *       OAuth protocol error, an OAuth callback timeout, a declined or
@@ -270,10 +271,35 @@ export class CliExitCodeError extends Error {
     exitCode: number,
     message: string,
     envelope?: Partial<ErrorEnvelope>,
+    options?: ErrorOptions,
   ) {
-    super(message);
+    super(message, options);
     this.name = "CliExitCodeError";
     this.exitCode = exitCode;
     this.envelope = envelope;
+  }
+}
+
+/** The envelope `code` every refusal of the command line itself carries. */
+export const USAGE_ERROR_CODE = "usage";
+
+/**
+ * A refusal of the command line itself (#3138): a malformed or wrongly typed
+ * argument, invalid JSON in a flag, a missing required flag, an unknown or
+ * conflicting flag, a bad flag value. Exit 1 with envelope `code: "usage"`.
+ *
+ * Exit 1 is shared with the `error` catch-all, and a caller needs to tell them
+ * apart: `usage` means "fix the flags", `error` means something unexpected
+ * broke. So every such refusal throws this rather than a plain `Error`, which
+ * the classifier can only report as `error` — and the one-shot CLI and mcpdo
+ * share these paths through `core/cli/`, so both report the same code for the
+ * same mistake. A refusal that already has a more specific code
+ * (`load_flag_conflict`, `output_write_failed`, …) keeps it and throws a
+ * {@link CliExitCodeError} directly.
+ */
+export class UsageError extends CliExitCodeError {
+  constructor(message: string, options?: ErrorOptions) {
+    super(EXIT_CODES.USAGE, message, { code: USAGE_ERROR_CODE }, options);
+    this.name = "UsageError";
   }
 }

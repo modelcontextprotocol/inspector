@@ -21,6 +21,11 @@ import type { ServerProtocolEra } from "../types.js";
 import { toRecord } from "../../json/jsonUtils.js";
 import { getOwnEntry } from "../../storage/own-entry.js";
 import { assertServerUrlScheme } from "../config.js";
+// The refusals below are of the command line itself (a malformed `-e` /
+// `--header` pair, conflicting target flags, an unknown `--server`), so they
+// carry the CLI's `usage` envelope code like every other one (#3138). The
+// module is a leaf with no Node-only imports of its own.
+import { UsageError } from "../../cli/exit-codes.js";
 
 /**
  * Options object passed to resolveServerConfigs by runners (parsed from argv).
@@ -65,7 +70,7 @@ export function parseKeyValuePair(
   const val = parts.slice(1).join("=");
 
   if (!key || parts.length < 2) {
-    throw new Error(
+    throw new UsageError(
       `Invalid parameter format: ${value}. Use key=value format.`,
     );
   }
@@ -87,7 +92,7 @@ export function parseHeaderPair(
   const colonIndex = value.indexOf(":");
 
   if (colonIndex === -1) {
-    throw new Error(
+    throw new UsageError(
       `Invalid header format: ${value}. Use "HeaderName: Value" format.`,
     );
   }
@@ -96,7 +101,7 @@ export function parseHeaderPair(
   const val = value.slice(colonIndex + 1).trim();
 
   if (key === "") {
-    throw new Error(
+    throw new UsageError(
       `Invalid header format: ${value}. Use "HeaderName: Value" format.`,
     );
   }
@@ -111,7 +116,7 @@ export function parseHeaderPair(
  */
 export function parseProtocolEra(value: string): ServerProtocolEra {
   if (!isProtocolEra(value)) {
-    throw new Error(
+    throw new UsageError(
       `Invalid protocol era: ${value}. Valid eras are: legacy, auto, modern`,
     );
   }
@@ -135,7 +140,7 @@ export function skillCatalogLimitParser(
     const trimmed = value.trim();
     const n = /^\d+$/.test(trimmed) ? Number(trimmed) : NaN;
     if (!isSkillCatalogLimit(n)) {
-      throw new Error(
+      throw new UsageError(
         `Invalid ${flag}: ${value}. Expected a positive integer written as plain decimal digits, at most ${Number.MAX_SAFE_INTEGER}.`,
       );
     }
@@ -231,7 +236,7 @@ function loadServerFromConfig(
   const server = getOwnEntry(config.mcpServers, serverName);
   if (!server) {
     const available = Object.keys(config.mcpServers).join(", ");
-    throw new Error(
+    throw new UsageError(
       `Server '${serverName}' not found in config file. Available servers: ${available}`,
     );
   }
@@ -255,7 +260,7 @@ function buildConfigFromOptions(options: ServerConfigOptions): MCPServerConfig {
   const rest = target.slice(1);
 
   if (first && options.serverUrl) {
-    throw new Error(
+    throw new UsageError(
       `Cannot combine a positional target (${first}) with --server-url (${options.serverUrl}). Pass one or the other.`,
     );
   }
@@ -267,12 +272,25 @@ function buildConfigFromOptions(options: ServerConfigOptions): MCPServerConfig {
   const url = urlFromTarget ?? options.serverUrl ?? null;
 
   if (url) {
+    // A URL that does not parse is a bad flag value (#3138). Checked here, not
+    // left to the `new URL` below, which an explicit --transport skips and
+    // which would throw a plain TypeError reported as the `error` catch-all.
+    // The value is left out of the message: envelope redaction only finds
+    // well-formed http(s) URLs, so a malformed one carrying a token in its
+    // query would reach stderr verbatim.
+    if (!URL.canParse(url)) {
+      throw new UsageError(
+        "Invalid server URL: it does not parse as a URL. Use an http:// or https:// URL.",
+      );
+    }
     assertServerUrlScheme(url);
     if (rest.length > 0) {
-      throw new Error("Arguments cannot be passed to a URL-based MCP server.");
+      throw new UsageError(
+        "Arguments cannot be passed to a URL-based MCP server.",
+      );
     }
     if (options.transport === "stdio") {
-      throw new Error(
+      throw new UsageError(
         `stdio transport cannot be used with a URL (${url}). Use --transport http or --transport sse, or pass a local command instead.`,
       );
     }
@@ -282,7 +300,7 @@ function buildConfigFromOptions(options: ServerConfigOptions): MCPServerConfig {
     if (t === "sse" || t === "streamable-http") {
       transportType = t;
     } else if (t) {
-      throw new Error(
+      throw new UsageError(
         `Invalid transport type: ${t}. Valid types are: sse, http, stdio`,
       );
     } else {
@@ -292,7 +310,7 @@ function buildConfigFromOptions(options: ServerConfigOptions): MCPServerConfig {
       } else if (u.pathname.endsWith("/sse")) {
         transportType = "sse";
       } else {
-        throw new Error(
+        throw new UsageError(
           `Transport type not specified and could not be determined from URL: ${url}.`,
         );
       }
@@ -306,13 +324,15 @@ function buildConfigFromOptions(options: ServerConfigOptions): MCPServerConfig {
   }
 
   if (target.length === 0 || !first) {
-    throw new Error(
+    throw new UsageError(
       "Target is required. Specify a URL or a command to execute.",
     );
   }
 
   if (options.transport && options.transport !== "stdio") {
-    throw new Error("Only stdio transport can be used with local commands.");
+    throw new UsageError(
+      "Only stdio transport can be used with local commands.",
+    );
   }
 
   const config: StdioServerConfig = { type: "stdio", command: first };
@@ -501,7 +521,7 @@ export function resolveServerConfigs(
       if (servers.length === 0)
         throw new Error("No servers found in config file");
       if (servers.length > 1) {
-        throw new Error(
+        throw new UsageError(
           `Multiple servers found in config file. Please specify one with --server. Available servers: ${servers.join(", ")}`,
         );
       }
@@ -524,7 +544,7 @@ export function resolveServerConfigs(
 
   if (mode === "multi") {
     if (source && hasAdHoc) {
-      throw new Error(
+      throw new UsageError(
         "In multi-server mode with a config file, do not pass --transport, --server-url, or positional command/URL. Use only --config with optional -e, --cwd.",
       );
     }
@@ -561,7 +581,7 @@ export function getNamedServerConfigs(
     throw new Error("Config path is required for getNamedServerConfigs.");
   }
   if (hasAdHoc) {
-    throw new Error(
+    throw new UsageError(
       "With a config file, do not pass --transport, --server-url, or positional command/URL. Use only --config with optional -e, --cwd.",
     );
   }

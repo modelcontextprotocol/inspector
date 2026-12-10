@@ -93,7 +93,7 @@ describe("CLI failure classes (#3070)", () => {
     ]);
     expect(result.exitCode).toBe(1);
     const { error } = envelopeOf(result.stderr);
-    expect(error.code).toBe("error");
+    expect(error.code).toBe("usage");
     expect(error.message).toMatch(/Unsupported server URL scheme: ftp:/);
   });
 });
