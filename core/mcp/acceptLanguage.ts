@@ -31,6 +31,8 @@
  * be anyway.
  */
 
+import { isRecord } from "../json/isRecord.js";
+
 /** The SEP-2792 request `_meta` key carrying the language preference. */
 export const ACCEPT_LANGUAGE_META_KEY =
   "io.modelcontextprotocol/acceptLanguage";
@@ -51,10 +53,6 @@ export const ACCEPT_LANGUAGE_HEADER = "Accept-Language";
  * exact-equality check a strict server applies.
  */
 const EXACT_FIELD_VALUE = /^[\x21-\x7e](?:[\x20-\x7e\t]*[\x21-\x7e])?$/;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 /**
  * The language preference a request's `_meta` carries, when it is one that can

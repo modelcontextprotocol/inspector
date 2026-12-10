@@ -8,6 +8,7 @@ import React, { useState, useEffect, useMemo, useRef } from "react";
 import { Box, useInput, type Key } from "ink";
 import { Text } from "./Text.js";
 import { ScrollView, type ScrollViewRef } from "ink-scroll-view";
+import { scrollByKey } from "../utils/scrollKeys.js";
 import type { Tool } from "@modelcontextprotocol/client";
 import {
   describeSchemaPath,
@@ -139,19 +140,7 @@ export function ToolsTab({
         }
 
         // Scroll the details pane using ink-scroll-view
-        if (key.upArrow) {
-          scrollViewRef.current?.scrollBy(-1);
-        } else if (key.downArrow) {
-          scrollViewRef.current?.scrollBy(1);
-        } else if (key.pageUp) {
-          const viewportHeight =
-            scrollViewRef.current?.getViewportHeight() || 1;
-          scrollViewRef.current?.scrollBy(-viewportHeight);
-        } else if (key.pageDown) {
-          const viewportHeight =
-            scrollViewRef.current?.getViewportHeight() || 1;
-          scrollViewRef.current?.scrollBy(viewportHeight);
-        }
+        scrollByKey(scrollViewRef.current, key);
       }
     },
     {

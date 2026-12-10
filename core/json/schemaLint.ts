@@ -29,6 +29,7 @@
  */
 
 import type { Tool } from "@modelcontextprotocol/client";
+import { isRecord } from "./isRecord.js";
 
 /** Which of a tool's two schemas a finding was raised against. */
 export type SchemaKind = "inputSchema" | "outputSchema";
@@ -268,10 +269,6 @@ function isPortableTypeUnion(type: readonly unknown[]): type is string[] {
 const MAX_DEPTH = 64;
 
 type SchemaRecord = Record<string, unknown>;
-
-function isRecord(value: unknown): value is SchemaRecord {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 /**
  * Append a key to a path, quoting it when it is not a bare identifier so the

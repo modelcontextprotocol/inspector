@@ -31,6 +31,7 @@
 import { requestHeadersOf, requestUrlOf } from "./requestTimeout.js";
 import { mapUrlsInText } from "../mcp/fetchTracking.js";
 import { SENSITIVE_FIELD_NAMES } from "../mcp/sensitiveNames.js";
+import { isRecord } from "../json/isRecord.js";
 
 /** Where trace lines go. Each call is one complete line, newline included. */
 export type OAuthDebugWrite = (line: string) => void;
@@ -90,10 +91,6 @@ function bodyJson(body: unknown): Record<string, unknown> | undefined {
   } catch {
     return undefined;
   }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /**

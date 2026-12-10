@@ -6,9 +6,10 @@
  * The two encodings are the ones designed for the CLI's planned `--output` /
  * `--output-format raw|json` (#2431), whose issue said the rendering should
  * move here once a second client needed it. The TUI's `w` keybinding on its
- * tool result view (#2571) is, for now, the only in-tree consumer; #2431 is
- * expected to render through this module when it lands rather than carry its
- * own copy. Only the rendering lives in `core/`: the write itself is
+ * tool result view (#2571) renders through this module; the CLI's `--output`
+ * (#2431) shares its payload extraction (`resultPayloads`) and keeps its own
+ * strict decode and exit-coded refusals (#3145). Only the rendering lives in
+ * `core/`: the write itself is
  * client-owned, because each client reports a failed write its own way (a CLI
  * exit code, a TUI status line) and the web client downloads rather than writes.
  *
@@ -23,6 +24,8 @@
  * client too, so binary payloads decode through `atob` into a `Uint8Array`,
  * which Node's `fs.writeFile` accepts as readily as a `Buffer`.
  */
+
+import { isRecord } from "../json/isRecord.js";
 
 export type ResultFileFormat = "raw" | "json";
 
@@ -52,13 +55,8 @@ export class RawResultUnavailableError extends Error {
   }
 }
 
-type Payload = { text: string } | { binary: string };
-
-function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
-}
+/** One block's payload: its text, or its base64-encoded binary. */
+export type ResultPayload = { text: string } | { binary: string };
 
 /**
  * One payload per block: its text, or its base64 binary. A `tools/call` block
@@ -66,15 +64,30 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
  * resource nests either under `resource`; a `resources/read` entry carries
  * `text` or `blob` directly. A `resource_link` carries neither and is skipped.
  */
-function blockPayload(block: unknown): Payload | undefined {
-  const b = asRecord(block);
-  if (!b) return undefined;
-  const nested = asRecord(b.resource);
-  if (nested) return blockPayload(nested);
-  if (typeof b.text === "string") return { text: b.text };
-  if (typeof b.data === "string") return { binary: b.data };
-  if (typeof b.blob === "string") return { binary: b.blob };
+function blockPayload(block: unknown): ResultPayload | undefined {
+  if (!isRecord(block)) return undefined;
+  if (isRecord(block.resource)) return blockPayload(block.resource);
+  if (typeof block.text === "string") return { text: block.text };
+  if (typeof block.data === "string") return { binary: block.data };
+  if (typeof block.blob === "string") return { binary: block.blob };
   return undefined;
+}
+
+/**
+ * Every payload a result carries, in block order: `contents` for
+ * `resources/read`, `content` otherwise. Shared with the CLI's `--output`
+ * (`core/cli/handlers/output-file.ts`), which decodes and refuses differently
+ * but must extract the same payloads (#3145).
+ */
+export function resultPayloads(
+  result: unknown,
+  method: string,
+): ResultPayload[] {
+  const record = isRecord(result) ? result : undefined;
+  const list = method === "resources/read" ? record?.contents : record?.content;
+  return (Array.isArray(list) ? list : [])
+    .map(blockPayload)
+    .filter((p): p is ResultPayload => p !== undefined);
 }
 
 function decodeBase64(value: string): Uint8Array {
@@ -93,11 +106,7 @@ export function renderRawResult(
   result: unknown,
   method: ResultFileMethod,
 ): string | Uint8Array {
-  const record = asRecord(result);
-  const list = method === "resources/read" ? record?.contents : record?.content;
-  const payloads = (Array.isArray(list) ? list : [])
-    .map(blockPayload)
-    .filter((p): p is Payload => p !== undefined);
+  const payloads = resultPayloads(result, method);
   const texts = payloads.flatMap((p) => ("text" in p ? [p.text] : []));
   if (texts.length > 0) return texts.join("\n");
   const binaries = payloads.flatMap((p) => ("binary" in p ? [p.binary] : []));

@@ -10,6 +10,7 @@ import {
 } from "../../json/jsonUtils.js";
 import { CliExitCodeError, EXIT_CODES } from "../exit-codes.js";
 import { checkLoadTemplate } from "./load-template.js";
+import { isRecord } from "../../json/isRecord.js";
 
 /**
  * `--load-scenario <file>` (#2839): a weighted mix of `tools/call`,
@@ -74,10 +75,6 @@ const TARGET_KEY = {
   "prompts/get": "prompt",
 } as const satisfies Record<LoadScenarioMethod, string>;
 
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function isMethod(value: unknown): value is LoadScenarioMethod {
   return (LOAD_SCENARIO_METHODS as readonly unknown[]).includes(value);
 }
@@ -105,7 +102,7 @@ function optionalObject(
 ): LoadScenarioObject | undefined {
   const value = step[key];
   if (value === undefined) return undefined;
-  if (!isObject(value)) {
+  if (!isRecord(value)) {
     throw invalid(`${where}: "${key}" must be a JSON object.`);
   }
   // `JSON.parse` turns an overflowing number (`1e400`) into `Infinity`, which
@@ -121,7 +118,7 @@ function optionalObject(
 
 function validateStep(raw: unknown, index: number): LoadScenarioStep {
   const where = `step ${index + 1}`;
-  if (!isObject(raw)) throw invalid(`${where} must be a JSON object.`);
+  if (!isRecord(raw)) throw invalid(`${where} must be a JSON object.`);
   const { method } = raw;
   if (!isMethod(method)) {
     throw invalid(
@@ -226,7 +223,7 @@ export function validateLoadScenario(value: unknown): LoadScenario {
   let rawSteps: unknown;
   if (Array.isArray(value)) {
     rawSteps = value;
-  } else if (isObject(value)) {
+  } else if (isRecord(value)) {
     for (const key of Object.keys(value)) {
       if (key !== "steps") {
         throw invalid(`unknown key "${key}" (allowed: steps).`);
@@ -244,7 +241,7 @@ export function validateLoadScenario(value: unknown): LoadScenario {
   }
   const steps = rawSteps.map(validateStep);
   const explicit = rawSteps.map(
-    (raw) => isObject(raw) && typeof raw.name === "string",
+    (raw) => isRecord(raw) && typeof raw.name === "string",
   );
   nameSteps(steps, explicit);
   return { steps };

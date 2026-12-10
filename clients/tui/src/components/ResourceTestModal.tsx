@@ -18,6 +18,8 @@ import {
   unmetRequiredGroups,
 } from "@inspector/core/mcp/uriTemplate.js";
 import { ScrollView, type ScrollViewRef } from "ink-scroll-view";
+import { scrollByKey } from "../utils/scrollKeys.js";
+import { useTerminalDimensions } from "../hooks/useTerminalDimensions.js";
 import { redactErrorText, redactedJson } from "../utils/errorText.js";
 import { untitledForm } from "../utils/formHeader.js";
 
@@ -79,24 +81,7 @@ export function ResourceTestModal({
   const scrollViewRef = React.useRef<ScrollViewRef>(null);
 
   // Use full terminal dimensions instead of passed dimensions
-  const [terminalDimensions, setTerminalDimensions] = React.useState({
-    width: process.stdout.columns || width,
-    height: process.stdout.rows || height,
-  });
-
-  React.useEffect(() => {
-    const updateDimensions = () => {
-      setTerminalDimensions({
-        width: process.stdout.columns || width,
-        height: process.stdout.rows || height,
-      });
-    };
-    process.stdout.on("resize", updateDimensions);
-    updateDimensions();
-    return () => {
-      process.stdout.off("resize", updateDimensions);
-    };
-  }, [width, height]);
+  const terminalDimensions = useTerminalDimensions(width, height);
 
   const formStructure = uriTemplateToForm(
     template.uriTemplate,
@@ -133,19 +118,7 @@ export function ResourceTestModal({
 
       if (state === "results") {
         // Allow scrolling in results view
-        if (key.downArrow) {
-          scrollViewRef.current?.scrollBy(1);
-        } else if (key.upArrow) {
-          scrollViewRef.current?.scrollBy(-1);
-        } else if (key.pageDown) {
-          const viewportHeight =
-            scrollViewRef.current?.getViewportHeight() || 1;
-          scrollViewRef.current?.scrollBy(viewportHeight);
-        } else if (key.pageUp) {
-          const viewportHeight =
-            scrollViewRef.current?.getViewportHeight() || 1;
-          scrollViewRef.current?.scrollBy(-viewportHeight);
-        }
+        scrollByKey(scrollViewRef.current, key);
       }
     },
     { isActive: inputActive },
