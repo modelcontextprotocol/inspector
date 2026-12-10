@@ -24,6 +24,7 @@ import type { ClientConfig } from "../client/types.js";
 import { EmaClientNotConfiguredError } from "../auth/ema/clientConfigError.js";
 import {
   completeEmaIdpAuthorizationAndMint,
+  emaDpopBinding,
   refreshEmaResourceTokens,
   startEmaIdpAuthorization,
   trySilentEmaAuth,
@@ -237,11 +238,11 @@ export class OAuthManager {
       // #2726: in-flight PKCE verifiers keyed by flow, not by server URL.
       flowStore: this.oauthConfig.flowStore,
       // #2981: per-server opt-in to DPoP. Pure config off mcp.json; the key
-      // it signs with lives in OAuth storage beside the tokens. Not under
-      // EMA: its resource tokens come from the Inspector's own leg-3 token
-      // request (`emaFlow`), which carries no proof, so a key would bind
-      // nothing.
-      dpop: this.oauthConfig.dpop === true && !this.isEnterpriseManaged(),
+      // it signs with lives in OAuth storage beside the tokens. Under EMA too
+      // (#3194): leg 3 signs its token request with the same key
+      // (`EmaFlowConfig.dpop`), and the EMA transport provider presents the
+      // bound token through this provider's session.
+      dpop: this.oauthConfig.dpop === true,
     });
 
     provider.setEventTarget(this.params.getEventTarget());
@@ -299,6 +300,11 @@ export class OAuthManager {
         this.oauthConfig.scope,
       redirectUrl: this.oauthConfig.redirectUrlProvider.getRedirectUrl(),
       storage: this.oauthConfig.storage,
+      // #3194: leg 3 signs with the server's stored DPoP key, resolved (and
+      // minted on first use) by the same provider code the SDK path uses.
+      ...(this.oauthConfig.dpop === true && {
+        dpop: async () => emaDpopBinding(await this.createOAuthProvider()),
+      }),
       fetchFn: this.params.effectiveAuthFetch,
     };
   }
@@ -1198,10 +1204,13 @@ export class OAuthManager {
   > {
     const provider = await this.createOAuthProvider();
     if (this.isEnterpriseManaged()) {
-      return new EmaTransportOAuthProvider(
-        provider,
-        await this.getEmaFlowConfig(),
-      );
+      const emaConfig = await this.getEmaFlowConfig();
+      return new EmaTransportOAuthProvider(provider, {
+        ...emaConfig,
+        // #3194: the transport's refreshes sign with the session it presents
+        // proofs from, rather than building a fresh one per refresh.
+        ...(emaConfig.dpop && { dpop: () => emaDpopBinding(provider) }),
+      });
     }
     return provider;
   }

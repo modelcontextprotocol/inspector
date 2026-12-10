@@ -5,8 +5,9 @@
  * are in `wire.ts`.
  */
 
-import type { OAuthTokens } from "@modelcontextprotocol/client";
+import type { DpopSession, OAuthTokens } from "@modelcontextprotocol/client";
 import type { OAuthStorage } from "../storage.js";
+import { dpopSessionFromStoredKey, type CompleteDpopKey } from "../dpop.js";
 import type { EnterpriseManagedAuthIdpConfig } from "../../client/types.js";
 import {
   completeIdpOidcAuthorization,
@@ -31,7 +32,42 @@ export interface EmaFlowConfig {
   scope?: string;
   redirectUrl: string;
   storage: OAuthStorage;
+  /**
+   * The server's DPoP key and session when `oauth.dpop` is on (#3194), from
+   * the same stored per-server key the transport presents proofs with. Leg 3
+   * signs its token request with it; the IdP legs (1 and 2) never do — the
+   * ID-JAG is not a token presented to the MCP server.
+   */
+  dpop?: () => Promise<EmaDpopBinding | undefined>;
   fetchFn?: typeof fetch;
+}
+
+/** A DPoP key and the session that signs with it (#3194). */
+export interface EmaDpopBinding {
+  key: CompleteDpopKey;
+  session: DpopSession;
+}
+
+/**
+ * Resolve a provider's DPoP key and a session over exactly that key (#3194).
+ * The provider's own session is reused when it signs with the same key, so
+ * remembered nonces carry over; otherwise one is built from the key, so the
+ * pair can never disagree even if the stored key changed between the reads.
+ */
+export async function emaDpopBinding(provider: {
+  dpop(): Promise<DpopSession | undefined>;
+  dpopKeyForRemote(): Promise<CompleteDpopKey | undefined>;
+}): Promise<EmaDpopBinding | undefined> {
+  const key = await provider.dpopKeyForRemote();
+  if (!key) return undefined;
+  const session = await provider.dpop();
+  return {
+    key,
+    session:
+      session?.thumbprint === key.thumbprint
+        ? session
+        : await dpopSessionFromStoredKey(key),
+  };
 }
 
 export type TrySilentEmaAuthResult =
@@ -58,6 +94,8 @@ function wrapEmaMintError(err: unknown): Error {
 export interface EmaMintResult {
   tokens: OAuthTokens;
   requestedScope?: string;
+  /** The DPoP key leg 3 signed with, saved beside the tokens it bound (#3194). */
+  dpopKey?: CompleteDpopKey;
 }
 
 export async function mintEmaResourceTokens(
@@ -112,6 +150,7 @@ export async function mintEmaResourceTokens(
     fetchFn: config.fetchFn,
   });
 
+  const dpop = await config.dpop?.();
   const tokens = await redeemIdJagForAccessToken({
     resourceAsUrl: ctx.resourceAsUrl,
     resourceAsMetadata,
@@ -121,9 +160,14 @@ export async function mintEmaResourceTokens(
     resourceClientPrivateKey: config.resourceClientPrivateKey,
     resource: ctx.resourceUrl?.href,
     scope: ctx.scope,
+    dpop: dpop?.session,
     fetchFn: config.fetchFn,
   });
-  return { tokens, requestedScope: ctx.scope };
+  return {
+    tokens,
+    requestedScope: ctx.scope,
+    ...(dpop && { dpopKey: dpop.key }),
+  };
 }
 
 /**
@@ -136,11 +180,18 @@ export async function mintEmaResourceTokens(
  */
 async function saveMintedTokens(
   config: EmaFlowConfig,
-  { tokens, requestedScope }: EmaMintResult,
+  { tokens, requestedScope, dpopKey }: EmaMintResult,
 ): Promise<void> {
   await config.storage.saveTokens(config.serverUrl, tokens, {
     enterpriseManaged: true,
   });
+  // #3194: the key that signed leg 3 goes beside the tokens it bound, so the
+  // pair stays consistent even if another holder cleared or replaced the
+  // stored key while the request was in flight — as `saveTokens` does on the
+  // SDK path.
+  if (dpopKey) {
+    await config.storage.saveDpopKey(config.serverUrl, dpopKey);
+  }
   const scopeToPersist = resolvePersistedScopeAfterGrant(
     tokens.scope,
     requestedScope,

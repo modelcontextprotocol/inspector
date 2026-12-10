@@ -726,10 +726,10 @@ export function ServerSettingsForm({
     });
   }
 
-  // #2981 — EMA mints its resource tokens with the Inspector's own token
-  // request, which carries no DPoP proof, so the switch has nothing to bind.
+  // #3194 — under EMA only leg 3 (the resource token request) is signed; the
+  // IdP sign-in and ID-JAG exchange are not, so say which part DPoP covers.
   const dpopEmaNote = settings.enterpriseManaged
-    ? " Not applied while Enterprise-managed authorization is on: that flow mints its resource tokens with a token request that carries no DPoP proof."
+    ? " With Enterprise-managed authorization on, the resource token request (the ID-JAG redemption) is signed; the IdP sign-in and ID-JAG exchange are not."
     : "";
 
   function handleRevokeOnClearChange(

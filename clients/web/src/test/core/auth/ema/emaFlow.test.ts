@@ -1,4 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import {
+  createStoredDpopKey,
+  dpopSessionFromStoredKey,
+} from "@inspector/core/auth/dpop.js";
 import type { OAuthStorage } from "@inspector/core/auth/storage.js";
 import {
   mintEmaResourceTokens,
@@ -6,6 +10,7 @@ import {
   startEmaIdpAuthorization,
   completeEmaIdpAuthorizationAndMint,
   refreshEmaResourceTokens,
+  emaDpopBinding,
   type EmaFlowConfig,
 } from "@inspector/core/auth/ema/emaFlow.js";
 import type { EmaResourceContext } from "@inspector/core/auth/ema/resourceContext.js";
@@ -72,6 +77,7 @@ function createMemoryStorage(
     }),
     getScope: vi.fn(async () => undefined),
     saveScope: vi.fn(),
+    saveDpopKey: vi.fn(async () => undefined),
     clear: vi.fn(),
     clearEnterpriseManagedResourceServers: vi.fn(),
     takeRevocationSnapshot: vi.fn().mockResolvedValue({ byIssuer: {} }),
@@ -195,6 +201,82 @@ describe("emaFlow", () => {
     );
 
     expect(tokens.access_token).toBe("resource-access-token");
+  });
+
+  // #3194: with DPoP on, leg 3 carries a proof from the configured session;
+  // leg 2 (the IdP's token exchange) never does. The key that signed is saved
+  // beside the tokens, so a key replaced mid-flight cannot orphan them.
+  it("signs only the leg-3 token request with DPoP and saves its key with the tokens", async () => {
+    const exp = Math.floor(Date.now() / 1000) + 3600;
+    const idToken = jwtWithExp(exp);
+    idpSessions[IDP_ISSUER] = { idToken };
+    const key = await createStoredDpopKey();
+    const session = await dpopSessionFromStoredKey(key);
+    const baseFetch = mockEmaFetch(idToken);
+    const dpopByUrl = new Map<string, string | null>();
+    const fetchFn = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (init?.method === "POST") {
+          dpopByUrl.set(String(input), new Headers(init.headers).get("DPoP"));
+        }
+        return baseFetch(input, init);
+      },
+    ) as typeof fetch;
+
+    const tokens = await refreshEmaResourceTokens({
+      ...baseConfig(storage),
+      fetchFn,
+      dpop: async () => ({ key, session }),
+    });
+
+    expect(tokens?.access_token).toBe("resource-access-token");
+    expect(dpopByUrl.get(`${AS_ISSUER}/token`)).toMatch(/^ey/);
+    expect(dpopByUrl.get(`${IDP_ISSUER}/token`)).toBeNull();
+    expect(storage.saveDpopKey).toHaveBeenCalledWith(SERVER_URL, key);
+  });
+
+  it("saves no DPoP key when DPoP is off", async () => {
+    const exp = Math.floor(Date.now() / 1000) + 3600;
+    const idToken = jwtWithExp(exp);
+    idpSessions[IDP_ISSUER] = { idToken };
+    await refreshEmaResourceTokens({
+      ...baseConfig(storage),
+      fetchFn: mockEmaFetch(idToken),
+    });
+    expect(storage.saveDpopKey).not.toHaveBeenCalled();
+  });
+
+  describe("emaDpopBinding (#3194)", () => {
+    it("is undefined when the provider has no key (DPoP off)", async () => {
+      expect(
+        await emaDpopBinding({
+          dpop: async () => undefined,
+          dpopKeyForRemote: async () => undefined,
+        }),
+      ).toBeUndefined();
+    });
+
+    it("reuses the provider's session when it signs with the key", async () => {
+      const key = await createStoredDpopKey();
+      const session = await dpopSessionFromStoredKey(key);
+      const binding = await emaDpopBinding({
+        dpop: async () => session,
+        dpopKeyForRemote: async () => key,
+      });
+      expect(binding).toEqual({ key, session });
+    });
+
+    it("builds a session over the key when the provider's moved on", async () => {
+      const key = await createStoredDpopKey();
+      const other = await dpopSessionFromStoredKey(await createStoredDpopKey());
+      const binding = await emaDpopBinding({
+        dpop: async () => other,
+        dpopKeyForRemote: async () => key,
+      });
+      expect(binding?.key).toBe(key);
+      expect(binding?.session).not.toBe(other);
+      expect(binding?.session.thumbprint).toBe(key.thumbprint);
+    });
   });
 
   it("mintEmaResourceTokens throws when IdP session is missing", async () => {

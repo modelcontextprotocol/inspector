@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { DpopSession } from "@modelcontextprotocol/client";
 import {
   exchangeIdJag,
   redeemIdJagForAccessToken,
@@ -43,6 +44,20 @@ function asMetadata() {
     ...minimalOAuthAsMetadata(AS_ISSUER),
     jwks_uri: `${AS_ISSUER}/jwks`,
   };
+}
+
+/** Decode a compact JWS's protected header and payload. */
+function decodeJwt(jwt: string): {
+  header: Record<string, unknown>;
+  payload: Record<string, unknown>;
+} {
+  const [h, p] = jwt.split(".");
+  const decode = (segment: string) =>
+    JSON.parse(atob(segment.replace(/-/g, "+").replace(/_/g, "/"))) as Record<
+      string,
+      unknown
+    >;
+  return { header: decode(h!), payload: decode(p!) };
 }
 
 /** Route the mock through the real SDK helper (canaries for message-map drift). */
@@ -439,6 +454,176 @@ describe("ema wire", () => {
       expect(
         fetchFn.mock.calls.some(([input]) => String(input).endsWith("/token")),
       ).toBe(false);
+    });
+
+    // #3194 — DPoP on the leg-3 token request.
+    describe("with a DPoP session (#3194)", () => {
+      it("signs the token request with a proof for the token endpoint", async () => {
+        const session = await DpopSession.create();
+        let sentHeaders: Headers | undefined;
+        const fetchFn = vi.fn(
+          async (_input: RequestInfo | URL, init?: RequestInit) => {
+            sentHeaders = new Headers(init?.headers);
+            return new Response(
+              JSON.stringify({
+                access_token: ACCESS_TOKEN,
+                token_type: "DPoP",
+              }),
+              { headers: { "DPoP-Nonce": "later-nonce" } },
+            );
+          },
+        );
+
+        const tokens = await redeemIdJagForAccessToken({
+          resourceAsUrl: new URL(AS_ISSUER),
+          resourceAsMetadata: asMetadata(),
+          idJag: ID_JAG,
+          resourceClientId: EMA_MOCK_RESOURCE_CLIENT_ID,
+          resourceClientSecret: EMA_MOCK_RESOURCE_CLIENT_SECRET,
+          dpop: session,
+          fetchFn,
+        });
+
+        expect(tokens.token_type).toBe("DPoP");
+        const proof = sentHeaders?.get("DPoP");
+        expect(proof).toBeTruthy();
+        const { header, payload } = decodeJwt(proof!);
+        expect(header.typ).toBe("dpop+jwt");
+        expect(header.jwk).toEqual(session.publicJwk);
+        expect(payload.htm).toBe("POST");
+        expect(payload.htu).toBe(`${AS_ISSUER}/token`);
+        expect(payload.nonce).toBeUndefined();
+        // A nonce on a successful response is remembered for the next proof.
+        expect(session.nonceFor(`${AS_ISSUER}/token`)).toBe("later-nonce");
+      });
+
+      it("retries once on use_dpop_nonce with the nonce and fresh proof and assertion", async () => {
+        const session = await DpopSession.create();
+        const privateJwk = await crypto.subtle.exportKey(
+          "jwk",
+          (
+            (await crypto.subtle.generateKey(
+              { name: "ECDSA", namedCurve: "P-256" },
+              true,
+              ["sign", "verify"],
+            )) as CryptoKeyPair
+          ).privateKey,
+        );
+        const sent: { proof: string; assertion: string | null }[] = [];
+        const fetchFn = vi.fn(
+          async (_input: RequestInfo | URL, init?: RequestInit) => {
+            sent.push({
+              proof: new Headers(init?.headers).get("DPoP")!,
+              assertion: new URLSearchParams(init?.body as string).get(
+                "client_assertion",
+              ),
+            });
+            if (sent.length === 1) {
+              return new Response(JSON.stringify({ error: "use_dpop_nonce" }), {
+                status: 400,
+                headers: { "DPoP-Nonce": "as-nonce" },
+              });
+            }
+            return new Response(
+              JSON.stringify({
+                access_token: ACCESS_TOKEN,
+                token_type: "DPoP",
+              }),
+            );
+          },
+        );
+
+        const tokens = await redeemIdJagForAccessToken({
+          resourceAsUrl: new URL(AS_ISSUER),
+          resourceAsMetadata: asMetadata(),
+          idJag: ID_JAG,
+          resourceClientId: EMA_MOCK_RESOURCE_CLIENT_ID,
+          resourceClientPrivateKey: JSON.stringify(privateJwk),
+          dpop: session,
+          fetchFn,
+        });
+
+        expect(tokens.access_token).toBe(ACCESS_TOKEN);
+        expect(sent).toHaveLength(2);
+        const first = decodeJwt(sent[0]!.proof).payload;
+        const second = decodeJwt(sent[1]!.proof).payload;
+        expect(first.nonce).toBeUndefined();
+        expect(second.nonce).toBe("as-nonce");
+        expect(second.jti).not.toBe(first.jti);
+        expect(sent[0]!.assertion).toBeTruthy();
+        expect(sent[1]!.assertion).not.toBe(sent[0]!.assertion);
+      });
+
+      it("does not retry a second use_dpop_nonce, and reports it", async () => {
+        const errorSpy = vi
+          .spyOn(console, "error")
+          .mockImplementation(() => undefined);
+        const fetchFn = vi.fn(
+          async () =>
+            new Response(JSON.stringify({ error: "use_dpop_nonce" }), {
+              status: 400,
+              headers: { "DPoP-Nonce": "n" },
+            }),
+        );
+
+        await expect(
+          redeemIdJagForAccessToken({
+            resourceAsUrl: new URL(AS_ISSUER),
+            resourceAsMetadata: asMetadata(),
+            idJag: ID_JAG,
+            resourceClientId: EMA_MOCK_RESOURCE_CLIENT_ID,
+            dpop: await DpopSession.create(),
+            fetchFn,
+          }),
+        ).rejects.toThrow(/EMA leg 3.*use_dpop_nonce/);
+        expect(fetchFn).toHaveBeenCalledTimes(2);
+        errorSpy.mockRestore();
+      });
+
+      it("does not retry other 400s, JSON or not", async () => {
+        for (const body of [
+          JSON.stringify({ error: "invalid_grant" }),
+          "not json",
+        ]) {
+          const fetchFn = vi.fn(
+            async () => new Response(body, { status: 400 }),
+          );
+          await expect(
+            redeemIdJagForAccessToken({
+              resourceAsUrl: new URL(AS_ISSUER),
+              resourceAsMetadata: asMetadata(),
+              idJag: ID_JAG,
+              resourceClientId: EMA_MOCK_RESOURCE_CLIENT_ID,
+              dpop: await DpopSession.create(),
+              fetchFn,
+            }),
+          ).rejects.toThrow(/EMA leg 3/);
+          expect(fetchFn).toHaveBeenCalledTimes(1);
+        }
+      });
+    });
+
+    it("sends no DPoP header and does not retry use_dpop_nonce without a session", async () => {
+      let sentHeaders: Headers | undefined;
+      const fetchFn = vi.fn(
+        async (_input: RequestInfo | URL, init?: RequestInit) => {
+          sentHeaders = new Headers(init?.headers);
+          return new Response(JSON.stringify({ error: "use_dpop_nonce" }), {
+            status: 400,
+          });
+        },
+      );
+      await expect(
+        redeemIdJagForAccessToken({
+          resourceAsUrl: new URL(AS_ISSUER),
+          resourceAsMetadata: asMetadata(),
+          idJag: ID_JAG,
+          resourceClientId: EMA_MOCK_RESOURCE_CLIENT_ID,
+          fetchFn,
+        }),
+      ).rejects.toThrow(/EMA leg 3/);
+      expect(sentHeaders?.get("DPoP")).toBeNull();
+      expect(fetchFn).toHaveBeenCalledTimes(1);
     });
 
     it("throws when the resource AS JWT bearer grant fails", async () => {

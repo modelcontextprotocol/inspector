@@ -1609,15 +1609,21 @@ describe("ServerSettingsForm", () => {
         expandedSections={["oauth"]}
       />,
     );
-    // Four controls carry this notice: the two endpoint overrides (#1906), the
-    // refresh-token checkbox (#2068) and the DPoP checkbox (#2981). The count
-    // is asserted rather than merely "present" so a control that stops
-    // annotating itself — or a new one that never starts — is caught here.
+    // Three controls carry this notice: the two endpoint overrides (#1906)
+    // and the refresh-token checkbox (#2068). The count is asserted rather
+    // than merely "present" so a control that stops annotating itself — or a
+    // new one that never starts — is caught here. The DPoP checkbox applies
+    // under EMA since #3194, so it says what it signs instead.
     expect(
       screen.getAllByText(
         /Not applied while Enterprise-managed authorization is on/,
       ),
-    ).toHaveLength(4);
+    ).toHaveLength(3);
+    expect(
+      screen.getByText(
+        /the resource token request \(the ID-JAG redemption\) is signed/,
+      ),
+    ).toBeInTheDocument();
 
     rerender(
       <ServerSettingsForm

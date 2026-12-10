@@ -56,17 +56,22 @@ function applyClientAuth(
   body.set("client_id", clientInformation.client_id);
 }
 
-/** POST application/x-www-form-urlencoded to an OAuth token endpoint. */
+/**
+ * POST application/x-www-form-urlencoded to an OAuth token endpoint.
+ * `extraHeaders` carries per-request headers such as a DPoP proof (#3194).
+ */
 export async function postOAuthTokenRequest(
   tokenUrl: URL,
   body: URLSearchParams,
   metadata: OAuthMetadata | undefined,
   clientInformation: OAuthClientInformation,
   fetchFn?: typeof fetch,
+  extraHeaders?: Record<string, string>,
 ): Promise<Response> {
   const headers = new Headers({
     "Content-Type": "application/x-www-form-urlencoded",
     Accept: "application/json",
+    ...extraHeaders,
   });
   applyClientAuth(metadata, clientInformation, headers, body);
   return (fetchFn ?? fetch)(tokenUrl, {
