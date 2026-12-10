@@ -159,14 +159,14 @@ describe("InspectorClient coverage backfill", () => {
     it("keeps a server's non-MethodNotFound rejection a ProtocolError", async () => {
       client = stdioClient();
       await client.connect();
-      const c = client as unknown as {
-        client: { complete: () => Promise<never> };
-      };
-      const original = c.client.complete;
+      // The same SDK client getCompletions calls, reached without a cast.
+      const sdkClient = client.getAppRendererClient();
+      if (!sdkClient) throw new Error("expected a connected SDK client");
+      const original = sdkClient.complete;
       const rejection = new ProtocolError(-32602, "bad completion arg", {
         field: "who",
       });
-      c.client.complete = async () => {
+      sdkClient.complete = async () => {
         throw rejection;
       };
       try {
@@ -184,7 +184,7 @@ describe("InspectorClient coverage backfill", () => {
           cause: rejection,
         });
       } finally {
-        c.client.complete = original;
+        sdkClient.complete = original;
       }
     });
 
