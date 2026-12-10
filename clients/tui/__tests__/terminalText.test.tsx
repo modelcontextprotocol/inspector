@@ -301,6 +301,21 @@ describe("untouched defaults are submitted raw (#3135)", () => {
             options: [{ label: "Only", value: "only" }],
             initialValue: C1_OSC8,
           },
+          // A single select draws an array default as is, so its elements
+          // are escaped even when they name an option.
+          {
+            type: "select",
+            name: "arr",
+            options: [{ label: "Pay", value: C1_OSC8 }],
+            initialValue: [C1_OSC8] as never,
+          },
+          // A multi-select draws a non-array default as "No value".
+          {
+            type: "multiselect",
+            name: "scalar",
+            options: [{ label: "Pay", value: C1_OSC8 }],
+            initialValue: C1_OSC8,
+          } as FormField,
           { type: "string", name: "plain", initialValue: "plain" },
           { type: "string", name: "obj", initialValue: { k: CRLF } as never },
         ],
@@ -317,6 +332,8 @@ describe("untouched defaults are submitted raw (#3135)", () => {
       n: 3,
       tags: [`t${C1_CSI}`, "x\\u009b2J"],
       stray: escapeTerminalText(C1_OSC8),
+      arr: [escapeTerminalText(C1_OSC8)],
+      scalar: escapeTerminalText(C1_OSC8),
       plain: "plain",
       obj: { k: "a\nb" },
     });

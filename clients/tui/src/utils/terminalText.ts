@@ -15,6 +15,7 @@
  * `\r\n` line ending into `\n` the way Ink itself does.
  */
 import type { FormField, FormStructure } from "ink-form";
+import { MULTISELECT_FIELD_TYPE } from "./multiSelectField.js";
 
 // eslint-disable-next-line no-control-regex -- matching control characters is the point
 const CONTROLS = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g;
@@ -104,6 +105,7 @@ function escapeField(field: FormField): FormField {
       escaped.initialValue = choiceDefault(
         field.initialValue,
         optionValues(options),
+        field.type === MULTISELECT_FIELD_TYPE,
       ) as FormField["initialValue"];
     }
   }
@@ -123,17 +125,22 @@ function optionValues(options: readonly unknown[]): unknown[] {
  * itself: ink-form's select draws a matching value through its option's label
  * (always an escaped, non-empty string here), and so does the multi-select
  * (`selectionLabel`), so the raw value is never drawn — and an escaped copy
- * would no longer match the option it names. A multi-select default is taken
- * element by element. Anything that matches no option is drawn as is, so it
- * is escaped.
+ * would no longer match the option it names. Only a multi-select's default is
+ * taken element by element: ink-form's single select compares its whole value
+ * against each option and draws an unmatched one (an array included) as is.
+ * Anything that matches no option is drawn as is, so it is escaped.
  */
-function choiceDefault(value: unknown, values: readonly unknown[]): unknown {
-  if (values.includes(value)) return value;
-  if (Array.isArray(value)) {
+function choiceDefault(
+  value: unknown,
+  values: readonly unknown[],
+  multi: boolean,
+): unknown {
+  if (multi && Array.isArray(value)) {
     return value.map((item: unknown) =>
       values.includes(item) ? item : escapeDeep(item),
     );
   }
+  if (!multi && values.includes(value)) return value;
   return escapeDeep(value);
 }
 
