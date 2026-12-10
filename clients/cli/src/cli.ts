@@ -1707,6 +1707,10 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
       `OAuth redirect/callback listener URL; must be loopback (default: ${DEFAULT_RUNNER_OAUTH_CALLBACK_URL}, or MCP_OAUTH_CALLBACK_URL)`,
     )
     .option(
+      "--dpop",
+      "Sender-constrain this server's OAuth tokens with DPoP (RFC 9449): the token request and every resource request carry a proof signed with a per-server key. Turns on oauth.dpop for this run (a catalog/config entry's own oauth.dpop already does); on servers/add and servers/edit, writes it to the entry. Off by default; not applied under enterprise-managed authorization. Cannot be combined with --use-stored-auth or --wait-for-auth, which present the stored token as a plain Bearer header.",
+    )
+    .option(
       "--use-stored-auth",
       "Read the OAuth access token for --server-url from the OAuth state file (written by the web inspector) and inject it as Authorization: Bearer.",
     )
@@ -1851,6 +1855,7 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
     clientSecret?: string;
     clientMetadataUrl?: string;
     callbackUrl?: string;
+    dpop?: boolean;
     useStoredAuth?: boolean;
     storedAuthOnly?: boolean;
     relogin?: boolean;
@@ -1891,6 +1896,20 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
     loadBaseline?: string;
     loadMaxRegression?: number;
   };
+
+  // `--use-stored-auth` / `--wait-for-auth` inject the stored access token as a
+  // static `Authorization: Bearer` header, outside the OAuth provider that
+  // signs DPoP proofs, so a DPoP-bound token sent that way is refused by the
+  // resource server. Refused here rather than accepted and silently ignored;
+  // `--stored-auth-only` reads the same store through the provider (#3193).
+  if (
+    options.dpop === true &&
+    (options.useStoredAuth || options.waitForAuth !== undefined)
+  ) {
+    throw new UsageError(
+      `--dpop cannot be combined with ${options.waitForAuth !== undefined ? "--wait-for-auth" : "--use-stored-auth"}, which presents the stored token as a plain Bearer header with no DPoP proof. Use --stored-auth-only --dpop to present the stored token through the OAuth provider instead.`,
+    );
+  }
 
   if (options.relogin) {
     if (options.storedAuthOnly) {
@@ -2173,6 +2192,7 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
       env: options.e,
       headers: options.header as Record<string, string> | undefined,
       protocolEra: options.protocolEra,
+      dpop: options.dpop === true,
     });
     await writeFormattedResult(
       written,
@@ -2212,6 +2232,9 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
     // web sets in Server Settings, read by `verifySkills` (#2420).
     skillCatalogMaxSkills: options.skillCatalogMaxSkills,
     skillCatalogMaxBytes: options.skillCatalogMaxBytes,
+    // `--dpop` turns on `oauth.dpop` the same way, so an ad-hoc `--server-url`
+    // run can opt in without an mcp.json entry (#3193).
+    dpop: options.dpop === true,
   };
 
   // Catalog list / show — no MCP connection. Run before stored-auth refresh so

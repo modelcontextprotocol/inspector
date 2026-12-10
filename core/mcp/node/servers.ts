@@ -56,6 +56,9 @@ export type ServerLoadOptions = ServerConfigOptions & {
    * file's per-server skills catalog budget the same way (#2420). */
   skillCatalogMaxSkills?: number;
   skillCatalogMaxBytes?: number;
+  /** `--dpop`: turns on `oauthDpop` (the file's `oauth.dpop`) the same way
+   * (#3193). Opt-in only — absent or false leaves the file's value alone. */
+  dpop?: boolean;
   /** Test injection; defaults to the selected store (see
    * `secret-store-selection.ts`) for catalog/config loads. */
   secretStore?: SecretStore;
@@ -95,7 +98,7 @@ function defaultServerSettings(): InspectorServerSettings {
 }
 
 /**
- * Overlay `--header` / `--protocol-era` / `--skill-catalog-max-*` onto the
+ * Overlay `--header` / `--protocol-era` / `--skill-catalog-max-*` / `--dpop` onto the
  * settings lifted from the file (or onto nothing, for an ad-hoc target). Only
  * those fields are overridden — timeouts, OAuth, and the rest of the file's
  * settings are preserved. Returns `base` untouched when no such flag was given.
@@ -104,7 +107,11 @@ function mergeSettings(
   base: InspectorServerSettings | undefined,
   overrides: Pick<
     ServerLoadOptions,
-    "headers" | "protocolEra" | "skillCatalogMaxSkills" | "skillCatalogMaxBytes"
+    | "headers"
+    | "protocolEra"
+    | "skillCatalogMaxSkills"
+    | "skillCatalogMaxBytes"
+    | "dpop"
   >,
 ): InspectorServerSettings | undefined {
   let settings = base;
@@ -131,6 +138,9 @@ function mergeSettings(
       ...(settings ?? defaultServerSettings()),
       skillCatalogMaxBytes: overrides.skillCatalogMaxBytes,
     };
+  }
+  if (overrides.dpop === true) {
+    settings = { ...(settings ?? defaultServerSettings()), oauthDpop: true };
   }
   return settings;
 }
@@ -174,7 +184,7 @@ export async function loadServerEntries(
           cwd: serverOptions.cwd,
         }),
         // Deliberate broadcast: a single `--header` set (and `--protocol-era`,
-        // `--skill-catalog-max-*`) is merged into EVERY server in the
+        // `--skill-catalog-max-*`, `--dpop`) is merged into EVERY server in the
         // catalog/config (fine for the common single-server case; for
         // multi-server files, prefer per-server settings in the file itself).
         settings: mergeSettings(entry.settings, serverOptions),

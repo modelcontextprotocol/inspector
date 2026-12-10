@@ -88,6 +88,7 @@ export const TAB_BINDINGS: Readonly<Record<TabType, readonly KeyBinding[]>> = {
   auth: [
     ...PANE_SCROLL,
     { keys: "s", action: "Clear OAuth state (disconnects if connected)" },
+    { keys: "x", action: "Toggle DPoP (applies on the next connect)" },
     { keys: "↑/↓ + Enter", action: "Choose Authorize or Cancel (step-up)" },
     { keys: "a", action: "Authorize a pending step-up" },
     { keys: "c", action: "Cancel a pending step-up" },

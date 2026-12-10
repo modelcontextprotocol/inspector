@@ -453,6 +453,9 @@ describe("mcp.ts coverage", { timeout: DAEMON_TEST_MS }, () => {
         "auto",
         "--elicit",
         "url",
+        // Accepted on an ad-hoc target, and inert for stdio, which has no
+        // OAuth for the oauth.dpop it turns on to apply to (#3193).
+        "--dpop",
         "--format",
         "json",
         command,

@@ -116,6 +116,7 @@ const h = vi.hoisted(() => {
     handleAuthChallenge: vi.fn<InspectorClient["handleAuthChallenge"]>(
       async () => ({ kind: "satisfied" }),
     ),
+    setOAuthConfig: vi.fn<InspectorClient["setOAuthConfig"]>(),
   };
   // Captured options from the most recent callbackServer.start(), so a test can
   // drive the onCallback / onError handlers the OAuth flows register.
@@ -280,6 +281,8 @@ const h = vi.hoisted(() => {
     handleAuthChallenge = (
       ...a: Parameters<InspectorClient["handleAuthChallenge"]>
     ) => clientSpies.handleAuthChallenge(...a);
+    setOAuthConfig = (...a: Parameters<InspectorClient["setOAuthConfig"]>) =>
+      clientSpies.setOAuthConfig(...a);
     readResource = vi.fn(async () => ({
       result: { contents: [{ uri: "file://x", text: "hello" }] },
     }));
@@ -889,6 +892,7 @@ beforeEach(() => {
   h.clientSpies.checkAuthChallengeSatisfied.mockResolvedValue(false);
   h.clientSpies.handleAuthChallenge.mockReset();
   h.clientSpies.handleAuthChallenge.mockResolvedValue({ kind: "satisfied" });
+  h.clientSpies.setOAuthConfig.mockReset();
 });
 
 afterEach(() => {
@@ -1757,6 +1761,41 @@ describe("App (OAuth flows)", () => {
     await waitUntil(() => h.cb.opts !== null);
     h.cb.opts!.onError({ error_description: "denied" });
     await expectFrame(r, "denied");
+  });
+
+  it("toggles DPoP from the Auth tab for the next connect (#3193)", async () => {
+    const r = await mount(oneHttp());
+    await press(r, ["a"]);
+    await expectFrame(r, "[ ] Use DPoP");
+    await press(r, ["x"]);
+    expect(h.clientSpies.setOAuthConfig).toHaveBeenLastCalledWith({
+      dpop: true,
+    });
+    await expectFrame(r, "[✓] Use DPoP");
+    await press(r, ["x"]);
+    expect(h.clientSpies.setOAuthConfig).toHaveBeenLastCalledWith({
+      dpop: false,
+    });
+    await expectFrame(r, "[ ] Use DPoP");
+  });
+
+  it("starts the DPoP toggle from the entry's oauth.dpop (#3193)", async () => {
+    const servers = oneHttpNoRevoke();
+    (servers.web as { settings: { oauthDpop?: boolean } }).settings.oauthDpop =
+      true;
+    const r = await mount(servers);
+    await press(r, ["a"]);
+    await expectFrame(r, "[✓] Use DPoP");
+    await press(r, ["x"]);
+    expect(h.clientSpies.setOAuthConfig).toHaveBeenLastCalledWith({
+      dpop: false,
+    });
+  });
+
+  it("notes DPoP is not applied to an enterprise-managed server (#3193)", async () => {
+    const r = await mount(oneEmaHttp());
+    await press(r, ["a", "x"]);
+    await expectFrame(r, "Not applied under enterprise-managed authorization.");
   });
 
   it("clears OAuth state from the Auth tab", async () => {

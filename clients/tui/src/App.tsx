@@ -742,6 +742,26 @@ function App({
     [selectedServer, inspectorClients],
   );
 
+  // DPoP (#3193): the Auth tab's toggle, per server and for this session only
+  // — like the roots editor, it never writes mcp.json, so the entry's own
+  // `oauth.dpop` returns on the next launch. Unset means "as configured".
+  const [dpopOverrides, setDpopOverrides] = useState<Record<string, boolean>>(
+    {},
+  );
+  const selectedDpop = selectedServer
+    ? (dpopOverrides[selectedServer] ??
+      selectedServerEntry?.settings?.oauthDpop === true)
+    : false;
+  // The OAuth manager builds a fresh provider for every flow and for the
+  // transport at connect, so the change is read from there on: the live
+  // session keeps the tokens it has, and the next connect uses the new mode.
+  const handleToggleDpop = useCallback(() => {
+    if (!selectedServer || !selectedInspectorClient) return;
+    const next = !selectedDpop;
+    selectedInspectorClient.setOAuthConfig({ dpop: next });
+    setDpopOverrides((prev) => ({ ...prev, [selectedServer]: next }));
+  }, [selectedServer, selectedInspectorClient, selectedDpop]);
+
   // Server-initiated sampling / elicitation requests (#2829). These arrive
   // while a call is in flight and block it until answered, so the modal that
   // renders them sits above every other overlay and takes the keyboard.
@@ -2493,6 +2513,11 @@ function App({
                 // inert while revocation was still running (#2144).
                 onClearOAuth={handleClearOAuth}
                 connectionStatus={inspectorStatus}
+                dpop={selectedDpop}
+                dpopEnterpriseManaged={
+                  selectedServerEntry?.settings?.enterpriseManaged === true
+                }
+                onToggleDpop={handleToggleDpop}
               />
             ) : null}
             {activeTab === "resources" &&
