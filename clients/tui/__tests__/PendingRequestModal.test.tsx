@@ -224,6 +224,27 @@ describe("PendingRequestModal", () => {
       });
     });
 
+    it("accepts an untouched default as the server sent it, not escaped (#3135)", async () => {
+      const elicitation = entry("e1", {
+        ...formParams,
+        requestedSchema: {
+          type: "object",
+          properties: { name: { type: "string", default: "a\r\nb" } },
+          required: ["name"],
+        },
+      });
+      const { stdin } = mount({ elicitations: [elicitation] });
+      await tick();
+      // What ink-form holds for the field: the escaped default it was seeded with.
+      setSubmitValue({ name: "a\nb" });
+      stdin.write("\r");
+      await tick();
+      expect(elicitation.respond).toHaveBeenCalledWith({
+        action: "accept",
+        content: { name: "a\r\nb" },
+      });
+    });
+
     it("scrolls a long message without settling", async () => {
       const elicitation = entry("e1", {
         ...formParams,
