@@ -136,7 +136,7 @@
     "@vitejs/plugin-react": "^6.0.0",
     "ajv": "^8.17.1",
     "atomically": "^2.1.1",
-    "chokidar": "^4.0.3",
+    "chokidar": "^5.0.0",
     "commander": "^15.0.0",
     "hono": "^4.13.7",
     "ink": "^8.0.0",
