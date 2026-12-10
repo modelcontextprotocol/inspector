@@ -18,6 +18,9 @@ import { LazyRow } from "../../elements/LazyRow/LazyRow";
 import { useScrollMemory } from "../../../hooks/useScrollMemory";
 import { useLazyMountRegistry } from "../../../hooks/useLazyMountRegistry";
 import { useLatestCallback } from "../../../hooks/useLatestCallback";
+import { EmbeddedPanelHeader } from "../EmbeddedPanelHeader/EmbeddedPanelHeader";
+import type { CompactFilterGroup } from "../../elements/CompactFilter/CompactFilter";
+import { CATEGORY_COLORS, NETWORK_CATEGORIES } from "../monitorFilterOptions";
 
 /**
  * Memoized so a new request re-renders only its own row, not every row the
@@ -60,6 +63,20 @@ export interface NetworkStreamPanelProps {
    * into view and force-expands, then clears the signal via onRevealComplete. */
   revealId?: string;
   onRevealComplete?: () => void;
+  /** Toggle one category's visibility — the sidebar's compact filter (#3167). */
+  onToggleCategory?: (category: FetchRequestCategory, visible: boolean) => void;
+  /** Select or deselect every category — the sidebar's compact filter. */
+  onToggleAllCategories?: () => void;
+}
+
+const CATEGORY_FILTER_OPTIONS = NETWORK_CATEGORIES.map((category) => ({
+  value: category,
+  label: category,
+  color: CATEGORY_COLORS[category],
+}));
+
+function isCategory(value: string): value is FetchRequestCategory {
+  return (NETWORK_CATEGORIES as string[]).includes(value);
 }
 
 const PanelContainer = Paper.withProps({
@@ -112,11 +129,8 @@ function matchesFilters(
   entry: FetchRequestEntry,
   filterText: string,
   visibleCategories: Record<FetchRequestCategory, boolean>,
-  // The embedded column exposes only the search box (no category toggles), so it
-  // applies the text filter but skips the category filter (#1616).
-  ignoreCategories: boolean,
 ): boolean {
-  if (!ignoreCategories && !visibleCategories[entry.category]) return false;
+  if (!visibleCategories[entry.category]) return false;
   if (filterText) {
     const term = filterText.toLowerCase();
     const status =
@@ -153,6 +167,8 @@ export function NetworkStreamPanel({
   embedded = false,
   revealId,
   onRevealComplete,
+  onToggleCategory,
+  onToggleAllCategories,
 }: NetworkStreamPanelProps) {
   const viewportRef = useScrollMemory("network-stream");
   // Declared after the scroll memory, so the rows' first-paint checks run
@@ -164,41 +180,76 @@ export function NetworkStreamPanel({
     onRevealComplete?.();
   });
   const filteredEntries = useMemo(() => {
-    // Embedded column filters by text only (its category toggles live in the
-    // full-size sidebar). See LogStreamPanel (#1616). `.filter()` returns a
-    // fresh array, so sorting in-place is safe.
+    // `.filter()` returns a fresh array, so sorting in-place is safe.
     const sorted = entries
-      .filter((e) => matchesFilters(e, filterText, visibleCategories, embedded))
+      .filter((e) => matchesFilters(e, filterText, visibleCategories))
       .sort((a, b) => a.timestamp.getTime() - b.timestamp.getTime());
     if (sortDirection === "newest-first") sorted.reverse();
     return sorted;
-  }, [entries, filterText, visibleCategories, sortDirection, embedded]);
+  }, [entries, filterText, visibleCategories, sortDirection]);
 
   const rowHeight = estimateRowHeight(embedded, compact);
   const hasEntries = entries.length > 0;
   const hasResults = filteredEntries.length > 0;
 
+  const categoryFilter: CompactFilterGroup = {
+    kind: "multi",
+    label: "Category",
+    options: CATEGORY_FILTER_OPTIONS,
+    selected: visibleCategories,
+    onToggle: (value, visible) => {
+      // The guard narrows the string back to its type; its false arm is
+      // unreachable, since every option was built from that same list.
+      /* v8 ignore next -- unreachable false arm, see above */
+      if (isCategory(value)) onToggleCategory?.(value, visible);
+    },
+    onToggleAll: () => onToggleAllCategories?.(),
+  };
+
   return (
     <PanelContainer>
-      <HeaderRow>
-        <PanelHeading>{formatTitle(filteredEntries.length)}</PanelHeading>
-        <Group gap="xs">
-          <SortToggle
-            value={sortDirection}
-            onChange={onSortChange}
-            aria-label="Network sort direction"
-          />
-          <Button variant="default" onClick={onClear} disabled={!hasEntries}>
-            Clear
-          </Button>
-          <Button variant="default" onClick={onExport} disabled={!hasEntries}>
-            Export
-          </Button>
-          {hasResults && (
-            <ListToggle compact={compact} onToggle={onToggleCompact} />
-          )}
-        </Group>
-      </HeaderRow>
+      {embedded ? (
+        <EmbeddedPanelHeader
+          heading={
+            <PanelHeading>{formatTitle(filteredEntries.length)}</PanelHeading>
+          }
+          filterLabel="Filter request categories"
+          filterGroups={[categoryFilter]}
+          menu={{
+            sortDirection,
+            onSortChange,
+            onClear,
+            onExport,
+            canClear: hasEntries,
+            canExport: hasEntries,
+          }}
+          listToggle={
+            hasResults ? (
+              <ListToggle compact={compact} onToggle={onToggleCompact} />
+            ) : undefined
+          }
+        />
+      ) : (
+        <HeaderRow>
+          <PanelHeading>{formatTitle(filteredEntries.length)}</PanelHeading>
+          <Group gap="xs">
+            <SortToggle
+              value={sortDirection}
+              onChange={onSortChange}
+              aria-label="Network sort direction"
+            />
+            <Button variant="default" onClick={onClear} disabled={!hasEntries}>
+              Clear
+            </Button>
+            <Button variant="default" onClick={onExport} disabled={!hasEntries}>
+              Export
+            </Button>
+            {hasResults && (
+              <ListToggle compact={compact} onToggle={onToggleCompact} />
+            )}
+          </Group>
+        </HeaderRow>
+      )}
 
       {!hasResults ? (
         <EmptyCenter>

@@ -1,0 +1,276 @@
+import {
+  Button,
+  CheckIcon,
+  Combobox,
+  Group,
+  ScrollArea,
+  Text,
+  useCombobox,
+} from "@mantine/core";
+import { TbChevronDown, TbFilter } from "react-icons/tb";
+import { accessibleTextColor } from "../accessibleTextColor";
+
+export interface CompactFilterOption {
+  /** Stable key for the option; unique within its group. */
+  value: string;
+  /** Visible label. */
+  label: string;
+  /** Mantine color name for the label (e.g. "blue", "red", "dimmed");
+   *  omitted, the label takes the default text color. */
+  color?: string;
+}
+
+/** A section where any number of options can be on at once (levels, directions). */
+export interface CompactFilterMultiGroup {
+  kind: "multi";
+  /** Group heading shown in the dropdown (e.g. "Level", "Direction"). */
+  label: string;
+  options: CompactFilterOption[];
+  /** Which options are currently shown, keyed by option value. */
+  selected: Record<string, boolean>;
+  /** Receives the option's next visible state when it is clicked. */
+  onToggle: (value: string, visible: boolean) => void;
+  /** Select every option, or deselect every option when all are selected. */
+  onToggleAll: () => void;
+}
+
+/** A section where at most one option is chosen, or none for "all" (method). */
+export interface CompactFilterSingleGroup {
+  kind: "single";
+  /** Group heading shown in the dropdown (e.g. "Method"). */
+  label: string;
+  options: CompactFilterOption[];
+  /** The chosen option's value, or undefined when nothing narrows the list. */
+  value: string | undefined;
+  onChange: (value: string | undefined) => void;
+  /** Label of the leading "no narrowing" option (e.g. "All methods"). */
+  allLabel: string;
+}
+
+export type CompactFilterGroup =
+  | CompactFilterMultiGroup
+  | CompactFilterSingleGroup;
+
+export interface CompactFilterProps {
+  /** Accessible name for the trigger (e.g. "Filter log levels"). */
+  "aria-label": string;
+  groups: CompactFilterGroup[];
+}
+
+// Separator between the group index and the option value in a combobox option
+// key, so two groups may reuse a value without their options colliding.
+const KEY_SEPARATOR = "::";
+
+// Option value of each group's leading group-wide entry: a multi group's
+// Select All / Deselect All, a single group's "All …". No real option (a level,
+// a category, a direction, a JSON-RPC method) has an empty value.
+const ALL_VALUE = "";
+
+const TriggerButton = Button.withProps({
+  variant: "default",
+  size: "sm",
+  miw: 0,
+  leftSection: <TbFilter size={16} />,
+  rightSection: <TbChevronDown size={14} />,
+});
+
+// Select All / Deselect All reads as a link rather than as a filter value. It
+// is an option, not a button, because a listbox may contain only options.
+const ToggleAllLabel = Text.withProps({
+  size: "xs",
+  fw: 600,
+  c: accessibleTextColor("blue"),
+});
+
+const OptionRow = Group.withProps({
+  gap: "xs",
+  wrap: "nowrap",
+});
+
+const OptionLabel = Text.withProps({
+  size: "sm",
+  fw: 500,
+  truncate: "end",
+});
+
+// Keeps the check column a fixed width so unchecked labels stay aligned with
+// checked ones.
+const CheckSlot = Group.withProps({
+  w: 12,
+  justify: "center",
+  flex: "0 0 auto",
+});
+
+// A long method list scrolls inside the dropdown rather than running off the
+// screen.
+const OptionsScroll = ScrollArea.Autosize.withProps({
+  mah: 360,
+  type: "scroll",
+});
+
+function optionKey(groupIndex: number, value: string): string {
+  return `${groupIndex}${KEY_SEPARATOR}${value}`;
+}
+
+function parseOptionKey(key: string): { groupIndex: number; value: string } {
+  const at = key.indexOf(KEY_SEPARATOR);
+  return {
+    groupIndex: Number(key.slice(0, at)),
+    value: key.slice(at + KEY_SEPARATOR.length),
+  };
+}
+
+function summarizeMulti(group: CompactFilterMultiGroup): string | null {
+  const shown = group.options.filter((o) => group.selected[o.value]);
+  if (shown.length === group.options.length) return null;
+  if (shown.length === 0) return "None";
+  if (shown.length === 1) return shown[0].label;
+  return `${shown.length} of ${group.options.length}`;
+}
+
+function summarizeSingle(group: CompactFilterSingleGroup): string | null {
+  if (group.value === undefined) return null;
+  return (
+    group.options.find((o) => o.value === group.value)?.label ?? group.value
+  );
+}
+
+/**
+ * Trigger text: "All" when no group narrows the list, otherwise each narrowing
+ * group's summary joined with " · " — a multi group as its one shown option,
+ * "n of m" or "None"; a single group as its chosen option. Single-choice
+ * choices come first: a chosen method is the most specific thing narrowing the
+ * list, and the trigger truncates at its end in the narrow sidebar, so leading
+ * with it keeps it readable.
+ */
+function summarize(groups: CompactFilterGroup[]): string {
+  const ordered = [
+    ...groups.filter((g) => g.kind === "single"),
+    ...groups.filter((g) => g.kind === "multi"),
+  ];
+  const parts = ordered
+    .map((g) => (g.kind === "multi" ? summarizeMulti(g) : summarizeSingle(g)))
+    .filter((part): part is string => part !== null);
+  return parts.length === 0 ? "All" : parts.join(" · ");
+}
+
+function allSelected(group: CompactFilterMultiGroup): boolean {
+  return group.options.every((o) => group.selected[o.value]);
+}
+
+function OptionContent({
+  option,
+  active,
+}: {
+  option: CompactFilterOption;
+  active: boolean;
+}) {
+  return (
+    <OptionRow>
+      <CheckSlot>{active ? <CheckIcon size={12} /> : null}</CheckSlot>
+      <OptionLabel c={accessibleTextColor(option.color)}>
+        {option.label}
+      </OptionLabel>
+    </OptionRow>
+  );
+}
+
+function renderOption(
+  groupIndex: number,
+  option: CompactFilterOption,
+  active: boolean,
+) {
+  return (
+    <Combobox.Option
+      key={option.value}
+      value={optionKey(groupIndex, option.value)}
+      active={active}
+      aria-selected={active}
+    >
+      <OptionContent option={option} active={active} />
+    </Combobox.Option>
+  );
+}
+
+function renderGroup(group: CompactFilterGroup, groupIndex: number) {
+  if (group.kind === "single") {
+    const allOption = { value: ALL_VALUE, label: group.allLabel };
+    return (
+      <Combobox.Group key={group.label} label={group.label}>
+        {renderOption(groupIndex, allOption, group.value === undefined)}
+        {group.options.map((option) =>
+          renderOption(groupIndex, option, option.value === group.value),
+        )}
+      </Combobox.Group>
+    );
+  }
+  return (
+    <Combobox.Group key={group.label} label={group.label}>
+      <Combobox.Option value={optionKey(groupIndex, ALL_VALUE)}>
+        <OptionRow>
+          <CheckSlot />
+          <ToggleAllLabel>
+            {allSelected(group) ? "Deselect All" : "Select All"}
+          </ToggleAllLabel>
+        </OptionRow>
+      </Combobox.Option>
+      {group.options.map((option) =>
+        renderOption(groupIndex, option, Boolean(group.selected[option.value])),
+      )}
+    </Combobox.Group>
+  );
+}
+
+/**
+ * A compact filter dropdown for the narrow monitoring sidebar (#3167). The
+ * full-size Logging/Protocol/Network screens show each filter as a stack of
+ * `FilterToggleButton`s (and Protocol's method `Select`), which is too tall for
+ * the sidebar; this folds the same state into one button whose dropdown lists
+ * every option with a check. A multi-choice group (levels, categories,
+ * directions) leads with a Select All / Deselect All option; a single-choice
+ * group (method) with an "All …" option. The dropdown stays open while options are
+ * toggled so several can be changed in one visit.
+ */
+export function CompactFilter({
+  "aria-label": ariaLabel,
+  groups,
+}: CompactFilterProps) {
+  const combobox = useCombobox({
+    onDropdownClose: () => combobox.resetSelectedOption(),
+  });
+
+  function handleSubmit(key: string) {
+    const { groupIndex, value } = parseOptionKey(key);
+    const group = groups[groupIndex];
+    if (group.kind === "single") {
+      group.onChange(value === ALL_VALUE ? undefined : value);
+    } else if (value === ALL_VALUE) {
+      group.onToggleAll();
+    } else {
+      group.onToggle(value, !group.selected[value]);
+    }
+  }
+
+  return (
+    <Combobox
+      store={combobox}
+      onOptionSubmit={handleSubmit}
+      width={240}
+      position="bottom-start"
+    >
+      <Combobox.Target targetType="button">
+        <TriggerButton
+          aria-label={ariaLabel}
+          onClick={() => combobox.toggleDropdown()}
+        >
+          {summarize(groups)}
+        </TriggerButton>
+      </Combobox.Target>
+      <Combobox.Dropdown>
+        <Combobox.Options aria-label={ariaLabel}>
+          <OptionsScroll>{groups.map(renderGroup)}</OptionsScroll>
+        </Combobox.Options>
+      </Combobox.Dropdown>
+    </Combobox>
+  );
+}

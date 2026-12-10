@@ -11,6 +11,7 @@ import { ClearButton } from "../../elements/ClearButton/ClearButton";
 import type { LoggingLevel, ProtocolEra } from "@modelcontextprotocol/client";
 import { FilterToggleButton } from "../../elements/FilterToggleButton/FilterToggleButton";
 import { isModernEra } from "../../elements/EraBadge/eraUtils";
+import { LEVEL_COLORS, LOG_LEVELS } from "../monitorFilterOptions";
 
 // h2 under the page's visually hidden h1 (#2827), sized as the h4 it was so
 // the look is unchanged; sections below it are h3 (axe `heading-order`).
@@ -19,28 +20,6 @@ const PanelHeading = Title.withProps({ order: 2, size: "h4" });
 // h3: a section under this screen's h2 panel heading (#2827), sized as the h5
 // it was so the look is unchanged.
 const SubHeading = Title.withProps({ order: 3, size: "h5" });
-
-const LOG_LEVELS: LoggingLevel[] = [
-  "debug",
-  "info",
-  "notice",
-  "warning",
-  "error",
-  "critical",
-  "alert",
-  "emergency",
-];
-
-const LEVEL_COLORS: Record<LoggingLevel, { c: string }> = {
-  debug: { c: "dimmed" },
-  info: { c: "blue" },
-  notice: { c: "teal" },
-  warning: { c: "yellow" },
-  error: { c: "red" },
-  critical: { c: "red" },
-  alert: { c: "red" },
-  emergency: { c: "red" },
-};
 
 // Sentinel `Select` value for "don't opt in" on the modern per-request control.
 // Not a valid `LoggingLevel`, so it can never collide with a real level.

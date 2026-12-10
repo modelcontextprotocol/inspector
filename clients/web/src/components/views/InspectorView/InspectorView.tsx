@@ -961,9 +961,9 @@ export function InspectorView({
 
   // A single search shared across the column's tabs (kept as you move between
   // Logs/Protocol/Network so it filters each one), distinct from the full-size
-  // screens' own searches. The embedded panels apply only this text; their other
-  // filters (levels / categories / directions / method) have no control in the
-  // column and are bypassed there.
+  // screens' own searches. The other filters (levels / categories / directions /
+  // method) are shared with the full-size screens and set from each embedded
+  // panel's compact filter (#3167).
   const [monitorSearch, setMonitorSearch] = useState("");
 
   // "Reveal in Network": a fetch-entry id to scroll to + expand, set when the
@@ -1139,6 +1139,11 @@ export function InspectorView({
       <LoggingScreen
         {...loggingScreenProps}
         ui={{ ...logsUi, filterText: monitorSearch }}
+        // A change from the column carries the column search in `filterText`;
+        // restore the full-size screen's own before it is stored (#3167).
+        onUiChange={(next) =>
+          onLogsUiChange({ ...next, filterText: logsUi.filterText })
+        }
         embedded
       />
     ),
@@ -1146,6 +1151,10 @@ export function InspectorView({
       <ProtocolScreen
         {...protocolScreenProps}
         ui={{ ...protocolUi, search: monitorSearch }}
+        // See LoggingScreen above: keep the full-size screen's own search.
+        onUiChange={(next) =>
+          onProtocolUiChange({ ...next, search: protocolUi.search })
+        }
         embedded
       />
     ),
@@ -1153,6 +1162,10 @@ export function InspectorView({
       <NetworkScreen
         {...networkScreenProps}
         ui={{ ...networkUi, filterText: monitorSearch }}
+        // See LoggingScreen above: keep the full-size screen's own search.
+        onUiChange={(next) =>
+          onNetworkUiChange({ ...next, filterText: networkUi.filterText })
+        }
         embedded
       />
     ),

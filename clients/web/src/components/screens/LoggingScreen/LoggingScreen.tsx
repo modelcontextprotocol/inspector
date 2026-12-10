@@ -27,8 +27,8 @@ export interface LoggingScreenProps {
   onSortChange: (next: SortDirection) => void;
   /**
    * True when rendered inside the monitoring sidebar: the screen fills its
-   * parent's height (instead of the viewport calc) and drops the filter
-   * sidebar so the narrow column is stream-only.
+   * parent's height (instead of the viewport calc) and drops the controls
+   * column; the panel shows a compact level filter in its place (#3167).
    */
   embedded?: boolean;
 }
@@ -126,6 +126,8 @@ export function LoggingScreen({
         sortDirection={sortDirection}
         onSortChange={onSortChange}
         embedded={embedded}
+        onToggleLevel={handleToggleLevel}
+        onToggleAllLevels={handleToggleAllLevels}
       />
     </ScreenLayout>
   );

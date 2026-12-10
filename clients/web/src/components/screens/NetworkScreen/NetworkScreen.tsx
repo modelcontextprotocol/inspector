@@ -119,6 +119,8 @@ export function NetworkScreen({
         compact={compact}
         onToggleCompact={onToggleCompact}
         embedded={embedded}
+        onToggleCategory={handleToggleCategory}
+        onToggleAllCategories={handleToggleAllCategories}
         revealId={revealId}
         onRevealComplete={onRevealComplete}
       />
