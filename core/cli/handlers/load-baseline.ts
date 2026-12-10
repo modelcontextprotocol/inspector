@@ -1,3 +1,9 @@
+/**
+ * `--load-baseline` / `--load-max-regression`: compares a finished `--load`
+ * run against a saved summary and fails on a regression. See the comment below
+ * the imports.
+ */
+
 import { readFileSync } from "node:fs";
 import { CliExitCodeError, EXIT_CODES, UsageError } from "../exit-codes.js";
 import { LOAD_FLAG_CONFLICT, type LoadSummary } from "./load-test.js";

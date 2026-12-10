@@ -1,3 +1,9 @@
+/**
+ * The two EMA token requests: leg 2 exchanges the IdP ID Token for an ID-JAG
+ * (RFC 8693), and leg 3 redeems the ID-JAG for an MCP access token (RFC 7523).
+ * `emaFlow.ts` sequences them; see the comment on each function below.
+ */
+
 import { discoverAndRequestJwtAuthGrant } from "@modelcontextprotocol/client";
 import type {
   AuthorizationServerMetadata,

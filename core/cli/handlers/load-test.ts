@@ -1,3 +1,9 @@
+/**
+ * The `--load` engine the one-shot CLI and mcpdo share: option resolution,
+ * the concurrent `tools/call` run and its summary. See the comment below the
+ * imports.
+ */
+
 import type { Tool } from "@modelcontextprotocol/client";
 import type { InspectorClient } from "../../mcp/index.js";
 import type { RequestMetadata } from "../../mcp/types.js";

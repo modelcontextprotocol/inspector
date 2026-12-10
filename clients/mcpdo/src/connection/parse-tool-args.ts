@@ -1,3 +1,11 @@
+/**
+ * Splits mcpdo's `tools/call` and `events/*` positionals (one inline JSON
+ * object, or `key:=value` pairs) and the `--tool-arg` / `--tool-args-json`
+ * flags into arguments for the daemon, refusing any value that cannot survive
+ * the NDJSON trip. Pair values stay raw text for the daemon to type by the
+ * tool's `inputSchema`; see the comment on each export below.
+ */
+
 import type { JsonValue } from "@inspector/core/mcp/index.js";
 import type { ToolArgValueParser } from "@inspector/core/cli/utils/tool-arg-types.js";
 import { UsageError } from "@inspector/core/cli/exit-codes.js";

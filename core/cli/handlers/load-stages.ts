@@ -1,3 +1,8 @@
+/**
+ * Plans the stages of a stepped or ramped `--load` run from its flags;
+ * `load-test.ts` runs them. See the comment below the imports.
+ */
+
 import { UsageError } from "../exit-codes.js";
 import type { LoadThresholds } from "./load-thresholds.js";
 

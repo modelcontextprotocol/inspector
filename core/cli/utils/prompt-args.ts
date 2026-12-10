@@ -1,3 +1,9 @@
+/**
+ * The `--prompt-args key=value` parser the one-shot CLI and mcpdo share, which
+ * keeps each value exactly as typed. See the comment on `parsePromptArgPair`
+ * below for why it does not reuse the generic `key=value` parser.
+ */
+
 import { UsageError } from "../exit-codes.js";
 
 /**

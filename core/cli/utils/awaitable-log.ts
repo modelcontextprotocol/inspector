@@ -1,3 +1,9 @@
+/**
+ * Writes to stdout or stderr and resolves only once the write has flushed, so
+ * output is not lost when a CLI calls `process.exit()` straight after. See the
+ * comment on `awaitableError` below.
+ */
+
 export function awaitableLog(logValue: string): Promise<void> {
   return new Promise<void>((resolve) => {
     process.stdout.write(logValue, () => {
