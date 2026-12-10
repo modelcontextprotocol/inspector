@@ -752,15 +752,15 @@ function App({
     ? (dpopOverrides[selectedServer] ??
       selectedServerEntry?.settings?.oauthDpop === true)
     : false;
-  // The OAuth manager builds a fresh provider for every flow and for the
-  // transport at connect, so the change is read from there on: the live
-  // session keeps the tokens it has, and the next connect uses the new mode.
+  // Only recorded here. `handleConnect` hands it to the client, because the
+  // OAuth manager reads its config afresh for every flow: applied now, a live
+  // session's own refresh or re-authorization would switch modes under the
+  // token it holds (a DPoP-bound token refreshed without a proof).
   const handleToggleDpop = useCallback(() => {
-    if (!selectedServer || !selectedInspectorClient) return;
+    if (!selectedServer) return;
     const next = !selectedDpop;
-    selectedInspectorClient.setOAuthConfig({ dpop: next });
     setDpopOverrides((prev) => ({ ...prev, [selectedServer]: next }));
-  }, [selectedServer, selectedInspectorClient, selectedDpop]);
+  }, [selectedServer, selectedDpop]);
 
   // Server-initiated sampling / elicitation requests (#2829). These arrive
   // while a call is in flight and block it until answered, so the modal that
@@ -1240,6 +1240,16 @@ function App({
     // would tear down the session this connect just established.
     clearOAuthAttemptRef.current++;
     setDisconnectError(null);
+    // The Auth tab's DPoP toggle (#3193) takes effect here, on a connect the
+    // user started, and not mid-session. Only an OAuth-capable server has
+    // the OAuth manager `setOAuthConfig` writes to.
+    const pendingDpop = dpopOverrides[selectedServer];
+    if (
+      pendingDpop !== undefined &&
+      isOAuthCapableServerConfig(selectedServerConfig)
+    ) {
+      selectedInspectorClient.setOAuthConfig({ dpop: pendingDpop });
+    }
 
     const finishConnect = async () => {
       await connectInspector();
@@ -1306,6 +1316,7 @@ function App({
     selectedServer,
     selectedInspectorClient,
     selectedServerConfig,
+    dpopOverrides,
     connectInspector,
     disconnectInspector,
     runOAuthAuthentication,

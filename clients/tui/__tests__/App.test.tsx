@@ -1763,20 +1763,32 @@ describe("App (OAuth flows)", () => {
     await expectFrame(r, "denied");
   });
 
-  it("toggles DPoP from the Auth tab for the next connect (#3193)", async () => {
+  it("toggles DPoP from the Auth tab and applies it on the next connect (#3193)", async () => {
     const r = await mount(oneHttp());
     await press(r, ["a"]);
     await expectFrame(r, "[ ] Use DPoP");
     await press(r, ["x"]);
+    await expectFrame(r, "[✓] Use DPoP");
+    // Recorded only: a live session's own OAuth recovery keeps its mode.
+    expect(h.clientSpies.setOAuthConfig).not.toHaveBeenCalled();
+    await press(r, ["c"]);
+    await waitUntil(() => h.connect.mock.calls.length > 0);
     expect(h.clientSpies.setOAuthConfig).toHaveBeenLastCalledWith({
       dpop: true,
     });
-    await expectFrame(r, "[✓] Use DPoP");
-    await press(r, ["x"]);
-    expect(h.clientSpies.setOAuthConfig).toHaveBeenLastCalledWith({
-      dpop: false,
-    });
+    expect(
+      h.clientSpies.setOAuthConfig.mock.invocationCallOrder[0]!,
+    ).toBeLessThan(h.connect.mock.invocationCallOrder[0]!);
+    await press(r, ["d", "a", "x"]);
     await expectFrame(r, "[ ] Use DPoP");
+    expect(h.clientSpies.setOAuthConfig).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves the client's OAuth config alone on connect when DPoP was never toggled (#3193)", async () => {
+    const r = await mount(oneHttp());
+    await press(r, ["c"]);
+    await waitUntil(() => h.connect.mock.calls.length > 0);
+    expect(h.clientSpies.setOAuthConfig).not.toHaveBeenCalled();
   });
 
   it("starts the DPoP toggle from the entry's oauth.dpop (#3193)", async () => {
@@ -1787,6 +1799,9 @@ describe("App (OAuth flows)", () => {
     await press(r, ["a"]);
     await expectFrame(r, "[✓] Use DPoP");
     await press(r, ["x"]);
+    await expectFrame(r, "[ ] Use DPoP");
+    await press(r, ["c"]);
+    await waitUntil(() => h.connect.mock.calls.length > 0);
     expect(h.clientSpies.setOAuthConfig).toHaveBeenLastCalledWith({
       dpop: false,
     });
