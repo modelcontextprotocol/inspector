@@ -10,7 +10,10 @@ import type { InspectorClient } from "@inspector/core/mcp/index.js";
 import type { SkillEntry } from "@inspector/core/extension/skills/schemas.js";
 import { sha256Digest } from "@inspector/core/extension/skills/conformance.js";
 import type { SkillVerifyReport } from "@inspector/core/extension/skills/verification.js";
-import { partialMock } from "@inspector/core/__tests__/partialMock.js";
+import {
+  partialMock,
+  type PartialMock,
+} from "@inspector/core/__tests__/partialMock.js";
 
 /**
  * The three SEP-2640 methods the CLI gained in #2248, plus `--verify`.
@@ -38,7 +41,9 @@ async function cleanEntry(): Promise<SkillEntry> {
   };
 }
 
-function mockClient(overrides: Record<string, unknown> = {}): InspectorClient {
+function mockClient(
+  overrides: PartialMock<InspectorClient> = {},
+): InspectorClient {
   return partialMock<InspectorClient>({
     addEventListener: vi.fn(),
     removeEventListener: vi.fn(),

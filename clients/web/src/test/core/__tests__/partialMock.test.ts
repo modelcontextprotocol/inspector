@@ -7,11 +7,19 @@
 import { describe, expect, it, vi } from "vitest";
 import { partialMock } from "@inspector/core/__tests__/partialMock.js";
 
+interface Reading {
+  value: number;
+  takenAt: string;
+}
+
 class Service {
   private secret = 1;
   name = "real";
   fetch(id: string): Promise<number> {
     return Promise.resolve(id.length + this.secret);
+  }
+  read(): Promise<Reading> {
+    return Promise.resolve({ value: this.secret, takenAt: "now" });
   }
 }
 
@@ -32,6 +40,13 @@ describe("partialMock", () => {
     partialMock<Service>({ name: 42 });
     // @ts-expect-error — a method whose result does not match.
     partialMock<Service>({ fetch: async () => "seven" });
+    // @ts-expect-error — a partial result whose supplied member is mistyped.
+    partialMock<Service>({ read: async () => ({ value: "one" }) });
     expect(partialMock<Service>({}).name).toBeUndefined();
+  });
+
+  it("lets a stubbed method answer with a partial result", async () => {
+    const service = partialMock<Service>({ read: async () => ({ value: 2 }) });
+    await expect(service.read()).resolves.toEqual({ value: 2 });
   });
 });

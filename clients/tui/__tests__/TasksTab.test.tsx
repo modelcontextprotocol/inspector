@@ -4,7 +4,10 @@ import { render } from "./helpers/renderTui";
 import type { Task } from "@modelcontextprotocol/client";
 import type { InspectorClient } from "@inspector/core/mcp/index.js";
 import { AuthRecoveryRequiredError } from "@inspector/core/auth/challenge.js";
-import { partialMock } from "@inspector/core/__tests__/partialMock.js";
+import {
+  partialMock,
+  type PartialMock,
+} from "@inspector/core/__tests__/partialMock.js";
 
 const CHALLENGE = { reason: "insufficient_scope" as const };
 
@@ -37,22 +40,17 @@ const task = (over: Partial<Task> = {}): Task =>
     ...over,
   }) as Task;
 
-interface FakeOps {
-  cancelRequestorTask: ReturnType<typeof vi.fn>;
-  getRequestorTaskResult: ReturnType<typeof vi.fn>;
-}
-
-// A deliberately partial fake: TasksTab calls only the two methods in
-// `FakeOps` on the client. `Object.assign` onto an empty `partialMock` keeps
-// those methods typed as the spies the tests assert on.
-const fakeClient = (over: Partial<FakeOps> = {}): FakeOps & InspectorClient =>
-  Object.assign(partialMock<InspectorClient>({}), {
+// A deliberately partial fake: TasksTab calls only these two methods on the
+// client. Overrides are checked against `InspectorClient` like the defaults,
+// and the tests assert on the spies through `expect`, which takes any value.
+const fakeClient = (over: PartialMock<InspectorClient> = {}): InspectorClient =>
+  partialMock<InspectorClient>({
     cancelRequestorTask: vi.fn(async () => {}),
     getRequestorTaskResult: vi.fn(async () => ({
-      content: [{ type: "text", text: "done" }],
+      content: [{ type: "text" as const, text: "done" }],
     })),
     ...over,
-  } satisfies FakeOps);
+  });
 
 function renderTab(props: Partial<React.ComponentProps<typeof TasksTab>> = {}) {
   const onRefresh = vi.fn(async () => []);

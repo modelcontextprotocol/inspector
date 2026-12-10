@@ -10,7 +10,10 @@ import type {
 } from "@inspector/core/mcp/types.js";
 import { INACTIVE_SUBSCRIPTION_STREAM_STATE } from "@inspector/core/mcp/types.js";
 import { AuthRecoveryRequiredError } from "@inspector/core/auth/challenge.js";
-import { partialMock } from "@inspector/core/__tests__/partialMock.js";
+import {
+  partialMock,
+  type PartialMock,
+} from "@inspector/core/__tests__/partialMock.js";
 
 const CHALLENGE = { reason: "insufficient_scope" as const };
 
@@ -42,20 +45,15 @@ const updated = (id: string, uri: string): MessageEntry => ({
   },
 });
 
-interface FakeOps {
-  subscribeToResource: ReturnType<typeof vi.fn>;
-  unsubscribeFromResource: ReturnType<typeof vi.fn>;
-}
-
-// A deliberately partial fake: SubscriptionsTab calls only the two methods in
-// `FakeOps` on the client. `Object.assign` onto an empty `partialMock` keeps
-// those methods typed as the spies the tests assert on.
-const fakeClient = (over: Partial<FakeOps> = {}): FakeOps & InspectorClient =>
-  Object.assign(partialMock<InspectorClient>({}), {
+// A deliberately partial fake: SubscriptionsTab calls only these two methods on the
+// client. Overrides are checked against `InspectorClient` like the defaults,
+// and the tests assert on the spies through `expect`, which takes any value.
+const fakeClient = (over: PartialMock<InspectorClient> = {}): InspectorClient =>
+  partialMock<InspectorClient>({
     subscribeToResource: vi.fn(async () => {}),
     unsubscribeFromResource: vi.fn(async () => {}),
     ...over,
-  } satisfies FakeOps);
+  });
 
 function renderTab(
   props: Partial<React.ComponentProps<typeof SubscriptionsTab>> = {},

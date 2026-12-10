@@ -38,12 +38,11 @@ afterEach(() => {
   delete (globalThis as Record<string, unknown>).__INK_FORM_SUBMIT_VALUE__;
 });
 
-// A deliberately partial fake: RootsModal calls only `setRoots` on the client.
-// `Object.assign` onto an empty `partialMock` keeps `setRoots` typed as the spy
-// the tests assert on (the result is `InspectorClient & { setRoots: ReturnType<typeof vi.fn> }`).
+// A deliberately partial fake: RootsModal calls only `setRoots` on the client,
+// and the spy passed in is checked against that method's signature.
 const fakeClient = (
-  setRoots: ReturnType<typeof vi.fn> = vi.fn(async () => {}),
-) => Object.assign(partialMock<InspectorClient>({}), { setRoots });
+  setRoots: InspectorClient["setRoots"] = vi.fn(async () => {}),
+) => partialMock<InspectorClient>({ setRoots });
 
 const roots: Root[] = [{ uri: "file:///a", name: "a" }, { uri: "file:///b" }];
 
