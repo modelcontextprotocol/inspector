@@ -18,7 +18,11 @@ import {
   createTestServerInfo,
 } from "@modelcontextprotocol/inspector-test-server";
 import type { SkillVerifyReport } from "@inspector/core/extension/skills/verification.js";
-import { runMcp, type McpResult } from "./helpers/mcp-runner.js";
+import {
+  DAEMON_COMMAND_MS,
+  runMcp,
+  type McpResult,
+} from "./helpers/mcp-runner.js";
 import {
   createTestConfig,
   deleteConfigFile,
@@ -26,15 +30,13 @@ import {
 import { expectCliSuccess } from "../../cli/__tests__/helpers/assertions.js";
 import { removeDaemonDir, stopDaemonIn } from "./helpers/daemon-endpoint.js";
 
-/** Budget for each mcpdo command, matching the sibling suites' `runMcp` calls. */
-const COMMAND_TIMEOUT_MS = 20_000;
 /**
  * The test runs three commands in sequence, so its own budget must exceed all
  * three together — otherwise Vitest's 15s default cuts in before a slow
  * command's own timer can name it (an inner budget must be the tighter one;
  * see AGENTS.md "Test-gate timeouts"), plus headroom for the HTTP server.
  */
-const TEST_TIMEOUT_MS = 3 * COMMAND_TIMEOUT_MS + 10_000;
+const TEST_TIMEOUT_MS = 3 * DAEMON_COMMAND_MS + 10_000;
 
 /**
  * The reports of a `--verify` run under `--format json`, which mcpdo prints as
@@ -93,13 +95,13 @@ describe("mcpdo skills catalog-budget hint (#2633)", () => {
         expectCliSuccess(
           await runMcp(
             ["connect", "skills", "--config", configPath, "--format", "json"],
-            { env, timeout: COMMAND_TIMEOUT_MS },
+            { env, timeout: DAEMON_COMMAND_MS },
           ),
         );
 
         const listed = await runMcp(
           ["@skills", "skills/list", "--verify", "--format", "json"],
-          { env, timeout: COMMAND_TIMEOUT_MS },
+          { env, timeout: DAEMON_COMMAND_MS },
         );
         const skipped = reportsOf(listed).find((report) =>
           report.incomplete?.includes("catalog budget"),
@@ -129,7 +131,7 @@ describe("mcpdo skills catalog-budget hint (#2633)", () => {
           );
         const got = await runMcp([...argv, "--format", "json"], {
           env,
-          timeout: COMMAND_TIMEOUT_MS,
+          timeout: DAEMON_COMMAND_MS,
         });
         const reports = reportsOf(got);
         expect(reports).toHaveLength(1);

@@ -3,7 +3,11 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { getTestMcpServerCommand } from "@modelcontextprotocol/inspector-test-server";
-import { runMcp } from "./helpers/mcp-runner.js";
+import {
+  DAEMON_COMMAND_MS,
+  DAEMON_TEST_MS,
+  runMcp,
+} from "./helpers/mcp-runner.js";
 import {
   createSampleTestConfig,
   deleteConfigFile,
@@ -28,14 +32,6 @@ function envelopeOf(stderr: string): Envelope {
 }
 
 const { command, args } = getTestMcpServerCommand();
-
-/**
- * Outer budget for a daemon-backed case: strictly above the runner's own
- * 20s, so a stalled command fails in the runner (which restores stdout,
- * stderr and the environment) rather than in Vitest first (Copilot, #3177).
- */
-const LIVE_RUNNER_TIMEOUT_MS = 20_000;
-const LIVE_CASE_TIMEOUT_MS = 30_000;
 
 describe("mcpdo command-line refusals carry code usage (#3138)", () => {
   // Refused while parsing, before any daemon or connection is involved.
@@ -107,10 +103,10 @@ describe("mcpdo command-line refusals carry code usage (#3138)", () => {
       };
       const connected = await runMcp(
         ["connect", "test-stdio", "--config", configPath, "--format", "json"],
-        { env, timeout: LIVE_RUNNER_TIMEOUT_MS },
+        { env, timeout: DAEMON_COMMAND_MS },
       );
       expectCliSuccess(connected);
-    }, LIVE_CASE_TIMEOUT_MS);
+    }, DAEMON_TEST_MS);
 
     afterAll(async () => {
       await stopDaemonIn(storageDir);
@@ -239,14 +235,14 @@ describe("mcpdo command-line refusals carry code usage (#3138)", () => {
       async (_label, argv, fragment) => {
         const result = await runMcp(argv, {
           env,
-          timeout: LIVE_RUNNER_TIMEOUT_MS,
+          timeout: DAEMON_COMMAND_MS,
         });
         expect(result.exitCode).toBe(1);
         const { error } = envelopeOf(result.stderr);
         expect(error.message).toContain(fragment);
         expect(error.code).toBe("usage");
       },
-      LIVE_CASE_TIMEOUT_MS,
+      DAEMON_TEST_MS,
     );
 
     // Server selection, through the shared core/mcp/node/servers.ts.
@@ -268,14 +264,14 @@ describe("mcpdo command-line refusals carry code usage (#3138)", () => {
       async (_label, argv, fragment) => {
         const result = await runMcp(argv(), {
           env,
-          timeout: LIVE_RUNNER_TIMEOUT_MS,
+          timeout: DAEMON_COMMAND_MS,
         });
         expect(result.exitCode).toBe(1);
         const { error } = envelopeOf(result.stderr);
         expect(error.message).toContain(fragment);
         expect(error.code).toBe("usage");
       },
-      LIVE_CASE_TIMEOUT_MS,
+      DAEMON_TEST_MS,
     );
   });
 });

@@ -1,5 +1,6 @@
 import { runMcp as invokeMcp } from "../../src/connection/mcp.js";
 import { formatErrorOutput } from "@inspector/core/cli/error-handler.js";
+import { TIMEOUTS } from "../../../../vitest.shared.mts";
 
 export interface McpResult {
   exitCode: number | null;
@@ -9,6 +10,7 @@ export interface McpResult {
 }
 
 export interface McpOptions {
+  /** Deadline for this call; {@link DEFAULT_COMMAND_MS} when omitted. */
   timeout?: number;
   env?: Record<string, string>;
 }
@@ -29,7 +31,25 @@ function captureWrite(append: (text: string) => void) {
   };
 }
 
-/** Deadline for one `runMcp` call that reaches the auto-spawned daemon. */
+/**
+ * Default deadline for one `runMcp` call: two thirds of the shared test budget
+ * (#3215). A helper default is an inner budget too, so it has to sit strictly
+ * below the `testTimeout` of the test that calls it — at 15s it tied with it,
+ * and a hung call surfaced as a bare "Test timed out" naming neither mcpdo nor
+ * the command (#2292). Derived from `TIMEOUTS` rather than restated, so a
+ * future change to the shared budget moves this with it.
+ *
+ * The third left over is for the test's own work around the call. A call that
+ * genuinely needs longer — one that spawns and drives the daemon — passes
+ * {@link DAEMON_COMMAND_MS} inside a suite whose budget is
+ * {@link DAEMON_TEST_MS} or larger.
+ */
+export const DEFAULT_COMMAND_MS = (TIMEOUTS.testTimeout * 2) / 3;
+
+/**
+ * Deadline for one `runMcp` call that reaches the auto-spawned daemon. Every
+ * daemon-backed suite uses this one value rather than its own copy (#3215).
+ */
 export const DAEMON_COMMAND_MS = 20_000;
 
 /**
@@ -69,7 +89,7 @@ export async function runMcp(
   }) as typeof process.stderr.write;
 
   const argv = ["node", "mcpdo", ...args];
-  const timeoutMs = options.timeout ?? 15000;
+  const timeoutMs = options.timeout ?? DEFAULT_COMMAND_MS;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(
