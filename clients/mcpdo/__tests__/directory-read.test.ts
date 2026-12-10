@@ -15,7 +15,11 @@ import {
   createTestServerHttp,
   createTestServerInfo,
 } from "@modelcontextprotocol/inspector-test-server";
-import { runMcp, type McpResult } from "./helpers/mcp-runner.js";
+import {
+  DAEMON_COMMAND_MS,
+  runMcp,
+  type McpResult,
+} from "./helpers/mcp-runner.js";
 import {
   createTestConfig,
   deleteConfigFile,
@@ -23,14 +27,12 @@ import {
 import { expectCliSuccess } from "../../cli/__tests__/helpers/assertions.js";
 import { removeDaemonDir, stopDaemonIn } from "./helpers/daemon-endpoint.js";
 
-/** Budget for each mcpdo command, matching the sibling suites' `runMcp` calls. */
-const COMMAND_TIMEOUT_MS = 20_000;
 /**
  * Five commands run in sequence, so the test's own budget must exceed them all
  * together, or Vitest cuts in before a slow command's own timer can name it
  * (see AGENTS.md "Test-gate timeouts").
  */
-const TEST_TIMEOUT_MS = 5 * COMMAND_TIMEOUT_MS + 10_000;
+const TEST_TIMEOUT_MS = 5 * DAEMON_COMMAND_MS + 10_000;
 
 /** The skills fixture's directory resource (no trailing slash). */
 const DIRECTORY_URI = "skill://data-analysis";
@@ -92,7 +94,7 @@ describe("mcpdo resources/directory/read (#2767)", () => {
         expectCliSuccess(
           await runMcp(
             ["connect", "skills", "--config", configPath, "--format", "json"],
-            { env, timeout: COMMAND_TIMEOUT_MS },
+            { env, timeout: DAEMON_COMMAND_MS },
           ),
         );
 
@@ -105,7 +107,7 @@ describe("mcpdo resources/directory/read (#2767)", () => {
               "--format",
               "json",
             ],
-            { env, timeout: COMMAND_TIMEOUT_MS },
+            { env, timeout: DAEMON_COMMAND_MS },
           ),
         );
         expect(positional.resources.length).toBeGreaterThan(0);
@@ -128,7 +130,7 @@ describe("mcpdo resources/directory/read (#2767)", () => {
               "--format",
               "json",
             ],
-            { env, timeout: COMMAND_TIMEOUT_MS },
+            { env, timeout: DAEMON_COMMAND_MS },
           ),
         );
         expect(flag.resources).toEqual(positional.resources);
@@ -150,7 +152,7 @@ describe("mcpdo resources/directory/read (#2767)", () => {
               "--format",
               "json",
             ],
-            { env, timeout: COMMAND_TIMEOUT_MS },
+            { env, timeout: DAEMON_COMMAND_MS },
           ),
         );
         expect(next.resources.length).toBeGreaterThan(0);
