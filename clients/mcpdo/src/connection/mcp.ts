@@ -2107,5 +2107,3 @@ function splitConnectionTarget(target: string[]): {
   }
   return { name: undefined, rest: target };
 }
-
-export { hoistAtConnection } from "./dispatch.js";

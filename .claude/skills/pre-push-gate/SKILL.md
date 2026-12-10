@@ -171,6 +171,23 @@ A **failing test** is a different problem from a budget — read the failure
 before reaching for a number. An assertion that races is #1596's class and is
 fixed with fake timers or an awaited condition, not with headroom.
 
+### `verify:unused-code`
+
+knip (config: `knip.jsonc`) found unused code (#3214). Each finding is a file
+and the symbols or packages in it:
+
+- **Unused exports / exported types** — drop the `export` if the file still
+  uses the symbol, delete it if nothing does. A barrel (`index.ts`) entry is a
+  re-export nothing imports through: remove it from the barrel.
+- **Unused files** — delete the file, or import it from where it belongs.
+- **Unused / unlisted dependencies** — remove the declaration, or declare the
+  package in the manifest AGENTS.md's Dependency placement rules name. A
+  package resolving only transitively (as `jose` did) still needs declaring.
+
+Genuinely needed with no importer: add the exception to `knip.jsonc` with a
+comment saying why, or tag a staged type `@public` in its JSDoc. An `import`
+that is never read is tsc's `noUnusedLocals`, not this guard.
+
 ### `lint`
 
 **There is no warning tier** — every `lint` script runs `--max-warnings 0`, so a

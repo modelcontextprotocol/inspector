@@ -10,9 +10,15 @@
     // app config does not extend tsconfig.base (re-enabling it would flag core/
     // issues web never gates), and the `react` path redirect lets core/ source
     // resolve its bare `react` import from this client's node_modules. This does
-    // NOT mirror web's extra strictness flags (noUnusedLocals, verbatimModule-
-    // Syntax, ES2023 target, …), so tui's own src is checked slightly more
-    // loosely than web's src.
+    // NOT mirror web's other strictness flags (verbatimModuleSyntax, ES2023
+    // target, …), so tui's own src is checked slightly more loosely than web's
+    // src.
+    //
+    // `noUnusedLocals` IS on (#3214): under `jsx: react-jsx` a bare
+    // `import React from "react"` is dead, and with the flag off ~50 files
+    // carried one that nothing reported. tsconfig.test.json extends this, so
+    // it covers __tests__ too.
+    "noUnusedLocals": true,
     "lib": ["ES2023", "DOM", "DOM.Iterable"],
     "types": ["node"],
     "moduleResolution": "bundler",

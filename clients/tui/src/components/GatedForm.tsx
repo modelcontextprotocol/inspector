@@ -23,7 +23,7 @@
  * with Enter), which is discarded the way Esc discards it. Committed values,
  * which are everything a submit sends, are kept exactly.
  */
-import React, { useState } from "react";
+import { useState } from "react";
 import { Text } from "./Text.js";
 import {
   escapeFormDisplay,

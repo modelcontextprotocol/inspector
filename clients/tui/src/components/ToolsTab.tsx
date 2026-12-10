@@ -4,7 +4,7 @@
  * open ToolTestModal for the selected tool; the tab never calls a tool itself.
  */
 
-import React, { useState, useEffect, useMemo, useRef } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { Box, useInput, type Key } from "ink";
 import { Text } from "./Text.js";
 import { ScrollView, type ScrollViewRef } from "ink-scroll-view";

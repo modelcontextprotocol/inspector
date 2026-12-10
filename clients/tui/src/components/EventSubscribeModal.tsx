@@ -9,7 +9,7 @@
  * dialog stays open; a success closes it, and the subscription's progress is
  * the Events tab's to show.
  */
-import React, { useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Box, useInput, type Key } from "ink";
 import { Text } from "./Text.js";
 import type { JsonValue } from "@inspector/core/mcp/index.js";

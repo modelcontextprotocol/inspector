@@ -12,19 +12,6 @@ import type { PendingRequestOrigin } from "./types.js";
 export type { ElicitRequest, ElicitResult };
 
 /**
- * Data shape of a pending elicitation request tracked by the InspectorClient.
- * v2's state/screen layer consumes this interface; the runtime class below
- * (ElicitationCreateMessage) implements it.
- */
-export interface InspectorPendingElicitation {
-  id: string;
-  timestamp: Date;
-  request: ElicitRequest;
-  taskId?: string;
-  origin: PendingRequestOrigin;
-}
-
-/**
  * Represents a pending elicitation request from the server
  */
 export class ElicitationCreateMessage {

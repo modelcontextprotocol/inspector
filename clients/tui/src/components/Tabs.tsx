@@ -5,7 +5,6 @@
  * answer.
  */
 
-import React from "react";
 import { Box } from "ink";
 import { Text } from "./Text.js";
 import { type TabType, visibleTabs as visibleTabsFor } from "./tabsConfig.js";

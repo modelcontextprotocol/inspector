@@ -13,7 +13,7 @@
  * Its own keys avoid every tab accelerator and the global `c`/`d`, since App's
  * handler sees each keypress too: Enter toggles, arrows navigate or scroll.
  */
-import React, { useState, useEffect, useRef, useMemo } from "react";
+import { useState, useEffect, useRef, useMemo } from "react";
 import { Box, useInput, type Key } from "ink";
 import { Text } from "./Text.js";
 import { ScrollView, type ScrollViewRef } from "ink-scroll-view";

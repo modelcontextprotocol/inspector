@@ -15,19 +15,6 @@ import type { PendingRequestOrigin } from "./types.js";
 export type { CreateMessageRequest, CreateMessageResult };
 
 /**
- * Data shape of a pending sampling request tracked by the InspectorClient.
- * v2's state/screen layer consumes this interface; the runtime class below
- * (SamplingCreateMessage) implements it.
- */
-export interface InspectorPendingSampling {
-  id: string;
-  timestamp: Date;
-  request: CreateMessageRequest;
-  taskId?: string;
-  origin: PendingRequestOrigin;
-}
-
-/**
  * Represents a pending sampling request from the server
  */
 export class SamplingCreateMessage {

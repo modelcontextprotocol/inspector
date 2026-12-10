@@ -1,6 +1,6 @@
 /**
- * Public entry point for core/logging: re-exports the logger interface and the
- * silent default.
+ * Public entry point for core/logging: re-exports the logger interface. The
+ * silent default is imported from `./logger.js` directly.
  */
 
-export { silentLogger, type InspectorLogger } from "./logger.js";
+export { type InspectorLogger } from "./logger.js";

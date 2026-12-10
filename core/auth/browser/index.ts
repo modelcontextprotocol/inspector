@@ -1,9 +1,7 @@
 /**
- * Public entry point for core/auth/browser: re-exports the
- * sessionStorage-backed OAuth storage and browser navigation provider so web
- * callers import one path.
+ * Public entry point for core/auth/browser: re-exports the browser navigation
+ * provider. The sessionStorage-backed OAuth storage is imported from its own
+ * module, so #3214 trimmed it from here.
  */
 
-export { BrowserOAuthStorage, getBrowserOAuthStorage } from "./storage.js";
-export { BrowserNavigation, BrowserOAuthClientProvider } from "./providers.js";
-export type { OAuthNavigationCallback } from "./providers.js";
+export { BrowserNavigation } from "./providers.js";

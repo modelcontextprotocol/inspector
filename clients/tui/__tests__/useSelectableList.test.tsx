@@ -1,4 +1,4 @@
-import React, { useLayoutEffect } from "react";
+import { useLayoutEffect } from "react";
 import { describe, it, expect } from "vitest";
 import { render } from "./helpers/renderTui";
 import { Text, useInput } from "ink";

@@ -75,10 +75,7 @@ import {
 // "@inspector/core/mcp/inspectorClient.js"` keep resolving.
 export type {
   InspectorClientOptions,
-  InspectorClientEnvironment,
   CreateTransport,
-  CreateTransportOptions,
-  CreateTransportResult,
   AppRendererClient,
 } from "./types.js";
 import { getServerType as getServerTypeFromConfig } from "./config.js";
@@ -397,7 +394,7 @@ const MAX_URL_ELICITATION_RETRIES = 5;
  * {@link InspectorClientOptions.connectionTimeoutRemedy}, since the web is the
  * only client with a Server Settings form to point at.
  */
-export const WEB_CONNECTION_TIMEOUT_REMEDY =
+const WEB_CONNECTION_TIMEOUT_REMEDY =
   "To accommodate a slower server, you may increase the timeout value in Server Settings.";
 
 /**
@@ -519,7 +516,7 @@ interface ToolCallRequest {
  * "no timeout" on a request the SDK would otherwise time out at 60 s — the SDK
  * always arms a timer — which is what a push stream needs (#3029).
  */
-export const UNBOUNDED_REQUEST_TIMEOUT_MS = 2_147_483_647;
+const UNBOUNDED_REQUEST_TIMEOUT_MS = 2_147_483_647;
 
 // Backoff for reconnect-by-re-listen on the modern `subscriptions/listen` stream
 // (#1630). A `"remote"` drop schedules a re-listen after a capped exponential

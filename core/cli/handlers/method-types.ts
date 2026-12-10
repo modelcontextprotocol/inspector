@@ -197,8 +197,6 @@ export const CONNECTION_RPC_METHODS = [
   "events/stream",
 ] as const;
 
-export type ConnectionRpcMethod = (typeof CONNECTION_RPC_METHODS)[number];
-
 /**
  * Methods accepted by `mcp-inspector --cli` (plus catalog-only
  * `servers/list` / `servers/show`, handled before connect). Stream methods and

@@ -11,7 +11,7 @@
  * in `utils/multiSelectField.ts`.
  */
 
-import React, { useState } from "react";
+import { useState } from "react";
 import { Box, useInput } from "ink";
 import { Text } from "./Text.js";
 import type {

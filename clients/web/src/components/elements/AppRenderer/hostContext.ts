@@ -115,9 +115,7 @@ export function currentStyles(): McpUiHostStyles | undefined {
  * {@link McpUiHostContext} so the seed and live-push paths share one source of
  * truth and stay in lockstep with the spec types.
  */
-export type ContainerDimensions = NonNullable<
-  McpUiHostContext["containerDimensions"]
->;
+type ContainerDimensions = NonNullable<McpUiHostContext["containerDimensions"]>;
 
 /**
  * Measure the host container an app renders into and return its concrete

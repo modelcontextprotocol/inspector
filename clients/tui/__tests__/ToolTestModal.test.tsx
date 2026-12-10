@@ -1,4 +1,3 @@
-import React from "react";
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";

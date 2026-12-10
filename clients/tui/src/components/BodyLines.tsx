@@ -3,7 +3,6 @@
  * count. See the comment on `BodyLines` below.
  */
 
-import React from "react";
 import { Box } from "ink";
 import { Text } from "./Text.js";
 import { layoutBody } from "../utils/bodyLines.js";

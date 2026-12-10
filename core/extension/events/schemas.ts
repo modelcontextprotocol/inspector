@@ -65,7 +65,6 @@ export const ListEventsResultSchema = z.looseObject({
   nextCursor: z.string().optional(),
   _meta: MetaSchema.optional(),
 });
-export type ListEventsResult = z.infer<typeof ListEventsResultSchema>;
 
 /** The modes in `delivery` this client knows, in the server's order. */
 export function knownDeliveryModes(eventType: EventType): EventDeliveryMode[] {

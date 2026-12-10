@@ -11,7 +11,7 @@
  * open is `App`'s job — it moves focus off them — because the overlay cannot
  * stop other `useInput` handlers from seeing a key.
  */
-import React, { useRef } from "react";
+import { useRef } from "react";
 import { Box, useInput, type Key } from "ink";
 import { Text } from "./Text.js";
 import { ScrollView, type ScrollViewRef } from "ink-scroll-view";

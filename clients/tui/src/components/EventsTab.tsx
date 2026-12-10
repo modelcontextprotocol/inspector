@@ -13,7 +13,7 @@
  * sees each keypress too: Enter subscribe (opens the dialog), `x` stop the
  * selected type's live subscriptions, `l` clear the occurrence log.
  */
-import React, { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { Box, useInput, type Key } from "ink";
 import { Text } from "./Text.js";
 import { ScrollView, type ScrollViewRef } from "ink-scroll-view";

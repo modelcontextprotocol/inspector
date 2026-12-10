@@ -687,6 +687,9 @@ export const INACTIVE_SUBSCRIPTION_STREAM_STATE: ResourceSubscriptionStreamState
  * form elicitation; v2 introduces URL elicitation as a discriminated variant
  * of the inline elicitation panel. The wrapper carries the request payload
  * plus the URL the user must visit to satisfy it.
+ *
+ * @public Staged: specification/v2_ux_interfaces.md names this as a target
+ * prop type for work not yet landed, so no module imports it yet.
  */
 export interface InspectorUrlElicitRequest {
   id: string;
@@ -704,6 +707,9 @@ export interface InspectorUrlElicitRequest {
  * dumb components. Used by the pending-request panel to list anything
  * the user must act on before the protocol can proceed (sampling, elicitation,
  * URL elicitation, roots list, etc.).
+ *
+ * @public Staged: specification/v2_ux_interfaces.md names this as a target
+ * prop type for work not yet landed, so no module imports it yet.
  */
 export interface InspectorPendingRequest {
   id: string;
@@ -719,6 +725,9 @@ export interface InspectorPendingRequest {
  * Single entry rendered in the history view. v2 extracts this from the
  * message log so the HistoryScreen can filter/group entries without needing
  * to re-derive direction or method from raw JSON-RPC frames.
+ *
+ * @public Staged: specification/v2_ux_interfaces.md names this as a target
+ * prop type for work not yet landed, so no module imports it yet.
  */
 export interface InspectorRequestHistoryItem {
   id: string;

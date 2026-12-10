@@ -18,7 +18,7 @@
  * that gate, and the reset that leaves the tab when it goes false, live in
  * `App.tsx` because they are navigation concerns rather than this pane's.
  */
-import React, {
+import {
   useCallback,
   useEffect,
   useLayoutEffect,

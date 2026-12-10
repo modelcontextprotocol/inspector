@@ -440,7 +440,7 @@ export function describeEventsError(error: EventsErrorInfo): string {
  * makes these the server's only report on the endpoint (never its raw
  * response), so the sentence says what to check.
  */
-export const WEBHOOK_FAILURE_MESSAGES: Readonly<Record<string, string>> = {
+const WEBHOOK_FAILURE_MESSAGES: Readonly<Record<string, string>> = {
   connection_refused:
     "the endpoint refused the connection; check that something is listening at that URL",
   timeout: "the endpoint did not answer in time",
