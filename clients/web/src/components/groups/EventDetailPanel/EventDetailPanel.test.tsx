@@ -288,5 +288,74 @@ describe("EventDetailPanel", () => {
       expect(screen.getByLabelText("Callback URL")).toHaveValue(receiver);
       expect(use).toBeDisabled();
     });
+
+    it("does not offer a local receiver URL the form would refuse (#3137)", async () => {
+      const receiver = "http://127.0.0.1:6274/webhooks/events";
+      const onSetAddress = vi.fn();
+      renderWithMantine(
+        <Stateful
+          eventType={webhookOnlyType}
+          mode="webhook"
+          webhookReceiverUrl={receiver}
+          onSetWebhookReceiverAddress={onSetAddress}
+        />,
+      );
+      expect(
+        screen.queryByRole("button", { name: "Use the Inspector's receiver" }),
+      ).not.toBeInTheDocument();
+      expect(screen.getByText(`Tunnel forwards to: ${receiver}`)).toBeVisible();
+      await userEvent.click(
+        screen.getByRole("button", { name: "Set a public address…" }),
+      );
+      expect(onSetAddress).toHaveBeenCalledOnce();
+      expect(state().tuning.callbackUrl).toBeUndefined();
+    });
+
+    it("treats an https loopback receiver as not usable either", () => {
+      renderWithMantine(
+        <EventDetailPanel
+          {...baseProps}
+          eventType={webhookOnlyType}
+          mode="webhook"
+          webhookReceiverUrl="https://localhost:6274/webhooks/events"
+        />,
+      );
+      // No way to set the address was passed, so only the local URL shows.
+      expect(screen.queryByRole("button", { name: /public address/ })).toBe(
+        null,
+      );
+      expect(
+        screen.getByText(/Tunnel forwards to: https:\/\/localhost/),
+      ).toBeVisible();
+    });
+
+    it("does not call a configured http public address a tunnel target", () => {
+      renderWithMantine(
+        <EventDetailPanel
+          {...baseProps}
+          eventType={webhookOnlyType}
+          mode="webhook"
+          webhookReceiverUrl="http://my-tunnel.example/webhooks/events"
+        />,
+      );
+      expect(
+        screen.getByText(
+          "Receiving at http://my-tunnel.example/webhooks/events (needs https to be a callback)",
+        ),
+      ).toBeVisible();
+      expect(screen.queryByText(/Tunnel forwards to/)).toBe(null);
+    });
+
+    it("refuses a typed private-host callback with a clear message", async () => {
+      renderWithMantine(
+        <Stateful eventType={webhookOnlyType} mode="webhook" />,
+      );
+      await userEvent.type(
+        screen.getByLabelText("Callback URL"),
+        "https://192.168.1.10/hook",
+      );
+      expect(screen.getByText(/host must be public/)).toBeVisible();
+      expect(screen.getByRole("button", { name: "Subscribe" })).toBeDisabled();
+    });
   });
 });

@@ -49,6 +49,13 @@ const CenteredModalTitle = Modal.Title.withProps({
 
 export interface ClientSettingsModalProps {
   opened: boolean;
+  /**
+   * The section expanded when the dialog opens; the first (`ema`) when
+   * absent. The Events tab opens it at `webhook` to set the receiver's public
+   * address (#3137). Read once per open: the parent remounts the dialog on
+   * each open/close.
+   */
+  initialSection?: ClientSettingsSection;
   settings: ClientSettingsFormValues;
   onClose: () => void;
   onSettingsChange: (
@@ -75,6 +82,7 @@ export interface ClientSettingsModalProps {
 
 export function ClientSettingsModal({
   opened,
+  initialSection = "ema",
   settings,
   onClose,
   onSettingsChange,
@@ -85,7 +93,7 @@ export function ClientSettingsModal({
 }: ClientSettingsModalProps) {
   const [expandedSections, setExpandedSections] = useState<
     ClientSettingsSection[]
-  >(["ema"]);
+  >([initialSection]);
   const [revealErrors, setRevealErrors] = useState(false);
 
   const allSections = webhookReceiver ? WITH_WEBHOOK_SECTIONS : FORM_SECTIONS;

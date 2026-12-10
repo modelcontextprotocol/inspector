@@ -104,6 +104,7 @@ import {
 } from "./components/groups/ServerConfigModal/ServerConfigModal";
 import { ServerSettingsModal } from "./components/groups/ServerSettingsModal/ServerSettingsModal";
 import { ClientSettingsModal } from "./components/groups/ClientSettingsModal/ClientSettingsModal";
+import type { ClientSettingsSection } from "./components/groups/ClientSettingsForm/ClientSettingsForm";
 import {
   canPersistClientSettingsDraft,
   clientConfigToFormValues,
@@ -251,6 +252,12 @@ function App() {
     string | undefined
   >(undefined);
   const [clientSettingsOpen, setClientSettingsOpen] = useState(false);
+  // The section Client Settings opens at: the Events tab's "Set a public
+  // address…" opens it at the webhook receiver (#3137); the header's gear
+  // opens it at the default.
+  const [clientSettingsSection, setClientSettingsSection] = useState<
+    ClientSettingsSection | undefined
+  >(undefined);
   // The signing secret the next Events webhook subscribe sends (#3031). Held
   // here, not in the Events tab's lifted UI state, because that state is
   // snapshotted to sessionStorage across an OAuth redirect; generated from the
@@ -1961,7 +1968,14 @@ function App() {
     [reorderServers],
   );
 
-  const openClientSettings = useCallback(() => setClientSettingsOpen(true), []);
+  const openClientSettings = useCallback(() => {
+    setClientSettingsSection(undefined);
+    setClientSettingsOpen(true);
+  }, []);
+  const openWebhookReceiverSettings = useCallback(() => {
+    setClientSettingsSection("webhook");
+    setClientSettingsOpen(true);
+  }, []);
   // #2831: every backend session across tabs, so a leaked one can be ended.
   const activeSessions = useActiveSessions(browserActiveSessionsApi);
   // A tab the browser's connection cap has starved cannot do anything, and
@@ -2270,6 +2284,7 @@ function App() {
       eventSubscriptionsState?.refreshWebhook(id);
     },
     webhookReceiverUrl,
+    onSetWebhookReceiverAddress: openWebhookReceiverSettings,
   };
 
   const tasksPanelProps: TasksPanelProps = {
@@ -2436,6 +2451,7 @@ function App() {
           clientSettingsOpen ? "client-settings-open" : "client-settings-closed"
         }
         opened={clientSettingsOpen}
+        initialSection={clientSettingsSection}
         settings={clientSettingsModalValue}
         onClose={onClientSettingsModalClose}
         onSettingsChange={onClientSettingsChange}

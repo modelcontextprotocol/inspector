@@ -19,7 +19,10 @@ import {
   formatSubscriptionArguments,
   isSubscriptionLive,
   findLiveSubscription,
+  isPrivateCallbackHost,
+  isLocalReceiverUrl,
   isTuningValid,
+  isUsableCallbackUrl,
   mirroredEventHeaders,
   optionalWholeNumber,
   resolveSubscribeMode,
@@ -221,6 +224,75 @@ describe("webhook options (#3031)", () => {
     expect(callbackUrlError("http://hooks.example.com")).toMatch(
       /must use https/,
     );
+    // https is not enough: servers refuse a loopback or private host (#3137).
+    expect(callbackUrlError("https://localhost:6274/webhooks/events")).toMatch(
+      /host must be public/,
+    );
+    expect(callbackUrlError("https://10.0.0.5/hook")).toMatch(
+      /host must be public/,
+    );
+  });
+
+  it("recognizes loopback, private and link-local hosts (#3137)", () => {
+    for (const host of [
+      "localhost",
+      "LOCALHOST",
+      "app.localhost",
+      "localhost.",
+      "app.localhost.",
+      "127.0.0.1",
+      "0.0.0.0",
+      "10.1.2.3",
+      "172.16.0.1",
+      "172.31.255.255",
+      "192.168.1.1",
+      "169.254.169.254",
+      "[::1]",
+      "[::]",
+      "[fc00::1]",
+      "[fd12::1]",
+      "[fe80::1]",
+      "[::ffff:7f00:1]",
+    ]) {
+      expect(isPrivateCallbackHost(host), host).toBe(true);
+    }
+    for (const host of [
+      "hooks.example.com",
+      "8.8.8.8",
+      "172.15.0.1",
+      "172.32.0.1",
+      "169.253.0.1",
+      "192.169.0.1",
+      "[2001:db8::1]",
+      "[::ffff:808:808]",
+    ]) {
+      expect(isPrivateCallbackHost(host), host).toBe(false);
+    }
+  });
+
+  it("calls a callback URL usable only when https with a public host", () => {
+    expect(isUsableCallbackUrl(undefined)).toBe(false);
+    expect(isUsableCallbackUrl("")).toBe(false);
+    expect(isUsableCallbackUrl("http://127.0.0.1:6274/webhooks/events")).toBe(
+      false,
+    );
+    expect(isUsableCallbackUrl("https://localhost:6274/webhooks/events")).toBe(
+      false,
+    );
+    expect(isUsableCallbackUrl("https://t.example/webhooks/events")).toBe(true);
+    // WHATWG URL keeps a root-qualified name's trailing dot.
+    expect(isUsableCallbackUrl("https://localhost./hook")).toBe(false);
+    expect(isUsableCallbackUrl("https://app.localhost./hook")).toBe(false);
+  });
+
+  it("tells a local receiver address from a configured public one", () => {
+    expect(isLocalReceiverUrl("http://127.0.0.1:6274/webhooks/events")).toBe(
+      true,
+    );
+    expect(isLocalReceiverUrl("http://my-tunnel.example/webhooks/events")).toBe(
+      false,
+    );
+    expect(isLocalReceiverUrl("not a url")).toBe(false);
   });
 
   it("needs an https callback URL", () => {
@@ -229,6 +301,9 @@ describe("webhook options (#3031)", () => {
     expect(isTuningValid("webhook", { callbackUrl: "http://x.example" })).toBe(
       false,
     );
+    expect(
+      isTuningValid("webhook", { callbackUrl: "https://127.0.0.1/in" }),
+    ).toBe(false);
     expect(
       isTuningValid("webhook", { callbackUrl: "https://x.example/in" }),
     ).toBe(true);

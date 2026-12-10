@@ -88,6 +88,8 @@ export interface EventsScreenProps {
    * URL; absent on a backend that runs none.
    */
   webhookReceiverUrl?: string;
+  /** Opens Client Settings at the webhook receiver section (#3137). */
+  onSetWebhookReceiverAddress?: () => void;
 }
 
 // Each column caps at the screen's height so its card scrolls inside rather
@@ -243,6 +245,7 @@ export function EventsScreen({
   getWebhookSecret,
   onRefreshWebhook,
   webhookReceiverUrl,
+  onSetWebhookReceiverAddress,
 }: EventsScreenProps) {
   const selected = eventTypes.find((e) => e.name === ui.selectedEventName);
   const mode = selected ? resolveSubscribeMode(selected, ui.mode) : undefined;
@@ -336,6 +339,7 @@ export function EventsScreen({
         webhookSecret={webhookSecret}
         onRegenerateWebhookSecret={onRegenerateWebhookSecret}
         webhookReceiverUrl={webhookReceiverUrl}
+        onSetWebhookReceiverAddress={onSetWebhookReceiverAddress}
       />
     </ContentCard>
   ) : (
