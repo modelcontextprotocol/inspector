@@ -119,7 +119,7 @@ const CopyOverlay = Flex.withProps({
 });
 
 const MarkdownWrapper = Flex.withProps({
-  className: "markdown-content",
+  variant: "markdown",
   direction: "column",
 });
 

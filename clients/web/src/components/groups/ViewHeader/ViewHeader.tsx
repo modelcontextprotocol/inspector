@@ -223,12 +223,12 @@ const RightConnectedGroup = Group.withProps({
 });
 
 // Center crossfade cell: the tab bar and the "MCP Inspector" title share one
-// grid cell (`gridArea: 1 / 1`, centered) and fade/slide (the keyframe-driven
-// `header-anim` class) so one replaces the other in place. The `data-anim`
-// direction is set per render.
+// grid cell (the `stackCell` Group theme variant: `gridArea: 1 / 1`, centered)
+// and fade/slide (the keyframe-driven `header-anim` class) so one replaces the
+// other in place. The `data-anim` direction is set per render.
 const HeaderStackCell = Group.withProps({
   className: "header-anim",
-  styles: { root: { gridArea: "1 / 1", placeSelf: "center" } },
+  variant: "stackCell",
 });
 
 const DisconnectIcon = ActionIcon.withProps({

@@ -383,15 +383,9 @@ body {
  * `[data-rotate]` is set by Mantine on the chevron slot when the item is open;
  * the class+attribute selector outranks Mantine's `:where()`-wrapped default. */
 
-/* Restore a smooth rotation: the accordion sets `transitionDuration={0}` to
- * disable its panel height animation (which fights the flex layout), and that
- * zeroes the shared `--accordion-transition-duration` the chevron would use.
- * The 200ms restates Mantine's default accordion duration — keep it in sync if
- * accordion timing is ever themed. */
-.disclosure-chevron {
-  transition: transform 200ms ease;
-}
-
+/* The chevron's transition (restoring the smooth turn the accordion's
+ * `transitionDuration={0}` would otherwise remove) is a flat property, so it
+ * lives in the `disclosure` Accordion theme variant (src/theme/Accordion.ts). */
 .disclosure-chevron[data-rotate] {
   transform: rotate(90deg);
 }
@@ -410,22 +404,16 @@ body {
  * Mantine's ScrollArea thumb (#1466). A Mantine `ScrollArea` component can't be
  * used here: its viewport has no intrinsic height, which would collapse the
  * panel's content-based `flex-basis` that the per-section sizing above depends
- * on, so the sections would no longer size to their content. */
-
-.disclosure-sections {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-}
+ * on, so the sections would no longer size to their content.
+ *
+ * The root's own flex column and each header's `flex: 0 0 auto` are flat
+ * properties, so they live in the Accordion theme (src/theme/Accordion.ts);
+ * only the open-item and panel selectors below need a stylesheet. */
 
 .disclosure-sections > .mantine-Accordion-item[data-active] {
   display: flex;
   flex-direction: column;
   min-height: 0;
-}
-
-.disclosure-sections .mantine-Accordion-control {
-  flex: 0 0 auto;
 }
 
 .disclosure-sections
@@ -480,7 +468,10 @@ body {
  * visible, instead of the hover background masking the removal of the active
  * background (issue #1460). The 1px transparent border is reserved here (not as
  * an inline style in the theme variant — inline styles outrank stylesheet
- * `:hover` rules) so the hover border doesn't shift layout. */
+ * `:hover` rules) so the hover border doesn't shift layout. The radius rounds
+ * that border and stays beside it: the class is shared by three theme variants
+ * (UnstyledButton `filterToggle`, Group `sectionHeader`, the `disclosure`
+ * Accordion control), so one rule here beats three copies in src/theme/. */
 
 .filter-toggle {
   border: 1px solid transparent;
@@ -496,7 +487,16 @@ body {
   background-color: var(--mantine-primary-color-light);
 }
 
-/* ── Select / Autocomplete dropdown / option (dark mode) ─────────
+/* ── Mantine internals in dark mode (Select / Autocomplete / Menu /
+ * SegmentedControl) ──────────────────────────────────────────────
+ *
+ * These are flat properties, but they are scoped to the dark color scheme and
+ * apply to every instance of each component. A theme `styles` value is inline
+ * and unconditional, so expressing them there would mean restating Mantine's
+ * own light-scheme values through `light-dark()`; the scheme-attribute
+ * selector is the narrower statement, so they stay here.
+ *
+ * Select / Autocomplete dropdown / option:
  *
  * Select and Autocomplete each render with their own static selector
  * (`mantine-Select-*` / `mantine-Autocomplete-*`) — they share the
@@ -543,11 +543,9 @@ body {
 
 /* ── Markdown content (third-party HTML from react-markdown) ───── */
 
-.markdown-content {
-  max-width: 100%;
-  overflow-wrap: anywhere;
-}
-
+/* The wrapper's own max-width / overflow-wrap are flat, so they live in the
+ * `markdown` Flex theme variant (src/theme/Flex.ts), which also assigns this
+ * class. Only react-markdown's child elements are styled here. */
 .markdown-content > :first-child {
   margin-top: 0;
 }
@@ -577,10 +575,10 @@ body {
 }
 
 /*
- * Reorder grip on ServerCard. The grab/grabbing cursor is a draggability
- * affordance that can't be expressed as a Mantine prop (and the active-press
- * state is a pseudo-selector), so the whole grab-cursor unit lives here rather
- * than split across the theme.
+ * Reorder grip on ServerCard. The resting `grab` cursor is a flat property, but
+ * it stays here with its `:active` `grabbing` override: theme styles are
+ * inline, and an inline cursor would outrank the pseudo-selector, so the press
+ * state would never show.
  */
 .server-drag-handle {
   cursor: grab;
@@ -592,18 +590,16 @@ body {
 
 /*
  * Draggable vertical divider between the primary screen area and the pinned
- * monitoring column (#1616). The col-resize cursor, the hover/active accent,
- * and the drag-time user-select suppression are all pseudo-selector / cursor /
- * cross-element concerns that can't be expressed as Mantine props, so the whole
- * unit lives here rather than split across the theme.
+ * monitoring column (#1616). Its flat layout (size, cursor, touch-action,
+ * transition) is the `resizeHandle` Flex theme variant (src/theme/Flex.ts),
+ * which assigns this class. What stays here: the hover/focus accent, the
+ * drag-time page-wide cursor and user-select suppression on `body`, and the
+ * resting background — because the `:hover` / `:focus-visible` rule changes
+ * that same property, and theme styles are inline, so an inline value would
+ * outrank the pseudo-selector.
  */
 .resize-handle {
-  flex: 0 0 auto;
-  width: 6px;
-  cursor: col-resize;
   background-color: var(--inspector-border-default);
-  transition: background-color 120ms ease;
-  touch-action: none;
 }
 
 .resize-handle:hover,
