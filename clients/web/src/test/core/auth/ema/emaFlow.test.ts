@@ -293,6 +293,7 @@ describe("emaFlow", () => {
       const tokenEndpoint = `${new URL(issuer).origin}/as-token`;
       return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input);
+        const fromIdp = new URL(url).origin === IDP_ISSUER;
         if (url.includes("/.well-known/oauth-protected-resource")) {
           return new Response(
             JSON.stringify({
@@ -303,7 +304,7 @@ describe("emaFlow", () => {
         }
         if (
           url.includes("/.well-known/oauth-authorization-server") &&
-          url.startsWith(IDP_ISSUER)
+          fromIdp
         ) {
           return new Response(
             JSON.stringify(minimalOAuthAsMetadata(IDP_ISSUER)),
@@ -361,7 +362,7 @@ describe("emaFlow", () => {
       const asDiscoveries = fetchFn.mock.calls.filter(
         ([input]) =>
           String(input).includes("/.well-known/") &&
-          !String(input).startsWith(IDP_ISSUER) &&
+          new URL(String(input)).origin !== IDP_ISSUER &&
           !String(input).includes("oauth-protected-resource"),
       );
       expect(asDiscoveries).toHaveLength(1);
