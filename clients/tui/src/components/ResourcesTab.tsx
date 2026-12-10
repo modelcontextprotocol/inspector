@@ -68,9 +68,17 @@ function resourceFilterFields(
     : [item.data.name, item.data.title, item.data.uriTemplate];
 }
 
+/**
+ * The absent-templates default, at module scope so it is the same array on
+ * every render: `allItems` is memoized on it and feeds `useSelectableList`'s
+ * `resetWhen`, which compares by identity (#3148). A `= []` default would be a
+ * fresh array per render and reset the selection on every one.
+ */
+const NO_RESOURCE_TEMPLATES: ResourceTemplate[] = [];
+
 export function ResourcesTab({
   resources,
-  resourceTemplates = [],
+  resourceTemplates = NO_RESOURCE_TEMPLATES,
   inspectorClient,
   width,
   height,

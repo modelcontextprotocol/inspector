@@ -68,6 +68,7 @@ import { useStderrLog } from "@inspector/core/react/useStderrLog.js";
 import { useManagedRequestorTasks } from "@inspector/core/react/useManagedRequestorTasks.js";
 import { useResourceSubscriptions } from "@inspector/core/react/useResourceSubscriptions.js";
 import { useStoreSnapshot } from "@inspector/core/react/useStoreSnapshot.js";
+import { useValueChange } from "@inspector/core/react/useValueChange.js";
 import { usePendingClientRequests } from "@inspector/core/react/usePendingClientRequests.js";
 import {
   useEventLog,
@@ -218,7 +219,12 @@ function App({
     );
   }, [mcpServers]);
 
-  const [selectedServer, setSelectedServer] = useState<string | null>(null);
+  // Seeded with the first server rather than set by a mount effect (#3148),
+  // so the first frame already shows a selection. After mount the user's
+  // navigation owns it; `mcpServers` is fixed for the process.
+  const [selectedServer, setSelectedServer] = useState<string | null>(
+    () => Object.keys(mcpServers)[0] ?? null,
+  );
   const [activeTab, setActiveTab] = useState<TabType>("info");
   const [paneFocus, setFocus] = useState<FocusArea>("serverList");
   const [helpOpen, setHelpOpen] = useState(false);
@@ -396,7 +402,10 @@ function App({
     Record<string, MutableRedirectUrlProvider>
   >({});
 
-  // Create InspectorClient and state managers for each server on mount
+  // Create InspectorClient and state managers for each server on mount.
+  // An effect is right here (#3148): constructing clients and stores is
+  // instantiating external subsystems, not deriving state from props, and the
+  // `setState` calls only publish what was built.
   useEffect(() => {
     // The browser could not be launched for `serverName`'s authorization page
     // (#2533). Show the manual-open note on the Auth tab, raised as a warning
@@ -662,21 +671,20 @@ function App({
     managedEventsStates,
   ]);
 
-  // Preselect the first server on mount
-  useEffect(() => {
-    if (serverNames.length > 0 && selectedServer === null) {
-      setSelectedServer(serverNames[0]);
-    }
-    // Mount-only by design: this seeds a default, and after mount the user's
-    // navigation owns `selectedServer`, so there is nothing to re-sync.
-    // `serverNames` is a fresh array every render (fixed contents — above).
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- preselect once on mount
-  }, []);
-
   // Clear OAuth status when switching servers; drop step-up for other servers.
-  useEffect(() => {
+  // State, so it is adjusted during render and the newly selected server never
+  // paints the previous one's OAuth status or disconnect error (#3148).
+  useValueChange(selectedServer, (next) => {
     setOauthStatus("idle");
     setOauthMessage(null);
+    setDisconnectError(null);
+    if (pendingStepUp && next && pendingStepUp.serverName !== next) {
+      setPendingStepUp(null);
+    }
+  });
+  // The attempt tokens are refs, so retiring them is a side effect and stays
+  // in an effect.
+  useEffect(() => {
     // The header banner is server-scoped, so a failure from the server we just
     // left must not be read as this one's. Clearing is not enough: a switch
     // away and back (A → B → A) would leave both the attempt token and the
@@ -688,11 +696,6 @@ function App({
     // matching again, so a clear started on the first A could publish into the
     // re-selected one.
     clearOAuthAttemptRef.current++;
-    setDisconnectError(null);
-    const stepUp = pendingStepUpRef.current;
-    if (stepUp && selectedServer && stepUp.serverName !== selectedServer) {
-      setPendingStepUp(null);
-    }
   }, [selectedServer]);
 
   useEffect(() => {
@@ -701,16 +704,17 @@ function App({
     inspectorClientsRef.current = inspectorClients;
   }, [selectedServer, mcpServers, inspectorClients]);
 
-  // Switch away from Auth tab when server is not OAuth-capable
-  useEffect(() => {
-    if (
-      activeTab === "auth" &&
-      selectedServerConfig &&
-      !isOAuthCapableServerConfig(selectedServerConfig)
-    ) {
-      setActiveTab("info");
-    }
-  }, [activeTab, selectedServerConfig]);
+  // Switch away from Auth tab when server is not OAuth-capable. Every
+  // "switch away" below is a guarded state adjustment made during render, not
+  // in an effect (#3148), so the tab being left is never painted first; the
+  // guard is false once `activeTab` is "info", which ends the re-render.
+  if (
+    activeTab === "auth" &&
+    selectedServerConfig &&
+    !isOAuthCapableServerConfig(selectedServerConfig)
+  ) {
+    setActiveTab("info");
+  }
 
   // Get InspectorClient for selected server
   const selectedInspectorClient = useMemo(
@@ -873,15 +877,13 @@ function App({
   // only knowable after the handshake, so resetting while a reconnect is in
   // flight would bounce the user off the tab they were reading and not return
   // them to it.
-  useEffect(() => {
-    if (
-      activeTab === "skills" &&
-      inspectorStatus === "connected" &&
-      !showSkillsTab
-    ) {
-      setActiveTab("info");
-    }
-  }, [activeTab, inspectorStatus, showSkillsTab]);
+  if (
+    activeTab === "skills" &&
+    inspectorStatus === "connected" &&
+    !showSkillsTab
+  ) {
+    setActiveTab("info");
+  }
 
   // Tasks, resource subscriptions and roots (#2432) — all read from core
   // stores, so nothing about their lifecycle is decided in the TUI.
@@ -929,15 +931,13 @@ function App({
 
   // Switch away from a tab the server stops serving, for the Skills reason
   // above: the bar drops it, but `activeTab` would keep rendering its pane.
-  useEffect(() => {
-    if (inspectorStatus !== "connected") return;
-    if (
-      (activeTab === "subscriptions" && !showSubscriptionsTab) ||
-      (activeTab === "tasks" && !showTasksTab)
-    ) {
-      setActiveTab("info");
-    }
-  }, [activeTab, inspectorStatus, showSubscriptionsTab, showTasksTab]);
+  if (
+    inspectorStatus === "connected" &&
+    ((activeTab === "subscriptions" && !showSubscriptionsTab) ||
+      (activeTab === "tasks" && !showTasksTab))
+  ) {
+    setActiveTab("info");
+  }
 
   // Events (#3032). Server-declared and modern-era only, so the gate is the
   // client's own (`getEventsExtension`), and only knowable once connected.
@@ -972,15 +972,13 @@ function App({
 
   // Switch away from the Events tab when the server does not offer it, for
   // the Skills reason above.
-  useEffect(() => {
-    if (
-      activeTab === "events" &&
-      inspectorStatus === "connected" &&
-      !showEventsTab
-    ) {
-      setActiveTab("info");
-    }
-  }, [activeTab, inspectorStatus, showEventsTab]);
+  if (
+    activeTab === "events" &&
+    inspectorStatus === "connected" &&
+    !showEventsTab
+  ) {
+    setActiveTab("info");
+  }
 
   // Connect — on 401 or mid-session auth recovery, run OAuth then retry.
   type TuiOAuthRunResult =
@@ -1715,7 +1713,12 @@ function App({
   );
 
   // Update tab counts when selected server changes or InspectorClient state changes
-  // Just reflect InspectorClient state - don't try to be clever
+  // Just reflect InspectorClient state - don't try to be clever.
+  // Kept as an effect deliberately (#3148): `tabCounts` is not derivable from
+  // these values alone — each list tab also reports its *filtered* count
+  // through `onCountChange`, and this only resets the baseline when the
+  // underlying lists change. Deriving it would mean restructuring the two
+  // writers into a baseline plus per-tab overrides.
   useEffect(() => {
     if (!selectedServer) {
       return;
@@ -1747,13 +1750,17 @@ function App({
     inspectorStderrLogs,
   ]);
 
-  // Keep focus state consistent when switching tabs (only adjust if focus is already in tab content)
-  useEffect(() => {
-    if (activeTab === "messages") {
+  // Keep focus state consistent when switching tabs (only adjust if focus is
+  // already in tab content). Adjusted during render on a tab switch (#3148),
+  // so the new tab never paints with focus still on the old tab's pane.
+  // `paneFocus` is read, not reacted to: this is a one-time adjustment when
+  // the tab changes, not a standing constraint on focus moves.
+  useValueChange(activeTab, (tab) => {
+    if (tab === "messages") {
       if (paneFocus === "tabContentList" || paneFocus === "tabContentDetails") {
         setFocus("messagesList");
       }
-    } else if (activeTab === "requests") {
+    } else if (tab === "requests") {
       if (paneFocus === "tabContentList" || paneFocus === "tabContentDetails") {
         setFocus("requestsList");
       }
@@ -1767,22 +1774,18 @@ function App({
         setFocus("tabContentList");
       }
     }
-    // Runs on a tab switch only. `paneFocus` is read, not reacted to: this is
-    // a one-time adjustment when the tab changes, and depending on it
-    // would re-run it on every focus move, turning it into a standing
-    // constraint on focus that no caller asked for.
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- react to tab switches, not focus moves
-  }, [activeTab]);
+  });
 
-  // Switch away from logging tab if server is not stdio
-  useEffect(() => {
-    if (activeTab === "logging" && selectedServer) {
-      const client = inspectorClients[selectedServer];
-      if (client && client.getServerType() !== "stdio") {
-        setActiveTab("info");
-      }
-    }
-  }, [selectedServer, activeTab, inspectorClients]);
+  // Switch away from logging tab if server is not stdio (during render, as
+  // the other "switch away" adjustments above).
+  if (
+    activeTab === "logging" &&
+    selectedServer &&
+    inspectorClients[selectedServer] &&
+    inspectorClients[selectedServer].getServerType() !== "stdio"
+  ) {
+    setActiveTab("info");
+  }
 
   useInput((input: string, key: Key) => {
     // Don't process input when modal is open

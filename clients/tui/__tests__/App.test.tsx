@@ -2896,3 +2896,57 @@ describe("App (pending sampling / elicitation requests, #2829)", () => {
     expect(r.lastFrame() ?? "").not.toContain("Keyboard shortcuts");
   });
 });
+
+// #3148: state that follows from other state is adjusted during render, not in
+// an effect, so no frame is painted holding the stale value. `frames` records
+// every write to the terminal, which is what makes a stale frame observable.
+describe("App (no stale frame after a state change, #3148)", () => {
+  it("paints the first frame with the first server already selected", async () => {
+    const r = renderApp(stdioServer());
+    await tick();
+    expect(r.frames[0]).toContain("▶ alpha");
+  });
+
+  it("never paints a disconnect failure under the server switched to", async () => {
+    h.ctrl.status = "connected";
+    h.disconnect.mockRejectedValue(new Error("discfail"));
+    const r = await mount(stdioServer());
+    r.stdin.write("d");
+    await expectFrame(r, "Disconnect failed: discfail");
+
+    const before = r.frames.length;
+    await press(r, [DOWN]);
+    await expectFrame(r, "▶ beta");
+    const after = r.frames.slice(before).filter((f) => f.includes("▶ beta"));
+    expect(after.length).toBeGreaterThan(0);
+    for (const frame of after) {
+      expect(frame).not.toContain("Disconnect failed");
+    }
+  });
+
+  it("never paints the Skills pane once the server stops serving it", async () => {
+    h.ctrl.status = "connected";
+    h.ctrl.skillsExtension = { directoryRead: false };
+    const r = await mount(oneStdio());
+    await expectFrame(r, "Skills");
+    r.stdin.write("k");
+    await expectFrame(r, "Select a skill to view details");
+
+    h.ctrl.skillsExtension = undefined;
+    const before = r.frames.length;
+    r.rerender(
+      <App
+        mcpServers={oneStdio()}
+        clientConfig={emptyClientConfig}
+        callbackUrlConfig={callbackUrlConfig}
+      />,
+    );
+    await tick();
+    await expectFrame(r, "Server Configuration");
+    const after = r.frames.slice(before);
+    expect(after.length).toBeGreaterThan(0);
+    for (const frame of after) {
+      expect(frame).not.toContain("Select a skill to view details");
+    }
+  });
+});
