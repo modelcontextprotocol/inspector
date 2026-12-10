@@ -70,7 +70,7 @@ const RECORD_GUARD_ALLOWED = new Set([
 const COMMENT_LINE = /^\s*(?:\/\/|\/\*|\*)/;
 const DIRECTIVE_ONLY = /^\s*\/\/\s*eslint-(?:disable|enable)/;
 const DISABLE_DIRECTIVE =
-  /(?:\/\/|\/\*)\s*eslint-disable(?:-next-line|-line)?(?=[\s*]|$)/;
+  /^(?:\/\/|\/\*)\s*eslint-disable(?:-next-line|-line)?(?=[\s*]|$)/;
 
 /** First-party source files git tracks (build output is gitignored). */
 export function trackedSources(root = repoRoot) {
@@ -92,16 +92,6 @@ export function hasHeader(text) {
   return true; // an empty file has nothing to describe
 }
 
-/** `eslint-disable` directives with no `-- reason`, as 1-based line numbers. */
-export function undescribedDisables(text) {
-  const lines = [];
-  text.split("\n").forEach((line, i) => {
-    const m = DISABLE_DIRECTIVE.exec(line);
-    if (m && !line.slice(m.index).includes(" -- ")) lines.push(i + 1);
-  });
-  return lines;
-}
-
 function scriptKind(file) {
   if (file.endsWith(".tsx")) return ts.ScriptKind.TSX;
   if (/\.[cm]?js$/.test(file)) return ts.ScriptKind.JS;
@@ -116,6 +106,40 @@ function parse(file, text) {
     true,
     scriptKind(file),
   );
+}
+
+/** Every comment in the file, read off the syntax tree (so never a string). */
+function comments(source) {
+  const text = source.getFullText();
+  const seen = new Map();
+  const collect = (ranges) => {
+    for (const r of ranges ?? []) seen.set(r.pos, r);
+  };
+  const visit = (node) => {
+    collect(ts.getLeadingCommentRanges(text, node.getFullStart()));
+    collect(ts.getTrailingCommentRanges(text, node.getEnd()));
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  collect(
+    ts.getLeadingCommentRanges(text, source.endOfFileToken.getFullStart()),
+  );
+  return [...seen.values()].map((r) => ({
+    text: text.slice(r.pos, r.end),
+    line: source.getLineAndCharacterOfPosition(r.pos).line + 1,
+  }));
+}
+
+/**
+ * `eslint-disable` directives with no `-- reason`, as 1-based line numbers.
+ * Only a comment that IS a directive counts: one that mentions a directive in
+ * prose, or a directive spelled inside a string, does not.
+ */
+export function undescribedDisables(file, text) {
+  return comments(parse(file, text))
+    .filter((c) => DISABLE_DIRECTIVE.test(c.text) && !c.text.includes(" -- "))
+    .map((c) => c.line)
+    .sort((a, b) => a - b);
 }
 
 function unwrap(node) {
@@ -213,8 +237,9 @@ export function check(files, read) {
     const text = read(file);
     const production = !TEST_LIKE.test(file);
     if (production && !hasHeader(text)) problems.header.push(file);
-    for (const line of undescribedDisables(text))
-      problems.disable.push(`${file}:${line}`);
+    if (/eslint-disable/.test(text))
+      for (const line of undescribedDisables(file, text))
+        problems.disable.push(`${file}:${line}`);
     if (production && /\bvoid\b/.test(text))
       for (const line of unexplainedVoids(file, text))
         problems.void.push(`${file}:${line}`);

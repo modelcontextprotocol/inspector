@@ -35,8 +35,11 @@ test("an eslint-disable directive needs a -- reason", () => {
     "x; // eslint-disable-line no-console",
     "// eslint-enable no-console",
     "// mentions the eslint-disable-next-line directive in prose",
+    "/** Or in a doc comment: `// eslint-disable-next-line x`. */",
+    'const s = "// eslint-disable-next-line inside a string";',
+    "y;",
   );
-  assert.deepEqual(undescribedDisables(text), [2, 3, 4]);
+  assert.deepEqual(undescribedDisables("a.ts", text), [2, 3, 4]);
 });
 
 test("a bare void on a call is reported; a commented one is not", () => {
