@@ -1,3 +1,8 @@
+/**
+ * React hook returning a list store's last fetch error, shared by the managed
+ * and paged list hooks. See the comment on `useListError` below.
+ */
+
 import { useCallback, useSyncExternalStore } from "react";
 import type { TypedEventGeneric } from "../mcp/typedEventTarget.js";
 
@@ -42,8 +47,9 @@ export interface ListErrorSource {
  * display source in paginated mode, where the managed stores deliberately
  * never fetch (#1998).
  *
- * Built on `useSyncExternalStore` rather than the `useState` + `useEffect`
- * subscribe pattern the sibling hooks use. Re-syncing state from the `state`
+ * Built on `useSyncExternalStore` (directly, since the stored `Error` is
+ * already referentially stable) rather than a `useState` + `useEffect`
+ * subscribe pattern. Re-syncing state from the `state`
  * prop inside an effect would render one frame carrying the PREVIOUS store's
  * error after `state` changes (switching servers) before the effect corrects
  * it — the "don't derive state from props in an effect" rule in AGENTS.md.

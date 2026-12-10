@@ -1,3 +1,9 @@
+/**
+ * Which catalog servers have stored OAuth credentials, read from the shared
+ * web OAuth store so idle servers can offer Clear OAuth too. See the comment
+ * on `useStoredOAuthServerIds` below.
+ */
+
 import { useEffect, useMemo, useState } from "react";
 import type { OAuthStorage } from "@inspector/core/auth/storage.js";
 import { getOAuthServerUrl } from "@inspector/core/mcp/config.js";

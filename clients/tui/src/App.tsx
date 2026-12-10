@@ -1,3 +1,12 @@
+/**
+ * Root Ink component of the TUI and its composition root: owns one
+ * InspectorClient and its state stores per configured server, the server list,
+ * tab and pane focus, the test and details modals, and the OAuth flows the Auth
+ * tab triggers. Stores are created with their client rather than per tab, so an
+ * update that arrives while another tab is showing is not lost. The tabs and
+ * modals under components/ only render state and call back into this file.
+ */
+
 import React, {
   useState,
   useMemo,

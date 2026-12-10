@@ -1,3 +1,9 @@
+/**
+ * One selectable row in the Prompts sidebar: the prompt's name and a one-line
+ * description. Presentational; selection and the click handler come from the
+ * parent list.
+ */
+
 import { Stack, Text, UnstyledButton } from "@mantine/core";
 import type { Prompt } from "@modelcontextprotocol/client";
 

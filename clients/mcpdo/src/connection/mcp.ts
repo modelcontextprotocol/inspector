@@ -1,3 +1,12 @@
+/**
+ * mcpdo's command surface: `runMcp` builds the commander program — `connect`,
+ * `disconnect`, the `connections/*`, `servers/*`, `auth/*` and `daemon`
+ * commands, plus every MCP method — and routes each to the daemon or to a
+ * front-end flow. Commander's own exits are overridden so every failure leaves
+ * through the single JSON error envelope, and so in-process tests are never
+ * torn down by `process.exit`.
+ */
+
 import { Command, type Command as CommandType } from "commander";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";

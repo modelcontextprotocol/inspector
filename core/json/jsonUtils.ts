@@ -1,3 +1,11 @@
+/**
+ * JSON value types and the argument conversion shared by all three form
+ * builders: turning form or CLI input into values that match a tool's or
+ * prompt's schema, and reporting which arguments were coerced. See the comment
+ * on `StrictJsonValue` below for why `_meta` uses a stricter type than
+ * arguments do.
+ */
+
 import type { Tool } from "@modelcontextprotocol/client";
 import { inlineLocalRefs } from "./localRefs.js";
 import { normalizeNullableUnion } from "./nullableUnion.js";

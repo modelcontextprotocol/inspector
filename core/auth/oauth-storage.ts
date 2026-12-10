@@ -1,3 +1,11 @@
+/**
+ * `OAuthStorageBase`, the one concrete OAuthStorage: in-memory state plus a
+ * pluggable persist backend (file, remote HTTP, sessionStorage). Also restores
+ * the SEP-2352 `issuer` stamp the SDK schemas strip on parse, which is what
+ * lets the SDK reject reusing credentials across authorization servers. See the
+ * comment on `OAuthStorageCoordination` below for why instances share a latch.
+ */
+
 import type {
   OAuthClientInformation,
   StoredOAuthClientInformation as SdkStoredOAuthClientInformation,

@@ -1,3 +1,9 @@
+/**
+ * The Console tab: a stdio server's stderr output with a text filter, also
+ * embedded in the monitoring sidebar. Search text is its only lifted UI state,
+ * held by App so it survives tab changes (#1417).
+ */
+
 import { useMemo } from "react";
 import {
   Button,

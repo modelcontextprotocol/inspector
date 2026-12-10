@@ -1,3 +1,9 @@
+/**
+ * Upserts a task into a task list by id, most recent first. Shared by the task
+ * state stores so they order and normalize task updates the same way; see the
+ * comment on `mergeTaskIntoList` below for the `createdAt` fallback.
+ */
+
 import type { Task } from "@modelcontextprotocol/client";
 import type { TaskWithOptionalCreatedAt } from "../inspectorClientEventTarget.js";
 

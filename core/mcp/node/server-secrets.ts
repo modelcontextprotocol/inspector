@@ -1,3 +1,9 @@
+/**
+ * Rehydrates per-server secrets from the OS keychain (or file store) into an
+ * on-disk MCP catalog, so the TUI and CLI see the same effective secrets as the
+ * web backend. See the comment on `rehydrateMcpConfigFromKeychain` below.
+ */
+
 import {
   secretStoreGetMany,
   type SecretStore,

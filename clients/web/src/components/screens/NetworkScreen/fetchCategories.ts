@@ -1,3 +1,9 @@
+/**
+ * All-on and all-off visible-category filters for the Network screen. In their
+ * own module so NetworkScreen.tsx exports only a component; see the comment
+ * below.
+ */
+
 import type { FetchRequestCategory } from "@inspector/core/mcp/types.js";
 
 // Default visible-category filter: every category on. Shared by NetworkScreen

@@ -1,3 +1,9 @@
+/**
+ * SIGINT/SIGTERM handling for a one-shot `--load` run, so an interrupted run
+ * still prints its partial summary. See the comment on `withLoadInterrupt`
+ * below for the two-signal protocol and the re-raise window.
+ */
+
 import {
   CliExitCodeError,
   EXIT_CODES,

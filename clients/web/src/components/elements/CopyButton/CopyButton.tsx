@@ -1,3 +1,9 @@
+/**
+ * Icon button that copies a value to the clipboard and confirms with a check.
+ * Wraps Mantine's CopyButton so every copy control in the app shares one look
+ * and one accessible-name convention (see the `label` prop).
+ */
+
 import {
   ActionIcon,
   CopyButton as MantineCopyButton,

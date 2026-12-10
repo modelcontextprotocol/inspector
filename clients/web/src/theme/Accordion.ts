@@ -1,3 +1,9 @@
+/**
+ * App-wide Mantine theme for `Accordion`: the `disclosure` variant, whose
+ * chevron rotation, pinned-header flex layout and hover outline are applied by
+ * auto-assigned App.css classes, so call sites never pass `className`.
+ */
+
 import { Accordion } from "@mantine/core";
 
 export const ThemeAccordion = Accordion.extend({

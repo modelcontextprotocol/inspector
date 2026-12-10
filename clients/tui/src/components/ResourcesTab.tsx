@@ -1,3 +1,10 @@
+/**
+ * The TUI's Resources tab: resources and resource templates in one filterable
+ * list beside a details pane. Enter reads a resource in place, or asks App to
+ * open ResourceTestModal for a template; an auth-recovery error is handed back
+ * to App rather than shown as a plain failure.
+ */
+
 import React, { useState, useEffect, useRef, useMemo } from "react";
 import { Box, useInput, type Key } from "ink";
 import { Text } from "./Text.js";

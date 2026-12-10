@@ -1,3 +1,9 @@
+/**
+ * Reads, validates and schedules `--load-scenario` files for `--load` runs. See
+ * the comment below the imports for why validation is strict and who reads the
+ * file.
+ */
+
 import {
   isSerializableJson,
   type StrictJsonValue,

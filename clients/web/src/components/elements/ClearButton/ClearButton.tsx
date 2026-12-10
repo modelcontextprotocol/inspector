@@ -1,3 +1,9 @@
+/**
+ * The shared clear (×) button for populated text inputs. A preset rather than a
+ * component so every input gets the same label and tab-order behavior; see the
+ * comment on `ClearButton` below.
+ */
+
 import { CloseButton } from "@mantine/core";
 
 /**

@@ -1,3 +1,9 @@
+/**
+ * Backs `mcpdo private`: allocates a private daemon directory and IPC token
+ * and formats them as shell exports for `eval`, so one shell can run its own
+ * isolated daemon. The daemon itself starts lazily on first use.
+ */
+
 import { randomBytes } from "node:crypto";
 import {
   createPrivateDaemonDir,

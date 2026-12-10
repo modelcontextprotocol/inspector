@@ -1,3 +1,8 @@
+/**
+ * Overflow menu holding sort, Clear and Export for a monitoring panel shown in
+ * the sidebar (#3167). See the comment on `MonitoringOverflowMenu` below.
+ */
+
 import { ActionIcon, CheckIcon, Menu } from "@mantine/core";
 import {
   TbDotsVertical,

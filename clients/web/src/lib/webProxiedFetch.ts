@@ -1,3 +1,9 @@
+/**
+ * Cached backend-proxied fetch for authorization-server requests made without
+ * a live client. It is `lib` because it instantiates core's remote fetch and
+ * performs network I/O. See the comment on `getWebProxiedFetch` below.
+ */
+
 import { createRemoteFetch } from "@inspector/core/mcp/remote/index.js";
 
 let cached: { cacheKey: string; fetchFn: typeof fetch } | undefined;

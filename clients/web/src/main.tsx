@@ -1,3 +1,10 @@
+/**
+ * Browser bootstrap for the web SPA: mounts `App` under StrictMode inside the
+ * `MantineProvider` carrying the project theme and CSS-variable resolver, plus
+ * the global stylesheets. Excluded from the web coverage whitelist as a
+ * bootstrap.
+ */
+
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { MantineProvider } from "@mantine/core";

@@ -1,3 +1,10 @@
+/**
+ * Sidebar controls for the Logs screen: the server log level, a search, and
+ * per-level visibility filters. The level control differs by protocol era — a
+ * session-scoped `logging/setLevel` selector on legacy servers, a per-request
+ * `_meta` opt-in on modern ones where `setLevel` no longer exists.
+ */
+
 import {
   Button,
   Group,

@@ -1,3 +1,8 @@
+/**
+ * Collapsible section rendering a tool result's `structuredContent`. See the
+ * comment on `StructuredOutputPanel` below for why it exists.
+ */
+
 import { useState } from "react";
 import {
   Collapse,

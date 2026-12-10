@@ -1,3 +1,8 @@
+/**
+ * Events sidebar listing the server's event types. See the comment on
+ * `EventControls` below.
+ */
+
 import {
   Divider,
   Group,

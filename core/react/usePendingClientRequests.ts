@@ -1,3 +1,10 @@
+/**
+ * React hook over an InspectorClient's queues of pending server-initiated
+ * sampling and elicitation requests, which the UI presents for the user to
+ * answer. Read through `useStoreSnapshot` so a client switch lands in the same
+ * frame.
+ */
+
 import type { InspectorClientProtocol } from "../mcp/inspectorClientProtocol.js";
 import type { SamplingCreateMessage } from "../mcp/samplingCreateMessage.js";
 import type { ElicitationCreateMessage } from "../mcp/elicitationCreateMessage.js";

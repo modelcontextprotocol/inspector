@@ -1,3 +1,9 @@
+/**
+ * The Tasks tab: search and status filter beside the task list, also embedded
+ * in the monitoring sidebar (list-only there). Filter state is lifted to App so
+ * it survives tab changes (#1417).
+ */
+
 import { Card, Flex, Stack } from "@mantine/core";
 import type { Task, TaskStatus } from "@modelcontextprotocol/client";
 import { TaskControls } from "../../groups/TaskControls/TaskControls";

@@ -1,3 +1,10 @@
+/**
+ * The Network tab: category filter beside the HTTP request stream, also
+ * embedded in the monitoring sidebar. Filter state is lifted to App so it
+ * survives tab changes (#1417); see LoggingScreen for the shared embedding
+ * conventions.
+ */
+
 import { Card, Flex, Stack } from "@mantine/core";
 import type {
   FetchRequestCategory,

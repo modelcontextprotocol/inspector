@@ -1,3 +1,8 @@
+/**
+ * Subscribe / Unsubscribe button for a resource. Stateless: the caller owns the
+ * subscription state and the label simply reflects it.
+ */
+
 import { Button } from "@mantine/core";
 
 export interface SubscribeButtonProps {

@@ -1,3 +1,9 @@
+/**
+ * App-wide Mantine theme for `Text`: the text variants the components use
+ * (monospace, wrapping, diff, badge, heading and empty-state styles), with
+ * `tabGlow`'s App.css class auto-assigned so `className` stays out of JSX.
+ */
+
 import { Text } from "@mantine/core";
 
 export const ThemeText = Text.extend({

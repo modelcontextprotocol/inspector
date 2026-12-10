@@ -1,3 +1,9 @@
+/**
+ * tsdown bundle config for clients/tui. The comments below explain the two
+ * lists that matter: BUNDLED (React-rendering deps inlined so they share one
+ * React) and EXTERNALS (root-declared packages, including the `ink` trade-off).
+ */
+
 import { defineConfig } from "tsdown";
 import path from "node:path";
 import { fileURLToPath } from "node:url";

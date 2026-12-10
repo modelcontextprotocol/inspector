@@ -1,3 +1,8 @@
+/**
+ * App-wide Mantine theme for `Paper`: the `code`, `contained`, `panel` and
+ * `reauth` surface variants, with the `code` App.css class auto-assigned.
+ */
+
 import { Paper } from "@mantine/core";
 
 export const ThemePaper = Paper.extend({

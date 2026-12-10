@@ -1,3 +1,10 @@
+/**
+ * JSON value and form-schema types plus the pure helpers the schema-driven
+ * forms build on: narrowing protocol schemas to `InspectorFormSchema`,
+ * seeding defaults, and reading and updating values by path. Pure input to
+ * output, so it is `utils`.
+ */
+
 import {
   admitsNull,
   normalizeNullableUnion,

@@ -1,3 +1,9 @@
+/**
+ * Titled alert that frames a stack of pending server-initiated client requests
+ * with their count. A layout wrapper only: the requests themselves are rendered
+ * by the children the caller supplies.
+ */
+
 import type { ReactNode } from "react";
 import { Alert, Stack } from "@mantine/core";
 

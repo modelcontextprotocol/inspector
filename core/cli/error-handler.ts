@@ -1,3 +1,11 @@
+/**
+ * Error classification for the one-shot CLI and mcpdo: maps any thrown error to
+ * an exit code and a redacted JSON error envelope, and is the binary's
+ * last-resort sink. Centralized so every failure path reports the same machine-
+ * readable shape; see the comment on `handleError` below for why the final
+ * write is awaited before exiting.
+ */
+
 import { redactUrlQuery, redactUrlsInText } from "../mcp/fetchTracking.js";
 import { awaitableError } from "./utils/awaitable-log.js";
 import { stringifySafe } from "./sanitize.js";

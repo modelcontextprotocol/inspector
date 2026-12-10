@@ -1,3 +1,9 @@
+/**
+ * Badge for an MCP logging level, colored by severity, with the two most severe
+ * levels (alert, emergency) also set in a heavier weight. Uses the shared
+ * filled + `autoContrast` treatment so the label meets WCAG AA in both schemes.
+ */
+
 import { Badge } from "@mantine/core";
 import type { LoggingLevel } from "@modelcontextprotocol/client";
 import { filledBadgeColor } from "../filledBadgeColor";

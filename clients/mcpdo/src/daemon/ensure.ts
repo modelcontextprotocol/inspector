@@ -1,3 +1,10 @@
+/**
+ * Makes sure a compatible daemon is running before a command needs one: finds
+ * the built `mcpdod.js`, spawns it detached when the endpoint is unreachable,
+ * waits for it to become ready, and refuses a daemon from another release.
+ * See the comment on `ensureDaemon` below.
+ */
+
 import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as net from "node:net";

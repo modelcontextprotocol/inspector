@@ -1,3 +1,10 @@
+/**
+ * Reads the host UI state an MCP App is told about in `hostContext`: theme,
+ * style variables mapped from the Inspector's design tokens, and container
+ * size. Read from the DOM rather than React state so the bridge factory's
+ * identity stays stable; see the comment on `currentTheme` below.
+ */
+
 import type {
   McpUiDisplayMode,
   McpUiHostContext,

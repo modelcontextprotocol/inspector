@@ -1,3 +1,9 @@
+/**
+ * Public entry point for core/auth/ema (enterprise-managed authorization):
+ * re-exports the flow, transport provider, IdP session and error helpers so
+ * callers import one path.
+ */
+
 export {
   GRANT_TYPE_JWT_BEARER,
   GRANT_TYPE_TOKEN_EXCHANGE,

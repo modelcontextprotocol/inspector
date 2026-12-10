@@ -1,3 +1,9 @@
+/**
+ * The TUI's Network tab: the HTTP requests the client made for the current
+ * server as a selectable list beside a details pane of headers and bodies,
+ * with `+` opening the full-screen DetailsModal.
+ */
+
 import React, { useEffect, useRef } from "react";
 import { Box, useInput, type Key } from "ink";
 import { Text } from "./Text.js";

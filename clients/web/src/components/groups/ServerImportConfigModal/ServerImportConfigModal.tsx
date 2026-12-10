@@ -1,3 +1,8 @@
+/**
+ * Modal for importing servers from another client's config file. See the
+ * comment on `ServerImportConfigModal` below.
+ */
+
 import {
   Alert,
   Badge,

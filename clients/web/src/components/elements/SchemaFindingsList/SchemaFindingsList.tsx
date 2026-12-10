@@ -1,3 +1,8 @@
+/**
+ * Collapsible list of a tool's schema-portability findings (#1005). See the
+ * comment on `SchemaFindingsList` below.
+ */
+
 import { Accordion, Badge, Code, Group, Stack, Text } from "@mantine/core";
 import { RiArrowRightSLine } from "react-icons/ri";
 import {

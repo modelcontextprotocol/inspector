@@ -1,3 +1,10 @@
+/**
+ * OAuth recovery for the web client: the re-auth banner, the redirect to the
+ * authorization server and the `/oauth/callback` resume, plus the
+ * command-scoped step-up recovery other hooks route through. See the comment
+ * on `useOAuthRecovery` below.
+ */
+
 import type { Dispatch, SetStateAction } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { RefObject } from "react";

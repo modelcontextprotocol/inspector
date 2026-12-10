@@ -1,3 +1,9 @@
+/**
+ * The shared "no paged store attached" pagination fallback for the `usePaged*`
+ * hooks. See the comment on `NO_PAGINATION` below for why it is a frozen
+ * module-scope constant.
+ */
+
 import type { PagePaginationState } from "../mcp/state/pagedToolsState.js";
 
 /**

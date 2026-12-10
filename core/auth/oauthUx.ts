@@ -1,3 +1,10 @@
+/**
+ * User-facing OAuth copy and the predicates that pick it: step-up, re-auth,
+ * lost-state, issuer-mismatch and insecure-token-endpoint messages and titles.
+ * Kept in core as plain strings so the web, TUI and CLI word every OAuth
+ * situation identically.
+ */
+
 import type { AuthChallenge } from "./challenge.js";
 import type { IssuerBindingFailure } from "./issuerBinding.js";
 

@@ -1,3 +1,8 @@
+/**
+ * Redaction helpers for error text the TUI displays. See the comment below
+ * the import for why every displayed error passes through them.
+ */
+
 import { redactUrlsInText } from "@inspector/core/mcp/fetchTracking.js";
 
 /**

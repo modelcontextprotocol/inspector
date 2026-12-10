@@ -1,3 +1,10 @@
+/**
+ * Builds the BridgeFactory AppRenderer uses to connect a sandbox iframe to the
+ * live MCP client, plus the host identity, capabilities and display modes the
+ * Inspector advertises to apps. See the comment on `createAppBridgeFactory`
+ * below.
+ */
+
 import {
   AppBridge,
   PostMessageTransport,

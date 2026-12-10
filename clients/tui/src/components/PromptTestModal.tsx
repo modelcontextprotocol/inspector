@@ -1,3 +1,9 @@
+/**
+ * Overlay for getting a prompt that takes arguments: a form built from the
+ * prompt's arguments, then the result or error. Error text is redacted before
+ * display, and an auth-recovery error is handed back to App.
+ */
+
 import React, { useState } from "react";
 import { Box, useInput, type Key } from "ink";
 import { Text } from "./Text.js";

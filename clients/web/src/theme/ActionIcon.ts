@@ -1,3 +1,8 @@
+/**
+ * App-wide Mantine defaults for `ActionIcon`: subtle, neutral-gray chrome icons
+ * rather than the primary-colored default.
+ */
+
 import { ActionIcon } from "@mantine/core";
 
 export const ThemeActionIcon = ActionIcon.extend({

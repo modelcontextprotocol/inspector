@@ -1,3 +1,9 @@
+/**
+ * Public entry point for core/client, the install-level client config
+ * (`client.json`): re-exports its types, local and remote load/save, and the
+ * runner helpers so callers import one path.
+ */
+
 export type {
   ClientConfig,
   CimdConfig,

@@ -1,3 +1,10 @@
+/**
+ * URL-mode elicitation helpers: extracting the URLs a server attached to a
+ * `-32042` URL-elicitation-required error, and the error thrown when the server
+ * asks again for a URL the user already completed. See the comment on
+ * `UrlElicitationLoopError` below for why that case cancels the call.
+ */
+
 import {
   ProtocolErrorCode,
   ProtocolError,

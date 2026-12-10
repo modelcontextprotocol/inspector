@@ -1,3 +1,9 @@
+/**
+ * Lets a component inside a `LazyRow` keep that row mounted while it holds
+ * user state the row's props cannot rebuild. See the comment on
+ * `useKeepRowMounted` below.
+ */
+
 import { createContext, useContext, useEffect } from "react";
 
 /**

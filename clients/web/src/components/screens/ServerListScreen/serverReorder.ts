@@ -1,3 +1,8 @@
+/**
+ * Drag-to-reorder glue for ServerListScreen: screen-reader announcements and
+ * the drag-end handler. See the module comment below the imports.
+ */
+
 import type { Announcements, DragEndEvent } from "@dnd-kit/core";
 import type { ServerEntry } from "@inspector/core/mcp/types.js";
 import { reorderIds } from "./reorderIds";

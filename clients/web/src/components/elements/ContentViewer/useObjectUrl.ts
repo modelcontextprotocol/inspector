@@ -1,3 +1,9 @@
+/**
+ * Hook that owns a Blob object URL's lifetime for the HTML and PDF previews.
+ * Its deferred revoke is what keeps previews alive under StrictMode; see the
+ * comment on `useObjectUrl` below.
+ */
+
 import { useEffect, useMemo, useRef } from "react";
 
 /**

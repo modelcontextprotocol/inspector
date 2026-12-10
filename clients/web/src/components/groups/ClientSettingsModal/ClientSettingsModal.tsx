@@ -1,3 +1,11 @@
+/**
+ * Modal wrapper around `ClientSettingsForm` for install-level settings
+ * (`client.json`). It owns the expanded-section state and refuses to close
+ * while the config is incomplete or invalid, revealing the field errors
+ * instead, because the parent's persist gate would otherwise drop the draft
+ * silently.
+ */
+
 import { useState } from "react";
 import { CloseButton, Group, Modal, ScrollArea } from "@mantine/core";
 import { ListToggle } from "../../elements/ListToggle/ListToggle";

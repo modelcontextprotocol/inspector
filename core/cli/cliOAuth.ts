@@ -1,3 +1,10 @@
+/**
+ * Connect-time and mid-request OAuth recovery for the one-shot CLI and mcpdo:
+ * gates whether interactive OAuth is allowed, prompts for step-up, runs the
+ * loopback flow, then reconnects and retries the request once. Shared so both
+ * binaries recover from an auth challenge identically.
+ */
+
 import type { AuthChallenge } from "../auth/challenge.js";
 import {
   AuthRecoveryRequiredError,

@@ -1,3 +1,9 @@
+/**
+ * React hook over the managed (full-list) prompts store: the prompts, the last
+ * fetch error, list-changed and loaded flags, and refresh. Read through
+ * `useStoreSnapshot` so a server switch lands in the same frame.
+ */
+
 import { useCallback } from "react";
 import type { InspectorClientProtocol } from "../mcp/inspectorClientProtocol.js";
 import type { ManagedPromptsState } from "../mcp/state/managedPromptsState.js";

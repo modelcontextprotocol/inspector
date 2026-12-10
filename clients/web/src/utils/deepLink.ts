@@ -1,3 +1,10 @@
+/**
+ * Parses and validates the deep-link query parameters that drive an automated
+ * session (auto-connect, optionally opening an app), gated on the session's
+ * API token. It is `utils` because it is pure: the caller passes in the query
+ * string and token rather than this module reading `window`.
+ */
+
 import type { MCPServerConfig } from "@inspector/core/mcp/types.js";
 
 /**

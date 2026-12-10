@@ -1,3 +1,10 @@
+/**
+ * Sidebar controls for the Protocol screen: a search over logged JSON-RPC
+ * messages, a method filter limited to the methods actually seen, and the
+ * message-direction filter. Presentational; every filter value is controlled by
+ * the parent.
+ */
+
 import { Select, Stack, TextInput, Title } from "@mantine/core";
 import { ClearButton } from "../../elements/ClearButton/ClearButton";
 import type {

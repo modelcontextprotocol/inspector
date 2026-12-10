@@ -1,3 +1,10 @@
+/**
+ * tsdown config for the web client's Node runner bundle (`build/index.js`, the
+ * `runWeb` entry): bundles `@inspector/core` source and keeps every npm
+ * dependency external. `EXTERNALS` must name each root-declared package
+ * `core/` imports at runtime; `verify:bundle-externals` checks the built output.
+ */
+
 import { defineConfig } from "tsdown";
 import path from "node:path";
 import { fileURLToPath } from "node:url";

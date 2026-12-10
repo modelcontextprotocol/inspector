@@ -1,3 +1,10 @@
+/**
+ * The Tasks screen's main panel: tasks split into active and completed
+ * sections, filtered by search and status. Embedded in the monitoring sidebar
+ * it fills its flex parent and applies only the text filter, since the status
+ * filter's control is not shown there.
+ */
+
 import { useMemo, useState } from "react";
 import { Button, Group, Paper, Stack, Text, Title } from "@mantine/core";
 import type { Task, TaskStatus } from "@modelcontextprotocol/client";

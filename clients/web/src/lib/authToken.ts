@@ -1,3 +1,10 @@
+/**
+ * Recovers the backend API token every `/api/*` request needs, and provides
+ * the OAuth redirect URL for this origin. It is `lib` because it reads
+ * `window`, the URL and `sessionStorage`, and persists the token there. See
+ * the comment on `getAuthToken` below for the source priority.
+ */
+
 import type { RedirectUrlProvider } from "@inspector/core/auth/index.js";
 import { toRecord } from "@inspector/core/json/jsonUtils.js";
 import {

@@ -1,3 +1,8 @@
+/**
+ * Measures a screen's own width to decide whether its columns stack, rather
+ * than using a viewport media query the resizable sidebar would skew.
+ */
+
 import { useElementSize } from "@mantine/hooks";
 
 /**

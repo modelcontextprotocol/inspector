@@ -1,3 +1,9 @@
+/**
+ * One MCP log message row: timestamp, level badge, logger and data. It has a
+ * single-line layout for the Logs screen and a compact wrapping layout for the
+ * narrow monitoring sidebar (#1661), so neither host clips the message.
+ */
+
 import { Group, Stack, Text } from "@mantine/core";
 import type {
   LoggingLevel,

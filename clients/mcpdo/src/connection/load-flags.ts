@@ -1,3 +1,10 @@
+/**
+ * Validates mcpdo's `tools/call --load` flags and resolves them into the
+ * shared load engine's options, thresholds and baseline. See the comment on
+ * `resolveLoadFlags` below for which combinations are refused and why files
+ * are read in the front end rather than the daemon.
+ */
+
 import {
   CliExitCodeError,
   EXIT_CODES,

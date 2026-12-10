@@ -1,3 +1,8 @@
+/**
+ * The pure ordering step behind drag-to-reorder on the server list, split out
+ * of ServerListScreen for unit testing. See the comment on `reorderIds` below.
+ */
+
 import { arrayMove } from "@dnd-kit/sortable";
 
 /**

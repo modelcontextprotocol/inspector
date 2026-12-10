@@ -1,3 +1,9 @@
+/**
+ * Front-end IPC client for the mcpdo daemon: opens a short-lived connection,
+ * verifies the daemon, sends one request and returns its result, relaying a
+ * daemon-side error envelope as the CLI's own. See `callDaemon` below.
+ */
+
 import { randomUUID } from "node:crypto";
 import * as net from "node:net";
 import * as path from "node:path";

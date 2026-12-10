@@ -1,3 +1,10 @@
+/**
+ * The `CustomHeader` row type and its pure constructors and conversions,
+ * including migration from the legacy bearer-token setting. A domain type
+ * with pure transforms, so it is `utils`; it is staged for
+ * `ServerSettingsForm` and has no importer yet besides its own test.
+ */
+
 export interface CustomHeader {
   name: string;
   value: string;

@@ -1,3 +1,8 @@
+/**
+ * App-wide Mantine theme for `Alert`: default radius plus the `warning` and
+ * `reauth` variants, with colors chosen per scheme for WCAG contrast.
+ */
+
 import { Alert } from "@mantine/core";
 
 export const ThemeAlert = Alert.extend({

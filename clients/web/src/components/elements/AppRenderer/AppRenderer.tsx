@@ -1,3 +1,10 @@
+/**
+ * Renders an MCP App in a sandbox iframe and owns its AppBridge's lifetime,
+ * exposing an imperative handle for host-initiated tool input, results and
+ * elicitations. The bridge build/reuse/dispose rules are subtle because of
+ * StrictMode and the app handshake; see the comment on `AppRenderer` below.
+ */
+
 import { Box } from "@mantine/core";
 import {
   useCallback,

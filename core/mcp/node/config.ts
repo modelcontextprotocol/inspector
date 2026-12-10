@@ -1,3 +1,10 @@
+/**
+ * Node-side server config resolution for the runners: parsing CLI server flags,
+ * reading and seeding the `mcp.json` catalog or a read-only `--config` file,
+ * and applying ad-hoc overrides. Uses `fs`, so it is kept out of the
+ * browser-safe core/mcp/config.ts.
+ */
+
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "fs";
 import { dirname, resolve } from "path";
 import { getDefaultMcpConfigPath } from "../../storage/store-io.js";

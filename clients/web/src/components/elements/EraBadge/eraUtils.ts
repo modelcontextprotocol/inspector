@@ -1,3 +1,9 @@
+/**
+ * Pure helpers that classify and label a protocol era for EraBadge. Kept apart
+ * from the component so it can be unit-tested and the component file exports
+ * only a component (react-refresh rule).
+ */
+
 import type { ProtocolEra } from "@modelcontextprotocol/client";
 
 // The SDK reports an era for every connected server, including a plain legacy

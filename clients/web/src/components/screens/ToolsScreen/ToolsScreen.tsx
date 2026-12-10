@@ -1,3 +1,10 @@
+/**
+ * The Tools tab: tool list in the sidebar, then the argument form and the call
+ * result, which stack when the screen is too narrow for both (#3172). Selection
+ * and form values are lifted to App because the screen unmounts on tab switch
+ * (#1414, #1417).
+ */
+
 import { useState } from "react";
 import { Card, Flex, Stack, Text } from "@mantine/core";
 import type { MalformedListItem } from "@inspector/core/mcp";

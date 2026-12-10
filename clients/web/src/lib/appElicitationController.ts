@@ -1,3 +1,11 @@
+/**
+ * Controller that routes `InspectorClient`'s app-rendered elicitation requests,
+ * per client session, to the React host that renders them. It lives in `lib`
+ * because it is a stateful adapter between core's renderer callback and React,
+ * not a pure transform. See the comments on `AppElicitationEntry` and
+ * `AppElicitationSession` below.
+ */
+
 import type { ElicitResult } from "@modelcontextprotocol/client";
 import type {
   AppElicitationRenderer,

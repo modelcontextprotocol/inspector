@@ -1,3 +1,10 @@
+/**
+ * Minimal unverified JWT helpers (shape check, `exp` read, expiry with clock
+ * skew). Signature verification is deliberately absent: these only decide when
+ * a cached token is worth refreshing, never whether to trust it. Uses `atob` /
+ * `TextDecoder` so it runs in both the browser and Node.
+ */
+
 function decodeBase64Url(segment: string): string {
   const base64 = segment.replace(/-/g, "+").replace(/_/g, "/");
   const padded = base64.padEnd(
@@ -9,7 +16,7 @@ function decodeBase64Url(segment: string): string {
   return new TextDecoder().decode(bytes);
 }
 
-/** Best-effort `exp` (epoch seconds) from an unparsed JWT payload. */
+/** Best-effort `exp` from an unparsed JWT payload, converted to epoch milliseconds. */
 export function jwtExpiresAtMs(token: string): number | undefined {
   const parts = token.split(".");
   if (parts.length < 2) return undefined;

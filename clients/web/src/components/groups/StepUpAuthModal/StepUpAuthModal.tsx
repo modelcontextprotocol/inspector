@@ -1,3 +1,10 @@
+/**
+ * Modal shown when an operation fails with an insufficient-scope challenge,
+ * asking the user to re-authorize. It splits the scopes into those carried over
+ * and those the failing operation newly requires, and uses organization / IdP
+ * wording for enterprise-managed servers.
+ */
+
 import { Badge, Button, Group, List, Modal, Stack, Text } from "@mantine/core";
 import type { AuthChallenge } from "@inspector/core/auth/challenge.js";
 import {

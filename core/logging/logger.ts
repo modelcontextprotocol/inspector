@@ -1,3 +1,9 @@
+/**
+ * The logging surface InspectorClient accepts, and the silent default used when
+ * none is injected. The default is a hand-rolled no-op rather than a pino
+ * instance so that an un-configured client opens no output stream.
+ */
+
 import type { Bindings, LevelWithSilentOrString, LogFn } from "pino";
 
 /**

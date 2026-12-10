@@ -1,3 +1,9 @@
+/**
+ * Computes the header set a server's settings would put on the wire, so the
+ * UI can say when a header edit only takes effect after a reconnect. Pure, so
+ * it is `utils`.
+ */
+
 import type { InspectorServerSettings } from "@inspector/core/mcp/types.js";
 
 // Custom headers are baked into an HTTP transport when it is created, so an

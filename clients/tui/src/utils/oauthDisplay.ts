@@ -1,3 +1,9 @@
+/**
+ * Display labels for OAuth connection state on the TUI's Auth tab: protocol,
+ * IdP session, client registration kind and scopes. Pure formatters, kept out
+ * of the component so its render stays declarative and they test in isolation.
+ */
+
 import type {
   OAuthClientRegistrationKind,
   OAuthConnectionState,

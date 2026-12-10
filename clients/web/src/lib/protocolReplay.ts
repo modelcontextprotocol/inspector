@@ -1,3 +1,10 @@
+/**
+ * Protocol-tab helpers: derives Logs entries from the message log and
+ * re-issues the request behind a Protocol entry. It is `lib` because replay
+ * drives the live `InspectorClient`; the pure log derivation rides along on the
+ * module's dominant side.
+ */
+
 import type {
   LoggingMessageNotification,
   Tool,

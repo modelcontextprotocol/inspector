@@ -1,3 +1,11 @@
+/**
+ * One captured HTTP request on the Network screen: a header line with method,
+ * category, status and URL, expanding to request and response headers and
+ * bodies. Credentials stay masked behind a Reveal toggle, modern MCP-mirrored
+ * headers are cross-checked against the body, and a compact two-line layout
+ * serves the narrow monitoring sidebar.
+ */
+
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Alert,

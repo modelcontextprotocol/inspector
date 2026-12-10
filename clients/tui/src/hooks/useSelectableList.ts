@@ -1,3 +1,9 @@
+/**
+ * Selection and scroll-window state for the TUI's virtualized lists, used by
+ * the list tabs and modals. See `useSelectableList` below; the window is
+ * re-clamped on each render so a terminal resize cannot hide the selection.
+ */
+
 import { useState, useEffect, useCallback } from "react";
 
 function clampFirstVisible(

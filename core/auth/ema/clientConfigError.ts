@@ -1,3 +1,10 @@
+/**
+ * The error, and its user-facing copy, for connecting to an enterprise-managed
+ * (EMA) server while the install-level IdP config is off or missing. Typed so
+ * every client can recognize it and point the user at Client Settings rather
+ * than surfacing a generic auth failure.
+ */
+
 export type EmaClientNotConfiguredReason = "disabled" | "not_configured";
 
 export function emaClientNotConfiguredMessage(

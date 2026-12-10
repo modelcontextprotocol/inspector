@@ -1,3 +1,10 @@
+/**
+ * HTTP(S) proxy support for the Node clients: reads the standard proxy
+ * environment variables and, when one is set, supplies an undici proxy-aware
+ * fetch for the bottom of the fetch stack. See the comments on `asUndiciInit`
+ * and `createProxyFetch` below for the type bridge and the placement.
+ */
+
 import type {
   Dispatcher,
   RequestInit as UndiciRequestInit,

@@ -1,3 +1,9 @@
+/**
+ * Full-screen scrollable overlay the TUI uses to show the details of a
+ * selected item, closed with Escape, with optional copy/save of the raw text.
+ * It tracks terminal resizes itself so it always fills the screen.
+ */
+
 import React, { useRef } from "react";
 import { Box, useInput, type Key } from "ink";
 import { Text } from "./Text.js";

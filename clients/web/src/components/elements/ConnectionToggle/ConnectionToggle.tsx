@@ -1,3 +1,10 @@
+/**
+ * Switch that connects or disconnects one server from its server card. It reads
+ * "on" while connecting as well as when connected, and is disabled mid-connect
+ * so a second click cannot race the attempt in flight. It renders no visible
+ * label, so callers pass a server-specific `aria-label`.
+ */
+
 import { Switch } from "@mantine/core";
 import type { ConnectionStatus } from "@inspector/core/mcp/types.js";
 

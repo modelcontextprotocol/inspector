@@ -1,3 +1,8 @@
+/**
+ * The Events tab (SEP-3415, #3030). See the comment on `EventsScreen` below;
+ * its UI state is lifted to App (see `EventsUiState`).
+ */
+
 import { useState } from "react";
 import { Card, Flex, ScrollArea, Stack, Text, Title } from "@mantine/core";
 import type { EventType } from "@inspector/core/extension/events/schemas.js";

@@ -1,3 +1,8 @@
+/**
+ * The Protocol controls' message-direction filter section. See the comment on
+ * `MessageDirectionFilter` below.
+ */
+
 import { Button, Group, Stack, Title } from "@mantine/core";
 import type { MessageOrigin } from "@inspector/core/mcp/types.js";
 import { FilterToggleButton } from "../../elements/FilterToggleButton/FilterToggleButton";

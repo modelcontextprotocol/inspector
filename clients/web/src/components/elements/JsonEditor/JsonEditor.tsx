@@ -1,3 +1,9 @@
+/**
+ * The Ace-backed JSON editor and viewer shared by every JSON surface in the web
+ * client (#2151). See the comment on `JsonEditor` below for why it is text in,
+ * text out.
+ */
+
 import { useEffect, useId, useRef } from "react";
 import type { ReactNode } from "react";
 import { Input, Paper, useComputedColorScheme } from "@mantine/core";

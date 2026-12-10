@@ -1,3 +1,10 @@
+/**
+ * Resource-side discovery for enterprise-managed authorization (EMA): the MCP
+ * server's RFC 9728 protected-resource metadata, its authorization server's
+ * metadata, and the scope to request. A configured scope wins; otherwise every
+ * advertised `scopes_supported` value is requested.
+ */
+
 import {
   discoverAuthorizationServerMetadata,
   discoverOAuthProtectedResourceMetadata,

@@ -1,3 +1,8 @@
+/**
+ * Body of the "custom headers changed while connected" notice (#2460). See the
+ * comment on `HeadersReconnectToastMessage` below.
+ */
+
 import { Stack, Text } from "@mantine/core";
 import { ToastLinkButton } from "./ToastPrimitives";
 

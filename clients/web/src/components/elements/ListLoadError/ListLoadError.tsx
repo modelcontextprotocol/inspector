@@ -1,3 +1,8 @@
+/**
+ * The "couldn't load" alert a list panel shows when its fetch fails (#1953).
+ * See the comment on `ListLoadError` below.
+ */
+
 import { Alert, Button, Code, ScrollArea, Stack } from "@mantine/core";
 import { errorMessage } from "../../../utils/errorFormat";
 

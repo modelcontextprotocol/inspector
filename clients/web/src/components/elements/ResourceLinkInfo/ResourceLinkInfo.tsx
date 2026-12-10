@@ -1,3 +1,10 @@
+/**
+ * Summary card for a `resource_link`: optional name, MIME badge, and the URI
+ * with a copy button and an optional trailing action. Its rows deliberately
+ * mirror ProtocolEntry's layout so links read like the other entries around
+ * them.
+ */
+
 import type { ReactNode } from "react";
 import { Badge, Group, Stack, Text } from "@mantine/core";
 import { CopyButton } from "../CopyButton/CopyButton";

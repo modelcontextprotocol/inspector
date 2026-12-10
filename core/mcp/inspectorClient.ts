@@ -1,3 +1,12 @@
+/**
+ * `InspectorClient`, the shared MCP client every Inspector surface drives: it
+ * wraps the SDK client and owns connection lifecycle, OAuth recovery, request
+ * tracking, pending server-to-client requests and tasks, announcing changes
+ * through typed events the state stores and UI listen to. Protocol-facing
+ * behavior lives here so the web, TUI, CLI and mcpdo act identically against
+ * the same server.
+ */
+
 import {
   Client,
   DEFAULT_REQUEST_TIMEOUT_MSEC,

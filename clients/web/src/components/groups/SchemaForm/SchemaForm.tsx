@@ -1,3 +1,12 @@
+/**
+ * Generates an input form from a JSON Schema, used for tool arguments,
+ * elicitation forms and event subscription arguments. It covers strings,
+ * numbers, enums, nested objects, arrays and root `oneOf`/`anyOf`, plus an
+ * "Edit as JSON" mode, and reports drafts that cannot be sent (unparseable
+ * JSON, unrepresentable numbers) so callers can gate submission. See
+ * `SchemaFormProps` below for the reset and validity contracts.
+ */
+
 import {
   Button,
   Checkbox,

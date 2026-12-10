@@ -1,3 +1,10 @@
+/**
+ * The Apps tab: lists tools that declare an MCP App UI, collects their input,
+ * and runs the selected app in an AppRenderer with its message and log panels.
+ * Selection and form values are lifted to App (#1417); running/maximized state
+ * stays local because it is tied to the live iframe and bridge.
+ */
+
 import { useCallback, useEffect, useRef, useState, type Ref } from "react";
 import {
   ActionIcon,

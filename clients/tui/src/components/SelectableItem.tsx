@@ -1,3 +1,8 @@
+/**
+ * One row of a TUI selectable list: a fixed-width selection marker followed
+ * by the row content, so moving the selection never shifts the layout.
+ */
+
 import React from "react";
 import { Box } from "ink";
 import { Text } from "./Text.js";

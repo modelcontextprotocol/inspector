@@ -1,3 +1,9 @@
+/**
+ * React hook over the fetch request log store that backs the Network view. See
+ * the comment on `useFetchRequestLog` below for the optional notification
+ * coalescing (#2928).
+ */
+
 import type { FetchRequestEntry } from "../mcp/types.js";
 import type { FetchRequestLogState } from "../mcp/state/fetchRequestLogState.js";
 import { useStoreSnapshot } from "./useStoreSnapshot.js";

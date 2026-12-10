@@ -1,3 +1,10 @@
+/**
+ * Renders an MCP content block or raw resource contents, dispatching on type
+ * and effective MIME type to markdown, JSON, highlighted code, CSV, HTML, PDF,
+ * media or a binary notice. One viewer for tool results, prompt messages and
+ * resource reads, so every surface renders the same content the same way.
+ */
+
 import { Code, Flex, Image, Stack } from "@mantine/core";
 import type { ReactNode } from "react";
 import type {
@@ -201,8 +208,8 @@ function HighlightedContent({
  * A read-only JSON payload, rendered in the same Ace editor the JSON *input*
  * surfaces use (#2151).
  *
- * Highlighting is not what this buys — JSON already highlighted here, through
- * the lazily-imported Prism grammar `CodeHighlight` loads. What Ace adds is
+ * Highlighting is not what this buys — JSON was already highlighted here,
+ * through a Prism grammar `CodeHighlight` loaded lazily. What Ace adds is
  * **folding**, line numbers and a gutter, which is the difference between
  * reading a large `tools/call` result and scrolling past it. Prism's `json`
  * grammar was dropped in the same change rather than kept beside this: two

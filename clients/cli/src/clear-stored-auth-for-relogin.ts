@@ -1,3 +1,9 @@
+/**
+ * `--relogin` support for the CLI: deletes (and optionally revokes) the stored
+ * OAuth state for a server URL so the next connect cannot silently reuse old
+ * tokens. See the comment on `clearStoredAuthForRelogin` below.
+ */
+
 import {
   NodeOAuthStorage,
   resetNodeOAuthStorageCache,

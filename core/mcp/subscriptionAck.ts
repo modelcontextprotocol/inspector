@@ -1,3 +1,10 @@
+/**
+ * Recognizes a modern-era `subscriptions/listen` the server closed without ever
+ * acknowledging, and words that failure, so it is reported once rather than
+ * retried. See the comment below the imports for why it is deterministic
+ * (#2097, #2063).
+ */
+
 import {
   SdkError,
   SdkErrorCode,

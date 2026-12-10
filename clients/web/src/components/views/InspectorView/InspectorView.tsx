@@ -1,3 +1,10 @@
+/**
+ * The web app's top-level layout: header and tab bar, the active screen
+ * (including the server list), the resizable monitoring sidebar, and the
+ * footer. App.tsx owns the session state and passes it in grouped by domain;
+ * see the comment on `InspectorViewProps` below.
+ */
+
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   AppShell,

@@ -1,3 +1,10 @@
+/**
+ * The Network screen's main panel: the captured HTTP request log, filtered,
+ * sorted and exportable. Rows are memoized and mounted lazily near the viewport
+ * so a busy log does not re-render or lay out every entry; see the comment on
+ * `NetworkEntryRow` below.
+ */
+
 import { memo, useMemo } from "react";
 import { Button, Group, Paper, Stack, Text, Title } from "@mantine/core";
 import type {

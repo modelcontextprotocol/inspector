@@ -1,3 +1,12 @@
+/**
+ * HTTP host for the composable test servers: serves a ServerConfig over
+ * Streamable HTTP (legacy and 2026-07-28 eras) or the legacy SSE transport on a
+ * free port, and (on the session-based paths) records the requests it
+ * receives so a test can assert on what the Inspector actually sent. Its
+ * injectors craft spec-error and deliberately non-conformant responses, so
+ * tests can reach Inspector code paths a well-behaved server never triggers.
+ */
+
 import {
   McpServer,
   WebStandardStreamableHTTPServerTransport,

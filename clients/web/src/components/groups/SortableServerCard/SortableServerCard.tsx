@@ -1,3 +1,8 @@
+/**
+ * Drag-and-drop wrapper around `ServerCard` for reordering the server list. See
+ * the comment on `SortableServerCard` below.
+ */
+
 import { ActionIcon, Box } from "@mantine/core";
 import { RiDraggable } from "react-icons/ri";
 import { useSortable } from "@dnd-kit/sortable";

@@ -1,3 +1,10 @@
+/**
+ * Form for a selected resource template on the Resources screen: one input per
+ * URI-template variable, with optional live completions, and a Read Resource
+ * action. When the template cannot yet be expanded the panel says why rather
+ * than leaving the action silently disabled.
+ */
+
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Autocomplete,

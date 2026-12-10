@@ -1,3 +1,8 @@
+/**
+ * App-level modal for server-initiated sampling and elicitation requests. See
+ * the comment on `PendingClientRequestModal` below.
+ */
+
 import { useRef, useState } from "react";
 import { Group, Modal, Text } from "@mantine/core";
 import type {

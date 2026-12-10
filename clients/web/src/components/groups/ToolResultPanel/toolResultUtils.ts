@@ -1,3 +1,10 @@
+/**
+ * Pure helpers for the tool result panels: classifying a thrown `tools/call`
+ * error for display, and deciding whether a result needs the full-height
+ * layout. Kept separate so the classification can be tested on its own; see the
+ * comments below for why a `-32602` is narrowed by its message.
+ */
+
 import type { CallToolResult } from "@modelcontextprotocol/client";
 import { ProtocolErrorCode } from "@modelcontextprotocol/client";
 

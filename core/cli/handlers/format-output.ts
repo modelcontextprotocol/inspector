@@ -1,3 +1,9 @@
+/**
+ * Writes a command result to stdout as pretty JSON or a `{ "result": … }`
+ * envelope. See the comment on `writeFormattedResult` below for why both forms
+ * go through `stringifySafe`.
+ */
+
 import { awaitableLog } from "../utils/awaitable-log.js";
 import { stringifySafe } from "../sanitize.js";
 

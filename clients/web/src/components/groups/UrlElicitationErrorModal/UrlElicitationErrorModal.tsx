@@ -1,3 +1,8 @@
+/**
+ * Modal exposing the raw body of a URL-elicitation-required error the Inspector
+ * cannot act on. See the comment on `UrlElicitationErrorModal` below.
+ */
+
 import {
   CloseButton,
   Group,

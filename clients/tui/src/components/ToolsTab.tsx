@@ -1,3 +1,9 @@
+/**
+ * The TUI's Tools tab: a filterable tool list beside a details pane showing
+ * each tool's schema and any schema-portability findings. Enter asks App to
+ * open ToolTestModal for the selected tool; the tab never calls a tool itself.
+ */
+
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { Box, useInput, type Key } from "ink";
 import { Text } from "./Text.js";

@@ -1,3 +1,9 @@
+/**
+ * Color, label and tooltip copy for each state of the modern resource
+ * subscription listen stream, used by SubscriptionStreamBadge. See the comment
+ * on `subscriptionStreamPresentation` below.
+ */
+
 import type { ResourceSubscriptionStreamStatus } from "../../../../../../core/mcp/types.js";
 import { NEVER_ACKNOWLEDGED_SUBSCRIPTION_MESSAGE } from "../../../../../../core/mcp/subscriptionAck.js";
 

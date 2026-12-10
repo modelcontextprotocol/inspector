@@ -1,3 +1,8 @@
+/**
+ * Prints a single method result for the CLI and maps it onto an exit code.
+ * See the comment on `emitResult` below.
+ */
+
 import {
   CliExitCodeError,
   EXIT_CODES,

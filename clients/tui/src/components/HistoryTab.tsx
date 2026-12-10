@@ -1,3 +1,9 @@
+/**
+ * The TUI's Protocol tab: the server's JSON-RPC message history as a
+ * selectable list beside a details pane showing the selected message's request
+ * and response, with `+` opening the full-screen DetailsModal.
+ */
+
 import React, { useEffect, useRef } from "react";
 import { Box, useInput, type Key } from "ink";
 import { Text } from "./Text.js";

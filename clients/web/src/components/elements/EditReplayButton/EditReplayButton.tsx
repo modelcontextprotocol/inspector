@@ -1,3 +1,9 @@
+/**
+ * "Edit and replay" icon button on a Protocol entry (#2151): opens the request
+ * editor seeded with the entry's params instead of re-sending them verbatim.
+ * Styled to match ReplayButton and PinToggle so the three read as one cluster.
+ */
+
 import { ActionIcon, Tooltip } from "@mantine/core";
 import { MdEditNote } from "react-icons/md";
 

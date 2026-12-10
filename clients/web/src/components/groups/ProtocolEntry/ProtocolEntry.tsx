@@ -1,3 +1,11 @@
+/**
+ * One logged JSON-RPC message on the Protocol screen: a header line with
+ * direction, method, target, status and timing, expanding to the request and
+ * response bodies. It also offers pinning, replay and edit-and-replay, flags
+ * modern-era spec errors with a jump to the correlated Network request, and has
+ * a compact layout for the monitoring sidebar.
+ */
+
 import { useState } from "react";
 import {
   Alert,

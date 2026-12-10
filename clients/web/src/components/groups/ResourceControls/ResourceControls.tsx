@@ -1,3 +1,10 @@
+/**
+ * Sidebar for the Resources screen: accordion sections for resources, resource
+ * templates and subscriptions, with search, pagination, list-changed and
+ * load-error notices. It also shows the modern `subscriptions/listen` stream
+ * status and spells out the stream failures a user has to act on.
+ */
+
 import {
   Accordion,
   Alert,

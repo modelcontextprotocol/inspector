@@ -1,3 +1,8 @@
+/**
+ * Tab switcher and search row for the pinned monitoring sidebar. See the
+ * comment on `MonitoringControls` below.
+ */
+
 import { Group, SegmentedControl, TextInput } from "@mantine/core";
 import { ClearButton } from "../../elements/ClearButton/ClearButton";
 

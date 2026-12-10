@@ -1,3 +1,11 @@
+/**
+ * Auth challenge model: normalizes a 401/403 — from a `WWW-Authenticate` header
+ * or a nested SDK error — into one serializable `AuthChallenge`, and owns the
+ * step-up scope arithmetic (SEP-2350) and the typed errors that signal a
+ * recovery is needed. Kept JSON-safe because challenges cross the web client's
+ * remote-backend boundary.
+ */
+
 import { isUnauthorizedError } from "./utils.js";
 
 /** Why authorization failed for this MCP interaction. */

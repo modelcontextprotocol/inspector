@@ -1,3 +1,11 @@
+/**
+ * Pure form-model helpers for the Client Settings dialog: the form value shape,
+ * conversion to and from `client.json`'s `ClientConfig`, field validation, and
+ * the gate that decides whether a draft may be persisted. Kept out of the
+ * component so the modal's close check, the form's inline errors and the
+ * parent's persist path share one set of rules.
+ */
+
 import type { ClientConfig } from "@inspector/core/client/types.js";
 import {
   DEFAULT_OAUTH_CALLBACK_PATH,

@@ -1,3 +1,8 @@
+/**
+ * Barrel for the web theme layer: re-exports every `Theme<Name>` component
+ * extension and the CSS-variables resolver so `theme.ts` imports one path.
+ */
+
 export { cssVariablesResolver } from "./cssVariables";
 export { ThemeAccordion } from "./Accordion";
 export { ThemeActionIcon } from "./ActionIcon";

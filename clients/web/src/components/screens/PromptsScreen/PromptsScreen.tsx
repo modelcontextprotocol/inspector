@@ -1,3 +1,9 @@
+/**
+ * The Prompts tab: the prompt list and argument form in the sidebar, the
+ * fetched messages in the main pane. Selection and argument values are lifted
+ * to App so they survive tab changes (#1417).
+ */
+
 import {
   Alert,
   Card,
@@ -34,12 +40,12 @@ export interface PromptsScreenProps {
   completionsSupported?: boolean;
   onUiChange: (next: PromptsUiState) => void;
   onRefreshList: () => void;
-  /** A failed list load, rendered above the sidebar list (#1953). */
   /**
    * Entries dropped from this screen's list result(s) as malformed; the list
    * panel warns about them above the list (#1909).
    */
   malformedListItems?: MalformedListItem[];
+  /** A failed list load, rendered above the sidebar list (#1953). */
   loadError?: Error | null;
   /** Pagination controls rendered in the sidebar (#1721). */
   pagination: ListPaginationControlsProps;

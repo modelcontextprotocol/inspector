@@ -1,3 +1,10 @@
+/**
+ * Small environment-neutral OAuth helpers: callback-URL and `state` parsing and
+ * generation, HTTP URL validation, unauthorized-error detection, and turning
+ * SDK/Zod failures into readable detail. Gathered here so the providers, flows
+ * and clients share one implementation of each.
+ */
+
 import { UnauthorizedError } from "@modelcontextprotocol/client";
 import type { CallbackParams } from "./types.js";
 import { ZodError } from "zod";

@@ -1,3 +1,9 @@
+/**
+ * Persisted, app-wide expanded/collapsed preference for the tool detail
+ * panel's schema-portability findings. See the comment on
+ * `useSchemaFindingsExpanded` below.
+ */
+
 import { useLocalStorage } from "@mantine/hooks";
 
 /**

@@ -1,3 +1,13 @@
+/**
+ * Root component of the web client: the composition root that wires the
+ * server catalog, the connection lifecycle, OAuth recovery, the per-session
+ * stores and the server commands into the shell and its screens.
+ * Most behavior lives in the `src/hooks/use*` modules it composes, lifted out
+ * here one cluster at a time; what remains is the wiring between them. It is a
+ * documented exception to the web coverage whitelist (see the `include` array
+ * in `vite.config.ts`), since gating it is a decomposition effort of its own.
+ */
+
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Box } from "@mantine/core";
 import { notifications } from "@mantine/notifications";

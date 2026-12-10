@@ -1,3 +1,9 @@
+/**
+ * React hook over the JSON-RPC message log store. See the comment on
+ * `useMessageLog` below for why the list identity changes on every dispatch
+ * (#2928).
+ */
+
 import type { MessageEntry } from "../mcp/types.js";
 import type { MessageLogState } from "../mcp/state/messageLogState.js";
 import { useStoreSnapshot } from "./useStoreSnapshot.js";

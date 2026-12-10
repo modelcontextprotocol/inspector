@@ -1,3 +1,10 @@
+/**
+ * The Resources tab: resources, templates and subscriptions in the sidebar, the
+ * read result in the preview pane. On the modern era it also shows the
+ * subscription listen-stream status (#1630). Selection and sidebar state are
+ * lifted to App so they survive tab changes (#1417).
+ */
+
 import {
   Alert,
   Card,
@@ -58,12 +65,12 @@ export interface ResourcesScreenProps {
   subscriptionsSupported?: boolean;
   onUiChange: (next: ResourcesUiState) => void;
   onRefreshList: () => void;
-  /** A failed list load, rendered above the sidebar list (#1953). */
   /**
    * Entries dropped from this screen's list result(s) as malformed; the list
    * panel warns about them above the list (#1909).
    */
   malformedListItems?: MalformedListItem[];
+  /** A failed list load, rendered above the sidebar list (#1953). */
   loadError?: Error | null;
   /** Pagination controls rendered in the sidebar (#1721). */
   pagination: ListPaginationControlsProps;

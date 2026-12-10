@@ -1,3 +1,9 @@
+/**
+ * The `--load-workers` multi-process load generator: shards one `--load` run
+ * across child processes and merges their results. See the comment below the
+ * imports for the parent/worker split and why the merge is exact.
+ */
+
 import { fork } from "node:child_process";
 import { CliExitCodeError, EXIT_CODES } from "../error-handler.js";
 import {

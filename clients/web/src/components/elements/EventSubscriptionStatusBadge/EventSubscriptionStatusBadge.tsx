@@ -1,3 +1,8 @@
+/**
+ * Badge showing the lifecycle state of one Events subscription (SEP-3415). See
+ * the comment on `EventSubscriptionStatusBadge` below.
+ */
+
 import { Badge } from "@mantine/core";
 import type { EventSubscriptionStatus } from "@inspector/core/mcp/state/eventSubscriptionsState.js";
 import { filledBadgeColor } from "../filledBadgeColor";

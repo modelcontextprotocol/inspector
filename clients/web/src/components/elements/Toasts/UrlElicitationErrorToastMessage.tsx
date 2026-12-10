@@ -1,3 +1,8 @@
+/**
+ * Body of the toast for a non-spec URLElicitationRequired (-32042) error that
+ * lists no elicitations, so there is no URL to open. See the comment below.
+ */
+
 import { Stack, Text } from "@mantine/core";
 import { ToastLinkButton } from "./ToastPrimitives";
 

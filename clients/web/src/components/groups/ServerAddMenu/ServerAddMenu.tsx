@@ -1,3 +1,9 @@
+/**
+ * The server list's Add Server dropdown: add a server manually, import from a
+ * client config, or import a registry `server.json`. Presentational; each
+ * choice is a callback the parent wires to its modal.
+ */
+
 import { Button, Menu } from "@mantine/core";
 import { RiArrowDownSLine } from "react-icons/ri";
 

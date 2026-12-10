@@ -1,3 +1,10 @@
+/**
+ * Vitest config for clients/cli. Besides the CLI's own `src/`, its coverage
+ * gate also measures `core/cli/` — the Node-only surface shared with mcpdo —
+ * because these suites are what exercise it. Pins the forks pool and the
+ * in-memory secret store for test isolation.
+ */
+
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";

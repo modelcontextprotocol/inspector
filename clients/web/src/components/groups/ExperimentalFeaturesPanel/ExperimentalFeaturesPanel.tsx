@@ -1,3 +1,10 @@
+/**
+ * Panel for experimental capabilities: lists the server's and client's
+ * `experimental` capability entries, toggles the client-side ones, and offers a
+ * raw JSON-RPC request composer with custom headers, the response and a request
+ * history. Presentational; every value and action comes in through props.
+ */
+
 import {
   ActionIcon,
   Alert,

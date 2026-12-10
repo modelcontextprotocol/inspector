@@ -1,3 +1,10 @@
+/**
+ * The TUI's Info tab: the selected server's configuration, the connected
+ * server's information and the roots the client advertises, with `e` opening
+ * the roots editor. Like the rest of the TUI it has no Reveal control, so
+ * credential header values are only ever shown masked.
+ */
+
 import React, { useRef } from "react";
 import { Box, useInput, type Key } from "ink";
 import { Text } from "./Text.js";

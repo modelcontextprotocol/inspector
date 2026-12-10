@@ -1,3 +1,11 @@
+/**
+ * Body of the Connection Info modal: server and client identity, transport,
+ * protocol era and session, both sides' capabilities and extensions, connection
+ * activity, and OAuth details. Split from the modal shell so the content can be
+ * rendered and tested on its own; the label/value conventions it follows are
+ * explained on the styled constants below.
+ */
+
 import {
   Badge,
   Button,

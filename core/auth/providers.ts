@@ -1,3 +1,11 @@
+/**
+ * The shared OAuthClientProvider (`BaseOAuthClientProvider`) the SDK's `auth()`
+ * drives, plus the pluggable redirect-URL and navigation seams each client
+ * fills in (browser redirect, console print, callback). Environment-neutral;
+ * the browser- and Node-specific pieces live in core/auth/browser and
+ * core/auth/node.
+ */
+
 import type {
   OAuthClientProvider,
   OAuthClientInformationContext,

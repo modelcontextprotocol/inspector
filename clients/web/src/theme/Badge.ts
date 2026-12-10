@@ -1,3 +1,9 @@
+/**
+ * App-wide Mantine theme for `Badge`: default size and weight, plus the
+ * `status` variant for request-status chips, tinted in light mode and filled in
+ * dark mode with contrast-safe colors.
+ */
+
 import { Badge } from "@mantine/core";
 
 export const ThemeBadge = Badge.extend({

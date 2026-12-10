@@ -1,3 +1,11 @@
+/**
+ * The Protocol screen's main panel: the JSON-RPC message log split into pinned
+ * and history sections, each filterable, clearable and exportable, with MRTR
+ * rounds grouped into one conversation row. Rows are memoized and mounted
+ * lazily so a busy log stays cheap to render; see the comment on
+ * `ProtocolEntryRow` below.
+ */
+
 import { memo, useMemo, useState, type ReactNode } from "react";
 import type { Tool } from "@modelcontextprotocol/client";
 import {

@@ -1,3 +1,9 @@
+/**
+ * Sidebar controls for the Tasks screen: a search, a status filter and a
+ * refresh action. Presentational; every filter value is controlled by the
+ * parent.
+ */
+
 import { Button, Group, Select, Stack, TextInput, Title } from "@mantine/core";
 import { ClearButton } from "../../elements/ClearButton/ClearButton";
 import type { TaskStatus } from "@modelcontextprotocol/client";

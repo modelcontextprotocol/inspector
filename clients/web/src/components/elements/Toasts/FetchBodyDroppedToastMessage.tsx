@@ -1,3 +1,8 @@
+/**
+ * Body of the "response body dropped" warning toast (#1390). See the comment on
+ * `FetchBodyDroppedToastMessage` below.
+ */
+
 import { List, Stack, Text } from "@mantine/core";
 import { ToastCauseList, ToastLinkButton } from "./ToastPrimitives";
 

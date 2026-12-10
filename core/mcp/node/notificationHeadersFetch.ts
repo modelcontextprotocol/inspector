@@ -1,3 +1,9 @@
+/**
+ * Fetch wrapper that stamps the SEP-2243 standard headers onto modern-era
+ * notification POSTs. See the comment on `createNotificationHeadersFetch` below
+ * for why this workaround exists and when to remove it (#2385).
+ */
+
 import { PROTOCOL_VERSION_META_KEY } from "@modelcontextprotocol/client";
 import { MODERN_PROTOCOL_VERSION } from "../types.js";
 

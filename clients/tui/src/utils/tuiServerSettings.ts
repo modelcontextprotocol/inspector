@@ -1,3 +1,8 @@
+/**
+ * Adjusts the server settings the TUI passes to InspectorClient. See the
+ * comment on `tuiServerSettings` below for why `paginatedLists` is cleared.
+ */
+
 import type { InspectorServerSettings } from "@inspector/core/mcp/types.js";
 
 /**

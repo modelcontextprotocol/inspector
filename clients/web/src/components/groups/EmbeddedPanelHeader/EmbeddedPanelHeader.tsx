@@ -1,3 +1,8 @@
+/**
+ * Compact header for a Logs/Protocol/Network panel embedded in the monitoring
+ * sidebar. See the comment on `EmbeddedPanelHeader` below.
+ */
+
 import type { ReactNode } from "react";
 import { Group, Stack } from "@mantine/core";
 import {

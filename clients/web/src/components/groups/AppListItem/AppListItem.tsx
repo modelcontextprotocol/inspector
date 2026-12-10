@@ -1,3 +1,9 @@
+/**
+ * One selectable row in the Apps screen's tool list: the app's icon, display
+ * label and description. Purely presentational; selection state and the click
+ * handler come from the parent list.
+ */
+
 import { Group, Image, Stack, Text, UnstyledButton } from "@mantine/core";
 import { MdChevronRight } from "react-icons/md";
 import type { Tool } from "@modelcontextprotocol/client";

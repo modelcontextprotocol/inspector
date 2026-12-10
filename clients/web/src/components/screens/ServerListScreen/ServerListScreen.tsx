@@ -1,3 +1,10 @@
+/**
+ * The server list: a card per configured server with connect and catalog
+ * controls, and drag-to-reorder. A read-only list (a `--config` session or
+ * ad-hoc launch) hides every mutation control. The reorder logic lives in
+ * `reorderIds` and `serverReorder` so it can be unit-tested.
+ */
+
 import {
   Alert,
   Code,

@@ -1,3 +1,10 @@
+/**
+ * The server commands the web client issues (tool calls, prompts, resources,
+ * completions, cancellation, log level, list refresh and paging) and the
+ * result panels they write to. See the comments on `ResultPanels` and
+ * `useServerCommands` below.
+ */
+
 import { useCallback, useRef, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import { Text } from "@mantine/core";

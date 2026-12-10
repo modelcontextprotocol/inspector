@@ -1,3 +1,10 @@
+/**
+ * The `OAuthStorage` contract every OAuth persistence backend satisfies
+ * (browser sessionStorage, Node file, remote HTTP), its option and snapshot
+ * types, and the storage-key helpers. Interface only; the shared implementation
+ * is `OAuthStorageBase` in oauth-storage.ts.
+ */
+
 import type {
   OAuthClientInformation,
   StoredOAuthClientInformation,

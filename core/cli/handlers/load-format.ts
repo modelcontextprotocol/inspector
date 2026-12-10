@@ -1,3 +1,8 @@
+/**
+ * Human-readable `--load` summary formatting shared by the one-shot CLI and
+ * mcpdo. See the comment below the imports.
+ */
+
 import { PLAIN, type Style } from "../style.js";
 import type {
   LoadIntervalSummary,

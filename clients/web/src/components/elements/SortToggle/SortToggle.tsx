@@ -1,3 +1,9 @@
+/**
+ * Newest-first / oldest-first sort selector for the stream panels (logging,
+ * protocol, network). A Select so the current order is spelled out, with a
+ * right-section icon that mirrors the chosen direction.
+ */
+
 import { Select } from "@mantine/core";
 import { TbSortAscending2, TbSortDescending2 } from "react-icons/tb";
 
