@@ -84,6 +84,48 @@ describe("CLI method coverage", () => {
     expectOutputContains(tail, "logging/tail");
   });
 
+  // #3133: the method-specific flag checks (#3073) ran first, so a flag the
+  // unsupported method happens to read on its streaming twin was named as the
+  // mistake ("--uri … has no effect with --method resources/subscribe").
+  it.each([
+    ["resources/subscribe", "--uri", "file:///x"],
+    ["events/stream", "--event-name", "x"],
+    ["nope/nope", "--tool-name", "x"],
+  ])(
+    "reports %s as unsupported even with %s given",
+    async (method, flag, value) => {
+      const result = await runCli([
+        command,
+        ...args,
+        "--cli",
+        "--method",
+        method,
+        flag,
+        value,
+      ]);
+      expectCliFailure(result);
+      expectOutputContains(result, `Unsupported method: ${method}`);
+      expect(result.stderr).not.toContain("applies only to");
+    },
+  );
+
+  it("still refuses a method flag beside --list-stored-auth, whatever --method says", async () => {
+    // --list-stored-auth runs no method, so --method is ignored there and the
+    // flag is what gets refused — the order fix leaves that path alone.
+    const result = await runCli([
+      "--list-stored-auth",
+      "--method",
+      "nope/nope",
+      "--uri",
+      "file:///x",
+    ]);
+    expectCliFailure(result);
+    expectOutputContains(
+      result,
+      "--uri cannot be combined with --list-stored-auth",
+    );
+  });
+
   it("rejects bad methods before --use-stored-auth network work", async () => {
     // No oauth.json / refresh — must fail on allowlist, not no_stored_token.
     const result = await runCli([

@@ -2100,6 +2100,18 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
   // `--strict` above: a flag the selected method does not read must fail, not
   // be accepted and ignored (#3073). After the `--load` checks, so a load run
   // keeps its own, more specific conflict messages.
+  //
+  // An unsupported `--method` is refused first, though (#3133): weighing a
+  // flag against a method the CLI cannot run names the flag as the mistake
+  // when the method is. `--list-stored-auth` and `--print-handoff` run no
+  // method, so they keep ignoring `--method` as they always have.
+  if (
+    options.method !== undefined &&
+    !options.listStoredAuth &&
+    !options.printHandoff
+  ) {
+    assertMethodSupported(options.method);
+  }
   assertMethodFlagsApply(options);
 
   // State-path precedence (getStateFilePath): MCP_INSPECTOR_OAUTH_STATE_PATH →
@@ -2134,14 +2146,11 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
 
   // Validate --method before stored-auth network work (refresh / wait) so a
   // typo or stream method fails locally without burning a token round-trip.
+  // Whether a given --method is supported was already checked above, ahead of
+  // the method-specific flags (#3133); only its absence is left to refuse.
   if (!options.method) {
     throw new UsageError(
       "Method is required. Use --method to specify the method to invoke.",
-    );
-  }
-  if (!isCatalogMethod(options.method) && !isOneShotMethod(options.method)) {
-    throw new UsageError(
-      `Unsupported method: ${options.method}. Supported --cli methods: ${[...ONE_SHOT_METHODS, ...CATALOG_METHODS].join(", ")}.`,
     );
   }
   if (options.rename !== undefined && options.method !== "servers/edit") {
@@ -2456,6 +2465,19 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
       load: resolveCliLoadOptions(options, loadThresholds),
     }),
   };
+}
+
+/**
+ * Refuse a `--method` the one-shot CLI cannot run. Called ahead of the
+ * method-specific flag checks (#3133), so the unsupported method is what the
+ * error names rather than a flag weighed against it.
+ */
+function assertMethodSupported(method: string): void {
+  if (!isCatalogMethod(method) && !isOneShotMethod(method)) {
+    throw new UsageError(
+      `Unsupported method: ${method}. Supported --cli methods: ${[...ONE_SHOT_METHODS, ...CATALOG_METHODS].join(", ")}.`,
+    );
+  }
 }
 
 /**
