@@ -1267,11 +1267,21 @@ function App({
       // dial in a mode other than the one the Auth tab shows.
       // The failure is a disconnect's, so it is reported where one is: the
       // header line, which shows whatever the connection status.
+      // Claimed before awaiting, as `handleDisconnect` does: a rejection
+      // that settles after the user moved to another server, or started
+      // another attempt, is not published into that one's header.
+      const attempt = disconnectAttemptRef.current;
+      const attemptServer = selectedServer;
       dpopTeardownRef.current.add(selectedServer);
       try {
         await disconnectInspector();
       } catch (err) {
-        setDisconnectError(errorMessage(err));
+        if (
+          disconnectAttemptRef.current === attempt &&
+          selectedServerRef.current === attemptServer
+        ) {
+          setDisconnectError(errorMessage(err));
+        }
         return;
       } finally {
         dpopTeardownRef.current.delete(selectedServer);

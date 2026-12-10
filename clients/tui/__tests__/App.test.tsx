@@ -1840,6 +1840,21 @@ describe("App (OAuth flows)", () => {
     await tick();
   });
 
+  it("does not show a DPoP teardown failure under a server selected since (#3193)", async () => {
+    let failTeardown!: (err: Error) => void;
+    h.disconnect.mockImplementationOnce(
+      () => new Promise<void>((_, reject) => (failTeardown = reject)),
+    );
+    const r = await mount(twoHttp());
+    await press(r, ["a", "x", "c"]);
+    await waitUntil(() => h.disconnect.mock.calls.length > 0);
+    await press(r, [TAB, TAB, DOWN]);
+    failTeardown(new Error("stale teardown broke"));
+    await tick();
+    expect(r.lastFrame() ?? "").not.toContain("stale teardown broke");
+    expect(h.connect).not.toHaveBeenCalled();
+  });
+
   it("does not dial in a stale DPoP mode when the teardown fails (#3193)", async () => {
     h.disconnect.mockRejectedValueOnce(new Error("teardown broke"));
     const r = await mount(oneHttp());
