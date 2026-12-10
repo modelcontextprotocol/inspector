@@ -1186,9 +1186,10 @@ export function SkillsScreen({
    * The skill's root directory: its entry URI with `/SKILL.md` removed.
    *
    * Computed from the NORMALIZED URI, like every containment decision in
-   * `core/mcp/skills.ts`, so a `..` segment cannot produce a root the resolved
-   * path does not carry. `undefined` for a malformed entry URI — there is no
-   * root to browse, and `malformed-uri` already reports that in Conformance.
+   * `core/extension/skills/conformance.ts`, so a `..` segment cannot produce a
+   * root the resolved path does not carry. `undefined` for a malformed entry
+   * URI — there is no root to browse, and `malformed-uri` already reports that
+   * in Conformance.
    */
   const skillRoot = useMemo(() => {
     if (!selected) return undefined;
@@ -2256,9 +2257,9 @@ export function SkillsScreen({
                                 // walk could then continue outside it entirely
                                 // (Copilot). Containment is decided on the
                                 // NORMALIZED URI, like every containment check
-                                // in `core/mcp/skills.ts`, so a `..` segment
-                                // cannot walk out while still matching as a
-                                // prefix.
+                                // in `core/extension/skills/conformance.ts`,
+                                // so a `..` segment cannot walk out while
+                                // still matching as a prefix.
                                 const childUri = normalizeSkillUri(child.uri);
                                 const inRoot =
                                   childUri !== undefined &&

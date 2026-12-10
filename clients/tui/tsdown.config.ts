@@ -84,8 +84,9 @@ const EXTERNALS = [
   "atomically",
   "zod",
   // Newly on `core/`'s runtime import graph as of #2248:
-  // `core/mcp/skillFile.ts` parses a served SKILL.md's YAML frontmatter to
-  // check it against the entry the listing advertised (SEP-2640). Already a
+  // `core/extension/skills/skillFile.ts` parses a served SKILL.md's YAML
+  // frontmatter to check it against the entry the listing advertised
+  // (SEP-2640). Already a
   // root `dependency` — it was reached from `test-servers/src` — so this
   // adds no package, but a root-declared dependency `core/` imports must be
   // named in all four `external` lists or the bundler inlines it here.

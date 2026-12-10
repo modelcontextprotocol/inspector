@@ -201,11 +201,11 @@ export function vitestSharedPaths(clientDir: string) {
     // servers), which is root-owned code with no manifest of its own.
     //
     // `yaml` was too — `load-config.ts` — but is now also a `core/` runtime
-    // import: `core/mcp/skillFile.ts` parses a served SKILL.md's frontmatter
-    // for the SEP-2640 cross-check (#2248). That matters to anyone revisiting
-    // this pin: it is no longer removable by retiring a test-server path, and
-    // as a dependency `core/` imports it is additionally named in all three
-    // bundler `external` lists.
+    // import: `core/extension/skills/skillFile.ts` parses a served SKILL.md's
+    // frontmatter for the SEP-2640 cross-check (#2248). That matters to anyone
+    // revisiting this pin: it is no longer removable by retiring a test-server
+    // path, and as a dependency `core/` imports it is additionally named in all
+    // four bundler `external` lists.
     //
     // Pointing these at `<client>/node_modules` is what broke when the MCP
     // packages moved to the root (#1970): express was never declared by a client
