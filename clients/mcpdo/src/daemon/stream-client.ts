@@ -20,7 +20,11 @@ import type {
   DaemonStreamFrame,
 } from "./protocol.js";
 import type { DaemonClientOptions } from "./client.js";
-import { relayedEnvelope, resolveDaemonToken } from "./client.js";
+import {
+  DEFAULT_DAEMON_TIMEOUT_MS,
+  relayedEnvelope,
+  resolveDaemonToken,
+} from "./client.js";
 import { sanitizeText } from "../connection/sanitize.js";
 
 export type StreamDaemonOptions = DaemonClientOptions & {
@@ -43,7 +47,7 @@ export async function streamDaemon(
   options: StreamDaemonOptions,
 ): Promise<void> {
   const socketPath = options.socketPath ?? getDaemonSocketPath();
-  const timeoutMs = options.timeoutMs ?? 60_000;
+  const timeoutMs = options.timeoutMs ?? DEFAULT_DAEMON_TIMEOUT_MS;
   const id = randomUUID();
   const { token, tokenPath } = resolveDaemonToken(options);
   const request: DaemonRequest = { id, op: "stream", params, token };

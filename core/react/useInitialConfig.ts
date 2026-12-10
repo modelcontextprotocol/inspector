@@ -35,6 +35,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { SecretStorageInfo } from "../auth/secret-storage-info.js";
+import { REMOTE_AUTH_HEADER } from "../mcp/remote/constants.js";
 
 export interface UseInitialConfigOptions {
   /** Base URL of the remote server (typically `window.location.origin`). */
@@ -234,7 +235,7 @@ export function useInitialConfig(
     const mine = ++generation.current;
     const stale = () => !mounted.current || generation.current !== mine;
     const headers: Record<string, string> = {};
-    if (authToken) headers["x-mcp-remote-auth"] = `Bearer ${authToken}`;
+    if (authToken) headers[REMOTE_AUTH_HEADER] = `Bearer ${authToken}`;
     try {
       const res = await doFetch(`${base}/api/config`, {
         method: "GET",
