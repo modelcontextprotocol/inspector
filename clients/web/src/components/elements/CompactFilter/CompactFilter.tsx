@@ -1,4 +1,4 @@
-import { useRef, type RefObject } from "react";
+import { useEffect, useRef, type RefObject } from "react";
 import {
   Button,
   CheckIcon,
@@ -266,7 +266,13 @@ function useCheckedStateCombobox(
   listRef: RefObject<HTMLDivElement | null>,
 ): ComboboxStore {
   const store = useCombobox({
-    onDropdownClose: () => store.resetSelectedOption(),
+    // The raw store's reset, so restore here too: the dropdown stays mounted
+    // while closed, and React won't rewrite an `aria-selected` prop that hasn't
+    // changed when it reopens.
+    onDropdownClose: () => {
+      store.resetSelectedOption();
+      restoreCheckedState(listRef.current);
+    },
   });
   function restoringAfter<A extends unknown[], R>(fn: (...args: A) => R) {
     return (...args: A): R => {
@@ -307,6 +313,19 @@ export function CompactFilter({
   // present, so the listbox must say so (`aria-multiselectable` defaults to
   // false).
   const multiselectable = groups.some((g) => g.kind === "multi");
+
+  // The store keeps the keyboard highlight as a numeric index, so an option
+  // added above it while the dropdown is open (Protocol lists each method as it
+  // is first logged) would leave Enter acting on whatever now sits at that
+  // index. The highlight itself stays on its keyed option, so re-read the index
+  // from it whenever the option list changes.
+  const optionsSignature = groups
+    .map((g) => g.options.map((o) => o.value).join("\n"))
+    .join("\n\n");
+  const { updateSelectedOptionIndex } = combobox;
+  useEffect(() => {
+    updateSelectedOptionIndex("selected");
+  }, [optionsSignature, updateSelectedOptionIndex]);
 
   function handleSubmit(key: string) {
     const { groupIndex, value } = parseOptionKey(key);

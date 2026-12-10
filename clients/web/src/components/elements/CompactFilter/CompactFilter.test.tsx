@@ -260,5 +260,58 @@ describe("CompactFilter", () => {
         await screen.findByRole("listbox", { name: "Filter" }),
       ).toHaveAttribute("aria-multiselectable", "false");
     });
+
+    it("restores the selected state when Escape closes the dropdown mid-navigation", async () => {
+      const user = userEvent.setup();
+      const group = levels({ debug: true, info: false, error: true });
+      renderWithMantine(<CompactFilter aria-label="Filter" groups={[group]} />);
+      await user.click(trigger());
+      await screen.findByRole("option", { name: "debug" });
+      const before = selectedStates();
+      // Highlight debug (checked), then close with Escape and reopen.
+      await user.keyboard("{ArrowDown}{ArrowDown}{Escape}");
+      await user.click(trigger());
+      await screen.findByRole("option", { name: "debug" });
+      expect(selectedStates()).toEqual(before);
+    });
+
+    it("keeps Enter on the highlighted option when an option is added above it", async () => {
+      const user = userEvent.setup();
+      const onChange = vi.fn();
+      const options = [
+        { value: "tools/call", label: "tools/call" },
+        { value: "tools/list", label: "tools/list" },
+      ];
+      const { rerender } = renderWithMantine(
+        <CompactFilter
+          aria-label="Filter"
+          groups={[methods(undefined, { options, onChange })]}
+        />,
+      );
+      await user.click(trigger());
+      await screen.findByRole("option", { name: "tools/list" });
+      // Deselect is disabled, so two presses land on tools/list.
+      await user.keyboard("{ArrowDown}{ArrowDown}");
+      // A newly logged method sorts in above the highlight.
+      rerender(
+        <CompactFilter
+          aria-label="Filter"
+          groups={[
+            methods(undefined, {
+              options: [
+                { value: "initialize", label: "initialize" },
+                ...options,
+              ],
+              onChange,
+            }),
+          ]}
+        />,
+      );
+      await screen.findByRole("option", { name: "initialize" });
+      await vi.waitFor(async () => {
+        await user.keyboard("{Enter}");
+        expect(onChange).toHaveBeenLastCalledWith("tools/list");
+      });
+    });
   });
 });
