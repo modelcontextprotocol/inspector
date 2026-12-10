@@ -12,7 +12,7 @@
  * save takes. The change is for this session only: the TUI does not write
  * `mcp.json`, so the configured roots return on the next launch.
  */
-import React, { useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Box, useInput, type Key } from "ink";
 import { Text } from "./Text.js";
 import type { FormStructure } from "ink-form";

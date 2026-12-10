@@ -20,7 +20,6 @@ export {
   lostAuthorizationStateTitle,
   insecureTokenEndpointMessage,
   insecureTokenEndpointTitle,
-  type OAuthInteractiveAuthKind,
   type OAuthPreRedirectContext,
   type OAuthRecoverySource,
 } from "@inspector/core/auth/oauthUx.js";

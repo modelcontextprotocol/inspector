@@ -5,7 +5,7 @@
  * to App rather than shown as a plain failure.
  */
 
-import React, { useState, useEffect, useRef, useMemo } from "react";
+import { useState, useEffect, useRef, useMemo } from "react";
 import { Box, useInput, type Key } from "ink";
 import { Text } from "./Text.js";
 import { ScrollView, type ScrollViewRef } from "ink-scroll-view";

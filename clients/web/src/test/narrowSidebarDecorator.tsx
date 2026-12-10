@@ -3,7 +3,7 @@ import type { Decorator } from "@storybook/react-vite";
 // The monitoring sidebar's narrowest width: the divider clamps it to 480px
 // (`inspector.monitor.width`, 480–720, #3172), which is also its default. A
 // story that must not clip is held to that narrowest case.
-export const NARROWEST_SIDEBAR_WIDTH_PX = 480;
+const NARROWEST_SIDEBAR_WIDTH_PX = 480;
 
 // A fixed-height flex host, like the sidebar column, so an `embedded` panel
 // fills it and its list scrolls instead of growing the story.

@@ -1,4 +1,3 @@
-import React from "react";
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { render } from "./helpers/renderTui";
 import type { InspectorClient } from "@inspector/core/mcp/index.js";

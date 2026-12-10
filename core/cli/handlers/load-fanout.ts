@@ -113,7 +113,7 @@ export type LoadSubscriber = LoadConnection & {
 };
 
 /** The {@link LoadSubscriber} view of a live client. */
-export function subscriberOf(client: InspectorClient): LoadSubscriber {
+function subscriberOf(client: InspectorClient): LoadSubscriber {
   return {
     disconnect: () => client.disconnect(),
     subscribeToResource: (uri) => client.subscribeToResource(uri),
@@ -158,7 +158,7 @@ export function runLoadOrFanout(
  * Fan-out over live clients: the caller's `inspectorClient` subscribes and
  * runs the triggers; `extra.openConnection` opens the other subscribers.
  */
-export async function runFanoutLoadTest(
+async function runFanoutLoadTest(
   inspectorClient: InspectorClient,
   args: MethodArgs,
   options: LoadOptions,

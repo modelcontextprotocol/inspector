@@ -95,8 +95,6 @@ const SkillFrontmatterSchema = z.looseObject({
   description: z.string().optional(),
 });
 
-export type SkillFrontmatter = z.infer<typeof SkillFrontmatterSchema>;
-
 /**
  * One file in a skill's manifest. `digest` is `sha256:` + 64 lowercase hex per
  * the SEP, but it is typed as a bare string so a server that gets the format
@@ -135,8 +133,6 @@ export const ListSkillsResultSchema = z.looseObject({
   skills: z.array(SkillEntrySchema),
   nextCursor: z.string().optional(),
 });
-
-export type ListSkillsResult = z.infer<typeof ListSkillsResultSchema>;
 
 /**
  * `skills/list` result on a **modern** (2026-07-28+) connection: the page plus
@@ -235,8 +231,6 @@ export type GetSkillEnvelope = z.infer<typeof GetSkillEnvelopeSchema>;
 export const GetSkillResultSchema = GetSkillEnvelopeSchema.transform(
   (result) => result.skill,
 );
-
-export type GetSkillResult = SkillEntry;
 
 /**
  * `resources/directory/read` result on a **modern** (2026-07-28+) connection:

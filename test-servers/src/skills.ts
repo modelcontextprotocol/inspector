@@ -75,7 +75,7 @@ export const SKILLS_EXTENSION_KEY = "io.modelcontextprotocol/skills";
  * skills, so a client that stops after page one sees half the set — which is
  * what makes a broken cursor walk visible rather than merely slower.
  */
-export const SKILLS_PAGE_SIZE = 2;
+const SKILLS_PAGE_SIZE = 2;
 
 /**
  * The modern (2026-07-28) base result envelope, stamped on every skills result.
@@ -464,7 +464,7 @@ function toEntry(skill: FixtureSkill): z.infer<typeof SkillEntryShape> {
 }
 
 /** One `skills/list` page starting at `cursor` (an index, as a string). */
-export function listSkillsPage(
+function listSkillsPage(
   cursor?: string,
 ): z.infer<typeof ListSkillsResultShape> {
   const start = cursor ? Number.parseInt(cursor, 10) : 0;
@@ -482,9 +482,7 @@ export function listSkillsPage(
 }
 
 /** The `skills/get` result for one entry URI. */
-export function getSkillEntry(
-  uri: string,
-): z.infer<typeof GetSkillResultShape> {
+function getSkillEntry(uri: string): z.infer<typeof GetSkillResultShape> {
   const skill = FIXTURE_SKILLS.find(
     (candidate) => `skill://${candidate.path}/SKILL.md` === uri,
   );
@@ -504,9 +502,7 @@ export function getSkillEntry(
 }
 
 /** The `resources/read` result for a `skill://` file, or `undefined`. */
-export function readSkillFile(
-  uri: string,
-): Record<string, unknown> | undefined {
+function readSkillFile(uri: string): Record<string, unknown> | undefined {
   const file = FILES_BY_URI.get(uri);
   if (!file) return undefined;
   return {
@@ -525,7 +521,7 @@ const DIRECTORY_MIME_TYPE = "inode/directory";
  * rather than merely lucky. Same argument as {@link SKILLS_PAGE_SIZE}, one
  * notch tighter because the tree is shallower than the catalog.
  */
-export const DIRECTORY_PAGE_SIZE = 1;
+const DIRECTORY_PAGE_SIZE = 1;
 
 /**
  * Every directory URI the fixture serves, to the direct children of each.
@@ -591,7 +587,7 @@ for (const children of DIRECTORY_CHILDREN.values()) {
 }
 
 /** One `resources/directory/read` page, or `undefined` for a non-directory. */
-export function readDirectoryPage(
+function readDirectoryPage(
   uri: string,
   cursor?: string,
 ): z.infer<typeof DirectoryReadResultShape> | undefined {

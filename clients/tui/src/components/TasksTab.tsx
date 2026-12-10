@@ -13,7 +13,7 @@
  * App's handler sees each keypress too: `x` cancel, `f` refresh, `l` clear
  * completed, Enter fetch the result, `+` zoom.
  */
-import React, { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Box, useInput, type Key } from "ink";
 import { Text } from "./Text.js";
 import { ScrollView, type ScrollViewRef } from "ink-scroll-view";

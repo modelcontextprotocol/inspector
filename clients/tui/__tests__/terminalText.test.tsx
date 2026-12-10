@@ -10,7 +10,6 @@
  * live 7-bit one. These tests read the raw frame (`stdout.lastFrame()`), not
  * the helper's ANSI-stripped one, because the bytes are the assertion.
  */
-import React from "react";
 import { describe, it, expect, vi } from "vitest";
 import { Text as InkText } from "ink";
 import type { FormField, FormStructure } from "ink-form";

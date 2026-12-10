@@ -5,7 +5,7 @@
  * credential header values are only ever shown masked.
  */
 
-import React, { useRef } from "react";
+import { useRef } from "react";
 import { Box, useInput, type Key } from "ink";
 import { Text } from "./Text.js";
 import { ScrollView, type ScrollViewRef } from "ink-scroll-view";

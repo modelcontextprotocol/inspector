@@ -3,7 +3,6 @@
  * #3145): stdout's size when it reports one, the fallbacks when it does not,
  * and a fresh read on `resize`.
  */
-import React from "react";
 import { afterEach, describe, it, expect, vi } from "vitest";
 import { Text } from "ink";
 import { render } from "./helpers/renderTui";

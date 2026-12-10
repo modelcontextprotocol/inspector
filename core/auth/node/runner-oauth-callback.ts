@@ -16,10 +16,10 @@ import {
   stripBrackets,
 } from "../../node/hostUrl.js";
 
-export const RUNNER_OAUTH_CALLBACK_DEFAULT_HOSTNAME = "127.0.0.1";
+const RUNNER_OAUTH_CALLBACK_DEFAULT_HOSTNAME = "127.0.0.1";
 /** Default loopback port for TUI/CLI OAuth callback (6276 ≈ T9 "MCPO", MCP OAuth). */
 export const RUNNER_OAUTH_CALLBACK_DEFAULT_PORT = 6276;
-export const RUNNER_OAUTH_CALLBACK_PATH = "/oauth/callback";
+const RUNNER_OAUTH_CALLBACK_PATH = "/oauth/callback";
 
 export const DEFAULT_RUNNER_OAUTH_CALLBACK_URL = `http://${RUNNER_OAUTH_CALLBACK_DEFAULT_HOSTNAME}:${RUNNER_OAUTH_CALLBACK_DEFAULT_PORT}${RUNNER_OAUTH_CALLBACK_PATH}`;
 

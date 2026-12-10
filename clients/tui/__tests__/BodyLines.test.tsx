@@ -1,4 +1,3 @@
-import React from "react";
 import { describe, it, expect } from "vitest";
 import { render } from "./helpers/renderTui";
 import { BodyLines } from "../src/components/BodyLines.js";

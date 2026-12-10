@@ -29,8 +29,6 @@ export type JsonValue =
   | JsonValue[]
   | { [key: string]: JsonValue };
 
-export type JsonObject = { [key: string]: JsonValue };
-
 /**
  * A JSON value that survives serialization unchanged — {@link JsonValue}
  * without `undefined`.

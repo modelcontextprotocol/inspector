@@ -1,0 +1,112 @@
+// knip config for `npm run verify:unused-code` (#3214): the guard that reports
+// exports nothing imports, barrel re-exports nothing reads through, files
+// nothing reaches, and dependencies that are unused or undeclared.
+//
+// v2 is not an npm workspace, but knip takes the install roots as workspaces
+// from here, so each client is analysed against its own manifest and the root
+// owns `core/`, `test-servers/src` and `scripts/` (AGENTS.md, Dependency
+// placement). Every exception below carries its reason: an `ignore*` entry
+// with no reason is a finding waved through, which is what this file exists to
+// stop.
+{
+  "$schema": "https://unpkg.com/knip@6/schema-jsonc.json",
+
+  // A type or interface exported AND used in its own file is usually part of an
+  // exported function's signature, so a caller can name it; that is a public
+  // surface, not dead code. A value export used only in its own file is still
+  // reported: dropping its `export` changes nothing a caller can see.
+  "ignoreExportsUsedInFile": { "type": true, "interface": true },
+
+  // System tools a test shells out to, not npm packages: nothing to declare.
+  // `fish` is probed by the completion test and skipped when absent; `openssl`
+  // mints the throwaway TLS fixtures.
+  "ignoreBinaries": ["fish", "openssl"],
+
+  "ignoreIssues": {
+    // `EventsTerminatedNotificationParamsSchema` is a deliberate alias of the
+    // error schema: the two notifications share one wire shape and each keeps
+    // the protocol's own name at its call sites.
+    "core/extension/events/schemas.ts": ["duplicates"],
+  },
+
+  "workspaces": {
+    ".": {
+      // Entries are the files something runs or imports by path. An entry's
+      // own exports are never reported, so the list stays as narrow as the
+      // real entry points: for `test-servers/src` that is the four modules the
+      // smokes, configs and clients' tests launch or import by name. The root
+      // tooling in `scripts/` is all entry for now (#3214 scoped the guard to
+      // `core/`, the clients and `test-servers/src`): its helpers are spawned
+      // by path as often as imported, and it is listed here only so the
+      // imports it makes into `core/` and the test servers count as use.
+      "entry": [
+        "scripts/**/*.mjs",
+        "test-servers/src/{index,server-composable,test-server-stdio,test-server-http}.ts",
+        "vitest.*.mts",
+      ],
+      "project": [
+        "core/**/*.{ts,tsx}",
+        "test-servers/src/**/*.ts",
+        "scripts/**/*.mjs",
+        "*.mts",
+      ],
+      "paths": { "@inspector/core/*": ["./core/*"] },
+      "ignoreDependencies": [
+        // Root-declared because a published install resolves every
+        // externalized import from the root manifest (AGENTS.md, Dependency
+        // placement): `ink` is the one externalized React renderer, and
+        // `@vitejs/plugin-react` is reached from web's server code for
+        // `--web --dev`. Each client's own declaration is what knip credits
+        // the import to, so the root copy reads as unused here.
+        "ink",
+        "@vitejs/plugin-react",
+      ],
+    },
+    "clients/web": {
+      "project": [
+        "src/**/*.{ts,tsx}",
+        "server/**/*.ts",
+        ".storybook/**/*.{ts,tsx}",
+      ],
+      "paths": {
+        "@inspector/core/*": ["../../core/*"],
+        "@modelcontextprotocol/inspector-test-server": [
+          "../../test-servers/src/index.ts",
+        ],
+      },
+    },
+    "clients/cli": {
+      "project": ["src/**/*.ts", "__tests__/**/*.ts"],
+      "paths": {
+        "@inspector/core/*": ["../../core/*"],
+        "@modelcontextprotocol/inspector-test-server": [
+          "../../test-servers/src/index.ts",
+        ],
+      },
+    },
+    "clients/mcpdo": {
+      "project": ["src/**/*.ts", "__tests__/**/*.ts", "scripts/**/*"],
+      "paths": {
+        "@inspector/core/*": ["../../core/*"],
+        "@modelcontextprotocol/inspector-test-server": [
+          "../../test-servers/src/index.ts",
+        ],
+      },
+    },
+    "clients/tui": {
+      "project": ["src/**/*.{ts,tsx}", "__tests__/**/*.{ts,tsx}", "*.{ts,tsx}"],
+      "paths": { "@inspector/core/*": ["../../core/*"] },
+      "ignoreDependencies": [
+        // tui declares `vite` on top of the root runtime dependency, which
+        // AGENTS.md (shared toolchain) records as deliberate and out of scope
+        // for consolidation. Its consumers are the tools (`vite-node` for
+        // `npm run dev`, vitest), not tui's source, so knip sees no importer.
+        "vite",
+      ],
+    },
+    "clients/launcher": {
+      "project": ["src/**/*.ts", "__tests__/**/*.ts"],
+      "paths": { "@inspector/core/*": ["../../core/*"] },
+    },
+  },
+}

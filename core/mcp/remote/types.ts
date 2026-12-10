@@ -120,10 +120,6 @@ export interface RemoteSetAuthStateRequest {
   authState: RemoteAuthState;
 }
 
-export interface RemoteSetAuthStateResponse {
-  ok: true;
-}
-
 export interface RemoteConnectResponseSuccess {
   ok: true;
   sessionId: string;
@@ -200,15 +196,6 @@ export interface RemoteSendRequest {
    */
   protocolVersion?: string;
 }
-
-export type RemoteEventType =
-  | "message"
-  | "fetch_request"
-  | "fetch_request_body_update"
-  | "fetch_stream_update"
-  | "stdio_log"
-  | "transport_error"
-  | "auth_challenge";
 
 export interface RemoteEventMessage {
   type: "message";

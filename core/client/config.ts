@@ -18,7 +18,7 @@ import {
 } from "./node-persistence.js";
 import type { ClientConfig } from "./types.js";
 
-export { parseClientConfig, serializeClientConfig } from "./config-parse.js";
+export { parseClientConfig } from "./config-parse.js";
 
 /** Default path: ~/.mcp-inspector/storage/client.json */
 export function getClientConfigFilePath(customPath?: string): string {
