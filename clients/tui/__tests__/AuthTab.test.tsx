@@ -1073,7 +1073,6 @@ describe("AuthTab prop-derived state paints no stale frame (#3148)", () => {
       );
       await tick();
       expect(lastFrame() ?? "").toContain("[✓] Use DPoP");
-      expect(lastFrame() ?? "").not.toContain("enterprise-managed");
     });
 
     it("does not toggle while unfocused", async () => {
@@ -1092,25 +1091,6 @@ describe("AuthTab prop-derived state paints no stale frame (#3148)", () => {
       stdin.write("x");
       await tick();
       expect(onToggleDpop).not.toHaveBeenCalled();
-    });
-
-    it("notes that DPoP is not applied under enterprise-managed authorization", async () => {
-      const { client } = makeClient(sampleOAuthState);
-      const { lastFrame } = render(
-        <AuthTab
-          {...baseProps}
-          inspectorClient={client}
-          oauthStatus="idle"
-          oauthMessage={null}
-          dpop
-          dpopEnterpriseManaged
-          onToggleDpop={vi.fn()}
-        />,
-      );
-      await tick();
-      expect(lastFrame() ?? "").toContain(
-        "Not applied under enterprise-managed authorization.",
-      );
     });
   });
 });

@@ -1896,12 +1896,6 @@ describe("App (OAuth flows)", () => {
     });
   });
 
-  it("notes DPoP is not applied to an enterprise-managed server (#3193)", async () => {
-    const r = await mount(oneEmaHttp());
-    await press(r, ["a", "x"]);
-    await expectFrame(r, "Not applied under enterprise-managed authorization.");
-  });
-
   it("clears OAuth state from the Auth tab", async () => {
     const r = await mount(oneHttp());
     await press(r, ["a", "s"]);

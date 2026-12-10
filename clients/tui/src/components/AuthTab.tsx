@@ -86,11 +86,6 @@ interface AuthTabProps {
   connectionStatus: ConnectionStatus;
   /** Whether DPoP is on for this server (#3193): `oauth.dpop`, or the toggle. */
   dpop?: boolean;
-  /**
-   * The server uses enterprise-managed authorization, whose token request the
-   * Inspector mints itself without a proof, so DPoP is not applied there.
-   */
-  dpopEnterpriseManaged?: boolean;
   /** `x` toggles DPoP for the next connect. The row is hidden without it. */
   onToggleDpop?: () => void;
 }
@@ -120,7 +115,6 @@ export function AuthTab({
   onClearOAuth,
   connectionStatus,
   dpop = false,
-  dpopEnterpriseManaged = false,
   onToggleDpop,
 }: AuthTabProps) {
   const isLiveConnection =
@@ -568,11 +562,6 @@ export function AuthTab({
                 <Text bold>{dpop ? "[✓]" : "[ ]"} Use DPoP</Text>
                 <Text dimColor> (X toggles; applies on the next connect)</Text>
               </Text>
-              {dpop && dpopEnterpriseManaged && (
-                <Text dimColor>
-                  Not applied under enterprise-managed authorization.
-                </Text>
-              )}
             </Box>
           )}
 

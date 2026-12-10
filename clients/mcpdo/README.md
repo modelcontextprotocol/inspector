@@ -261,8 +261,8 @@ for this connection, so the token request and every request to the server
 carry a proof signed with a per-server key. A catalog/config entry's own
 `oauth.dpop: true` already does this; the flag is the only way to set it for an
 ad-hoc target. It only turns DPoP on — an entry that sets it cannot be
-connected without it — and, like the setting, it is off by default and not
-applied under enterprise-managed authorization (`--ema`):
+connected without it — and, like the setting, it is off by default and also
+applies under enterprise-managed authorization (`--ema`):
 
 ```bash
 mcpdo connect https://example.com/mcp --dpop

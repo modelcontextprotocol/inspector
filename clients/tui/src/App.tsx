@@ -2565,9 +2565,6 @@ function App({
                 onClearOAuth={handleClearOAuth}
                 connectionStatus={inspectorStatus}
                 dpop={selectedDpop}
-                dpopEnterpriseManaged={
-                  selectedServerEntry?.settings?.enterpriseManaged === true
-                }
                 onToggleDpop={handleToggleDpop}
               />
             ) : null}

@@ -1708,7 +1708,7 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
     )
     .option(
       "--dpop",
-      "Sender-constrain this server's OAuth tokens with DPoP (RFC 9449): the token request and every resource request carry a proof signed with a per-server key. Turns on oauth.dpop for this run (a catalog/config entry's own oauth.dpop already does); on servers/add and servers/edit, writes it to the entry. Off by default; not applied under enterprise-managed authorization. Cannot be combined with --use-stored-auth or --wait-for-auth, which present the stored token as a plain Bearer header.",
+      "Sender-constrain this server's OAuth tokens with DPoP (RFC 9449): the token request and every resource request carry a proof signed with a per-server key. Turns on oauth.dpop for this run (a catalog/config entry's own oauth.dpop already does); on servers/add and servers/edit, writes it to the entry. Off by default; applies under enterprise-managed authorization too. Cannot be combined with --use-stored-auth or --wait-for-auth, which present the stored token as a plain Bearer header.",
     )
     .option(
       "--use-stored-auth",

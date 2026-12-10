@@ -634,7 +634,7 @@ function registerConnect(program: CommandType): void {
         "token request and every resource request carry a proof signed with " +
         "a per-server key. Turns on the catalog/config entry's oauth.dpop " +
         "for this connection; the only way to set it for an ad-hoc target. " +
-        "Off by default; not applied under enterprise-managed authorization.",
+        "Off by default; applies under enterprise-managed authorization too.",
     )
     .option(
       "--oauth-debug",
