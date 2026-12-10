@@ -723,7 +723,7 @@ describe("runWeb", () => {
   it("reports a failed close() on SIGTERM and exits 1 (#3190)", async () => {
     // Non-throwing for this case: the real process.exit never returns, and a
     // throw from inside the rejection handler would itself go unhandled.
-    exitSpy.mockImplementation((code) => {
+    exitSpy.mockImplementation((code?: string | number | null) => {
       exitCode = Number(code);
       return undefined as never;
     });
@@ -739,7 +739,7 @@ describe("runWeb", () => {
   });
 
   it("reports a non-Error close() rejection by its string form", async () => {
-    exitSpy.mockImplementation((code) => {
+    exitSpy.mockImplementation((code?: string | number | null) => {
       exitCode = Number(code);
       return undefined as never;
     });

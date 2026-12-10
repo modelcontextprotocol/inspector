@@ -150,7 +150,9 @@ function toError(err: unknown): Error {
  * which the bridge lifecycle already handles — so the failure is dropped
  * here rather than left an unhandled rejection.
  */
-function dropUndeliverable(): void {}
+function dropUndeliverable(sent: Promise<void> | void): void {
+  Promise.resolve(sent).catch(() => {});
+}
 
 async function disposeBridge(bridge: AppBridge): Promise<void> {
   // Best-effort: still close the transport even if teardownResource fails,
@@ -250,18 +252,18 @@ export function AppRenderer({
     // Partial-input fragments first, in staged order, BEFORE the complete
     // tool-input — the spec requires partials to precede the final input.
     for (const args of pendingPartialsRef.current) {
-      bridge.sendToolInputPartial({ arguments: args }).catch(dropUndeliverable);
+      dropUndeliverable(bridge.sendToolInputPartial({ arguments: args }));
     }
     pendingPartialsRef.current = [];
     if (pendingInputRef.current !== null) {
       const args = pendingInputRef.current;
       pendingInputRef.current = null;
-      bridge.sendToolInput({ arguments: args }).catch(dropUndeliverable);
+      dropUndeliverable(bridge.sendToolInput({ arguments: args }));
     }
     if (pendingResultRef.current !== null) {
       const result = pendingResultRef.current;
       pendingResultRef.current = null;
-      bridge.sendToolResult(result).catch(dropUndeliverable);
+      dropUndeliverable(bridge.sendToolResult(result));
     }
   }, []);
 
@@ -374,9 +376,9 @@ export function AppRenderer({
             ? measureContainerDimensions(container)
             : undefined;
           if (containerDimensions) {
-            bridge
-              .sendHostContextChange({ containerDimensions })
-              .catch(dropUndeliverable);
+            dropUndeliverable(
+              bridge.sendHostContextChange({ containerDimensions }),
+            );
           }
           flushPending();
         });
@@ -462,12 +464,12 @@ export function AppRenderer({
     const observer = new MutationObserver(() => {
       if (!initializedRef.current) return;
       const styles = currentStyles();
-      bridgeRef.current
-        ?.sendHostContextChange({
+      dropUndeliverable(
+        bridgeRef.current?.sendHostContextChange({
           theme: currentTheme(),
           ...(styles ? { styles } : {}),
-        })
-        .catch(dropUndeliverable);
+        }),
+      );
     });
     observer.observe(document.documentElement, {
       attributes: true,
@@ -497,9 +499,9 @@ export function AppRenderer({
         return;
       }
       last = next;
-      bridgeRef.current
-        ?.sendHostContextChange({ containerDimensions: next })
-        .catch(dropUndeliverable);
+      dropUndeliverable(
+        bridgeRef.current?.sendHostContextChange({ containerDimensions: next }),
+      );
     });
     observer.observe(target);
     return () => observer.disconnect();
@@ -510,9 +512,9 @@ export function AppRenderer({
   useEffect(() => {
     if (displayMode === undefined) return;
     if (!initializedRef.current) return;
-    bridgeRef.current
-      ?.sendHostContextChange({ displayMode })
-      .catch(dropUndeliverable);
+    dropUndeliverable(
+      bridgeRef.current?.sendHostContextChange({ displayMode }),
+    );
   }, [displayMode]);
 
   useImperativeHandle(
