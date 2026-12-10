@@ -84,6 +84,10 @@ export function verifyDpopProof(
   if (jose.typ !== "dpop+jwt" || jose.alg !== "ES256") return invalid;
   const jwk = jose.jwk;
   if (typeof jwk !== "object" || jwk === null || "d" in jwk) return invalid;
+  // ES256 is ECDSA over P-256 (RFC 7518 §3.4): `alg` alone does not constrain
+  // the key, and a P-384 key signing a SHA-256 digest would still verify.
+  const { kty, crv } = jwk as Record<string, unknown>;
+  if (kty !== "EC" || crv !== "P-256") return invalid;
   let key: crypto.KeyObject;
   try {
     key = crypto.createPublicKey({

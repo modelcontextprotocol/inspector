@@ -42,6 +42,7 @@ import {
   clearAllOAuthClientState,
   NodeOAuthStorage,
 } from "@inspector/core/auth/node/index.js";
+import { resetNodeOAuthStorageCache } from "@inspector/core/auth/node/storage-node.js";
 import type { InspectorClientOptions } from "@inspector/core/mcp/inspectorClient.js";
 import type { MCPServerConfig } from "@inspector/core/mcp/types.js";
 
@@ -1217,6 +1218,10 @@ describe("InspectorClient OAuth E2E", () => {
       // state file kept.
       invalidateAccessToken(tokens!.access_token);
       await client.disconnect();
+      // Drop the path's shared in-memory store, so the replacement client
+      // reads the tokens and the key back from the state file and the
+      // secret store rather than reusing this process's copy.
+      resetNodeOAuthStorageCache(oauthTestStatePath);
       client = dpopClient(serverUrl, true);
       await client.connect();
       expect(client.getStatus()).toBe("connected");
