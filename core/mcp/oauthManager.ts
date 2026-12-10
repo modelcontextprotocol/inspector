@@ -66,6 +66,16 @@ import type {
 export type OAuthManagerConfig = NonNullable<InspectorClientOptions["oauth"]> &
   NonNullable<InspectorClientEnvironment["oauth"]>;
 
+/** Options for {@link OAuthManager.authenticate}. */
+export interface AuthenticateOptions {
+  /**
+   * Hand the browser to the authorization server before returning (default
+   * `true`). Pass `false` to only capture the URL and navigate later through
+   * {@link OAuthManager.beginInteractiveAuthorization} (#3130).
+   */
+  navigate?: boolean;
+}
+
 export interface OAuthManagerParams {
   getServerUrl: () => string;
   effectiveAuthFetch: typeof fetch;
@@ -294,7 +304,9 @@ export class OAuthManager {
     return false;
   }
 
-  private async authenticateEnterpriseManaged(): Promise<URL | undefined> {
+  private async authenticateEnterpriseManaged(
+    navigate: boolean,
+  ): Promise<URL | undefined> {
     const config = await this.getEmaFlowConfig();
     const silent = await trySilentEmaAuth(config);
     if (silent.status === "success") {
@@ -313,7 +325,9 @@ export class OAuthManager {
       }
     }
 
-    this.requireNavigation().navigateToAuthorization(authorizationUrl);
+    if (navigate) {
+      this.requireNavigation().navigateToAuthorization(authorizationUrl);
+    }
     await this.recordAuthorizationCodeFlowState(authorizationUrl);
     return authorizationUrl;
   }
@@ -332,9 +346,26 @@ export class OAuthManager {
     this.observedResourceMetadataUrl = challengeResourceMetadataUrl(challenge);
   }
 
-  async authenticate(): Promise<URL | undefined> {
+  /**
+   * Start an interactive authorization and return its authorize URL, or
+   * `undefined` when a silent EMA mint made one unnecessary.
+   *
+   * `navigate: false` captures the URL without handing the browser over, for a
+   * caller that has state to persist first and then navigates itself through
+   * {@link beginInteractiveAuthorization} (#3130). The web client is that
+   * caller: it writes its OAuth resume snapshot to `sessionStorage` between the
+   * two, and a write made after navigation has started is not guaranteed to
+   * reach the callback page — an IdP that answers `/authorize` with an
+   * immediate 302 (a live SSO session) lands the callback before it does, and
+   * the callback then cannot tell which server started the flow. Navigating
+   * here as well also sent the browser to the authorization server twice.
+   */
+  async authenticate(
+    options: AuthenticateOptions = {},
+  ): Promise<URL | undefined> {
+    const navigate = options.navigate !== false;
     if (this.isEnterpriseManaged()) {
-      return this.authenticateEnterpriseManaged();
+      return this.authenticateEnterpriseManaged(navigate);
     }
 
     const provider = await this.createOAuthProvider();
@@ -358,13 +389,19 @@ export class OAuthManager {
     // Read once: the getter filters (#2068), so this is what was actually
     // requested and what the callback leg has to persist.
     const requestedScope = provider.scope;
-    const result = await mcpAuth(provider, {
-      serverUrl,
-      scope: requestedScope,
-      fetchFn: this.params.effectiveAuthFetch,
-      resourceMetadataUrl,
-      ...this.issuerMetadataValidationOptions(),
-    });
+    provider.setSuppressAuthorizationNavigation(!navigate);
+    let result: Awaited<ReturnType<typeof mcpAuth>>;
+    try {
+      result = await mcpAuth(provider, {
+        serverUrl,
+        scope: requestedScope,
+        fetchFn: this.params.effectiveAuthFetch,
+        resourceMetadataUrl,
+        ...this.issuerMetadataValidationOptions(),
+      });
+    } finally {
+      provider.setSuppressAuthorizationNavigation(false);
+    }
 
     if (result === "AUTHORIZED") {
       throw new Error(

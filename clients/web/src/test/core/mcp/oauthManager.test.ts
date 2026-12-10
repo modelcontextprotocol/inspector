@@ -634,6 +634,47 @@ describe("OAuthManager", () => {
       captureSpy.mockRestore();
     });
 
+    it("suppresses the provider's navigation for the SDK call when navigate is false (#3130)", async () => {
+      const capturedUrl = new URL(
+        "https://auth.example.com/authorize?state=abc",
+      );
+      const providers = await import("@inspector/core/auth/providers.js");
+      const suppressSpy = vi.spyOn(
+        providers.BaseOAuthClientProvider.prototype,
+        "setSuppressAuthorizationNavigation",
+      );
+      let suppressedDuringAuth: boolean | undefined;
+      mockedMcpAuth.mockImplementation(async () => {
+        suppressedDuringAuth = suppressSpy.mock.lastCall?.[0];
+        return "REDIRECT";
+      });
+      const params = createMockParams();
+      storageOf(params).getClientInformation.mockResolvedValue({
+        client_id: "cid",
+      });
+      const manager = new OAuthManager(params);
+      const captureSpy = vi
+        .spyOn(
+          providers.BaseOAuthClientProvider.prototype,
+          "getCapturedAuthUrl",
+        )
+        .mockReturnValue(capturedUrl);
+
+      const result = await manager.authenticate({ navigate: false });
+
+      expect(result).toEqual(capturedUrl);
+      expect(suppressedDuringAuth).toBe(true);
+      // Restored afterwards, so the provider's later navigations are unaffected.
+      expect(suppressSpy.mock.lastCall?.[0]).toBe(false);
+
+      suppressSpy.mockClear();
+      await manager.authenticate();
+      expect(suppressedDuringAuth).toBe(false);
+
+      suppressSpy.mockRestore();
+      captureSpy.mockRestore();
+    });
+
     it("preserves stored scope instead of resetting to config scope", async () => {
       const capturedUrl = new URL(
         "https://auth.example.com/authorize?state=abc",
@@ -1198,6 +1239,33 @@ describe("OAuthManager", () => {
       silentSpy.mockRestore();
       startSpy.mockRestore();
       parseSpy.mockRestore();
+    });
+
+    // #3130: the web client writes its resume snapshot between capturing the
+    // URL and navigating, so it asks for the URL alone and navigates through
+    // `beginInteractiveAuthorization` afterwards.
+    it("captures the IdP URL without navigating when navigate is false", async () => {
+      const silentSpy = vi
+        .spyOn(emaFlow, "trySilentEmaAuth")
+        .mockResolvedValue({ status: "no_idp_session" });
+      const authUrl = new URL("https://idp.example.com/authorize?state=ema");
+      const startSpy = vi
+        .spyOn(emaFlow, "startEmaIdpAuthorization")
+        .mockResolvedValue(authUrl);
+      const params = emaParams();
+      const manager = new OAuthManager(params);
+      manager.setOAuthConfig({ enterpriseManaged: true });
+
+      const result = await manager.authenticate({ navigate: false });
+
+      expect(result).toEqual(authUrl);
+      expect(
+        params.initialConfig.navigation!.navigateToAuthorization,
+      ).not.toHaveBeenCalled();
+      expect(manager.getOAuthFlowStep()).toBe("authorization_code");
+
+      silentSpy.mockRestore();
+      startSpy.mockRestore();
     });
 
     it("skips onBeforeOAuthRedirect when none is configured", async () => {
