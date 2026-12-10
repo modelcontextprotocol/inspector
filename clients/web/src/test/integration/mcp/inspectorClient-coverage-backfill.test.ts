@@ -154,6 +154,40 @@ describe("InspectorClient coverage backfill", () => {
       }
     });
 
+    // The CLI classifies a ProtocolError only at the top level, so a server's
+    // rejection must survive the prefix as one, code and data intact (#3155).
+    it("keeps a server's non-MethodNotFound rejection a ProtocolError", async () => {
+      client = stdioClient();
+      await client.connect();
+      // The same SDK client getCompletions calls, reached without a cast.
+      const sdkClient = client.getAppRendererClient();
+      if (!sdkClient) throw new Error("expected a connected SDK client");
+      const original = sdkClient.complete;
+      const rejection = new ProtocolError(-32602, "bad completion arg", {
+        field: "who",
+      });
+      sdkClient.complete = async () => {
+        throw rejection;
+      };
+      try {
+        const thrown = await client
+          .getCompletions({ type: "ref/prompt", name: "x" }, "arg", "")
+          .then(
+            () => undefined,
+            (error: unknown) => error,
+          );
+        expect(ProtocolError.isInstance(thrown)).toBe(true);
+        expect(thrown).toMatchObject({
+          code: -32602,
+          data: { field: "who" },
+          message: "Failed to get completions: bad completion arg",
+          cause: rejection,
+        });
+      } finally {
+        sdkClient.complete = original;
+      }
+    });
+
     it("returns empty values gracefully when the server reports MethodNotFound", async () => {
       client = stdioClient();
       await client.connect();
