@@ -344,6 +344,7 @@ describe("OAuthCallbackServer", () => {
     const firstP = fetch(
       `http://localhost:${result.port}/oauth/callback?code=first`,
     );
+    // Give the server time to register handled=true before second hit.
     await new Promise((r) => setTimeout(r, 50));
     const second = await fetch(
       `http://localhost:${result.port}/oauth/callback?code=second`,

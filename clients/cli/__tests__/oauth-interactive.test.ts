@@ -7,7 +7,7 @@
  * for a loaded machine, so it stays stated per test rather than folding into
  * the shared value (#2323).
  */
-import { describe, it, expect, afterEach, vi } from "vitest";
+import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
 import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -110,7 +110,14 @@ const OAUTH_ROUND_TRIP_MS = 30_000;
 describe("CLI interactive OAuth (integration)", () => {
   let mcpServer: TestServerHttp | null = null;
 
+  // A completed round trip prints "Authorization complete." to stderr; keep it
+  // out of the run. The step-up test re-spies the same method to read it.
+  beforeEach(() => {
+    vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+  });
+
   afterEach(async () => {
+    vi.restoreAllMocks();
     if (mcpServer) {
       await mcpServer.stop();
       mcpServer = null;

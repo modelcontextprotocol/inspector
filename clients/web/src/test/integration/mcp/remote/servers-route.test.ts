@@ -4,7 +4,15 @@
  * exercises the routes via real HTTP.
  */
 
-import { describe, it, expect, afterEach, beforeEach } from "vitest";
+import {
+  describe,
+  it,
+  expect,
+  afterEach,
+  beforeEach,
+  vi,
+  onTestFinished,
+} from "vitest";
 import pino from "pino";
 import {
   mkdtempSync,
@@ -1018,6 +1026,9 @@ describe("/api/servers routes", () => {
     });
 
     it("strips smuggled Inspector-extension keys from config on POST (envelope is the only write path)", async () => {
+      // Expected: the route warns as it strips the smuggled keys. Keep it out of the run.
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      onTestFinished(() => warn.mockRestore());
       // `normalizeServerType` spreads unknown keys verbatim. Without the
       // strip in buildStoredEntry, a body that nests Inspector-extension
       // keys inside `config` would land them on the stored entry without
@@ -1048,6 +1059,9 @@ describe("/api/servers routes", () => {
     });
 
     it("strips smuggled Inspector-extension keys from config on PUT even when settings:null clears the real fields", async () => {
+      // Expected: the route warns as it strips the smuggled keys. Keep it out of the run.
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      onTestFinished(() => warn.mockRestore());
       writeFileSync(
         h.configPath,
         JSON.stringify({
@@ -1101,6 +1115,9 @@ describe("/api/servers routes", () => {
     });
 
     it("drops a legacy nested `settings` node on read (hard cutover per #1358 decision 4)", async () => {
+      // Expected: the read path warns as it drops the legacy node. Keep it out of the run.
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      onTestFinished(() => warn.mockRestore());
       // A user upgrading from the one-#1352 v2/main build has a file with a
       // nested `settings` block. Per the hard-cutover decision the persisted
       // headers / metadata / timeouts / OAuth credentials are intentionally
@@ -1159,6 +1176,9 @@ describe("/api/servers routes", () => {
     });
 
     it("drops individually malformed Inspector-extension fields on read (read-path shape validation)", async () => {
+      // Expected: the read path warns per dropped field. Keep it out of the run.
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      onTestFinished(() => warn.mockRestore());
       // A hand-edited mcp.json with a mix of valid and malformed
       // Inspector-extension fields. `normalizeMcpServers` drops each bad
       // field independently with a warn — so one wrong key doesn't take
@@ -2473,6 +2493,9 @@ describe("/api/servers routes", () => {
     });
 
     it("GET drops a hand-edited __proto__ entry instead of mangling the map", async () => {
+      // Expected: the read path warns as it drops the entry. Keep it out of the run.
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      onTestFinished(() => warn.mockRestore());
       const u = await startUnavailableHarness();
       try {
         // JSON.parse keeps "__proto__" as an own key, but every downstream

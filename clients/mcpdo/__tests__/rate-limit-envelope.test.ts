@@ -12,7 +12,11 @@ import {
 import { DaemonServer } from "../src/daemon/server.js";
 import { relayedEnvelope } from "../src/daemon/client.js";
 import { streamDaemon } from "../src/daemon/stream-client.js";
-import { runMcp } from "./helpers/mcp-runner.js";
+import {
+  DAEMON_COMMAND_MS,
+  DAEMON_TEST_MS,
+  runMcp,
+} from "./helpers/mcp-runner.js";
 import {
   startThrottlingServer,
   type ThrottlingServer,
@@ -31,7 +35,11 @@ import { onRequest, publishFakeDaemonToken } from "./helpers/fake-daemon.js";
  * the daemon socket first, so these tests cover that hop on each side and then
  * the whole path end to end.
  */
-describe("mcpdo rate-limited request envelope", () => {
+// The end-to-end case drives the daemon through `runMcp` with a
+// `DAEMON_COMMAND_MS` deadline, which the budget has to sit strictly above.
+const DAEMON_BUDGET = { timeout: DAEMON_TEST_MS };
+
+describe("mcpdo rate-limited request envelope", DAEMON_BUDGET, () => {
   let dir: string | undefined;
   let server: DaemonServer | undefined;
   let throttling: ThrottlingServer | undefined;
@@ -190,13 +198,13 @@ describe("mcpdo rate-limited request envelope", () => {
         "--format",
         "json",
       ],
-      { env, timeout: 20000 },
+      { env, timeout: DAEMON_COMMAND_MS },
     );
     expectCliSuccess(connected);
 
     const listed = await runMcp(["tools/list", "--format", "json"], {
       env,
-      timeout: 20000,
+      timeout: DAEMON_COMMAND_MS,
     });
     expect(listed.exitCode).toBe(EXIT_CODES.RATE_LIMITED);
     const lastLine = listed.stderr.trim().split("\n").at(-1) ?? "";

@@ -761,10 +761,12 @@ describe("useOAuthRecovery", () => {
   });
 
   describe("prepareOAuthRedirect", () => {
-    it("writes the resume snapshot and starts the authorization", () => {
+    it("writes the resume snapshot and starts the authorization", async () => {
       const client = fakeClient();
       const h = harness({ servers: [entry("a")], activeServerId: "a", client });
-      act(() =>
+      // Async act: the redirect settles a promise after returning, and that
+      // settlement updates state too.
+      await act(async () =>
         h.api().prepareOAuthRedirect({
           serverId: "a",
           authKind: "reauth",
@@ -786,7 +788,7 @@ describe("useOAuthRecovery", () => {
       );
     });
 
-    it("carries the step-up challenge and prefers an explicitly passed client", () => {
+    it("carries the step-up challenge and prefers an explicitly passed client", async () => {
       const active = fakeClient();
       const explicit = fakeClient();
       const h = harness({
@@ -795,7 +797,7 @@ describe("useOAuthRecovery", () => {
         client: active,
       });
       const stepUpChallenge = challenge("insufficient_scope");
-      act(() =>
+      await act(async () =>
         h.api().prepareOAuthRedirect({
           serverId: "a",
           authKind: "step_up",

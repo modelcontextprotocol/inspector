@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
-import { runMcp } from "./helpers/mcp-runner.js";
+import { DAEMON_COMMAND_MS, runMcp } from "./helpers/mcp-runner.js";
 import {
   expectCliSuccess,
   expectCliFailure,
@@ -19,7 +19,15 @@ import { removeDaemonDir, stopDaemonIn } from "./helpers/daemon-endpoint.js";
  * parked (`elicitationPending`), and `elicitation/respond` resuming the call
  * to its final result.
  */
-describe("mcp non-interactive elicitation (e2e)", () => {
+/**
+ * The parking case runs four daemon commands in sequence (connect, the parked
+ * call, the refused rpc, the resume) with a live elicitation held open across
+ * the last three. Two command deadlines keeps the budget strictly above each
+ * call's own bound.
+ */
+const PARK_AND_RESUME = { timeout: 2 * DAEMON_COMMAND_MS };
+
+describe("mcp non-interactive elicitation (e2e)", PARK_AND_RESUME, () => {
   let storageDir: string | undefined;
   let configPath: string | undefined;
   const ttyDescriptors: Array<{
@@ -108,7 +116,7 @@ describe("mcp non-interactive elicitation (e2e)", () => {
         "--",
         ...elicitServerArgs(),
       ],
-      { env: e, timeout: 20000 },
+      { env: e, timeout: DAEMON_COMMAND_MS },
     );
     expectCliSuccess(connected);
 
@@ -123,7 +131,7 @@ describe("mcp non-interactive elicitation (e2e)", () => {
         "--connection",
         "el",
       ],
-      { env: e, timeout: 20000 },
+      { env: e, timeout: DAEMON_COMMAND_MS },
     );
     expectCliSuccess(parked);
     const pending = JSON.parse(parked.stdout) as {
@@ -142,19 +150,19 @@ describe("mcp non-interactive elicitation (e2e)", () => {
     // The connection refuses new rpcs while the call is parked.
     const blocked = await runMcp(
       ["tools/list", "--format", "json", "--connection", "el"],
-      { env: e, timeout: 20000 },
+      { env: e, timeout: DAEMON_COMMAND_MS },
     );
     expectCliFailure(blocked);
     expect(blocked.output).toContain(`elicitation/respond ${id}`);
 
     const done = await runMcp(
       ["elicitation/respond", id, "color:=teal", "--format", "json"],
-      { env: e, timeout: 20000 },
+      { env: e, timeout: DAEMON_COMMAND_MS },
     );
     expectCliSuccess(done);
     expect(done.stdout).toContain("accept");
     expect(done.stdout).toContain("teal");
-  }, 40000);
+  });
 
   it("validates flag exclusivity before contacting the daemon", async () => {
     const e = env();

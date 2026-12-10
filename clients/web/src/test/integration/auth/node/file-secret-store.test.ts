@@ -7,7 +7,15 @@
  * not contain the plaintext — and a mocked filesystem can be made to
  * agree with any of those without them being true.
  */
-import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import {
+  describe,
+  it,
+  expect,
+  beforeEach,
+  afterEach,
+  vi,
+  onTestFinished,
+} from "vitest";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs/promises";
 import { existsSync as existsSyncFile } from "node:fs";
@@ -573,6 +581,9 @@ describe("FileSecretStore failure handling", () => {
   it.skipIf(asRoot || process.platform === "win32")(
     "set reports a write failure distinctly from a read failure",
     async () => {
+      // Expected: the unavailable lock is warned about. Keep it out of the run.
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      onTestFinished(() => warn.mockRestore());
       const dir = path.join(tmpDir, "locked");
       await fs.mkdir(dir);
       await fs.chmod(dir, 0o555);
@@ -592,6 +603,9 @@ describe("FileSecretStore failure handling", () => {
   );
 
   it("a rejected set does not poison later sets on the same store", async () => {
+    // Expected: the unavailable lock is warned about. Keep it out of the run.
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    onTestFinished(() => warn.mockRestore());
     // The internal queue swallows on the chain but not on the returned
     // promise; without that, one failure would strand every subsequent write.
     const blocked = path.join(tmpDir, "blocker");

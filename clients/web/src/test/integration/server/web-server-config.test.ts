@@ -7,6 +7,7 @@ import {
   beforeEach,
   afterEach,
   vi,
+  onTestFinished,
 } from "vitest";
 import { readFileSync } from "node:fs";
 import {
@@ -369,6 +370,9 @@ describe("buildWebServerConfigFromEnv", () => {
   });
 
   it("ignores non-numeric MCP_SANDBOX_PORT", () => {
+    // Expected: the invalid port is warned about. Keep it out of the run.
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    onTestFinished(() => warn.mockRestore());
     process.env.MCP_SANDBOX_PORT = "not-a-port";
     process.env.SERVER_PORT = "9100";
     expect(buildWebServerConfigFromEnv().sandboxPort).toBe(9100);

@@ -1,9 +1,13 @@
-import { describe, it, expect, afterEach, beforeAll } from "vitest";
+import { describe, it, expect, afterEach, beforeAll, vi } from "vitest";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { getTestMcpServerCommand } from "@modelcontextprotocol/inspector-test-server";
-import { runMcp } from "./helpers/mcp-runner.js";
+import {
+  DAEMON_COMMAND_MS,
+  DAEMON_TEST_MS,
+  runMcp,
+} from "./helpers/mcp-runner.js";
 import {
   createSampleTestConfig,
   createTestConfig,
@@ -21,7 +25,7 @@ import {
   stopDaemonIn,
 } from "./helpers/daemon-endpoint.js";
 
-describe("mcp.ts coverage", () => {
+describe("mcp.ts coverage", { timeout: DAEMON_TEST_MS }, () => {
   let configPath: string | undefined;
   let storageDir: string | undefined;
 
@@ -59,7 +63,7 @@ describe("mcp.ts coverage", () => {
 
     const connected = await runMcp(
       ["connect", "test-stdio", "--config", configPath, "--format", "json"],
-      { env: e, timeout: 20000 },
+      { env: e, timeout: DAEMON_COMMAND_MS },
     );
     expectCliSuccess(connected);
 
@@ -77,7 +81,7 @@ describe("mcp.ts coverage", () => {
         "--format",
         "json",
       ],
-      { env: e, timeout: 20000 },
+      { env: e, timeout: DAEMON_COMMAND_MS },
     );
     expectCliSuccess(withMeta);
 
@@ -109,7 +113,7 @@ describe("mcp.ts coverage", () => {
         "--format",
         "json",
       ],
-      { env: e, timeout: 20000 },
+      { env: e, timeout: DAEMON_COMMAND_MS },
     );
     expectCliSuccess(read);
 
@@ -117,7 +121,7 @@ describe("mcp.ts coverage", () => {
     // unsubscribe so we don't open a long-lived stream in this suite.
     const unsub = await runMcp(
       ["resources/unsubscribe", "test://env", "--format", "json"],
-      { env: e, timeout: 20000 },
+      { env: e, timeout: DAEMON_COMMAND_MS },
     );
     // Default test server does not advertise subscriptions.
     expectCliFailure(unsub);
@@ -132,7 +136,7 @@ describe("mcp.ts coverage", () => {
         "--format",
         "json",
       ],
-      { env: e, timeout: 20000 },
+      { env: e, timeout: DAEMON_COMMAND_MS },
     );
     expectCliSuccess(prompt);
 
@@ -148,7 +152,7 @@ describe("mcp.ts coverage", () => {
         "--format",
         "json",
       ],
-      { env: e, timeout: 20000 },
+      { env: e, timeout: DAEMON_COMMAND_MS },
     );
     expectCliSuccess(verbatim);
     expect(verbatim.stdout).toContain(
@@ -175,7 +179,7 @@ describe("mcp.ts coverage", () => {
         "--format",
         "json",
       ],
-      { env: e, timeout: 20000 },
+      { env: e, timeout: DAEMON_COMMAND_MS },
     );
     // Completion support varies; assert the command ran (not a usage parse error).
     expect(complete.stderr).not.toMatch(/complete-ref-type/);
@@ -183,7 +187,7 @@ describe("mcp.ts coverage", () => {
 
     const logOk = await runMcp(
       ["logging/setLevel", "debug", "--format", "json"],
-      { env: e, timeout: 20000 },
+      { env: e, timeout: DAEMON_COMMAND_MS },
     );
     expectCliSuccess(logOk);
 
@@ -196,26 +200,26 @@ describe("mcp.ts coverage", () => {
       ["tasks/get", "missing-task", "--format", "json"],
       {
         env: e,
-        timeout: 20000,
+        timeout: DAEMON_COMMAND_MS,
       },
     );
     expectCliFailure(taskGet);
 
     const taskCancel = await runMcp(
       ["tasks/cancel", "--task-id", "missing-task", "--format", "json"],
-      { env: e, timeout: 20000 },
+      { env: e, timeout: DAEMON_COMMAND_MS },
     );
     expectCliFailure(taskCancel);
 
     const taskResult = await runMcp(
       ["tasks/result", "missing-task", "--format", "json"],
-      { env: e, timeout: 20000 },
+      { env: e, timeout: DAEMON_COMMAND_MS },
     );
     expectCliFailure(taskResult);
 
     const taskUpdateNoBody = await runMcp(
       ["tasks/update", "missing-task", "--format", "json"],
-      { env: e, timeout: 20000 },
+      { env: e, timeout: DAEMON_COMMAND_MS },
     );
     expectCliFailure(taskUpdateNoBody);
     expect(taskUpdateNoBody.stderr).toMatch(/--input-responses/);
@@ -229,7 +233,7 @@ describe("mcp.ts coverage", () => {
         "--format",
         "json",
       ],
-      { env: e, timeout: 20000 },
+      { env: e, timeout: DAEMON_COMMAND_MS },
     );
     expectCliFailure(taskUpdateBadJson);
     expect(taskUpdateBadJson.stderr).toMatch(/--input-responses is invalid/);
@@ -243,13 +247,13 @@ describe("mcp.ts coverage", () => {
         "--format",
         "json",
       ],
-      { env: e, timeout: 20000 },
+      { env: e, timeout: DAEMON_COMMAND_MS },
     );
     expectCliFailure(taskUpdate);
 
     const roots = await runMcp(
       ["roots/set", "--roots-json", "[]", "--format", "json"],
-      { env: e, timeout: 20000 },
+      { env: e, timeout: DAEMON_COMMAND_MS },
     );
     expectCliSuccess(roots);
 
@@ -265,32 +269,32 @@ describe("mcp.ts coverage", () => {
         "--format",
         "json",
       ],
-      { env: e, timeout: 20000 },
+      { env: e, timeout: DAEMON_COMMAND_MS },
     );
     expectCliSuccess(called);
 
     const templates = await runMcp(
       ["resources/templates/list", "--format", "json"],
-      { env: e, timeout: 20000 },
+      { env: e, timeout: DAEMON_COMMAND_MS },
     );
     expectCliSuccess(templates);
 
     const prompts = await runMcp(["prompts/list", "--format", "json"], {
       env: e,
-      timeout: 20000,
+      timeout: DAEMON_COMMAND_MS,
     });
     expectCliSuccess(prompts);
 
     const tasks = await runMcp(["tasks/list", "--format", "json"], {
       env: e,
-      timeout: 20000,
+      timeout: DAEMON_COMMAND_MS,
     });
     expectCliSuccess(tasks);
     expect(JSON.parse(tasks.stdout)).toHaveProperty("tasks");
 
     const rootsList = await runMcp(["roots/list", "--format", "json"], {
       env: e,
-      timeout: 20000,
+      timeout: DAEMON_COMMAND_MS,
     });
     expectCliSuccess(rootsList);
     expect(JSON.parse(rootsList.stdout)).toHaveProperty("roots");
@@ -304,7 +308,7 @@ describe("mcp.ts coverage", () => {
         "--format",
         "json",
       ],
-      { env: e, timeout: 20000 },
+      { env: e, timeout: DAEMON_COMMAND_MS },
     );
     expectCliSuccess(show);
     // Entry provenance rides along, mirroring servers/list.
@@ -314,7 +318,7 @@ describe("mcp.ts coverage", () => {
     // connected above and MCP_ALLOW_DEFAULT_CONNECTION opts non-TTY in).
     const showMru = await runMcp(
       ["servers/show", "--config", configPath, "--format", "json"],
-      { env: e, timeout: 20000 },
+      { env: e, timeout: DAEMON_COMMAND_MS },
     );
     expectCliSuccess(showMru);
     expect(JSON.parse(showMru.stdout).name).toBe("test-stdio");
@@ -327,7 +331,7 @@ describe("mcp.ts coverage", () => {
     try {
       const crossCatalog = await runMcp(
         ["servers/show", "--config", otherConfig],
-        { env: e, timeout: 20000 },
+        { env: e, timeout: DAEMON_COMMAND_MS },
       );
       expectCliFailure(crossCatalog);
       expect(crossCatalog.stderr).toMatch(
@@ -341,25 +345,25 @@ describe("mcp.ts coverage", () => {
     // it. Either way, the RPC action itself should run (not a usage error).
     const skillsList = await runMcp(["skills/list", "--format", "json"], {
       env: e,
-      timeout: 20000,
+      timeout: DAEMON_COMMAND_MS,
     });
     expect([0, 1]).toContain(skillsList.exitCode);
 
     const skillsListVerify = await runMcp(
       ["skills/list", "--verify", "--format", "json"],
-      { env: e, timeout: 20000 },
+      { env: e, timeout: DAEMON_COMMAND_MS },
     );
     expect([0, 1]).toContain(skillsListVerify.exitCode);
 
     const skillsGet = await runMcp(
       ["skills/get", "test://skill", "--verify", "--format", "json"],
-      { env: e, timeout: 20000 },
+      { env: e, timeout: DAEMON_COMMAND_MS },
     );
     expect([0, 1]).toContain(skillsGet.exitCode);
 
     const skillsGetFlagUri = await runMcp(
       ["skills/get", "--uri", "test://skill", "--format", "json"],
-      { env: e, timeout: 20000 },
+      { env: e, timeout: DAEMON_COMMAND_MS },
     );
     expect([0, 1]).toContain(skillsGetFlagUri.exitCode);
 
@@ -392,13 +396,13 @@ describe("mcp.ts coverage", () => {
         command,
         ...args,
       ],
-      { env: e, timeout: 20000 },
+      { env: e, timeout: DAEMON_COMMAND_MS },
     );
     expectCliSuccess(connected);
 
     const read = await runMcp(
       ["resources/read", "test://env", "--format", "json"],
-      { env: e, timeout: 20000 },
+      { env: e, timeout: DAEMON_COMMAND_MS },
     );
     expectCliSuccess(read);
     const envVars = JSON.parse(JSON.parse(read.stdout).contents[0].text);
@@ -414,14 +418,14 @@ describe("mcp.ts coverage", () => {
         "--format",
         "json",
       ],
-      { env: e, timeout: 20000 },
+      { env: e, timeout: DAEMON_COMMAND_MS },
     );
     expectCliSuccess(called);
     expect(JSON.parse(called.stdout).content[0].text).toBe("Echo: ");
 
     const emptyKey = await runMcp(
       ["tools/call", "--tool-name", "echo", "--tool-arg", "=x"],
-      { env: e, timeout: 20000 },
+      { env: e, timeout: DAEMON_COMMAND_MS },
     );
     expectCliFailure(emptyKey);
     expect(emptyKey.stderr).toMatch(/Invalid parameter format/);
@@ -454,7 +458,7 @@ describe("mcp.ts coverage", () => {
         command,
         ...args,
       ],
-      { env: e, timeout: 20000 },
+      { env: e, timeout: DAEMON_COMMAND_MS },
     );
     expectCliSuccess(adHoc);
 
@@ -462,7 +466,7 @@ describe("mcp.ts coverage", () => {
     // client id/secret, which only a catalog entry can supply.
     const emaAdHoc = await runMcp(
       ["connect", "--ema", "--format", "json", command, ...args],
-      { env: e, timeout: 20000 },
+      { env: e, timeout: DAEMON_COMMAND_MS },
     );
     expectCliFailure(emaAdHoc);
     expect(emaAdHoc.stderr).toMatch(/--ema cannot be used with an ad-hoc/);
@@ -470,7 +474,7 @@ describe("mcp.ts coverage", () => {
     // Invalid --era is rejected before any connection is attempted.
     const badEra = await runMcp(
       ["connect", "--era", "bogus", "--format", "json", command, ...args],
-      { env: e, timeout: 20000 },
+      { env: e, timeout: DAEMON_COMMAND_MS },
     );
     expectCliFailure(badEra);
     expect(badEra.stderr).toMatch(/Invalid --era/);
@@ -478,7 +482,7 @@ describe("mcp.ts coverage", () => {
     // Invalid --elicit is rejected before any connection is attempted.
     const badElicit = await runMcp(
       ["connect", "--elicit", "bogus", "--format", "json", command, ...args],
-      { env: e, timeout: 20000 },
+      { env: e, timeout: DAEMON_COMMAND_MS },
     );
     expectCliFailure(badElicit);
     expect(badElicit.stderr).toMatch(/Invalid --elicit/);
@@ -495,7 +499,7 @@ describe("mcp.ts coverage", () => {
         command,
         ...args,
       ],
-      { env: e, timeout: 20000 },
+      { env: e, timeout: DAEMON_COMMAND_MS },
     );
     expectCliFailure(hugeTimeout);
     expect(hugeTimeout.stderr).toContain(
@@ -606,7 +610,7 @@ describe("mcp.ts coverage", () => {
     // any daemon or spawn work.
     const bareWord = await runMcp(
       ["connect", "no-such-catalog-entry", "--format", "json"],
-      { env: e, timeout: 20000 },
+      { env: e, timeout: DAEMON_COMMAND_MS },
     );
     expectCliFailure(bareWord);
     expect(bareWord.stderr).toMatch(/not found/i);
@@ -615,7 +619,7 @@ describe("mcp.ts coverage", () => {
     // the failure is a spawn/connect failure, not a catalog miss.
     const pathToken = await runMcp(
       ["connect", "./no-such-server-binary", "--format", "json"],
-      { env: e, timeout: 20000 },
+      { env: e, timeout: DAEMON_COMMAND_MS },
     );
     expectCliFailure(pathToken);
     expect(pathToken.stderr).not.toMatch(/not found\. Available servers/);
@@ -650,12 +654,25 @@ describe("mcp.ts coverage", () => {
       "--format",
       "json",
     ];
+    // The listing goes to stdout; capture it rather than print it into the run.
+    // The writer awaits the write callback, so the stub has to invoke it.
+    let printed = "";
+    const stdoutSpy = vi
+      .spyOn(process.stdout, "write")
+      .mockImplementation((chunk: unknown, ...rest: unknown[]) => {
+        printed += String(chunk);
+        const cb = rest.find((arg) => typeof arg === "function");
+        if (typeof cb === "function") (cb as () => void)();
+        return true;
+      });
     try {
       const { runMcp: invoke } = await import("../src/connection/mcp.js");
       await invoke();
     } finally {
+      stdoutSpy.mockRestore();
       process.argv = originalArgv;
     }
+    expect(printed).toContain('"name": "test-stdio"');
   });
 
   it("servers/show without a name explains the MRU rules instead of a bare parse error", async () => {
@@ -665,7 +682,7 @@ describe("mcp.ts coverage", () => {
     // Non-interactive without the default-connection opt-in: name required.
     const strict = await runMcp(["servers/show", "--config", configPath], {
       env: { ...e, MCP_ALLOW_DEFAULT_CONNECTION: "" },
-      timeout: 20000,
+      timeout: DAEMON_COMMAND_MS,
     });
     expectCliFailure(strict);
     expect(strict.stderr).toMatch(/requires an entry name/);
@@ -673,7 +690,7 @@ describe("mcp.ts coverage", () => {
     // Opted in but nothing connected (no daemon): no MRU to infer from.
     const noMru = await runMcp(["servers/show", "--config", configPath], {
       env: e,
-      timeout: 20000,
+      timeout: DAEMON_COMMAND_MS,
     });
     expectCliFailure(noMru);
     expect(noMru.stderr).toMatch(/no most-recently-used connection/);
@@ -682,7 +699,7 @@ describe("mcp.ts coverage", () => {
     // searched, so a cross-catalog mismatch is self-explanatory.
     const unknown = await runMcp(
       ["servers/show", "no-such-entry", "--config", configPath],
-      { env: e, timeout: 20000 },
+      { env: e, timeout: DAEMON_COMMAND_MS },
     );
     expectCliFailure(unknown);
     expect(unknown.stderr).toMatch(/Server 'no-such-entry' not found/);
@@ -714,7 +731,7 @@ describe("mcp.ts coverage", () => {
 
       const noMru = await runMcp(["servers/show", "--config", configPath], {
         env: longEnv,
-        timeout: 20000,
+        timeout: DAEMON_COMMAND_MS,
       });
       expectCliFailure(noMru);
       expect(noMru.stderr).toMatch(/socket path is too long/);
@@ -726,7 +743,7 @@ describe("mcp.ts coverage", () => {
       // Same error, same exit code as the command that would start it.
       const connected = await runMcp(
         ["connect", "test-stdio", "--config", configPath],
-        { env: longEnv, timeout: 20000 },
+        { env: longEnv, timeout: DAEMON_COMMAND_MS },
       );
       expectCliFailure(connected);
       expect(connected.stderr).toMatch(/socket path is too long/);

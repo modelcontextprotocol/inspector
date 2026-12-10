@@ -29,6 +29,17 @@ function captureWrite(append: (text: string) => void) {
   };
 }
 
+/** Deadline for one `runMcp` call that reaches the auto-spawned daemon. */
+export const DAEMON_COMMAND_MS = 20_000;
+
+/**
+ * Budget for a test that makes such calls. It sits strictly above one
+ * command's deadline, so a hung command fails with its own "timed out" error
+ * naming mcpdo rather than a bare test timeout (#2292). The calls that run
+ * before it each finish in well under a second.
+ */
+export const DAEMON_TEST_MS = DAEMON_COMMAND_MS + 15_000;
+
 /**
  * In-process runner for `runMcp` (connection CLI), mirroring {@link runCli}.
  */
