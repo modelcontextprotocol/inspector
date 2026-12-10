@@ -15,10 +15,20 @@ export interface WebhookSecretFieldProps {
   onRegenerate?: () => void;
 }
 
+// `miw: 0` on the row and the masked value lets the field shrink inside a
+// narrow parent row (a subscription card's Secret row, #3136): the masked
+// value truncates with an ellipsis instead, so the copy control stays inside
+// the card rather than past its edge, where focusing it scrolled the panel.
 const SecretRow = Group.withProps({
   gap: 4,
   wrap: "nowrap",
   align: "center",
+  miw: 0,
+});
+
+const MaskedSecret = Code.withProps({
+  variant: "nowrap",
+  miw: 0,
 });
 
 const RegenerateButton = Button.withProps({
@@ -41,7 +51,7 @@ export function WebhookSecretField({
 }: WebhookSecretFieldProps) {
   return (
     <SecretRow>
-      <Code>{MASKED_WEBHOOK_SECRET}</Code>
+      <MaskedSecret>{MASKED_WEBHOOK_SECRET}</MaskedSecret>
       <CopyButton value={secret} label="webhook secret" />
       {onRegenerate && (
         <RegenerateButton onClick={onRegenerate}>Regenerate</RegenerateButton>
