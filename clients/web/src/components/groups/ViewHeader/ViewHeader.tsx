@@ -404,6 +404,8 @@ export function ViewHeader(props: ViewHeaderProps) {
             <LogoImage src={logoSrc} />
           </LogoLink>
         </Tooltip>
+        {/* Every Transition in this header stays inline: Transition is a
+            headless, non-`factory()` Mantine component with no `.withProps`. */}
         <Transition
           mounted={props.connected}
           transition="fade"

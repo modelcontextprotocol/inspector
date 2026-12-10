@@ -20,6 +20,15 @@ describe("ServerStatusIndicator", () => {
     expect(screen.getByText("Connecting...")).toBeInTheDocument();
   });
 
+  it("pulses the dot only while connecting (theme `pulse` variant)", () => {
+    const { container, rerender } = renderWithMantine(
+      <ServerStatusIndicator status="connecting" showLabel />,
+    );
+    expect(container.querySelector(".inspector-pulse")).not.toBeNull();
+    rerender(<ServerStatusIndicator status="connecting" failed showLabel />);
+    expect(container.querySelector(".inspector-pulse")).toBeNull();
+  });
+
   it("renders the disconnected label", () => {
     renderWithMantine(
       <ServerStatusIndicator status="disconnected" showLabel />,

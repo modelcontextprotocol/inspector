@@ -1,6 +1,7 @@
 /**
  * App-wide Mantine theme for `Paper`: the `code`, `contained`, `panel` and
- * `reauth` surface variants, with the `code` App.css class auto-assigned.
+ * `reauth` surface variants, with the `code` App.css class auto-assigned, plus
+ * `pulse`, which only assigns the keyframe-driven `inspector-pulse` class.
  */
 
 import { Paper } from "@mantine/core";
@@ -8,6 +9,9 @@ import { Paper } from "@mantine/core";
 export const ThemePaper = Paper.extend({
   classNames: (_theme, props) => {
     if (props.variant === "code") return { root: "paper-code" };
+    // A keyframe animation lives in App.css, so the variant's only job is to
+    // put its class on the root (a connecting server's status dot).
+    if (props.variant === "pulse") return { root: "inspector-pulse" };
     return {};
   },
   styles: (_theme, props) => {

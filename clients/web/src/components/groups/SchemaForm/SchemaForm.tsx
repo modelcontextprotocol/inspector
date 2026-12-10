@@ -124,6 +124,13 @@ const MultilineStringInput = Textarea.withProps({
   rightSectionPointerEvents: "auto",
 });
 
+// A required `const` field: there is nothing to decide, so it is shown with the
+// required marker and cannot be edited.
+const ConstTextInput = TextInput.withProps({
+  withAsterisk: true,
+  readOnly: true,
+});
+
 /**
  * A string field that has just been enlarged (#2042).
  *
@@ -1516,12 +1523,10 @@ export function SchemaForm({
       // Required: there is nothing to decide, so it is displayed and not
       // editable. The value itself is seeded by `collectSchemaDefaults`.
       return (
-        <TextInput
+        <ConstTextInput
           key={fieldName}
           label={label}
           description={description}
-          withAsterisk
-          readOnly
           disabled={disabled}
           value={constText}
         />

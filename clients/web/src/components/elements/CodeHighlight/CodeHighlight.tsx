@@ -169,6 +169,8 @@ export function CodeHighlight({ language, code }: CodeHighlightProps) {
     <Prism
       language={resolved}
       style={style}
+      // Third-party API: `customStyle` is the only hook react-syntax-highlighter
+      // gives onto the `<pre>` it renders, which is not a Mantine component.
       customStyle={{ margin: 0 }}
       wrapLongLines
     >
