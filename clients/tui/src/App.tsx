@@ -751,10 +751,11 @@ function App({
   // The mode each client was last connected with, once the toggle has been
   // applied to it. A ref: it is bookkeeping for `handleConnect`, never shown.
   const appliedDpopRef = useRef<Record<string, boolean>>({});
-  // Set while `handleConnect` tears down a stale transport for a DPoP change.
-  // The status still reads "error" then, so `C` would start a second attempt
-  // whose teardown could close the transport the first is about to dial.
-  const dpopTeardownRef = useRef(false);
+  // The servers whose stale transport `handleConnect` is tearing down for a
+  // DPoP change. The status still reads "error" then, so `C` would start a
+  // second attempt whose teardown could close the transport the first is
+  // about to dial. Per server, so it never holds up another server's connect.
+  const dpopTeardownRef = useRef(new Set<string>());
   const selectedDpop = selectedServer
     ? (dpopOverrides[selectedServer] ??
       selectedServerEntry?.settings?.oauthDpop === true)
@@ -1238,7 +1239,7 @@ function App({
     if (!selectedServer || !selectedInspectorClient || !selectedServerConfig) {
       return;
     }
-    if (dpopTeardownRef.current) return;
+    if (dpopTeardownRef.current.has(selectedServer)) return;
     // A connect attempt supersedes whatever the last disconnect reported —
     // including one still in flight, which is what the counter bump retires.
     disconnectAttemptRef.current++;
@@ -1266,14 +1267,14 @@ function App({
       // dial in a mode other than the one the Auth tab shows.
       // The failure is a disconnect's, so it is reported where one is: the
       // header line, which shows whatever the connection status.
-      dpopTeardownRef.current = true;
+      dpopTeardownRef.current.add(selectedServer);
       try {
         await disconnectInspector();
       } catch (err) {
         setDisconnectError(errorMessage(err));
         return;
       } finally {
-        dpopTeardownRef.current = false;
+        dpopTeardownRef.current.delete(selectedServer);
       }
       selectedInspectorClient.setOAuthConfig({ dpop: pendingDpop });
       appliedDpopRef.current[selectedServer] = pendingDpop;
