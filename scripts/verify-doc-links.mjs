@@ -69,14 +69,15 @@ function proseLines(text) {
  * inside a word like `snake_case`.
  */
 export function headingText(markdown) {
+  // Links first, across code-span boundaries: a label may itself be code.
   return markdown
+    .replace(/!?\[((?:`[^`]*`|[^\]])*)\]\([^)]*\)/g, "$1")
     .split(/(`[^`]*`)/)
     .map((part, i) =>
       i % 2 === 1
         ? part.slice(1, -1)
         : part
             .replace(/<[^>]+>/g, "")
-            .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
             .replace(/\*/g, "")
             .replace(/(^|[^\w])(_{1,2})(?=\S)(.+?)(?<=\S)\2(?![\w])/g, "$1$3"),
     )
@@ -87,10 +88,24 @@ export function headingText(markdown) {
 export function anchorsOf(text) {
   const anchors = new Set();
   const seen = new Map();
-  for (const [line] of proseLines(text)) {
-    const heading = /^#{1,6}\s+(.*?)(?:\s+#+)?\s*$/.exec(line);
-    if (heading) {
-      const plain = headingText(heading[1]);
+  const lines = proseLines(text);
+  lines.forEach(([line], k) => {
+    // ATX (`## Title`, up to three spaces of indent) or Setext (a text line
+    // underlined by `===` / `---` on the very next line).
+    const atx = /^ {0,3}#{1,6}\s+(.*?)(?:\s+#+)?\s*$/.exec(line);
+    const next = lines[k + 1];
+    const setext =
+      !atx &&
+      /\S/.test(line) &&
+      next &&
+      next[1] === lines[k][1] + 1 &&
+      /^ {0,3}(?:=+|-+)\s*$/.test(next[0]) &&
+      !/^ {0,3}(?:[-*+>]|\d+[.)])\s/.test(line)
+        ? line.trim()
+        : null;
+    const heading = atx ? atx[1] : setext;
+    if (heading !== null) {
+      const plain = headingText(heading);
       // GitHub suffixes a repeat with the first free `-N`, checked against
       // every anchor already issued, so `A`, `A`, `A-1` is `a`, `a-1`, `a-1-1`.
       const base = githubSlug(plain);
@@ -100,9 +115,11 @@ export function anchorsOf(text) {
       seen.set(base, n + 1);
       anchors.add(slug);
     }
-    for (const m of line.matchAll(/<a\s+(?:id|name)\s*=\s*"([^"]+)"/g))
+    // An explicit anchor inside a code span is an example, not a target.
+    const prose = line.replace(/`[^`]*`/g, "");
+    for (const m of prose.matchAll(/<a\s+(?:id|name)\s*=\s*"([^"]+)"/g))
       anchors.add(m[1]);
-  }
+  });
   return anchors;
 }
 
@@ -124,6 +141,14 @@ export function linksOf(text) {
     if (def && !EXTERNAL.test(def[1])) links.push([def[1], i + 1]);
   }
   return links;
+}
+
+/**
+ * An explicit `<a id>` is matched exactly; a generated heading slug is
+ * lowercase, so a fragment written with capitals still reaches it.
+ */
+function hasAnchor(anchors, fragment) {
+  return anchors.has(fragment) || anchors.has(fragment.toLowerCase());
 }
 
 /**
@@ -162,7 +187,7 @@ export function check(files, read, exists) {
         anchor !== undefined &&
         anchor !== "" &&
         resolved.endsWith(".md") &&
-        !anchors(resolved).has(decodeURIComponent(anchor).toLowerCase())
+        !hasAnchor(anchors(resolved), decodeURIComponent(anchor))
       )
         problems.push(`${file}:${line}: ${target} — no such heading`);
     }

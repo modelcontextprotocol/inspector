@@ -153,3 +153,34 @@ test("underscore emphasis is dropped from a slug; literal underscores are kept",
     ["what-the-walk-up-does-not-buy-you", "the-_meta-key-and-snake_case-names"],
   );
 });
+
+test("Setext, indented ATX and code-labelled link headings slug as GitHub does", () => {
+  const doc = md(
+    "Install",
+    "=======",
+    "",
+    "  ## Configure",
+    "",
+    "## The [`runCli`](https://example.com/api) entry",
+  );
+  assert.deepEqual(
+    [...anchorsOf(doc)],
+    ["install", "configure", "the-runcli-entry"],
+  );
+});
+
+test("an explicit id in a code span is an example; a real one matches exactly", () => {
+  const files = {
+    "a.md": md(
+      'Use `<a id="removed-section"></a>` to add one.',
+      '<a id="OAuth"></a>',
+      "[gone](#removed-section) [ok](#OAuth)",
+    ),
+  };
+  const problems = check(
+    ["a.md"],
+    (f) => files[f],
+    (f) => f in files,
+  );
+  assert.deepEqual(problems, ["a.md:3: #removed-section — no such heading"]);
+});
