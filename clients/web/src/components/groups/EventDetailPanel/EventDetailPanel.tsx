@@ -31,6 +31,7 @@ import {
 import {
   callbackUrlError,
   formatPayload,
+  isLocalReceiverUrl,
   isTuningValid,
   isUsableCallbackUrl,
   mirroredEventHeaders,
@@ -242,6 +243,17 @@ const ReceiverUrlText = Text.withProps({
   truncate: "end",
   maw: "100%",
 });
+
+/**
+ * The receiver row's caption while its URL is not usable as a callback: a
+ * local bind address is what a tunnel forwards to, while a configured public
+ * address that is not https is named as such rather than as a tunnel target.
+ */
+function receiverNote(url: string): string {
+  return isLocalReceiverUrl(url)
+    ? `Tunnel forwards to: ${url}`
+    : `Receiving at ${url} (needs https to be a callback)`;
+}
 
 const MODE_LABELS: Record<EventSubscriptionMode, string> = {
   poll: "Poll",
@@ -476,7 +488,7 @@ export function EventDetailPanel({
                         </SetAddressButton>
                       )}
                       <ReceiverUrlText title={webhookReceiverUrl}>
-                        Tunnel forwards to: {webhookReceiverUrl}
+                        {receiverNote(webhookReceiverUrl)}
                       </ReceiverUrlText>
                     </ReceiverRow>
                   )}

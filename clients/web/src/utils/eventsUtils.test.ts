@@ -20,6 +20,7 @@ import {
   isSubscriptionLive,
   findLiveSubscription,
   isPrivateCallbackHost,
+  isLocalReceiverUrl,
   isTuningValid,
   isUsableCallbackUrl,
   mirroredEventHeaders,
@@ -237,6 +238,8 @@ describe("webhook options (#3031)", () => {
       "localhost",
       "LOCALHOST",
       "app.localhost",
+      "localhost.",
+      "app.localhost.",
       "127.0.0.1",
       "0.0.0.0",
       "10.1.2.3",
@@ -277,6 +280,19 @@ describe("webhook options (#3031)", () => {
       false,
     );
     expect(isUsableCallbackUrl("https://t.example/webhooks/events")).toBe(true);
+    // WHATWG URL keeps a root-qualified name's trailing dot.
+    expect(isUsableCallbackUrl("https://localhost./hook")).toBe(false);
+    expect(isUsableCallbackUrl("https://app.localhost./hook")).toBe(false);
+  });
+
+  it("tells a local receiver address from a configured public one", () => {
+    expect(isLocalReceiverUrl("http://127.0.0.1:6274/webhooks/events")).toBe(
+      true,
+    );
+    expect(isLocalReceiverUrl("http://my-tunnel.example/webhooks/events")).toBe(
+      false,
+    );
+    expect(isLocalReceiverUrl("not a url")).toBe(false);
   });
 
   it("needs an https callback URL", () => {

@@ -121,7 +121,12 @@ export function buildSubscribeOptions(
  * (#3137). Literal hosts only: a public-looking name is not resolved here.
  */
 export function isPrivateCallbackHost(hostname: string): boolean {
-  let host = hostname.replace(/^\[|\]$/g, "").toLowerCase();
+  // A root-qualified name (`localhost.`) names the same host; WHATWG URL
+  // keeps the trailing dot, so it is dropped before comparing.
+  let host = hostname
+    .replace(/^\[|\]$/g, "")
+    .replace(/\.$/, "")
+    .toLowerCase();
   // An IPv4-mapped IPv6 address (`::ffff:127.0.0.1`, which WHATWG URL
   // serializes as `::ffff:7f00:1`) is checked as the IPv4 address it embeds.
   const mapped = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(host);
@@ -173,6 +178,19 @@ export function callbackUrlError(url: string | undefined): string | undefined {
   return isPrivateCallbackHost(parsed.hostname)
     ? "The callback URL's host must be public: servers refuse loopback and private addresses. Use your tunnel's public address."
     : undefined;
+}
+
+/**
+ * Whether a receiver URL names a local (loopback or private) host — the bind
+ * address a tunnel forwards to — as opposed to a configured public address
+ * that is merely not usable yet (plain `http://`, say).
+ */
+export function isLocalReceiverUrl(url: string): boolean {
+  try {
+    return isPrivateCallbackHost(new URL(url).hostname);
+  } catch {
+    return false;
+  }
 }
 
 /**

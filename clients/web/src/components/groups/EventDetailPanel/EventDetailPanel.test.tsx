@@ -329,6 +329,23 @@ describe("EventDetailPanel", () => {
       ).toBeVisible();
     });
 
+    it("does not call a configured http public address a tunnel target", () => {
+      renderWithMantine(
+        <EventDetailPanel
+          {...baseProps}
+          eventType={webhookOnlyType}
+          mode="webhook"
+          webhookReceiverUrl="http://my-tunnel.example/webhooks/events"
+        />,
+      );
+      expect(
+        screen.getByText(
+          "Receiving at http://my-tunnel.example/webhooks/events (needs https to be a callback)",
+        ),
+      ).toBeVisible();
+      expect(screen.queryByText(/Tunnel forwards to/)).toBe(null);
+    });
+
     it("refuses a typed private-host callback with a clear message", async () => {
       renderWithMantine(
         <Stateful eventType={webhookOnlyType} mode="webhook" />,
