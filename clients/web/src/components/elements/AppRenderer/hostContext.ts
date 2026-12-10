@@ -111,19 +111,13 @@ export function currentStyles(): McpUiHostStyles | undefined {
 }
 
 /**
- * Spec shape for `hostContext.containerDimensions`. Derived from
- * {@link McpUiHostContext} so the seed and live-push paths share one source of
- * truth and stay in lockstep with the spec types.
- */
-type ContainerDimensions = NonNullable<McpUiHostContext["containerDimensions"]>;
-
-/**
  * Measure the host container an app renders into and return its concrete
  * `{ width, height }` (whole pixels). Returns undefined when the element has
  * no layout box yet (0×0 — e.g. before the iframe is attached, or in a
  * non-DOM/test environment) so a meaningless size is never seeded into
  * hostContext. The return type is the concrete pair rather than the spec's
- * {@link ContainerDimensions} union so callers can compare both fields.
+ * `containerDimensions` union ({@link McpUiHostContext}) so callers can
+ * compare both fields.
  */
 export function measureContainerDimensions(
   element: HTMLElement,
