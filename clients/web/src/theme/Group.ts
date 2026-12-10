@@ -43,7 +43,7 @@ export const ThemeGroup = Group.extend({
           position: "sticky",
           bottom: 0,
           zIndex: 1000,
-          backgroundColor: "var(--mantine-color-body)",
+          backgroundColor: "var(--inspector-surface-base)",
           borderTop: "1px solid var(--inspector-border-default)",
           flexShrink: 0,
         },

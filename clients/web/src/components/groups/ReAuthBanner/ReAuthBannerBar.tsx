@@ -47,7 +47,7 @@ export const ReAuthBannerBar = Paper.withProps({
   left: "50%",
   w: "calc(100vw - 2rem)",
   maw: 420,
-  bg: "var(--mantine-color-body)",
+  bg: "var(--inspector-surface-base)",
   shadow: "xl",
   radius: "md",
 });

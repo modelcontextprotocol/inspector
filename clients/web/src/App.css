@@ -60,6 +60,12 @@
   /* Subtle inset surface for modal call-outs / summary panels. Mantine's
      `default-hover` already adapts to color scheme, so no dark override. */
   --inspector-surface-subtle: var(--mantine-color-default-hover);
+  /* The opaque base surface Mantine paints the AppShell header and footer with
+     (white in light; `dark-9` in dark, set by `theme/cssVariables.ts`). For
+     anything that must read as the same layer: the Servers panel, the sticky
+     modal footer, the re-auth banner. `--mantine-color-body` is already
+     scheme-aware, so no dark override. */
+  --inspector-surface-base: var(--mantine-color-body);
 
   /* ── Inputs ────────────────────────────────────────────── */
   --inspector-input-background: var(--mantine-color-white);
@@ -67,10 +73,15 @@
   /* ── Borders ───────────────────────────────────────────── */
   --inspector-border-default: var(--mantine-color-default-border);
   --inspector-border-subtle: var(--mantine-color-gray-3);
+  /* Red hairline around the re-auth banner. The same shade in both schemes. */
+  --inspector-border-danger: var(--mantine-color-red-3);
 
   /* ── Scrollbar ─────────────────────────────────────────── */
   /* Matches Mantine ScrollArea's thumb so native scrollbars (used where a
-     ScrollArea would break flex sizing, e.g. the Resources accordion) blend in. */
+     ScrollArea would break flex sizing, e.g. the Resources accordion) blend in.
+     The one literal in the token set: the thumb is translucent black (white in
+     dark), the value Mantine's own ScrollArea compiles to, and no palette
+     variable carries an alpha. */
   --inspector-scrollbar-thumb: rgba(0, 0, 0, 0.4);
 
   /* ── Code editor (Ace) ─────────────────────────────────── */
@@ -103,26 +114,20 @@
      Clear OAuth acts on while disconnected (#3099) */
   --inspector-selected-border: var(--mantine-color-blue-6);
 
-  /* ── Log levels (RFC 5424) ─────────────────────────────── */
-  --inspector-log-debug: var(--mantine-color-gray-6);
+  /* ── Semantic info / warning / error text ──────────────── */
+  /* Named for the log levels they began as. Read as colored text, and mapped
+     to the MCP Apps host-context `--color-text-*` keys (AppRenderer). */
   --inspector-log-info: var(--mantine-color-blue-6);
-  --inspector-log-notice: var(--mantine-color-teal-6);
   --inspector-log-warning: var(--mantine-color-yellow-6);
   --inspector-log-error: var(--mantine-color-red-6);
-  --inspector-log-critical: var(--mantine-color-red-8);
-  --inspector-log-alert: var(--mantine-color-red-9);
-  --inspector-log-emergency: var(--mantine-color-red-9);
 
-  /* ── Task status ───────────────────────────────────────── */
-  --inspector-task-waiting: var(--mantine-color-gray-5);
-  --inspector-task-running: var(--mantine-color-blue-6);
-  --inspector-task-completed: var(--mantine-color-green-6);
-  --inspector-task-failed: var(--mantine-color-red-6);
-  --inspector-task-cancelled: var(--mantine-color-yellow-6);
-
-  /* ── History ───────────────────────────────────────────── */
-  --inspector-history-success: var(--mantine-color-green-6);
-  --inspector-history-error: var(--mantine-color-red-6);
+  /* ── Warning alert (Alert `warning` variant) ───────────── */
+  /* A light-yellow fill with near-black text in light mode (≈18:1); Mantine's
+     own yellow light-variant pair in dark (already AA). A bright `yellow-5`
+     left accent in both. See theme/Alert.ts. */
+  --inspector-alert-warning-bg: var(--mantine-color-yellow-1);
+  --inspector-alert-warning-fg: var(--mantine-color-black);
+  --inspector-alert-warning-accent: var(--mantine-color-yellow-5);
 
   /* ── Tool run diff (#2830) ─────────────────────────────── */
   /* Mantine's *-light tokens already adapt to the color scheme, so these need
@@ -149,6 +154,14 @@
   --inspector-badge-transport-fg: var(--mantine-color-blue-light-color);
   --inspector-badge-auth-bg: var(--mantine-color-violet-light);
   --inspector-badge-auth-fg: var(--mantine-color-violet-light-color);
+  /* Text on an amber (`orange-5` / `yellow-5`) status chip: black in both
+     schemes, ~9:1. See theme/Badge.ts. */
+  --inspector-badge-amber-fg: var(--mantine-color-black);
+  /* Resource-link MIME chip: the tinted blue light-variant pair here; a solid
+     `blue-9` fill with white text in dark (below), matching the solid
+     Protocol badges rather than a washed-out tint. */
+  --inspector-badge-mime-bg: var(--mantine-color-blue-light);
+  --inspector-badge-mime-fg: var(--mantine-color-blue-light-color);
 
   /* Accent for the modern MCP-mirrored header names (Mcp-Method / Mcp-Name /
      Mcp-Param-* / MCP-Protocol-Version) in the Network tab's header tables. */
@@ -177,7 +190,7 @@
   --inspector-input-background: var(--mantine-color-dark-9);
   --inspector-scrollbar-thumb: rgba(255, 255, 255, 0.4);
 
-  /* The semantic status/log/task colors use the same `*-6` shade in both
+  /* The semantic status/log colors use the same `*-6` shade in both
      schemes, which sits too dark on charcoal — lift them one to two steps so
      they stay legible in dark mode. Light-mode `:root` keeps the `*-6` values. */
 
@@ -189,24 +202,14 @@
   --inspector-status-connecting: var(--mantine-color-yellow-4);
   --inspector-status-error: var(--mantine-color-red-4);
 
-  /* Log levels (RFC 5424) */
+  /* Semantic info / warning / error text */
   --inspector-log-info: var(--mantine-color-blue-4);
-  --inspector-log-notice: var(--mantine-color-teal-4);
   --inspector-log-warning: var(--mantine-color-yellow-4);
   --inspector-log-error: var(--mantine-color-red-4);
-  --inspector-log-critical: var(--mantine-color-red-5);
-  --inspector-log-alert: var(--mantine-color-red-6);
-  --inspector-log-emergency: var(--mantine-color-red-7);
 
-  /* Task status */
-  --inspector-task-running: var(--mantine-color-blue-4);
-  --inspector-task-completed: var(--mantine-color-green-4);
-  --inspector-task-failed: var(--mantine-color-red-4);
-  --inspector-task-cancelled: var(--mantine-color-yellow-4);
-
-  /* History */
-  --inspector-history-success: var(--mantine-color-green-4);
-  --inspector-history-error: var(--mantine-color-red-4);
+  /* Warning alert — Mantine's yellow light-variant pair (see `:root`). */
+  --inspector-alert-warning-bg: var(--mantine-color-yellow-light);
+  --inspector-alert-warning-fg: var(--mantine-color-yellow-light-color);
 
   /* Protocol/Network badges — solid fills with light text on charcoal (the
      `*-light` tints from `:root` render washed-out here). Direction: a deep
@@ -224,6 +227,8 @@
   --inspector-badge-transport-fg: var(--mantine-color-blue-0);
   --inspector-badge-auth-bg: var(--mantine-color-violet-6);
   --inspector-badge-auth-fg: var(--mantine-color-violet-0);
+  --inspector-badge-mime-bg: var(--mantine-color-blue-9);
+  --inspector-badge-mime-fg: var(--mantine-color-white);
   --inspector-mcp-header-accent: var(--mantine-color-violet-4);
 
   /* ── A11y contrast (dark) ──────────────────────────────── */
