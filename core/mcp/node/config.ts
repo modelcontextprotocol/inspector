@@ -275,8 +275,13 @@ function buildConfigFromOptions(options: ServerConfigOptions): MCPServerConfig {
     // A URL that does not parse is a bad flag value (#3138). Checked here, not
     // left to the `new URL` below, which an explicit --transport skips and
     // which would throw a plain TypeError reported as the `error` catch-all.
+    // The value is left out of the message: envelope redaction only finds
+    // well-formed http(s) URLs, so a malformed one carrying a token in its
+    // query would reach stderr verbatim.
     if (!URL.canParse(url)) {
-      throw new UsageError(`Invalid server URL: ${url}`);
+      throw new UsageError(
+        "Invalid server URL: it does not parse as a URL. Use an http:// or https:// URL.",
+      );
     }
     assertServerUrlScheme(url);
     if (rest.length > 0) {

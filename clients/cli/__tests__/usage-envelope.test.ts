@@ -522,6 +522,21 @@ describe("one-shot CLI command-line refusals carry code usage (#3138)", () => {
     ],
   ];
 
+  it("leaves a malformed --server-url out of the message, token and all", async () => {
+    const result = await runCli([
+      "--cli",
+      "--server-url",
+      "https//example.com/mcp?access_token=secret",
+      "--method",
+      "tools/list",
+    ]);
+    expect(result.exitCode).toBe(1);
+    const { error } = envelopeOf(result.stderr);
+    expect(error.code).toBe("usage");
+    expect(error.message).toContain("Invalid server URL");
+    expect(result.stderr).not.toContain("secret");
+  });
+
   it.each(selection)("%s", async (_label, argv, fragment) => {
     const result = await runCli(argv());
     expect(result.exitCode).toBe(1);
