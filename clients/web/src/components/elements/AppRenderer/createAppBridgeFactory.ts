@@ -53,7 +53,7 @@ function resolveSourceUri(source: AppRenderSource): string | undefined {
  * Host identity advertised to MCP Apps during the bridge handshake. Static —
  * the value is informational (shown by some apps), not a protocol version.
  */
-export const HOST_INFO: Implementation = {
+const HOST_INFO: Implementation = {
   name: "MCP Inspector",
   version: "2.0.0",
 };
@@ -332,8 +332,8 @@ export function createAppBridgeFactory(
       // `elicitation` is not part of ext-apps 2.0.0's `McpUiHostCapabilities`
       // (ext-apps#733 adds it), so it is spread in as an extra key. The bridge
       // forwards the capabilities object verbatim in its `ui/initialize`
-      // response, which is exactly what the app reads. TODO: drop the cast when
-      // a release containing #733 ships.
+      // response, which is exactly what the app reads. TODO(#2360): drop the cast
+      // when a release containing #733 ships.
       ...(deps.advertiseElicitation
         ? ({ elicitation: {} } as Partial<McpUiHostCapabilities>)
         : {}),

@@ -55,7 +55,7 @@ type JsonObject = Record<string, unknown>;
  * one-shot CLI): the serialized text is terminal-safe while parsed values stay
  * byte-identical.
  */
-export function formatConnectionJson(data: unknown): string {
+function formatConnectionJson(data: unknown): string {
   return stringifySafe(data, 2) + "\n";
 }
 

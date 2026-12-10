@@ -58,7 +58,7 @@ import {
 } from "../../../extension/events/webhookSecret.js";
 
 /** How far a `webhook-timestamp` may be from now, in seconds (spec: 5 minutes). */
-export const WEBHOOK_TIMESTAMP_TOLERANCE_S = 5 * 60;
+const WEBHOOK_TIMESTAMP_TOLERANCE_S = 5 * 60;
 /** The largest delivery body accepted (spec: bodies SHOULD stay within 256 KiB). */
 export const MAX_WEBHOOK_BODY_BYTES = 256 * 1024;
 /** Registered secrets kept; the oldest is dropped past this. */

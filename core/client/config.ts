@@ -59,9 +59,3 @@ export async function saveClientConfig(
   const validated = parseClientConfig(config);
   await writeStoreFile(filePath, serializeStore(validated));
 }
-
-export {
-  deleteClientConfigStore,
-  readClientConfigStore,
-  writeClientConfigStore,
-} from "./node-persistence.js";

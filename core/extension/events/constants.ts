@@ -56,9 +56,6 @@ export const EVENTS_STREAM_NOTIFICATIONS = [
 export type EventsStreamNotificationMethod =
   (typeof EVENTS_STREAM_NOTIFICATIONS)[number];
 
-/** The method prefix the extension reserves (spec, Reservations). */
-export const EVENTS_METHOD_PREFIX = "events/";
-
 /**
  * The requests that carry `Mcp-Name` (= `params.name`) and the `Mcp-Param-*`
  * headers on Streamable HTTP — every `events/*` request except `events/list`,

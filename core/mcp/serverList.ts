@@ -68,9 +68,7 @@ const VALID_ELICIT_CAPABILITIES: ReadonlySet<ElicitCapabilityMode> = new Set([
  * can carry any string, and an unknown value should read back as the default
  * rather than propagate to `createSessionClient`.
  */
-export function isElicitCapability(
-  value: unknown,
-): value is ElicitCapabilityMode {
+function isElicitCapability(value: unknown): value is ElicitCapabilityMode {
   return (
     typeof value === "string" &&
     VALID_ELICIT_CAPABILITIES.has(value as ElicitCapabilityMode)
@@ -479,7 +477,7 @@ export function oauthAuthorizationParamsFromSettings(
  * that happens where the override is applied, so a typo drops one field with a
  * warning instead of anything louder.
  */
-export function cleanEndpointOverride(
+function cleanEndpointOverride(
   value: string | undefined,
   field: "authorizationUrl" | "tokenUrl",
 ): string | undefined {

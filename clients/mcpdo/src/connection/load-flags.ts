@@ -267,7 +267,7 @@ export function resolveLoadFlags(flags: {
  * Room left in a daemon request line for everything besides the load
  * options: the method, connection name and tool arguments.
  */
-export const LOAD_REQUEST_HEADROOM_BYTES = 64 * 1024;
+const LOAD_REQUEST_HEADROOM_BYTES = 64 * 1024;
 
 /**
  * The parsed scenario and args-file rows ride to the daemon in ONE request

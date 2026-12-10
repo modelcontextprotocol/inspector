@@ -22,16 +22,10 @@ import {
 
 export {
   definedValues,
-  encodeLiteral,
-  expandUriTemplate,
-  hasRequiredValues,
-  parseUriTemplate,
   requiredGroups,
-  templateError,
   templateVariables,
   tryExpandUriTemplate,
   unmetRequiredGroups,
-  valueLengthError,
 } from "@inspector/core/mcp/uriTemplate.js";
 export type {
   TemplateExpansion,

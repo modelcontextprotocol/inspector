@@ -50,7 +50,7 @@ export type ToolRunHistory = Readonly<Record<string, readonly ToolRun[]>>;
  * history lives in memory for the whole session, so the oldest runs are
  * dropped past this rather than growing without bound.
  */
-export const MAX_TOOL_RUNS_PER_TOOL = 20;
+const MAX_TOOL_RUNS_PER_TOOL = 20;
 
 export const EMPTY_TOOL_RUN_HISTORY: ToolRunHistory = {};
 
@@ -104,7 +104,7 @@ export function formatDuration(ms: number): string {
 }
 
 /** How many runs can be selected for comparison at once. */
-export const COMPARE_LIMIT = 2;
+const COMPARE_LIMIT = 2;
 
 /**
  * Selects `id` for comparison, or deselects it. Past {@link COMPARE_LIMIT} the

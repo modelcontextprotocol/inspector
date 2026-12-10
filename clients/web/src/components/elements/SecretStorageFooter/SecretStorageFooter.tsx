@@ -25,7 +25,7 @@ import {
  * modal footer standing a few pixels taller than the one behind it would
  * read as a different kind of thing.
  */
-export const SECRET_STORAGE_FOOTER_HEIGHT = 32;
+const SECRET_STORAGE_FOOTER_HEIGHT = 32;
 
 export interface SecretStorageFooterProps {
   /**

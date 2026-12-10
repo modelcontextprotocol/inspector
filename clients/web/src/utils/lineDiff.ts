@@ -15,7 +15,7 @@ export interface DiffLine {
 }
 
 /** Upper bound on the LCS table (rows × columns of the untrimmed middle). */
-export const MAX_DIFF_CELLS = 4_000_000;
+const MAX_DIFF_CELLS = 4_000_000;
 
 /** Object keys in sorted order at every depth, so key order never reads as a change. */
 function sortKeys(value: unknown): unknown {
@@ -108,10 +108,10 @@ export interface FoldedLines {
 export type DiffRow = DiffLine | FoldedLines;
 
 /** Unchanged lines kept on each side of a change. */
-export const DIFF_CONTEXT_LINES = 3;
+const DIFF_CONTEXT_LINES = 3;
 
 /** The most rows a diff renders before the rest is cut off. */
-export const MAX_DIFF_ROWS = 1000;
+const MAX_DIFF_ROWS = 1000;
 
 /**
  * Shapes a diff for display: unchanged stretches longer than twice

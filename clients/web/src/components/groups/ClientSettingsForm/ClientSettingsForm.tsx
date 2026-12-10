@@ -132,6 +132,10 @@ function registrationRejectionSummary(error: OAuthRegistrationError): string {
     : "The authorization server rejected client registration.";
 }
 
+/**
+ * The body of the Client Settings modal. No story of its own: the
+ * `ClientSettingsModal` stories render it with the modal's state around it.
+ */
 export function ClientSettingsForm({
   settings,
   expandedSections,
