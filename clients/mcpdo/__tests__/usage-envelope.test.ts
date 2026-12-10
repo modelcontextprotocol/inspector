@@ -29,6 +29,14 @@ function envelopeOf(stderr: string): Envelope {
 
 const { command, args } = getTestMcpServerCommand();
 
+/**
+ * Outer budget for a daemon-backed case: strictly above the runner's own
+ * 20s, so a stalled command fails in the runner (which restores stdout,
+ * stderr and the environment) rather than in Vitest first (Copilot, #3177).
+ */
+const LIVE_RUNNER_TIMEOUT_MS = 20_000;
+const LIVE_CASE_TIMEOUT_MS = 30_000;
+
 describe("mcpdo command-line refusals carry code usage (#3138)", () => {
   // Refused while parsing, before any daemon or connection is involved.
   const parseTime: Array<[string, string[], string]> = [
@@ -94,10 +102,10 @@ describe("mcpdo command-line refusals carry code usage (#3138)", () => {
       };
       const connected = await runMcp(
         ["connect", "test-stdio", "--config", configPath, "--format", "json"],
-        { env, timeout: 20000 },
+        { env, timeout: LIVE_RUNNER_TIMEOUT_MS },
       );
       expectCliSuccess(connected);
-    }, 30000);
+    }, LIVE_CASE_TIMEOUT_MS);
 
     afterAll(async () => {
       await stopDaemonIn(storageDir);
@@ -195,12 +203,48 @@ describe("mcpdo command-line refusals carry code usage (#3138)", () => {
       ],
     ];
 
-    it.each(connected)("%s", async (_label, argv, fragment) => {
-      const result = await runMcp(argv, { env, timeout: 20000 });
-      expect(result.exitCode).toBe(1);
-      const { error } = envelopeOf(result.stderr);
-      expect(error.message).toContain(fragment);
-      expect(error.code).toBe("usage");
-    });
+    it.each(connected)(
+      "%s",
+      async (_label, argv, fragment) => {
+        const result = await runMcp(argv, {
+          env,
+          timeout: LIVE_RUNNER_TIMEOUT_MS,
+        });
+        expect(result.exitCode).toBe(1);
+        const { error } = envelopeOf(result.stderr);
+        expect(error.message).toContain(fragment);
+        expect(error.code).toBe("usage");
+      },
+      LIVE_CASE_TIMEOUT_MS,
+    );
+
+    // Server selection, through the shared core/mcp/node/servers.ts.
+    const selection: Array<[string, () => string[], string]> = [
+      [
+        "an unknown server name",
+        () => ["connect", "ghost", "--config", configPath],
+        "not found",
+      ],
+      [
+        "--catalog with --config",
+        () => ["servers/list", "--catalog", configPath, "--config", configPath],
+        "--catalog",
+      ],
+    ];
+
+    it.each(selection)(
+      "%s",
+      async (_label, argv, fragment) => {
+        const result = await runMcp(argv(), {
+          env,
+          timeout: LIVE_RUNNER_TIMEOUT_MS,
+        });
+        expect(result.exitCode).toBe(1);
+        const { error } = envelopeOf(result.stderr);
+        expect(error.message).toContain(fragment);
+        expect(error.code).toBe("usage");
+      },
+      LIVE_CASE_TIMEOUT_MS,
+    );
   });
 });

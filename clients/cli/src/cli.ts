@@ -2693,16 +2693,13 @@ async function runParsedCli(argv?: string[]): Promise<void> {
   // A bad --callback-url / MCP_OAUTH_CALLBACK_URL is a *usage* error, but its
   // messages contain "OAuth", which the exit-code heuristic (error-handler.ts)
   // would otherwise classify as AUTH_REQUIRED (exit 3) — telling an automated
-  // caller to kick the auth flow instead of fixing the flag. `core/` can't
-  // import CliExitCodeError, so pin the class here.
+  // caller to kick the auth flow instead of fixing the flag. So pin the
+  // class here, with the `usage` code every bad flag value carries (#3138).
   let callbackUrlConfig: RunnerOAuthCallbackConfig;
   try {
     callbackUrlConfig = parseRunnerOAuthCallbackUrl(callbackUrl);
   } catch (err) {
-    throw new CliExitCodeError(
-      EXIT_CODES.USAGE,
-      err instanceof Error ? err.message : String(err),
-    );
+    throw new UsageError(err instanceof Error ? err.message : String(err));
   }
   await callMethod(
     serverConfig,

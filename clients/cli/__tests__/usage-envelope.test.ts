@@ -3,6 +3,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { runCli } from "./helpers/cli-runner.js";
+import { createSampleTestConfig } from "./helpers/fixtures.js";
 import { getTestMcpServerCommand } from "@modelcontextprotocol/inspector-test-server";
 import {
   classifyError,
@@ -58,6 +59,9 @@ describe("one-shot CLI command-line refusals carry code usage (#3138)", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cli-3138-"));
   afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
   const catalog = path.join(dir, "mcp.json");
+  // Two entries (test-stdio, test-http), so a run that names none is ambiguous.
+  const twoServers = createSampleTestConfig();
+  afterAll(() => fs.rmSync(twoServers, { force: true }));
 
   // [label, argv, a fragment of the expected message]
   const cases: Array<[string, string[], string]> = [
@@ -450,6 +454,61 @@ describe("one-shot CLI command-line refusals carry code usage (#3138)", () => {
     expect(result.exitCode).toBe(1);
     const { error } = envelopeOf(result.stderr);
     expect(error.message).toContain(fragment);
+    expect(error.code).toBe("usage");
+  });
+
+  // Server selection and the OAuth callback, which read their flags after
+  // the method checks (Copilot, #3177).
+  const selection: Array<[string, () => string[], string]> = [
+    [
+      "an unknown --server",
+      () => [
+        "--cli",
+        "--config",
+        twoServers,
+        "--server",
+        "ghost",
+        "--method",
+        "tools/list",
+      ],
+      "not found",
+    ],
+    [
+      "several servers and no --server",
+      () => ["--cli", "--config", twoServers, "--method", "tools/list"],
+      "Multiple servers found",
+    ],
+    [
+      "--catalog with --config",
+      () => [
+        "--cli",
+        "--catalog",
+        catalog,
+        "--config",
+        twoServers,
+        "--method",
+        "tools/list",
+      ],
+      "--catalog",
+    ],
+    [
+      "a malformed --callback-url",
+      () => [
+        ...target,
+        "--method",
+        "tools/list",
+        "--callback-url",
+        "not-a-valid-url",
+      ],
+      "callback",
+    ],
+  ];
+
+  it.each(selection)("%s", async (_label, argv, fragment) => {
+    const result = await runCli(argv());
+    expect(result.exitCode).toBe(1);
+    const { error } = envelopeOf(result.stderr);
+    expect(error.message.toLowerCase()).toContain(fragment.toLowerCase());
     expect(error.code).toBe("usage");
   });
 

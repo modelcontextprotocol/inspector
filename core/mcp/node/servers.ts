@@ -30,6 +30,8 @@ import {
 } from "./config.js";
 import { rehydrateMcpConfigFromKeychain } from "./server-secrets.js";
 import { getOwnEntry } from "../../storage/own-entry.js";
+// Server-selection refusals are refusals of the command line (#3138).
+import { UsageError } from "../../cli/exit-codes.js";
 
 /**
  * A server resolved from a catalog/config file or an ad-hoc target, paired with
@@ -154,7 +156,7 @@ export async function loadServerEntries(
     hasAdHoc: hasAdHocServerOptions(serverOptions),
   });
   if (conflict) {
-    throw new Error(conflict);
+    throw new UsageError(conflict);
   }
 
   const source = resolveServerSource(serverOptions);
@@ -183,7 +185,7 @@ export async function loadServerEntries(
 
   const configs = resolveServerConfigs(serverOptions, "multi");
   if (configs.length === 0) {
-    throw new Error(
+    throw new UsageError(
       "At least one server is required. Use --catalog/--config <path> or an ad-hoc target (command/URL).",
     );
   }
@@ -220,7 +222,7 @@ export function selectServerEntry(
   if (serverName) {
     const entry = getOwnEntry(entries, serverName);
     if (!entry) {
-      throw new Error(
+      throw new UsageError(
         `Server '${serverName}' not found. Available servers: ${names.join(", ")}`,
       );
     }
@@ -230,7 +232,7 @@ export function selectServerEntry(
     throw new Error("No servers found in config file");
   }
   if (names.length > 1) {
-    throw new Error(
+    throw new UsageError(
       `Multiple servers found in config file. Please specify one with --server. Available servers: ${names.join(", ")}`,
     );
   }
