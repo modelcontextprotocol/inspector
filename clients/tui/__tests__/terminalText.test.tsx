@@ -11,7 +11,7 @@
  * the helper's ANSI-stripped one, because the bytes are the assertion.
  */
 import React from "react";
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { Text as InkText } from "ink";
 import type { FormField, FormStructure } from "ink-form";
 import { render } from "./helpers/renderTui";
@@ -22,6 +22,7 @@ import { GatedForm, initialFormValues } from "../src/components/GatedForm.js";
 import {
   escapeFormDisplay,
   escapeTerminalText,
+  restoreFormDefaults,
 } from "../src/utils/terminalText.js";
 
 const ESC = "\u001b";
@@ -261,5 +262,151 @@ describe("GatedForm", () => {
         }),
       ),
     ).toEqual({ s: escapeTerminalText(C1_OSC8), n: 3 });
+  });
+});
+
+describe("untouched defaults are submitted raw (#3135)", () => {
+  const CRLF = "a\r\nb";
+  const CR_OPTION = "red\rblue";
+  const form: FormStructure = {
+    sections: [
+      {
+        title: "Args",
+        fields: [
+          { type: "string", name: "text", initialValue: CRLF },
+          {
+            type: "select",
+            name: "color",
+            options: [
+              { label: "Red blue", value: CR_OPTION },
+              { label: "Green", value: "green" },
+            ],
+            initialValue: CR_OPTION,
+          },
+          { type: "integer", name: "n", initialValue: 3 },
+        ],
+      },
+      {
+        title: "More",
+        fields: [
+          {
+            type: "multiselect",
+            name: "tags",
+            options: [{ label: "Tab", value: `t${C1_CSI}` }],
+            initialValue: [`t${C1_CSI}`, `x${C1_CSI}`],
+          } as FormField,
+          {
+            type: "select",
+            name: "stray",
+            options: [{ label: "Only", value: "only" }],
+            initialValue: C1_OSC8,
+          },
+          // A single select draws an array default as is, so its elements
+          // are escaped even when they name an option.
+          {
+            type: "select",
+            name: "arr",
+            options: [{ label: "Pay", value: C1_OSC8 }],
+            initialValue: [C1_OSC8] as never,
+          },
+          // A multi-select draws a non-array default as "No value".
+          {
+            type: "multiselect",
+            name: "scalar",
+            options: [{ label: "Pay", value: C1_OSC8 }],
+            initialValue: C1_OSC8,
+          } as FormField,
+          { type: "string", name: "plain", initialValue: "plain" },
+          { type: "string", name: "obj", initialValue: { k: CRLF } as never },
+        ],
+      },
+    ],
+  };
+  const display = escapeFormDisplay(form);
+  const shown = initialFormValues(display);
+
+  it("keeps a choice default that names an option raw, and escapes the rest", () => {
+    expect(shown).toEqual({
+      text: "a\nb",
+      color: CR_OPTION,
+      n: 3,
+      tags: [`t${C1_CSI}`, "x\\u009b2J"],
+      stray: escapeTerminalText(C1_OSC8),
+      arr: [escapeTerminalText(C1_OSC8)],
+      scalar: escapeTerminalText(C1_OSC8),
+      plain: "plain",
+      obj: { k: "a\nb" },
+    });
+  });
+
+  it("gives every field still at its escaped default back its raw default", () => {
+    expect(restoreFormDefaults(form, display, shown)).toEqual(
+      initialFormValues(form),
+    );
+  });
+
+  it("keeps a value the user changed, and a field with no default", () => {
+    expect(
+      restoreFormDefaults(form, display, {
+        text: "typed",
+        color: "green",
+        tags: [],
+        obj: { k: "a\nb", extra: 1 },
+        other: "x",
+      }),
+    ).toEqual({
+      text: "typed",
+      color: "green",
+      tags: [],
+      obj: { k: "a\nb", extra: 1 },
+      other: "x",
+    });
+  });
+
+  it("keeps a field named __proto__ as an own value", () => {
+    const protoForm: FormStructure = {
+      sections: [
+        {
+          title: "S",
+          fields: [{ type: "string", name: "__proto__", initialValue: CRLF }],
+        },
+      ],
+    };
+    const out = restoreFormDefaults(
+      protoForm,
+      escapeFormDisplay(protoForm),
+      JSON.parse('{"__proto__":"a\\nb"}') as Record<string, unknown>,
+    );
+    expect(Object.prototype.hasOwnProperty.call(out, "__proto__")).toBe(true);
+    expect(JSON.parse(JSON.stringify(out))).toEqual(
+      JSON.parse('{"__proto__":"a\\r\\nb"}'),
+    );
+  });
+
+  it("submits untouched defaults byte for byte through the real ink-form, drawing none raw", async () => {
+    const tick = async () => {
+      for (let i = 0; i < 8; i++)
+        await new Promise((resolve) => setTimeout(resolve, 4));
+    };
+    const onSubmit = vi.fn();
+    const twoFields: FormStructure = {
+      sections: [
+        { title: "Args", fields: form.sections[0]!.fields.slice(0, 2) },
+      ],
+    };
+    const api = render(
+      <GatedForm form={twoFields} active onSubmit={onSubmit} />,
+    );
+    await tick();
+    const frame = api.stdout.lastFrame() ?? "";
+    // The select draws its option's label, and the text field its escaped value.
+    expect(frame).toContain("Red blue");
+    expect(frame).not.toMatch(RAW_CONTROL_EXCEPT_SGR);
+    for (const key of [`${ESC}[B`, `${ESC}[B`, `${ESC}[B`, "\r"]) {
+      api.stdin.write(key);
+      await tick();
+    }
+    expect(onSubmit).toHaveBeenCalledWith({ text: CRLF, color: CR_OPTION });
+    api.unmount();
   });
 });

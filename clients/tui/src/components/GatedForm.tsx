@@ -25,7 +25,10 @@
  */
 import React, { useState } from "react";
 import { Text } from "./Text.js";
-import { escapeFormDisplay } from "../utils/terminalText.js";
+import {
+  escapeFormDisplay,
+  restoreFormDefaults,
+} from "../utils/terminalText.js";
 import { Form, type FormProps, type FormStructure } from "ink-form";
 
 interface GatedFormProps {
@@ -80,7 +83,16 @@ export function GatedForm({
       customManagers={customManagers}
       value={draft}
       onChange={setDraft}
-      onSubmit={onSubmit}
+      // A default still as it was seeded goes back to the server raw (#3135).
+      onSubmit={(values: object) =>
+        onSubmit(
+          restoreFormDefaults(
+            form,
+            displayForm,
+            values as Record<string, unknown>,
+          ),
+        )
+      }
     />
   );
 }
