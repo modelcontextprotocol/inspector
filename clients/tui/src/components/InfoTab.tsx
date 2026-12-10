@@ -7,6 +7,11 @@ import type {
   ServerState,
 } from "@inspector/core/mcp/index.js";
 import type { InspectorServerSettings } from "@inspector/core/mcp/types.js";
+import {
+  REDACTED_HEADER_VALUE,
+  redactUrlQuery,
+} from "@inspector/core/mcp/fetchTracking.js";
+import { isSensitiveHeaderName } from "@inspector/core/mcp/sensitiveNames.js";
 import type { Root } from "@modelcontextprotocol/client";
 
 interface InfoTabProps {
@@ -27,6 +32,24 @@ interface InfoTabProps {
   onEditRoots?: () => void;
 }
 
+/**
+ * The configured headers as one display line, with every credential header's
+ * value masked (#3131). The TUI has no Reveal control, so — like its Network
+ * tab (#3077) — it only ever shows redacted copies; which names count as
+ * credentials is `core/mcp/sensitiveNames.ts`, the same rule the Network tab
+ * and `servers/show` use.
+ */
+function formatHeaders(
+  headers: ReadonlyArray<{ key: string; value: string }>,
+): string {
+  return headers
+    .map(
+      ({ key, value }) =>
+        `${key}=${isSensitiveHeaderName(key) ? REDACTED_HEADER_VALUE : value}`,
+    )
+    .join(", ");
+}
+
 export function InfoTab({
   serverName,
   serverConfig,
@@ -44,10 +67,7 @@ export function InfoTab({
   const headersBlock =
     headerPairs.length > 0 ? (
       <Box marginTop={1}>
-        <Text dimColor>
-          Headers:{" "}
-          {headerPairs.map(({ key, value }) => `${key}=${value}`).join(", ")}
-        </Text>
+        <Text dimColor>Headers: {formatHeaders(headerPairs)}</Text>
       </Box>
     ) : null;
   const scrollViewRef = useRef<ScrollViewRef>(null);
@@ -139,13 +159,17 @@ export function InfoTab({
                   ) : serverConfig.type === "sse" ? (
                     <>
                       <Text dimColor>Type: sse</Text>
-                      <Text dimColor>URL: {serverConfig.url}</Text>
+                      <Text dimColor>
+                        URL: {redactUrlQuery(serverConfig.url)}
+                      </Text>
                       {headersBlock}
                     </>
                   ) : serverConfig.type === "streamable-http" ? (
                     <>
                       <Text dimColor>Type: streamable-http</Text>
-                      <Text dimColor>URL: {serverConfig.url}</Text>
+                      <Text dimColor>
+                        URL: {redactUrlQuery(serverConfig.url)}
+                      </Text>
                       {headersBlock}
                     </>
                   ) : null}

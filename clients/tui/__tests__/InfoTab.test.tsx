@@ -142,7 +142,9 @@ describe("InfoTab", () => {
     expect(frame).toContain("Type: sse");
     expect(frame).toContain("URL: https://example.com/sse");
     expect(frame).toContain("Headers:");
-    expect(frame).toContain("Authorization=Bearer x");
+    // A credential header's value is masked (#3131).
+    expect(frame).toContain("Authorization=[REDACTED]");
+    expect(frame).not.toContain("Bearer x");
   });
 
   it("renders an sse config without headers", () => {
@@ -184,6 +186,69 @@ describe("InfoTab", () => {
     expect(frame).toContain("URL: https://example.com/mcp");
     expect(frame).toContain("Headers:");
     expect(frame).toContain("X-Key=abc");
+  });
+
+  it("masks credential headers and URL query tokens, keeping the rest readable (#3131)", () => {
+    const config: MCPServerConfig = {
+      type: "streamable-http",
+      url: "https://example.com/mcp?access_token=SECRETQ999&tenant=acme",
+    };
+    const { lastFrame } = render(
+      <InfoTab
+        serverName="my-server"
+        serverConfig={config}
+        serverSettings={headersToServerSettings({
+          Authorization: "Bearer SECRETAUTH123",
+          "X-Auth-Token": "SECRETXAT456",
+          "Ocp-Apim-Subscription-Key": "SECRETOCP789",
+          DPoP: "SECRETDPOP000",
+          "X-Tenant": "acme-visible",
+        })}
+        serverState={baseState}
+        width={400}
+        height={20}
+      />,
+    );
+    const frame = lastFrame() ?? "";
+    for (const secret of [
+      "SECRETQ999",
+      "SECRETAUTH123",
+      "SECRETXAT456",
+      "SECRETOCP789",
+      "SECRETDPOP000",
+    ]) {
+      expect(frame).not.toContain(secret);
+    }
+    expect(frame).toContain(
+      "URL: https://example.com/mcp?access_token=%5BREDACTED%5D&tenant=acme",
+    );
+    expect(frame).toContain("Authorization=[REDACTED]");
+    expect(frame).toContain("X-Auth-Token=[REDACTED]");
+    expect(frame).toContain("Ocp-Apim-Subscription-Key=[REDACTED]");
+    expect(frame).toContain("DPoP=[REDACTED]");
+    // Non-credential headers and query params stay readable.
+    expect(frame).toContain("X-Tenant=acme-visible");
+  });
+
+  it("masks a credential query token in an sse URL (#3131)", () => {
+    const config: MCPServerConfig = {
+      type: "sse",
+      url: "https://example.com/sse?token=SECRETSSE1",
+    };
+    const { lastFrame } = render(
+      <InfoTab
+        serverName="my-server"
+        serverConfig={config}
+        serverState={baseState}
+        width={200}
+        height={20}
+      />,
+    );
+    const frame = lastFrame() ?? "";
+    expect(frame).not.toContain("SECRETSSE1");
+    expect(frame).toContain(
+      "URL: https://example.com/sse?token=%5BREDACTED%5D",
+    );
   });
 
   it("renders a streamable-http config without headers", () => {
