@@ -721,6 +721,7 @@ describe("runWeb", () => {
   });
 
   it("reports a failed close() on SIGTERM and exits 1 (#3190)", async () => {
+    const stderrLines: string[] = [];
     // Non-throwing for this case: the real process.exit never returns, and a
     // throw from inside the rejection handler would itself go unhandled.
     exitSpy.mockImplementation((code?: string | number | null) => {
@@ -731,14 +732,26 @@ describe("runWeb", () => {
     void runWeb(["node", "run-web"]);
     await expectServerStarted(startHonoServer);
 
+    // The exit waits for the stderr write's flush callback.
+    let flush: (() => void) | undefined;
+    const stderrWrite = vi
+      .spyOn(process.stderr, "write")
+      .mockImplementation((chunk: unknown, cb?: unknown) => {
+        stderrLines.push(String(chunk));
+        flush = cb as () => void;
+        return true;
+      });
     signalHandlers.get("SIGTERM")!();
-    await vi.waitFor(() => expect(exitCode).toBe(1));
-    expect(
-      errorLines.some((l) => l.includes("shutdown failed: close boom")),
-    ).toBe(true);
+    await vi.waitFor(() => expect(flush).toBeDefined());
+    expect(stderrLines.join("")).toContain("shutdown failed: close boom");
+    expect(exitCode).toBeUndefined();
+    flush!();
+    expect(exitCode).toBe(1);
+    stderrWrite.mockRestore();
   });
 
   it("reports a non-Error close() rejection by its string form", async () => {
+    const stderrLines: string[] = [];
     exitSpy.mockImplementation((code?: string | number | null) => {
       exitCode = Number(code);
       return undefined as never;
@@ -747,13 +760,19 @@ describe("runWeb", () => {
     void runWeb(["node", "run-web"]);
     await expectServerStarted(startHonoServer);
 
+    const stderrWrite = vi
+      .spyOn(process.stderr, "write")
+      .mockImplementation((chunk: unknown, cb?: unknown) => {
+        stderrLines.push(String(chunk));
+        (cb as () => void)();
+        return true;
+      });
     signalHandlers.get("SIGINT")!();
     await vi.waitFor(() => expect(exitCode).toBe(1));
-    expect(
-      errorLines.some((l) =>
-        l.includes("shutdown failed: plain close failure"),
-      ),
-    ).toBe(true);
+    expect(stderrLines.join("")).toContain(
+      "shutdown failed: plain close failure",
+    );
+    stderrWrite.mockRestore();
   });
 
   it("does not create any temp file for an ad-hoc launch", async () => {

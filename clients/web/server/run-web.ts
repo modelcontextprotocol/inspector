@@ -325,8 +325,11 @@ export async function runWeb(argv: string[]): Promise<number> {
       () => process.exit(0),
       (err: unknown) => {
         const message = err instanceof Error ? err.message : String(err);
-        console.error("Error: shutdown failed:", message);
-        process.exit(1);
+        // Exit only once the write is flushed: on a piped stderr the write
+        // is asynchronous and process.exit() would discard it (#2638).
+        process.stderr.write(`Error: shutdown failed: ${message}\n`, () =>
+          process.exit(1),
+        );
       },
     );
   };

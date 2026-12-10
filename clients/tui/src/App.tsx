@@ -1102,10 +1102,14 @@ function App({
         error.emaStepUpConfirm ||
         isStepUpConfirmation(error.authChallenge, settings);
       // A rejected `checkAuthChallengeSatisfied` (or anything else escaping
-      // either chain below) is shown on the Auth tab, not left unhandled (#3190).
+      // either chain below) is shown on the Auth tab, not left unhandled
+      // (#3190). It names the server: the check can settle after the
+      // selection moved on, and the Auth tab then shows a different one.
       const reportRecoveryFailure = (err: unknown) => {
         setOauthStatus("error");
-        setOauthMessage(errorMessage(err));
+        setOauthMessage(
+          `Authorization check for "${serverName}" failed: ${errorMessage(err)}`,
+        );
       };
       if (needsStepUpConfirm) {
         (async () => {

@@ -2072,7 +2072,8 @@ describe("App (mid-session auth lifecycle events)", () => {
         authorizationUrl: new URL("https://as.example/authorize"),
         challenge,
       });
-      await expectFrame(r, "challenge check boom");
+      // The message names the server (and wraps in the narrow frame).
+      await expectFrame(r, 'Authorization check for "web" failed');
       expect(h.callbackStart).not.toHaveBeenCalled();
     },
   );
