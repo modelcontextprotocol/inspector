@@ -236,4 +236,67 @@ describe("NetworkStreamPanel", () => {
     await waitFor(() => expect(latest).toHaveBeenCalledTimes(1));
     expect(first).not.toHaveBeenCalled();
   });
+
+  describe("embedded in the monitoring sidebar (#3167)", () => {
+    const authEntry: FetchRequestEntry = {
+      ...entry,
+      id: "n-2",
+      url: "https://example.com/oauth/token",
+      category: "auth",
+    };
+
+    it("applies the category filter and keeps expand/collapse beside it", () => {
+      renderWithMantine(
+        <NetworkStreamPanel
+          {...baseProps}
+          entries={[entry, authEntry]}
+          visibleCategories={{ auth: true, transport: false }}
+          embedded
+        />,
+      );
+      expect(screen.getByText("Requests (1)")).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "Expand all" }),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Export" })).toBeNull();
+    });
+
+    it("forwards the compact filter's toggles", async () => {
+      const user = userEvent.setup();
+      const onToggleCategory = vi.fn();
+      const onToggleAllCategories = vi.fn();
+      renderWithMantine(
+        <NetworkStreamPanel
+          {...baseProps}
+          embedded
+          onToggleCategory={onToggleCategory}
+          onToggleAllCategories={onToggleAllCategories}
+        />,
+      );
+      await user.click(
+        screen.getByRole("button", { name: "Filter request categories" }),
+      );
+      await user.click(await screen.findByRole("option", { name: "auth" }));
+      expect(onToggleCategory).toHaveBeenCalledWith("auth", false);
+      await user.click(screen.getByRole("option", { name: "Deselect All" }));
+      expect(onToggleAllCategories).toHaveBeenCalledTimes(1);
+    });
+
+    it("tolerates a filter click with no handlers wired, and hides the toggle with no results", async () => {
+      const user = userEvent.setup();
+      renderWithMantine(
+        <NetworkStreamPanel {...baseProps} entries={[]} embedded />,
+      );
+      expect(screen.queryByRole("button", { name: "Expand all" })).toBeNull();
+      await user.click(
+        screen.getByRole("button", { name: "Filter request categories" }),
+      );
+      await user.click(await screen.findByRole("option", { name: "auth" }));
+      await user.click(screen.getByRole("option", { name: "Deselect All" }));
+      await user.click(screen.getByRole("button", { name: "More actions" }));
+      expect(
+        await screen.findByRole("menuitem", { name: "Clear" }),
+      ).toBeDisabled();
+    });
+  });
 });

@@ -164,30 +164,51 @@ describe("NetworkScreen", () => {
     expect(screen.getByRole("button", { name: "Export" })).toBeDisabled();
   });
 
-  it("drops the filter sidebar when embedded, keeping the request list", () => {
+  it("drops the filter sidebar when embedded, keeping the request list", async () => {
+    const user = userEvent.setup();
     renderWithMantine(<NetworkScreen {...baseProps} embedded />);
     // The sidebar (NetworkControls, with its Search box) is not rendered.
     expect(screen.queryByPlaceholderText("Search...")).toBeNull();
-    // The stream toolbar (Export) is still present.
-    expect(screen.getByRole("button", { name: "Export" })).toBeInTheDocument();
+    // Export moved into the panel's overflow menu (#3167).
+    await user.click(screen.getByRole("button", { name: "More actions" }));
+    expect(
+      await screen.findByRole("menuitem", { name: "Export" }),
+    ).toBeInTheDocument();
   });
 
-  it("applies the search text but ignores the category filter when embedded", () => {
+  it("applies the category filter as well as the search text when embedded", () => {
     renderWithMantine(
       <NetworkScreen
         {...baseProps}
         ui={{
           ...EMPTY_NETWORK_UI,
-          // Category filter would hide the transport entry on the full-size
-          // screen...
+          // The compact filter carries the category filter into the column, so
+          // only the auth entry survives a search every entry matches (#3167).
           visibleCategories: { auth: true, transport: false },
-          // ...but the column search matches it.
           filterText: "example.com",
         }}
         embedded
       />,
     );
-    expect(screen.queryByText("No network requests")).toBeNull();
+    expect(screen.getByText("Requests (1)")).toBeInTheDocument();
+  });
+
+  it("toggles a category from the column's compact filter (#3167)", async () => {
+    const user = userEvent.setup();
+    const onUiChange = vi.fn();
+    renderWithMantine(
+      <NetworkScreen {...baseProps} onUiChange={onUiChange} embedded />,
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Filter request categories" }),
+    );
+    await user.click(await screen.findByRole("option", { name: "auth" }));
+    expect(onUiChange).toHaveBeenLastCalledWith({
+      ...EMPTY_NETWORK_UI,
+      visibleCategories: { auth: false, transport: true },
+    });
+    await user.click(screen.getByRole("option", { name: "Deselect All" }));
+    expect(onUiChange).toHaveBeenCalledTimes(2);
   });
 
   it("hides entries not matching the column search when embedded", () => {

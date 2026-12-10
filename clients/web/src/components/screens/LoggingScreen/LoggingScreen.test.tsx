@@ -165,11 +165,15 @@ describe("LoggingScreen", () => {
     expect(screen.queryByRole("button", { name: "Set" })).toBeNull();
   });
 
-  it("applies the search text but ignores the level filter when embedded", () => {
+  it("applies the level filter as well as the search text when embedded", () => {
     const entries = [
       {
         receivedAt: new Date(),
         params: { level: "info" as const, data: "hello" },
+      },
+      {
+        receivedAt: new Date(),
+        params: { level: "error" as const, data: "hello again" },
       },
     ];
     renderWithMantine(
@@ -178,16 +182,31 @@ describe("LoggingScreen", () => {
         entries={entries}
         ui={{
           ...EMPTY_LOGS_UI,
-          // The level filter would hide this entry on the full-size screen...
+          // The compact filter carries the level filter into the column (#3167).
           visibleLevels: { ...EMPTY_LOGS_UI.visibleLevels, info: false },
-          // ...but the column search matches it.
           filterText: "hello",
         }}
         embedded
       />,
     );
-    // Search matches + level filter is ignored → the entry shows.
-    expect(screen.getByText("hello")).toBeInTheDocument();
+    expect(screen.queryByText("hello")).toBeNull();
+    expect(screen.getByText("hello again")).toBeInTheDocument();
+  });
+
+  it("toggles a level from the column's compact filter (#3167)", async () => {
+    const user = userEvent.setup();
+    const onUiChange = vi.fn();
+    renderWithMantine(
+      <LoggingScreen {...baseProps} onUiChange={onUiChange} embedded />,
+    );
+    await user.click(screen.getByRole("button", { name: "Filter log levels" }));
+    await user.click(await screen.findByRole("option", { name: "debug" }));
+    expect(onUiChange).toHaveBeenLastCalledWith({
+      ...EMPTY_LOGS_UI,
+      visibleLevels: { ...EMPTY_LOGS_UI.visibleLevels, debug: false },
+    });
+    await user.click(screen.getByRole("option", { name: "Deselect All" }));
+    expect(onUiChange).toHaveBeenCalledTimes(2);
   });
 
   it("hides entries not matching the column search when embedded", () => {

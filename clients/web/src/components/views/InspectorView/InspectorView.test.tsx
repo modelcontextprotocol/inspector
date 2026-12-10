@@ -2659,6 +2659,60 @@ describe("InspectorView", () => {
       );
     });
 
+    it.each([
+      {
+        tab: "Logs",
+        filter: "Filter log levels",
+        option: "debug",
+        overrides: {
+          logs: { logsUi: { ...EMPTY_LOGS_UI, filterText: "full-size" } },
+        },
+        handler: (p: InspectorViewProps) => p.logs.onLogsUiChange,
+        expected: { filterText: "full-size" },
+      },
+      {
+        tab: "Protocol",
+        filter: "Filter messages",
+        option: "client → server",
+        overrides: {
+          protocol: {
+            protocolUi: { ...EMPTY_PROTOCOL_UI, search: "full-size" },
+          },
+        },
+        handler: (p: InspectorViewProps) => p.protocol.onProtocolUiChange,
+        expected: { search: "full-size" },
+      },
+      {
+        tab: "Network",
+        filter: "Filter request categories",
+        option: "auth",
+        overrides: {
+          network: {
+            networkUi: { ...EMPTY_NETWORK_UI, filterText: "full-size" },
+          },
+        },
+        handler: (p: InspectorViewProps) => p.network.onNetworkUiChange,
+        expected: { filterText: "full-size" },
+      },
+    ])(
+      "keeps the full-size $tab search when the column's compact filter changes (#3167)",
+      async ({ tab, filter, option, overrides, handler, expected }) => {
+        // The column shows its own (shared) search in place of the screen's,
+        // so a filter change made there must not write that search back over
+        // the full-size screen's.
+        window.localStorage.setItem("inspector.monitor.pinned", "true");
+        window.localStorage.setItem("inspector.monitor.tab", tab);
+        const props = connectedHttp(overrides);
+        renderWithMantine(<StatefulInspectorViewHost {...props} />);
+        const user = userEvent.setup();
+        await user.click(await screen.findByRole("button", { name: filter }));
+        await user.click(await screen.findByRole("option", { name: option }));
+        expect(handler(props)).toHaveBeenLastCalledWith(
+          expect.objectContaining(expected),
+        );
+      },
+    );
+
     const stdioServer: ServerEntry = {
       id: "gamma",
       name: "Gamma",

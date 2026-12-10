@@ -170,6 +170,11 @@ export function ProtocolScreen({
         compact={compact}
         onToggleCompact={onToggleCompact}
         embedded={embedded}
+        onToggleDirection={handleToggleDirection}
+        onToggleAllDirections={handleToggleAllDirections}
+        onMethodFilterChange={(value) =>
+          onUiChange({ ...ui, methodFilter: value })
+        }
         onRevealInNetwork={onRevealInNetwork}
         revealableIds={revealableIds}
         correlatedStatusById={correlatedStatusById}
