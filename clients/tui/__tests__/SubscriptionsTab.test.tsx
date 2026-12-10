@@ -10,6 +10,7 @@ import type {
 } from "@inspector/core/mcp/types.js";
 import { INACTIVE_SUBSCRIPTION_STREAM_STATE } from "@inspector/core/mcp/types.js";
 import { AuthRecoveryRequiredError } from "@inspector/core/auth/challenge.js";
+import { partialMock } from "@inspector/core/__tests__/partialMock.js";
 
 const CHALLENGE = { reason: "insufficient_scope" as const };
 
@@ -47,16 +48,14 @@ interface FakeOps {
 }
 
 // A deliberately partial fake: SubscriptionsTab calls only the two methods in
-// `FakeOps` on the client, and InspectorClient is a class with private members
-// that no structural object literal can satisfy, so a single `as` is refused.
-// The double cast is confined to this factory, and `FakeOps` keeps the methods
-// the tests assert on typed.
+// `FakeOps` on the client. `Object.assign` onto an empty `partialMock` keeps
+// those methods typed as the spies the tests assert on.
 const fakeClient = (over: Partial<FakeOps> = {}): FakeOps & InspectorClient =>
-  ({
+  Object.assign(partialMock<InspectorClient>({}), {
     subscribeToResource: vi.fn(async () => {}),
     unsubscribeFromResource: vi.fn(async () => {}),
     ...over,
-  }) as unknown as FakeOps & InspectorClient;
+  } satisfies FakeOps);
 
 function renderTab(
   props: Partial<React.ComponentProps<typeof SubscriptionsTab>> = {},

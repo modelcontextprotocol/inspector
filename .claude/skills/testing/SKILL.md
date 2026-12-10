@@ -278,6 +278,29 @@ renders. The rule stands on consistency, not on timer safety.
   itself use the `unmount()` the helper returns. The mechanism is documented at
   length on the helper — read there before changing it.
 
+## Partial mocks: `partialMock<T>`
+
+A stub that supplies only the members the exercised path reaches — `{ callTool:
+vi.fn() }` standing in for an `InspectorClient` — is built with
+**`partialMock<T>({ … })`** (`core/__tests__/partialMock.ts`, #3217), imported as
+`@inspector/core/__tests__/partialMock.js` from every client's tests. Never spell
+it `{ … } as unknown as T`: that double cast checks nothing, while `partialMock`
+still rejects a misspelled member or one of the wrong type. Pass `T` explicitly.
+
+- **It is shallow.** A nested stub takes a nested `partialMock`
+  (`return partialMock<ResourceReadInvocation>({})` inside a stubbed method).
+- **A free-standing `vi.fn()` is not assignable to a typed method** (vitest
+  types it `Mock<Procedure | Constructable>`), so a factory taking one as a
+  parameter casts it once, to the method's own type:
+  `callTool: callTool as InspectorClient["callTool"]`. An inline `vi.fn()`
+  needs nothing — it infers the signature from context.
+- **Keep the spies typed for assertions** with
+  `Object.assign(partialMock<InspectorClient>({}), ops)`, which yields
+  `InspectorClient & typeof ops`.
+- **Not every double cast is a partial mock.** Reaching a private field, or
+  feeding a deliberately malformed value to the code under test, stays a cast —
+  with a comment at the site saying why no single cast will do.
+
 ## Storybook play functions
 
 Every screen and element component has a `*.stories.tsx`; play functions double

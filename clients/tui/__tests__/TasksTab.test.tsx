@@ -4,6 +4,7 @@ import { render } from "./helpers/renderTui";
 import type { Task } from "@modelcontextprotocol/client";
 import type { InspectorClient } from "@inspector/core/mcp/index.js";
 import { AuthRecoveryRequiredError } from "@inspector/core/auth/challenge.js";
+import { partialMock } from "@inspector/core/__tests__/partialMock.js";
 
 const CHALLENGE = { reason: "insufficient_scope" as const };
 
@@ -42,18 +43,16 @@ interface FakeOps {
 }
 
 // A deliberately partial fake: TasksTab calls only the two methods in
-// `FakeOps` on the client, and InspectorClient is a class with private members
-// that no structural object literal can satisfy, so a single `as` is refused.
-// The double cast is confined to this factory, and `FakeOps` keeps the methods
-// the tests assert on typed.
+// `FakeOps` on the client. `Object.assign` onto an empty `partialMock` keeps
+// those methods typed as the spies the tests assert on.
 const fakeClient = (over: Partial<FakeOps> = {}): FakeOps & InspectorClient =>
-  ({
+  Object.assign(partialMock<InspectorClient>({}), {
     cancelRequestorTask: vi.fn(async () => {}),
     getRequestorTaskResult: vi.fn(async () => ({
       content: [{ type: "text", text: "done" }],
     })),
     ...over,
-  }) as unknown as FakeOps & InspectorClient;
+  } satisfies FakeOps);
 
 function renderTab(props: Partial<React.ComponentProps<typeof TasksTab>> = {}) {
   const onRefresh = vi.fn(async () => []);

@@ -515,6 +515,9 @@ describe("cliOAuth", () => {
     it("declines when stdin EOF closes the readline interface before an answer", async () => {
       const runSpy = vi.spyOn(runnerInteractive, "runRunnerInteractiveOAuth");
       vi.mocked(createInterface).mockImplementationOnce(
+        // Double cast, not `partialMock`: the fake's `on`/`once` return the
+        // fake itself and take loose listeners, which no single cast relates
+        // to readline's overloaded `Interface` methods.
         () =>
           createMockReadline({
             question: () => new Promise(() => {}),
@@ -543,6 +546,9 @@ describe("cliOAuth", () => {
         .spyOn(runnerInteractive, "runRunnerInteractiveOAuth")
         .mockResolvedValue({ kind: "success" });
       vi.mocked(createInterface).mockImplementationOnce(
+        // Double cast, not `partialMock`: the fake's `on`/`once` return the
+        // fake itself and take loose listeners, which no single cast relates
+        // to readline's overloaded `Interface` methods.
         () =>
           createMockReadline({
             question: () => new Promise(() => {}),

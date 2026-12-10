@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from "vitest";
 import { render } from "./helpers/renderTui";
 import type { InspectorClient } from "@inspector/core/mcp/index.js";
 import type { Resource } from "@modelcontextprotocol/client";
+import { partialMock } from "@inspector/core/__tests__/partialMock.js";
 
 // MUST mock ink-scroll-view: the real ScrollView renders a placeholder minimap
 // in the non-TTY test env and never mounts its children. This passthrough
@@ -56,12 +57,11 @@ const DOWN = `${ESC}[B`;
 const PAGE_UP = `${ESC}[5~`;
 const PAGE_DOWN = `${ESC}[6~`;
 
-const makeResource = (over: Partial<Resource> = {}): Resource =>
-  ({
-    name: "res-alpha",
-    uri: "file:///a",
-    ...over,
-  }) as unknown as Resource;
+const makeResource = (over: Partial<Resource> = {}): Resource => ({
+  name: "res-alpha",
+  uri: "file:///a",
+  ...over,
+});
 
 // r0: full resource (multi-line description, uri, mimeType)
 // r1: no name → header/label fall back to uri
@@ -214,7 +214,7 @@ describe("ResourcesTab", () => {
     const result = { contents: [{ uri: "file:///a", text: "hello world" }] };
     const readResource = vi.fn().mockResolvedValue({ result });
     const onFetchResource = vi.fn();
-    const inspectorClient = { readResource } as unknown as InspectorClient;
+    const inspectorClient = partialMock<InspectorClient>({ readResource });
     const { lastFrame, stdin } = render(
       <ResourcesTab
         resources={[resources[0]]}
@@ -237,7 +237,7 @@ describe("ResourcesTab", () => {
 
   it("renders the Error message when readResource rejects with an Error", async () => {
     const readResource = vi.fn().mockRejectedValue(new Error("read boom"));
-    const inspectorClient = { readResource } as unknown as InspectorClient;
+    const inspectorClient = partialMock<InspectorClient>({ readResource });
     const { lastFrame, stdin } = render(
       <ResourcesTab
         resources={[resources[0]]}
@@ -256,7 +256,7 @@ describe("ResourcesTab", () => {
 
   it("falls back to a generic Error message when readResource rejects with a non-Error", async () => {
     const readResource = vi.fn().mockRejectedValue("nope");
-    const inspectorClient = { readResource } as unknown as InspectorClient;
+    const inspectorClient = partialMock<InspectorClient>({ readResource });
     const { lastFrame, stdin } = render(
       <ResourcesTab
         resources={[resources[0]]}
@@ -275,9 +275,9 @@ describe("ResourcesTab", () => {
 
   it("calls onFetchTemplate when Enter is pressed on a template", async () => {
     const onFetchTemplate = vi.fn();
-    const inspectorClient = {
+    const inspectorClient = partialMock<InspectorClient>({
       readResource: vi.fn(),
-    } as unknown as InspectorClient;
+    });
     const { stdin } = render(
       <ResourcesTab
         resources={[]}
@@ -298,7 +298,7 @@ describe("ResourcesTab", () => {
     const result = { contents: [{ uri: "file:///a", text: "zoom me" }] };
     const readResource = vi.fn().mockResolvedValue({ result });
     const onViewDetails = vi.fn();
-    const inspectorClient = { readResource } as unknown as InspectorClient;
+    const inspectorClient = partialMock<InspectorClient>({ readResource });
     const { lastFrame, stdin } = render(
       <ResourcesTab
         resources={[resources[0]]}
@@ -349,9 +349,9 @@ describe("ResourcesTab", () => {
 
   it("does not fire input handlers when a modal is open", async () => {
     const onFetchResource = vi.fn();
-    const inspectorClient = {
+    const inspectorClient = partialMock<InspectorClient>({
       readResource: vi.fn(),
-    } as unknown as InspectorClient;
+    });
     const { stdin } = render(
       <ResourcesTab
         resources={[resources[0]]}
@@ -372,7 +372,7 @@ describe("ResourcesTab", () => {
     const result = { contents: [{ uri: "file:///a", text: "stale" }] };
     const readResource = vi.fn().mockResolvedValue({ result });
     const onCountChange = vi.fn();
-    const inspectorClient = { readResource } as unknown as InspectorClient;
+    const inspectorClient = partialMock<InspectorClient>({ readResource });
     const { lastFrame, stdin, rerender } = render(
       <ResourcesTab
         resources={[resources[0]]}

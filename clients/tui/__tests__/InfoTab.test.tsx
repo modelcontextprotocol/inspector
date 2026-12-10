@@ -402,7 +402,9 @@ describe("InfoTab", () => {
 
   it("renders no config details for an unrecognized server type", () => {
     // type is none of stdio / sse / streamable-http → the final `: null`
-    // ternary branch in the config block.
+    // ternary branch in the config block. Double cast, not a partial mock:
+    // the value is deliberately outside `MCPServerConfig`'s `type` union, so
+    // no single cast relates it.
     const config = {
       type: "websocket",
       url: "ws://example.com",
