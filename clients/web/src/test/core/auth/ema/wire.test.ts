@@ -271,6 +271,33 @@ describe("ema wire", () => {
       expect(tokens.token_type).toBe("Bearer");
     });
 
+    it("uses already-discovered AS metadata without fetching it again (#3098)", async () => {
+      const fetchFn = vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url === `${AS_ISSUER}/token`) {
+          return new Response(
+            JSON.stringify({
+              access_token: ACCESS_TOKEN,
+              token_type: "Bearer",
+            }),
+          );
+        }
+        throw new Error(`unexpected fetch: ${url}`);
+      });
+
+      const tokens = await redeemIdJagForAccessToken({
+        resourceAsUrl: new URL(AS_ISSUER),
+        resourceAsMetadata: asMetadata(),
+        idJag: ID_JAG,
+        resourceClientId: EMA_MOCK_RESOURCE_CLIENT_ID,
+        resourceClientSecret: EMA_MOCK_RESOURCE_CLIENT_SECRET,
+        fetchFn,
+      });
+
+      expect(tokens.access_token).toBe(ACCESS_TOKEN);
+      expect(fetchFn).toHaveBeenCalledTimes(1);
+    });
+
     it("sets resource and scope params and uses public-client auth when no secret", async () => {
       const fetchFn = vi.fn(
         async (input: RequestInfo | URL, init?: RequestInit) => {

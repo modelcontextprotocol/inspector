@@ -1,5 +1,6 @@
 import { discoverAndRequestJwtAuthGrant } from "@modelcontextprotocol/client";
 import type {
+  AuthorizationServerMetadata,
   OAuthClientInformation,
   OAuthTokens,
 } from "@modelcontextprotocol/client";
@@ -85,6 +86,8 @@ export async function exchangeIdJag(params: {
  */
 export async function redeemIdJagForAccessToken(params: {
   resourceAsUrl: URL;
+  /** Already-discovered metadata for `resourceAsUrl`; discovered here when absent. */
+  resourceAsMetadata?: AuthorizationServerMetadata;
   idJag: string;
   resourceClientId: string;
   resourceClientSecret?: string;
@@ -94,10 +97,9 @@ export async function redeemIdJagForAccessToken(params: {
   scope?: string;
   fetchFn?: typeof fetch;
 }): Promise<OAuthTokens> {
-  const asMetadata = await discoverResourceAsMetadata(
-    params.resourceAsUrl,
-    params.fetchFn,
-  );
+  const asMetadata =
+    params.resourceAsMetadata ??
+    (await discoverResourceAsMetadata(params.resourceAsUrl, params.fetchFn));
   if (!asMetadata.token_endpoint) {
     throw new Error("Resource AS metadata missing token_endpoint");
   }

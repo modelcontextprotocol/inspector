@@ -8,6 +8,7 @@ import {
 } from "./idpOidc.js";
 import {
   discoverEmaResourceContext,
+  discoverResourceAsMetadata,
   type EmaResourceContext,
 } from "./resourceContext.js";
 import { exchangeIdJag, redeemIdJagForAccessToken } from "./wire.js";
@@ -81,7 +82,18 @@ export async function mintEmaResourceTokens(
     throw new Error("Valid IdP ID Token required for EMA token mint");
   }
 
-  const audience = ctx.resourceAsUrl.href.replace(/\/$/, "");
+  // The ID-JAG's `aud` must equal the resource AS's issuer exactly (RFC 8414
+  // treats it as an opaque string), so leg 2 sends the `issuer` its metadata
+  // advertises, not a URL derived from PRM: `https://x/` and `https://x` are
+  // different issuers, and a `URL` round-trip adds a slash to an origin-only
+  // value while stripping one loses Auth0's (#3098). The SDK's discovery has
+  // already checked that issuer against the URL it fetched (RFC 8414 §3.3),
+  // and leg 3 reuses the same metadata rather than fetching it again.
+  const resourceAsMetadata = await discoverResourceAsMetadata(
+    ctx.resourceAsUrl,
+    config.fetchFn,
+  );
+  const audience = resourceAsMetadata.issuer;
   // SDK leg-2 helper requires `resource` on the wire; fall back to PRM `resource`.
   const resource = ctx.resourceUrl?.href ?? ctx.resourceMetadata.resource;
   const idJag = await exchangeIdJag({
@@ -95,6 +107,7 @@ export async function mintEmaResourceTokens(
 
   const tokens = await redeemIdJagForAccessToken({
     resourceAsUrl: ctx.resourceAsUrl,
+    resourceAsMetadata,
     idJag,
     resourceClientId: config.resourceClientId,
     resourceClientSecret: config.resourceClientSecret,

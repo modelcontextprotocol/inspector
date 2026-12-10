@@ -262,6 +262,112 @@ describe("emaFlow", () => {
     expect(bodyFor(`${AS_ISSUER}/token`).has("resource")).toBe(false);
   });
 
+  // #3098: the ID-JAG's audience must be the resource AS issuer exactly as its
+  // metadata advertises it. Auth0 issuers end in `/`; stripping it (the old
+  // behavior) or a `URL` round-trip adding one both break a strict IdP.
+  describe("leg 2 audience is the discovered resource AS issuer (#3098)", () => {
+    const cases: Array<{ name: string; prmIssuer: string; issuer: string }> = [
+      {
+        name: "origin with a trailing slash (Auth0)",
+        prmIssuer: "https://tenant.auth0.test/",
+        issuer: "https://tenant.auth0.test/",
+      },
+      {
+        name: "origin without a trailing slash",
+        prmIssuer: "https://as.plain.test",
+        issuer: "https://as.plain.test",
+      },
+      {
+        name: "path with a trailing slash",
+        prmIssuer: "https://as.path.test/tenant/",
+        issuer: "https://as.path.test/tenant/",
+      },
+      {
+        name: "path without a trailing slash",
+        prmIssuer: "https://as.path.test/tenant",
+        issuer: "https://as.path.test/tenant",
+      },
+    ];
+
+    function issuerFetch(idToken: string, prmIssuer: string, issuer: string) {
+      const tokenEndpoint = `${new URL(issuer).origin}/as-token`;
+      return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.includes("/.well-known/oauth-protected-resource")) {
+          return new Response(
+            JSON.stringify({
+              resource: MCP_RESOURCE,
+              authorization_servers: [prmIssuer],
+            }),
+          );
+        }
+        if (
+          url.includes("/.well-known/oauth-authorization-server") &&
+          url.startsWith(IDP_ISSUER)
+        ) {
+          return new Response(
+            JSON.stringify(minimalOAuthAsMetadata(IDP_ISSUER)),
+          );
+        }
+        if (url === `${IDP_ISSUER}/token`) {
+          expect(
+            new URLSearchParams(init?.body as string).get("subject_token"),
+          ).toBe(idToken);
+          return new Response(
+            JSON.stringify({
+              access_token: "id-jag-from-mock",
+              issued_token_type: TOKEN_TYPE_ID_JAG,
+            }),
+          );
+        }
+        if (url.includes("/.well-known/oauth-authorization-server")) {
+          return new Response(
+            JSON.stringify({
+              ...minimalOAuthAsMetadata(issuer),
+              token_endpoint: tokenEndpoint,
+            }),
+          );
+        }
+        if (url === tokenEndpoint) {
+          return new Response(
+            JSON.stringify({
+              access_token: "resource-access-token",
+              token_type: "Bearer",
+            }),
+          );
+        }
+        throw new Error(`unexpected fetch: ${url}`);
+      });
+    }
+
+    it.each(cases)("$name", async ({ prmIssuer, issuer }) => {
+      const idToken = jwtWithExp(Math.floor(Date.now() / 1000) + 3600);
+      idpSessions[IDP_ISSUER] = { idToken };
+      const fetchFn = issuerFetch(idToken, prmIssuer, issuer);
+
+      const { tokens } = await mintEmaResourceTokens({
+        ...baseConfig(storage),
+        fetchFn,
+      });
+
+      expect(tokens.access_token).toBe("resource-access-token");
+      const leg2 = fetchFn.mock.calls.find(
+        ([input]) => String(input) === `${IDP_ISSUER}/token`,
+      );
+      expect(
+        new URLSearchParams(leg2?.[1]?.body as string).get("audience"),
+      ).toBe(issuer);
+      // Legs 2 and 3 share one discovery of the resource AS metadata.
+      const asDiscoveries = fetchFn.mock.calls.filter(
+        ([input]) =>
+          String(input).includes("/.well-known/") &&
+          !String(input).startsWith(IDP_ISSUER) &&
+          !String(input).includes("oauth-protected-resource"),
+      );
+      expect(asDiscoveries).toHaveLength(1);
+    });
+  });
+
   it("trySilentEmaAuth saves tagged tokens when mint succeeds", async () => {
     const exp = Math.floor(Date.now() / 1000) + 3600;
     const idToken = jwtWithExp(exp);
