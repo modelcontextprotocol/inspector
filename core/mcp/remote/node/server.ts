@@ -114,7 +114,7 @@ import {
   type TabSessionEvent,
 } from "../tabStream.js";
 import { createRemoteAuthProvider } from "./tokenAuthProvider.js";
-import { API_SERVER_ENV_VARS } from "../constants.js";
+import { API_SERVER_ENV_VARS, REMOTE_AUTH_HEADER } from "../constants.js";
 import {
   restoreSecretFields,
   secretStoreGetMany,
@@ -587,7 +587,7 @@ function createOriginMiddleware(allowedOrigins?: string[]) {
         c.header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS");
         c.header(
           "Access-Control-Allow-Headers",
-          "Content-Type, x-mcp-remote-auth",
+          `Content-Type, ${REMOTE_AUTH_HEADER}`,
         );
         c.header("Access-Control-Max-Age", "86400"); // 24 hours
         return c.body(null, 204);
@@ -630,13 +630,12 @@ function createOriginMiddleware(allowedOrigins?: string[]) {
  */
 function createAuthMiddleware(authToken: string) {
   return async (c: Context, next: Next) => {
-    const authHeader = c.req.header("x-mcp-remote-auth");
+    const authHeader = c.req.header(REMOTE_AUTH_HEADER);
     if (!authHeader || !authHeader.startsWith("Bearer ")) {
       return c.json(
         {
           error: "Unauthorized",
-          message:
-            "Authentication required. Use the x-mcp-remote-auth header with Bearer token.",
+          message: `Authentication required. Use the ${REMOTE_AUTH_HEADER} header with Bearer token.`,
         },
         401,
       );
@@ -654,8 +653,7 @@ function createAuthMiddleware(authToken: string) {
       return c.json(
         {
           error: "Unauthorized",
-          message:
-            "Authentication required. Use the x-mcp-remote-auth header with Bearer token.",
+          message: `Authentication required. Use the ${REMOTE_AUTH_HEADER} header with Bearer token.`,
         },
         401,
       );
@@ -666,8 +664,7 @@ function createAuthMiddleware(authToken: string) {
       return c.json(
         {
           error: "Unauthorized",
-          message:
-            "Authentication required. Use the x-mcp-remote-auth header with Bearer token.",
+          message: `Authentication required. Use the ${REMOTE_AUTH_HEADER} header with Bearer token.`,
         },
         401,
       );

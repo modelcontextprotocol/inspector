@@ -59,6 +59,7 @@ import {
   type NewToolRun,
   type ToolRunHistory,
 } from "../utils/toolRunHistory";
+import { TOAST_AUTOCLOSE_BRIEF_MS } from "../utils/toasts/toastDurations";
 
 /**
  * The three in-flight result panels, plus the two ways something other than a
@@ -509,7 +510,7 @@ export function useServerCommands({
             title: "Tool call cancelled",
             message: "A cancellation request was sent to the server.",
             color: "gray",
-            autoClose: 3000,
+            autoClose: TOAST_AUTOCLOSE_BRIEF_MS,
           });
           return;
         }

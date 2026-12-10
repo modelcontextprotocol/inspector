@@ -63,6 +63,7 @@ import { authRecoveryRestoredMessage } from "../utils/oauthUx";
 import { deepLinkConfigEquals } from "../utils/deepLink";
 import type { DeepLink } from "../utils/deepLink";
 import { errorMessage } from "../utils/errorFormat";
+import { TOAST_AUTOCLOSE_SHORT_MS } from "../utils/toasts/toastDurations";
 
 /**
  * Client identity name the web client reports to servers. It matches core's
@@ -1181,7 +1182,7 @@ export function useConnectionLifecycle({
               title: "Authorization restored",
               message: authRecoveryRestoredMessage(),
               color: "green",
-              autoClose: 4000,
+              autoClose: TOAST_AUTOCLOSE_SHORT_MS,
             });
             return;
           }

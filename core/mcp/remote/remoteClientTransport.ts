@@ -53,6 +53,7 @@ function hasDpopKeyForRemote(provider: unknown): provider is {
 }
 import { progressTokenOf, waitForProgressToken } from "./progressToken.js";
 import type { TabEventChannel } from "./tabEventChannel.js";
+import { REMOTE_AUTH_HEADER } from "./constants.js";
 import {
   cancelledRequestIdOf,
   isUnboundedStreamRequest,
@@ -443,7 +444,7 @@ export class RemoteClientTransport implements Transport {
       "Content-Type": "application/json",
     };
     if (this.options.authToken) {
-      h["x-mcp-remote-auth"] = `Bearer ${this.options.authToken}`;
+      h[REMOTE_AUTH_HEADER] = `Bearer ${this.options.authToken}`;
     }
     return h;
   }
@@ -570,7 +571,7 @@ export class RemoteClientTransport implements Transport {
       `${this.baseUrl}/api/mcp/events?sessionId=${encodeURIComponent(this._sessionId!)}`,
       {
         headers: this.options.authToken
-          ? { "x-mcp-remote-auth": `Bearer ${this.options.authToken}` }
+          ? { [REMOTE_AUTH_HEADER]: `Bearer ${this.options.authToken}` }
           : {},
         signal: this.eventStreamAbort.signal,
       },

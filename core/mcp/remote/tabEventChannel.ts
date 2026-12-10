@@ -27,6 +27,7 @@ import {
   type TabSessionEnd,
   type TabSessionEvent,
 } from "./tabStream.js";
+import { REMOTE_AUTH_HEADER } from "./constants.js";
 
 /** Reopen delay after the stream fails or ends. */
 export const TAB_STREAM_RETRY_MS = 3000;
@@ -203,7 +204,7 @@ export class TabEventChannel {
     return {
       ...(json && { "Content-Type": "application/json" }),
       ...(this.authToken && {
-        "x-mcp-remote-auth": `Bearer ${this.authToken}`,
+        [REMOTE_AUTH_HEADER]: `Bearer ${this.authToken}`,
       }),
     };
   }
