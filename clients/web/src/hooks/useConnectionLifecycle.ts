@@ -828,7 +828,12 @@ export function useConnectionLifecycle({
 
         if (isUnauthorizedError(err)) {
           try {
-            const authUrl = await client.authenticate();
+            // `navigate: false` (#3130): `prepareOAuthRedirect` navigates, and
+            // only after it has written the resume snapshot. A snapshot written
+            // once the redirect is already under way can miss the callback page
+            // when the authorization server answers instantly (an IdP with a
+            // live SSO session), leaving the callback unmatched.
+            const authUrl = await client.authenticate({ navigate: false });
             if (authUrl === undefined) {
               connectStartRef.current = Date.now();
               await client.connect();
@@ -1151,7 +1156,11 @@ export function useConnectionLifecycle({
       void (async () => {
         const server = servers.find((s) => s.id === serverId);
         try {
-          const authUrl = await inspectorClient.authenticate();
+          // Capture only; `prepareOAuthRedirect` navigates after writing the
+          // resume snapshot (#3130, see the connect path above).
+          const authUrl = await inspectorClient.authenticate({
+            navigate: false,
+          });
           if (authUrl === undefined) {
             await inspectorClient.pushRemoteAuthState();
             notifications.show({

@@ -358,7 +358,11 @@ import {
   attachRetryAfter,
   RateLimitLedger,
 } from "./rateLimit.js";
-import { OAuthManager, type OAuthManagerConfig } from "./oauthManager.js";
+import {
+  OAuthManager,
+  type AuthenticateOptions,
+  type OAuthManagerConfig,
+} from "./oauthManager.js";
 import { RemoteClientTransport } from "./remote/remoteClientTransport.js";
 import { terminateSessionBestEffort } from "./sessionTermination.js";
 
@@ -6861,10 +6865,11 @@ export class InspectorClient extends InspectorClientEventTarget {
 
   /**
    * Initiates OAuth flow. Can be called directly by user or automatically
-   * triggered by 401 errors.
+   * triggered by 401 errors. See {@link OAuthManager.authenticate} for
+   * `options.navigate`.
    */
-  async authenticate(): Promise<URL | undefined> {
-    return this.ensureOAuthManager().authenticate();
+  async authenticate(options?: AuthenticateOptions): Promise<URL | undefined> {
+    return this.ensureOAuthManager().authenticate(options);
   }
 
   /**
