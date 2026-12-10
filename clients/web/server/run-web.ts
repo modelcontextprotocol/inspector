@@ -318,8 +318,20 @@ export async function runWeb(argv: string[]): Promise<number> {
   }
 
   const shutdown = () => {
-    // void: a signal listener cannot await; a rejected close() is uncaught.
-    void handle.close().then(() => process.exit(0));
+    // A signal listener cannot await, so the chain is terminated here: a
+    // rejected close() is reported and still exits, rather than leaving the
+    // process up behind an unhandled rejection (#3190).
+    void handle.close().then(
+      () => process.exit(0),
+      (err: unknown) => {
+        const message = err instanceof Error ? err.message : String(err);
+        // Exit only once the write is flushed: on a piped stderr the write
+        // is asynchronous and process.exit() would discard it (#2638).
+        process.stderr.write(`Error: shutdown failed: ${message}\n`, () =>
+          process.exit(1),
+        );
+      },
+    );
   };
   process.on("SIGINT", shutdown);
   process.on("SIGTERM", shutdown);

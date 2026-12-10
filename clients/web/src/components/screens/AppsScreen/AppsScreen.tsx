@@ -554,6 +554,8 @@ export function AppsScreen({
     if (!autoOpen || autoOpenFiredRef.current) return;
     if (!selectedTool || running) return;
     autoOpenFiredRef.current = true;
+    // void: an effect body cannot await; the deferred work is state updates
+    // plus onOpenApp, whose dispatcher reports its own failures.
     void Promise.resolve().then(() => {
       resetAppChannels({ keepPartials: true });
       setRunning(true);

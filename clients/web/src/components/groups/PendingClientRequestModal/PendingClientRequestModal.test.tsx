@@ -307,6 +307,23 @@ describe("PendingClientRequestModal", () => {
     expect(writeText).toHaveBeenCalledWith("https://example.com/authorize");
   });
 
+  it("drops a refused clipboard copy and still reveals the completion step (#3190)", async () => {
+    const user = userEvent.setup();
+    const writeText = vi.fn().mockRejectedValue(new Error("not allowed"));
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+    renderWithMantine(
+      <PendingClientRequestModal {...baseProps} request={urlContent} />,
+    );
+    await user.click(screen.getByRole("button", { name: "Copy URL" }));
+    expect(writeText).toHaveBeenCalledTimes(1);
+    expect(
+      screen.getByRole("button", { name: "I've completed it" }),
+    ).toBeInTheDocument();
+  });
+
   it("reveals the completion step after Copy URL so a copy-paste flow can accept", async () => {
     const user = userEvent.setup();
     Object.defineProperty(navigator, "clipboard", {

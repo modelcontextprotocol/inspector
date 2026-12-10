@@ -2055,6 +2055,29 @@ describe("App (mid-session auth lifecycle events)", () => {
     await expectFrame(r, "Authorization updated");
   });
 
+  // #3190: both recovery chains await checkAuthChallengeSatisfied; a rejected
+  // check is shown on the Auth tab rather than left an unhandled rejection.
+  it.each([
+    ["step-up", stepUpChallenge],
+    ["reauth", { reason: "unauthorized" as const }],
+  ])(
+    "shows a failed challenge check on the %s path",
+    async (_label, challenge) => {
+      h.clientSpies.checkAuthChallengeSatisfied.mockRejectedValue(
+        new Error("challenge check boom"),
+      );
+      const r = await mount(oneHttp());
+      await press(r, ["a"]);
+      h.fireClientEvent("authChallengeInteractive", {
+        authorizationUrl: new URL("https://as.example/authorize"),
+        challenge,
+      });
+      // The message names the server (and wraps in the narrow frame).
+      await expectFrame(r, 'Authorization check for "web" failed');
+      expect(h.callbackStart).not.toHaveBeenCalled();
+    },
+  );
+
   it("auto-runs OAuth on an interactive reauth event (no step-up confirm)", async () => {
     h.clientSpies.checkAuthChallengeSatisfied.mockResolvedValue(false);
     const r = await mount(oneHttp());

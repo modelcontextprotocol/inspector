@@ -559,6 +559,49 @@ describe("daemon coverage", { timeout: DAEMON_TEST_MS }, () => {
     server = undefined;
   });
 
+  // #3190: the idle timer and the `daemon/stop` microtask cannot await
+  // stop(), so a failed teardown is written to the daemon's stderr (its log)
+  // instead of becoming an unhandled rejection. Not assigned to `server`:
+  // stop() memoizes the rejected promise, which afterEach would re-await.
+  it.each([
+    ["the idle timer", "idle"],
+    ["a daemon/stop request", "daemon/stop"],
+  ] as const)(
+    "reports a failed stop() started by %s on stderr",
+    async (_label, trigger) => {
+      const failing = new DaemonServer({ dir: freshDir(), idleMs: 5 });
+      vi.spyOn(failing.registry, "disconnectAll").mockRejectedValue(
+        new Error("teardown boom"),
+      );
+      const stderr = vi
+        .spyOn(process.stderr, "write")
+        .mockImplementation(() => true);
+      const unhandled: unknown[] = [];
+      const onUnhandled = (reason: unknown) => {
+        unhandled.push(reason);
+      };
+      process.on("unhandledRejection", onUnhandled);
+      try {
+        if (trigger === "idle") {
+          failing.registry.armIdleTimerIfEmpty();
+        } else {
+          await failing.handle({ id: "1", op: "daemon/stop", params: {} });
+        }
+        await vi.waitFor(() =>
+          expect(stderr).toHaveBeenCalledWith(
+            "mcpdo daemon: shutdown failed: teardown boom\n",
+          ),
+        );
+        // Node reports an unhandled rejection at the end of the turn.
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(unhandled).toEqual([]);
+      } finally {
+        process.off("unhandledRejection", onUnhandled);
+        stderr.mockRestore();
+      }
+    },
+  );
+
   it("rejects new ops while stopping but keeps status ops answerable", async () => {
     server = new DaemonServer({ dir: freshDir(), idleMs: 0 });
     let release!: () => void;

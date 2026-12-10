@@ -115,6 +115,7 @@ export function ResourceLink({
   const action = expandable ? (
     <ExpandToggle
       expanded={expanded}
+      // void: toggle shows a failed read inline.
       onToggle={() => void toggle()}
       ariaLabel={`${expanded ? "Collapse" : "Expand"} resource ${uri}`}
     />

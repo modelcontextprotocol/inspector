@@ -57,10 +57,13 @@ export function ServerImportJsonModal({
         onServerNameChange={vm.setServerName}
         defaultServerName={vm.defaultServerName}
         onAddServer={() => {
+          // void: a click handler cannot await; submit() shows its own failure
+          // and resolves false, so the chain only closes on success.
           void vm.submit().then((added) => {
             if (added) onClose();
           });
         }}
+        // void: pickFile shows its own failure.
         onPickFile={(file) => void vm.pickFile(file)}
       />
     </AppModalLg>

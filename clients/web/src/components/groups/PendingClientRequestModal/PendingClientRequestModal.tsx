@@ -236,7 +236,9 @@ function ElicitationUrlModalBody({
       isWaiting={isWaiting}
       openRefusal={elicitationUrlRefusal(safeUrl)}
       onCopyUrl={() => {
-        void navigator.clipboard?.writeText(url);
+        // A refused copy (no clipboard permission) is dropped deliberately:
+        // the URL is on screen, so it can still be copied by hand (#3190).
+        navigator.clipboard?.writeText(url).catch(() => {});
         // Copying the URL is the other way to start the external flow (paste
         // into a browser). Reveal the completion step too, otherwise a user who
         // copies rather than clicking "Open in Browser" could only Cancel.

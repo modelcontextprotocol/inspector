@@ -254,6 +254,36 @@ describe("TabEventChannel", () => {
     channel.stop();
   });
 
+  it("ends every session and still reopens when one session's onEnd throws (#3190)", async () => {
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+    try {
+      const channel = makeChannel();
+      await started(channel);
+      await channel.attachSession("s1", {
+        onEvent: vi.fn(),
+        onEnd: () => {
+          throw new Error("onEnd boom");
+        },
+      });
+      const onEnd = vi.fn();
+      await channel.attachSession("s2", { onEvent: vi.fn(), onEnd });
+      streams[0]!.end();
+      await flush();
+      expect(onEnd).toHaveBeenCalledWith(new Error("Tab event stream closed"));
+      expect(consoleError).toHaveBeenCalledWith(
+        "Tab event channel listener threw:",
+        new Error("onEnd boom"),
+      );
+      await vi.advanceTimersByTimeAsync(TAB_STREAM_RETRY_MS);
+      expect(streams).toHaveLength(2);
+      channel.stop();
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
+
   it("fails an attach that was waiting on a stream that never said hello", async () => {
     const channel = makeChannel();
     const attaching = channel.attachSession("s1", {
@@ -364,6 +394,42 @@ describe("TabEventChannel", () => {
       await flush();
       expect(channel.isStarved()).toBe(false);
       channel.stop();
+    });
+
+    it("isolates a throwing starved listener from the others and from the probe chain (#3190)", async () => {
+      const consoleError = vi
+        .spyOn(console, "error")
+        .mockImplementation(() => {});
+      const unhandled: unknown[] = [];
+      const onUnhandled = (reason: unknown) => {
+        unhandled.push(reason);
+      };
+      process.on("unhandledRejection", onUnhandled);
+      try {
+        const channel = makeChannel();
+        channel.onStarvedChange(() => {
+          throw new Error("listener boom");
+        });
+        const onStarved = vi.fn();
+        channel.onStarvedChange(onStarved);
+        await started(channel);
+        await vi.advanceTimersByTimeAsync(TAB_STARVED_AFTER_MS);
+        expect(onStarved).toHaveBeenLastCalledWith(true);
+        // The clearing notification runs in timed()'s `finally`.
+        pings.shift()!(new Response(null, { status: 204 }));
+        await flush();
+        expect(onStarved).toHaveBeenLastCalledWith(false);
+        expect(consoleError).toHaveBeenCalledWith(
+          "Tab event channel listener threw:",
+          new Error("listener boom"),
+        );
+        channel.stop();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(unhandled).toEqual([]);
+      } finally {
+        process.off("unhandledRejection", onUnhandled);
+        consoleError.mockRestore();
+      }
     });
 
     it("counts a failed probe as answered", async () => {

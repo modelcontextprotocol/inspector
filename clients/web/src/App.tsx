@@ -1882,17 +1882,21 @@ function App() {
 
   const onSamplingRespond = useCallback(
     (result: CreateMessageResult) => {
-      // void: a modal callback cannot await; respond() rejects only on a double settle, uncaught here.
-      void pendingSamples[0]?.respond(result);
+      // A modal callback cannot await; respond() rejects only on a double
+      // settle, which is reported rather than left unhandled (#3190).
+      pendingSamples[0]
+        ?.respond(result)
+        .catch(reportDispatchFailure("Failed to send the sampling response"));
     },
     [pendingSamples],
   );
 
   const onSamplingReject = useCallback(() => {
-    // void: a modal callback cannot await; reject() rejects only on a double settle, uncaught here.
-    void pendingSamples[0]?.reject(
-      new Error("Sampling request rejected by user."),
-    );
+    // A modal callback cannot await; reject() rejects only on a double
+    // settle, which is reported rather than left unhandled (#3190).
+    pendingSamples[0]
+      ?.reject(new Error("Sampling request rejected by user."))
+      .catch(reportDispatchFailure("Failed to reject the sampling request"));
   }, [pendingSamples]);
 
   const onElicitationRespond = useCallback(
@@ -1910,12 +1914,20 @@ function App() {
         pending.taskId &&
         inspectorClient
       ) {
-        // void: a modal callback cannot await; a failed cancel is not caught here.
-        void inspectorClient.cancelRequestorTask(pending.taskId);
+        // A modal callback cannot await; a failed `tasks/cancel` is reported
+        // rather than left unhandled (#3190).
+        inspectorClient
+          .cancelRequestorTask(pending.taskId)
+          .catch(reportDispatchFailure("Failed to cancel task"));
         return;
       }
-      // void: a modal callback cannot await; respond() rejects only on a double settle, uncaught here.
-      void pending.respond(result);
+      // A modal callback cannot await; respond() rejects only on a double
+      // settle, which is reported rather than left unhandled (#3190).
+      pending
+        .respond(result)
+        .catch(
+          reportDispatchFailure("Failed to send the elicitation response"),
+        );
     },
     [pendingElicitations, inspectorClient],
   );

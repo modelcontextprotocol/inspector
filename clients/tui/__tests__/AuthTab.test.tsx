@@ -429,6 +429,74 @@ describe("AuthTab", () => {
     expect(frame).toContain("Connect (C) to authorize");
   });
 
+  // #3190: the effect and the `oauthComplete` listener cannot await the
+  // read, so refreshOAuthState catches a failure itself: the last read is
+  // cleared and the reason shown, with no unhandled rejection.
+  it("shows a failed OAuth state read instead of leaving it unhandled", async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => {
+      unhandled.push(reason);
+    };
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      const { client, getOAuthState, fire } = makeClient(sampleOAuthState);
+      const { lastFrame } = render(
+        <AuthTab
+          {...baseProps}
+          inspectorClient={client}
+          oauthStatus="idle"
+          oauthMessage={null}
+        />,
+      );
+      await tick();
+      expect(lastFrame() ?? "").toContain("abc123");
+
+      getOAuthState.mockRejectedValueOnce(new Error("stored state corrupt"));
+      fire("oauthComplete");
+      await tick();
+      const frame = lastFrame() ?? "";
+      expect(frame).toContain("Could not read OAuth state");
+      expect(frame).toContain("stored state corrupt");
+      expect(frame).not.toContain("abc123");
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
+  });
+
+  it("drops a failed OAuth state read that settles after the server changed", async () => {
+    const a = makeClient(undefined);
+    let failRead: (err: Error) => void = () => {};
+    a.getOAuthState.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          failRead = reject;
+        }),
+    );
+    const b = makeClient(undefined);
+    const { lastFrame, rerender } = render(
+      <AuthTab
+        {...baseProps}
+        inspectorClient={a.client}
+        oauthStatus="idle"
+        oauthMessage={null}
+      />,
+    );
+    rerender(
+      <AuthTab
+        {...baseProps}
+        serverName="other"
+        inspectorClient={b.client}
+        oauthStatus="idle"
+        oauthMessage={null}
+      />,
+    );
+    await tick();
+    failRead(new Error("late failure"));
+    await tick();
+    expect(lastFrame() ?? "").not.toContain("late failure");
+  });
+
   it("renders authenticating and error status messages", async () => {
     const { client } = makeClient(undefined);
     const { lastFrame, rerender } = render(

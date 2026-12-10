@@ -37,8 +37,17 @@ async function main(): Promise<void> {
   process.chdir(server.dir);
 
   const shutdown = () => {
-    // void: a signal listener cannot await; a rejected stop() is uncaught.
-    void server.stop("signal").then(() => process.exit(0));
+    // A signal listener cannot await, so the chain is terminated here: a
+    // rejected stop() is logged and still exits, rather than leaving the
+    // process up behind an unhandled rejection (#3190).
+    void server.stop("signal").then(
+      () => process.exit(0),
+      async (error: unknown) => {
+        const message = error instanceof Error ? error.message : String(error);
+        await awaitableError(`mcpdo daemon: shutdown failed: ${message}\n`);
+        process.exit(1);
+      },
+    );
   };
   process.on("SIGINT", shutdown);
   process.on("SIGTERM", shutdown);
