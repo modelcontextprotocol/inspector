@@ -149,7 +149,9 @@ describe("CompactFilter", () => {
     ).toHaveAttribute("aria-selected", "true");
     await user.click(screen.getByRole("option", { name: "tools/call" }));
     expect(group.onChange).toHaveBeenLastCalledWith("tools/call");
-    await user.click(screen.getByRole("option", { name: "Deselect" }));
+    const deselect = screen.getByRole("option", { name: "Deselect" });
+    expect(deselect).toHaveAttribute("aria-disabled", "false");
+    await user.click(deselect);
     expect(group.onChange).toHaveBeenLastCalledWith(undefined);
   });
 
@@ -169,6 +171,7 @@ describe("CompactFilter", () => {
     await user.click(trigger());
     const deselect = await screen.findByRole("option", { name: "Deselect" });
     expect(deselect).toHaveAttribute("data-combobox-disabled");
+    expect(deselect).toHaveAttribute("aria-disabled", "true");
     await user.click(deselect);
     expect(group.onChange).not.toHaveBeenCalled();
   });

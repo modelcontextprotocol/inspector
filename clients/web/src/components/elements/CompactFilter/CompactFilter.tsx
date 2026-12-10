@@ -206,6 +206,9 @@ function renderGroupAction(
     <Combobox.Option
       value={optionKey(groupIndex, ALL_VALUE)}
       disabled={disabled}
+      // Mantine marks a disabled option only with `data-combobox-disabled`,
+      // which assistive technology can't see.
+      aria-disabled={disabled}
       aria-selected={false}
       data-checked={false}
     >
