@@ -21,6 +21,7 @@ import {
   SortToggle,
   type SortDirection,
 } from "../../elements/SortToggle/SortToggle";
+import { EmbeddedPanelHeader } from "../../groups/EmbeddedPanelHeader/EmbeddedPanelHeader";
 import { EmbeddableScrollArea } from "../../elements/EmbeddableScrollArea/EmbeddableScrollArea";
 import { useScrollMemory } from "../../../hooks/useScrollMemory";
 import { ScreenLayout } from "../screenLayout";
@@ -131,6 +132,9 @@ export function ConsoleScreen({
   const { filterText } = ui;
   const viewportRef = useScrollMemory("console-stream");
 
+  const hasEntries = entries.length > 0;
+  const heading = <PanelHeading>Server Console</PanelHeading>;
+
   const filteredEntries = useMemo(() => {
     // `.filter()` returns a fresh array, so sorting in-place is safe.
     const sorted = entries
@@ -168,30 +172,48 @@ export function ConsoleScreen({
         </Sidebar>
       )}
       <PanelContainer>
-        <PanelHeaderRow>
-          <PanelHeading>Server Console</PanelHeading>
-          <Group>
-            <SortToggle
-              value={sortDirection}
-              onChange={onSortChange}
-              aria-label="Console sort direction"
-            />
-            <Button
-              variant="default"
-              onClick={onClear}
-              disabled={entries.length === 0}
-            >
-              Clear
-            </Button>
-            <Button
-              variant="default"
-              onClick={onExport}
-              disabled={entries.length === 0}
-            >
-              Export
-            </Button>
-          </Group>
-        </PanelHeaderRow>
+        {embedded ? (
+          // The sidebar column is too narrow for the three header controls, so
+          // they move to the overflow menu, as on Logs/Protocol/Network
+          // (#3237). Console filters only through the shared sidebar search, so
+          // the header has no compact filter row.
+          <EmbeddedPanelHeader
+            heading={heading}
+            menu={{
+              sortDirection,
+              onSortChange,
+              onClear,
+              onExport,
+              canClear: hasEntries,
+              canExport: hasEntries,
+            }}
+          />
+        ) : (
+          <PanelHeaderRow>
+            {heading}
+            <Group>
+              <SortToggle
+                value={sortDirection}
+                onChange={onSortChange}
+                aria-label="Console sort direction"
+              />
+              <Button
+                variant="default"
+                onClick={onClear}
+                disabled={!hasEntries}
+              >
+                Clear
+              </Button>
+              <Button
+                variant="default"
+                onClick={onExport}
+                disabled={!hasEntries}
+              >
+                Export
+              </Button>
+            </Group>
+          </PanelHeaderRow>
+        )}
         {filteredEntries.length > 0 ? (
           <EmbeddableScrollArea embedded={embedded} viewportRef={viewportRef}>
             <Stack gap="xs">
