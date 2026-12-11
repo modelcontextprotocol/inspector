@@ -3,6 +3,8 @@ import {
   resolveEmaScopes,
   discoverEmaResourceContext,
   discoverResourceAsMetadata,
+  issuerMatchesExpected,
+  skipsIssuerMetadataValidation,
 } from "@inspector/core/auth/ema/resourceContext.js";
 import type { OAuthProtectedResourceMetadata } from "@modelcontextprotocol/client";
 import { minimalOAuthAsMetadata } from "../../../integration/mcp/ema-mock-servers.js";
@@ -143,5 +145,86 @@ describe("ema resourceContext", () => {
       ).rejects.toThrow(/Failed to discover resource authorization server/);
       errorSpy.mockRestore();
     });
+  });
+});
+
+describe("issuerMatchesExpected", () => {
+  it("issuerMatchesExpected compares exactly apart from one trailing slash", () => {
+    expect(issuerMatchesExpected("https://as.test", "https://as.test")).toBe(
+      true,
+    );
+    expect(issuerMatchesExpected("https://as.test/", "https://as.test")).toBe(
+      true,
+    );
+    expect(issuerMatchesExpected("https://as.test", "https://as.test/")).toBe(
+      true,
+    );
+    expect(
+      issuerMatchesExpected("https://as.test", "https://as.test/tenant"),
+    ).toBe(false);
+    expect(
+      issuerMatchesExpected("https://as.test", "https://other-as.test"),
+    ).toBe(false);
+  });
+
+  it("matches the SDK: one trailing slash dropped from one side, never both", () => {
+    // The SDK accepts the first two and refuses the last two; so must the pin.
+    expect(
+      issuerMatchesExpected(
+        "https://as.test/tenant/",
+        "https://as.test/tenant//",
+      ),
+    ).toBe(true);
+    expect(
+      issuerMatchesExpected(
+        "https://as.test/tenant//",
+        "https://as.test/tenant/",
+      ),
+    ).toBe(true);
+    expect(
+      issuerMatchesExpected(
+        "https://as.test/tenant//",
+        "https://as.test/tenant",
+      ),
+    ).toBe(false);
+    expect(
+      issuerMatchesExpected(
+        "https://as.test/tenant",
+        "https://as.test/tenant//",
+      ),
+    ).toBe(false);
+  });
+});
+
+describe("skipsIssuerMetadataValidation", () => {
+  it("honors the opt-out only when it is exactly true", () => {
+    expect(skipsIssuerMetadataValidation({})).toBe(false);
+    expect(
+      skipsIssuerMetadataValidation({ skipIssuerMetadataValidation: true }),
+    ).toBe(true);
+  });
+
+  it("is overridden by an EMA expected issuer, and only by a non-blank one under EMA", () => {
+    const on = { skipIssuerMetadataValidation: true };
+    expect(
+      skipsIssuerMetadataValidation({
+        ...on,
+        enterpriseManaged: true,
+        expectedIssuer: "https://as.test",
+      }),
+    ).toBe(false);
+    expect(
+      skipsIssuerMetadataValidation({
+        ...on,
+        enterpriseManaged: true,
+        expectedIssuer: "  ",
+      }),
+    ).toBe(true);
+    expect(
+      skipsIssuerMetadataValidation({
+        ...on,
+        expectedIssuer: "https://as.test",
+      }),
+    ).toBe(true);
   });
 });

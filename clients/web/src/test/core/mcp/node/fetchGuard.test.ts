@@ -523,6 +523,17 @@ describe("guardedFetch hop loop", () => {
     expect(sent?.signal).toBe(controller.signal);
     expect(new Headers(sent?.headers).get("x-probe")).toBe("1");
   });
+  it("returns a redirect unfollowed when the caller asked for manual", async () => {
+    const hopFetch = scripted(redirect(302, "http://other.example/token"));
+    const res = await guardedFetch(
+      "http://as.example/token",
+      init({ method: "POST", body: "a=1", redirect: "manual" }),
+      { hopFetch },
+    );
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toBe("http://other.example/token");
+    expect(hopFetch).toHaveBeenCalledTimes(1);
+  });
 });
 
 // #2846: a refusal names the URL that was refused, so a report of one a
@@ -820,5 +831,33 @@ describe("createGuardedFetch", () => {
     await expect(
       createGuardedFetch({ hopFetch })("http://as.example/m"),
     ).rejects.toBe(failure);
+  });
+  it("forwards redirect: manual from init or from a Request, and nothing else", async () => {
+    const hopFetch = vi
+      .fn<HopFetch>()
+      .mockImplementation(async () => redirect(302, "http://other.example/"));
+    const guarded = createGuardedFetch({ hopFetch });
+
+    const fromInit = await guarded("http://as.example/a", {
+      redirect: "manual",
+    });
+    expect(fromInit.status).toBe(302);
+    const fromRequest = await guarded(
+      new Request("http://as.example/b", { redirect: "manual" }),
+    );
+    expect(fromRequest.status).toBe(302);
+    expect(hopFetch).toHaveBeenCalledTimes(2);
+
+    // "follow" (and "error", which the guard has never distinguished) keep
+    // the guard following.
+    hopFetch.mockReset();
+    hopFetch
+      .mockResolvedValueOnce(redirect(302, "http://other.example/"))
+      .mockResolvedValueOnce(new Response("ok"));
+    const followed = await guarded("http://as.example/c", {
+      redirect: "follow",
+    });
+    expect(followed.status).toBe(200);
+    expect(hopFetch).toHaveBeenCalledTimes(2);
   });
 });

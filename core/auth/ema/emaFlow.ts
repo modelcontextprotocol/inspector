@@ -2,7 +2,12 @@
  * Orchestrates the Enterprise-Managed Authorization (EMA) flow: the IdP
  * sign-in (leg 1), then minting and refreshing MCP resource tokens through the
  * ID-JAG exchange (leg 2) and its redemption (leg 3). The wire calls themselves
- * are in `wire.ts`.
+ * are in `wire.ts`, and are made by the SDK.
+ *
+ * The sequencing stays here because the SDK has no single call for it:
+ * `CrossAppAccessProvider` drives the same three legs only for a client with a
+ * secret and without DPoP, and it neither caches the IdP session nor pins the
+ * resource authorization server's issuer before leg 2.
  */
 
 import type { DpopSession, OAuthTokens } from "@modelcontextprotocol/client";
@@ -17,6 +22,7 @@ import {
 import {
   discoverEmaResourceContext,
   discoverResourceAsMetadata,
+  issuerMatchesExpected,
   type EmaResourceContext,
 } from "./resourceContext.js";
 import { exchangeIdJag, redeemIdJagForAccessToken } from "./wire.js";
@@ -29,6 +35,17 @@ export interface EmaFlowConfig {
   resourceClientSecret?: string;
   /** Leg 3 `private_key_jwt` key (PKCS#8 PEM or private JWK); wins over the secret (#2989). */
   resourceClientPrivateKey?: string;
+  /**
+   * The `issuer` of the resource authorization server the resource-AS client
+   * credentials were registered with. When set, a mint whose discovered
+   * authorization server has any other issuer stops before the ID-JAG
+   * exchange and before any request to the resource side, so the credentials
+   * (and the ID-JAG) only ever go to that server. The mint itself checks it
+   * before reading the IdP session, but the silent path may already have
+   * read (and refreshed) that session at the user-configured IdP. Unset, the
+   * server's protected-resource metadata decides, as before.
+   */
+  resourceExpectedIssuer?: string;
   scope?: string;
   redirectUrl: string;
   storage: OAuthStorage;
@@ -118,15 +135,6 @@ export async function mintEmaResourceTokens(
   // (`token_endpoint_auth_method: none`) issues no secret, and leg 3 already
   // redeems without one (#2725).
 
-  const idToken = await getValidIdToken({
-    idp: config.idp,
-    storage: config.storage,
-    fetchFn: config.fetchFn,
-  });
-  if (!idToken) {
-    throw new Error("Valid IdP ID Token required for EMA token mint");
-  }
-
   // The ID-JAG's `aud` must equal the resource AS's issuer exactly (RFC 8414
   // treats it as an opaque string), so leg 2 sends the `issuer` its metadata
   // advertises, not a URL derived from PRM: `https://x/` and `https://x` are
@@ -139,6 +147,25 @@ export async function mintEmaResourceTokens(
     config.fetchFn,
   );
   const audience = resourceAsMetadata.issuer;
+  // Before anything is sent to the resource side: the configured expected
+  // issuer limits the resource-AS credentials, and the ID-JAG minted for
+  // them, to that authorization server.
+  const expectedIssuer = config.resourceExpectedIssuer?.trim();
+  if (expectedIssuer && !issuerMatchesExpected(expectedIssuer, audience)) {
+    throw new Error(
+      `The MCP server's authorization server is ${audience}, not the expected issuer ${expectedIssuer} configured for this server; no credentials were sent`,
+    );
+  }
+
+  const idToken = await getValidIdToken({
+    idp: config.idp,
+    storage: config.storage,
+    fetchFn: config.fetchFn,
+  });
+  if (!idToken) {
+    throw new Error("Valid IdP ID Token required for EMA token mint");
+  }
+
   // SDK leg-2 helper requires `resource` on the wire; fall back to PRM `resource`.
   const resource = ctx.resourceUrl?.href ?? ctx.resourceMetadata.resource;
   const idJag = await exchangeIdJag({
@@ -158,6 +185,7 @@ export async function mintEmaResourceTokens(
     resourceClientId: config.resourceClientId,
     resourceClientSecret: config.resourceClientSecret,
     resourceClientPrivateKey: config.resourceClientPrivateKey,
+    expectedIssuer,
     resource: ctx.resourceUrl?.href,
     scope: ctx.scope,
     dpop: dpop?.session,

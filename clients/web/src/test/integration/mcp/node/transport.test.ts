@@ -491,6 +491,19 @@ describe("Transport", () => {
             createTransportNode(config, { settings: baseSettings }).transport,
           ),
         ).toBeUndefined();
+        // An EMA expected issuer keeps the check on regardless.
+        expect(
+          skipOf(
+            createTransportNode(config, {
+              settings: {
+                ...baseSettings,
+                enterpriseManaged: true,
+                oauthExpectedIssuer: "https://as.pinned.test",
+                oauthSkipIssuerMetadataValidation: true,
+              },
+            }).transport,
+          ),
+        ).toBeUndefined();
       }
     });
 

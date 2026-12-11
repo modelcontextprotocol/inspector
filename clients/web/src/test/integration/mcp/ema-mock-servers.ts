@@ -257,6 +257,9 @@ export async function startMockIdpServer(): Promise<StoppableMockServer> {
         const exp = Math.floor(Date.now() / 1000) + 3600;
         const refreshedIdToken = await createMockIdToken(baseUrl, exp);
         sendJson(res, 200, {
+          // A refresh response is a token response (RFC 6749 §5.1), which the
+          // SDK's refreshAuthorization parses in full.
+          access_token: `mock-idp-access.${crypto.randomBytes(8).toString("hex")}`,
           id_token: refreshedIdToken,
           refresh_token: body.get("refresh_token"),
           token_type: "Bearer",

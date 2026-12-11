@@ -292,6 +292,7 @@ describe("runner client auth options", () => {
     const settings: InspectorServerSettings = {
       oauthClientId: "resource-client",
       oauthClientPrivateKey: "resource-private-key",
+      oauthExpectedIssuer: "https://resource-as.test",
       enterpriseManaged: true,
       requestTimeout: 0,
       connectionTimeout: 0,
@@ -305,6 +306,7 @@ describe("runner client auth options", () => {
     };
     const opts = buildRunnerClientAuthOptions({}, settings);
     expect(opts.oauth?.clientPrivateKey).toBe("resource-private-key");
+    expect(opts.oauth?.expectedIssuer).toBe("https://resource-as.test");
     expect(opts.oauth?.enterpriseManaged).toBe(true);
   });
 });

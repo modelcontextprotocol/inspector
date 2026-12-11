@@ -3154,6 +3154,55 @@ describe("the EMA leg 3 private key is held like the client secret (#2989)", () 
     });
     expect(res.status).toBe(400);
   });
+
+  // Not a secret: it pins which authorization server the key may go to, so
+  // it is written to mcp.json beside the client id and trimmed on the way.
+  it("saves the EMA expected issuer, trimmed, in mcp.json and reads it back", async () => {
+    const { app, store } = makeApp();
+    await seed(app);
+    const res = await put(app, {
+      settings: {
+        ...baseSettings,
+        oauthClientPrivateKey: KEY,
+        oauthExpectedIssuer: " https://as.pinned.test ",
+      },
+    });
+    expect(res.status).toBe(200);
+    expect(readFileSync(configPath, "utf-8")).toContain(
+      '"expectedIssuer": "https://as.pinned.test"',
+    );
+    expect(await store.get("srv", SECRET_FIELD_OAUTH_CLIENT_PRIVATE_KEY)).toBe(
+      KEY,
+    );
+    const body = (await (
+      await app.request(new Request("http://test/api/servers"))
+    ).json()) as {
+      mcpServers: Record<string, { oauth?: { expectedIssuer?: string } }>;
+    };
+    expect(body.mcpServers.srv?.oauth?.expectedIssuer).toBe(
+      "https://as.pinned.test",
+    );
+  });
+
+  it("drops a blank expected issuer and rejects a non-string one", async () => {
+    const { app } = makeApp();
+    await seed(app);
+    expect(
+      (
+        await put(app, {
+          settings: { ...baseSettings, oauthExpectedIssuer: "  " },
+        })
+      ).status,
+    ).toBe(200);
+    expect(readFileSync(configPath, "utf-8")).not.toContain("expectedIssuer");
+    expect(
+      (
+        await put(app, {
+          settings: { ...baseSettings, oauthExpectedIssuer: 42 },
+        })
+      ).status,
+    ).toBe(400);
+  });
 });
 
 describe("plaintext migration against a session-scoped store (#1950)", () => {

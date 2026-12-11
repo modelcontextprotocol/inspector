@@ -23,6 +23,7 @@ import {
   type EmaFlowConfig,
 } from "./emaFlow.js";
 import { isJwtExpired } from "./jwt.js";
+import { issuerMatchesExpected } from "./resourceContext.js";
 
 function isAccessTokenUsable(tokens: OAuthTokens, skewMs = 60_000): boolean {
   if (!tokens.access_token) return false;
@@ -67,12 +68,29 @@ export class EmaTransportOAuthProvider implements OAuthClientProvider {
   // EMA read and write land on the unkeyed slot — and, since #2242, left
   // `resolveSdkRegistrationKind` with no issuer to check, so a CIMD registration
   // made over an EMA connection was recorded as DCR (Copilot).
+  //
+  // The expected-issuer pin (`EmaFlowConfig.resourceExpectedIssuer`) applies
+  // here too: the SDK reads client information before it refreshes or
+  // exchanges anything, so refusing an issuer other than the configured one
+  // keeps the SDK's own token requests (a refresh of an EMA-minted token, say)
+  // from presenting the resource-AS credentials to another server — the same
+  // guarantee `mintEmaResourceTokens` gives legs 2 and 3.
   clientInformation(
     ctx?: OAuthClientInformationContext,
   ):
     | OAuthClientInformationMixed
     | undefined
     | Promise<OAuthClientInformationMixed | undefined> {
+    const expected = this.emaConfig.resourceExpectedIssuer?.trim();
+    if (
+      expected &&
+      ctx?.issuer !== undefined &&
+      !issuerMatchesExpected(expected, ctx.issuer)
+    ) {
+      throw new Error(
+        `The MCP server's authorization server is ${ctx.issuer}, not the expected issuer ${expected} configured for this server; no credentials were sent`,
+      );
+    }
     return this.inner.clientInformation(ctx);
   }
 

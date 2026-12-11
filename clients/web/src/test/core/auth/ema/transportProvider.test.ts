@@ -154,6 +154,34 @@ describe("EmaTransportOAuthProvider", () => {
     );
   });
 
+  // The SDK reads client information before any token request it makes, so
+  // the expected-issuer pin refuses another authorization server there too.
+  describe("with an expected issuer", () => {
+    beforeEach(() => {
+      provider = new EmaTransportOAuthProvider(
+        // The suite's fake inner provider, bridged exactly as in the outer
+        // `beforeEach`: it implements only the members these tests reach.
+        inner as unknown as BaseOAuthClientProvider,
+        { ...emaConfig, resourceExpectedIssuer: "https://as.pinned.test" },
+      );
+    });
+
+    it("throws before reading the credentials for another issuer", () => {
+      expect(() =>
+        provider.clientInformation({ issuer: "https://other-as.test" }),
+      ).toThrow(
+        "The MCP server's authorization server is https://other-as.test, not the expected issuer https://as.pinned.test configured for this server; no credentials were sent",
+      );
+      expect(inner.clientInformation).not.toHaveBeenCalled();
+    });
+
+    it("delegates for the expected issuer, or when the SDK names none", async () => {
+      await provider.clientInformation({ issuer: "https://as.pinned.test/" });
+      await provider.clientInformation();
+      expect(inner.clientInformation).toHaveBeenCalledTimes(2);
+    });
+  });
+
   // Without these the SDK persists no discovery state for an EMA connection, so
   // it re-discovers every call, cannot run its callback-leg AS binding check,
   // and leaves the registration-kind resolver nothing to read back.

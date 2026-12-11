@@ -863,6 +863,24 @@ describe("OAuthManager", () => {
       );
     });
 
+    it("keeps the SDK's check on for an EMA server with an expected issuer", async () => {
+      const manager = new OAuthManager(createMockParams());
+      manager.setOAuthConfig({
+        skipIssuerMetadataValidation: true,
+        enterpriseManaged: true,
+        expectedIssuer: "https://as.pinned.test",
+      });
+      // Bracket access: the factory is private, and the provider it builds is
+      // what the SDK's own auth() path reads the option from.
+      const provider = await manager["createOAuthProvider"]();
+      // The provider keeps the option in a protected field; reading it is the
+      // only way to observe it short of serving it cached metadata.
+      expect(
+        (provider as unknown as { skipIssuerMetadataValidation: boolean })
+          .skipIssuerMetadataValidation,
+      ).toBe(false);
+    });
+
     it("leaves the SDK's check on unless the setting is exactly true", async () => {
       mockedMcpAuth.mockResolvedValue("AUTHORIZED");
       const manager = new OAuthManager(createMockParams());
@@ -1215,6 +1233,7 @@ describe("OAuthManager", () => {
         clientId: "resource-client",
         clientSecret: "resource-secret",
         clientPrivateKey: "resource-private-key",
+        expectedIssuer: "https://resource-as.test",
       });
       const spy = vi
         .spyOn(emaFlow, "trySilentEmaAuth")
@@ -1225,6 +1244,7 @@ describe("OAuthManager", () => {
           resourceClientId: "resource-client",
           resourceClientSecret: "resource-secret",
           resourceClientPrivateKey: "resource-private-key",
+          resourceExpectedIssuer: "https://resource-as.test",
         }),
       );
       spy.mockRestore();

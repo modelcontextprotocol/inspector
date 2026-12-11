@@ -1594,6 +1594,8 @@ export function createRemoteApp(
       body?: string;
       /** Per-request deadline, set only by a bounded OAuth call (#2319). */
       timeoutMs?: number;
+      /** `"manual"`: return a redirect to the caller rather than follow it. */
+      redirect?: string;
     };
     try {
       body = (await c.req.json()) as typeof body;
@@ -1607,6 +1609,7 @@ export function createRemoteApp(
       headers = {},
       body: reqBody,
       timeoutMs: requestedTimeoutMs,
+      redirect,
     } = body;
     if (!url) {
       return c.json({ error: "Missing url" }, 400);
@@ -1687,11 +1690,17 @@ export function createRemoteApp(
       // redirects are followed there rather than by the fetch, and each
       // connection the guard opens is pinned to the addresses it checked.
       // What it can and cannot promise behind a proxy is its header.
+      //
+      // A caller that asked for `redirect: "manual"` gets the redirect back
+      // instead: the SDK applies its own same-origin policy to token requests,
+      // and following the hop here would hide the redirect from it. Any other
+      // value keeps the follow behavior above.
       const res = await guardedFetch(url, {
         method,
         headers: normalizeFetchHeaders(headers),
         body: reqBody,
         signal,
+        ...(redirect === "manual" && { redirect }),
       });
 
       const resHeaders: Record<string, string> = {};
@@ -2050,6 +2059,7 @@ export function createRemoteApp(
     clientId?: string;
     clientSecret?: string;
     clientPrivateKey?: string;
+    expectedIssuer?: string;
     scopes?: string;
     authorizationParams?: Record<string, string>;
     authorizationUrl?: string;
@@ -2067,6 +2077,7 @@ export function createRemoteApp(
       "clientId",
       "clientSecret",
       "clientPrivateKey",
+      "expectedIssuer",
       "scopes",
       // #1906 — shape only; the values are validated as absolute http(s) URLs
       // where they're applied (core/auth/endpointOverrides.ts), so a typo drops
@@ -2257,7 +2268,7 @@ export function createRemoteApp(
       if ("oauth" in valObj && !isOauthObject(valObj.oauth)) {
         logWarn(
           { route: "/api/servers", id, droppedKey: "oauth" },
-          "Dropping malformed `oauth` field — expected `{ clientId?, clientSecret?, clientPrivateKey?, scopes?, authorizationParams?, authorizationUrl?, tokenUrl?, enterpriseManaged?, onInsufficientScope?, requestRefreshToken?, scopeOnRefresh?, skipIssuerMetadataValidation?, dpop?, revokeOnClear? }`.",
+          "Dropping malformed `oauth` field — expected `{ clientId?, clientSecret?, clientPrivateKey?, expectedIssuer?, scopes?, authorizationParams?, authorizationUrl?, tokenUrl?, enterpriseManaged?, onInsufficientScope?, requestRefreshToken?, scopeOnRefresh?, skipIssuerMetadataValidation?, dpop?, revokeOnClear? }`.",
         );
         delete valObj.oauth;
       }
@@ -2559,6 +2570,7 @@ export function createRemoteApp(
       "oauthClientId",
       "oauthClientSecret",
       "oauthClientPrivateKey",
+      "oauthExpectedIssuer",
       "oauthScopes",
       // #1906 — string-shaped on the wire; URL validity is checked where the
       // override is applied, not here.
@@ -2754,6 +2766,12 @@ export function createRemoteApp(
       obj.oauthClientPrivateKey !== ""
     ) {
       value.oauthClientPrivateKey = obj.oauthClientPrivateKey;
+    }
+    if (
+      typeof obj.oauthExpectedIssuer === "string" &&
+      obj.oauthExpectedIssuer.trim() !== ""
+    ) {
+      value.oauthExpectedIssuer = obj.oauthExpectedIssuer.trim();
     }
     if (typeof obj.oauthScopes === "string" && obj.oauthScopes !== "") {
       value.oauthScopes = obj.oauthScopes;

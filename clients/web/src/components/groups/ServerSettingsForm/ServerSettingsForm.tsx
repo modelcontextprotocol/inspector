@@ -175,6 +175,9 @@ export interface ServerSettingsFormProps {
 const RESOURCE_AS_PRIVATE_KEY_DESCRIPTION =
   "PKCS#8 PEM or private JWK registered for this client at the resource authorization server. When set, the token request authenticates with private_key_jwt (a client assertion signed with this key, aud = the token endpoint) and the client secret is not sent. Kept in the secret store, never in mcp.json.";
 
+const RESOURCE_AS_EXPECTED_ISSUER_DESCRIPTION =
+  "The issuer of the resource authorization server these client credentials were registered with. When set, a server that points at any other authorization server is refused before the credentials, your IdP ID Token or an ID-JAG are sent. Leave blank to trust the server's metadata.";
+
 const PROTOCOL_ERA_OPTIONS: { value: ServerProtocolEra; label: string }[] = [
   { value: "legacy", label: "Legacy (2025-11-25 handshake)" },
   { value: "auto", label: "Auto (probe, fall back to legacy)" },
@@ -635,6 +638,7 @@ export function ServerSettingsForm({
       clientId: settings.oauthClientId ?? "",
       clientSecret: settings.oauthClientSecret ?? "",
       clientPrivateKey: settings.oauthClientPrivateKey ?? "",
+      expectedIssuer: settings.oauthExpectedIssuer ?? "",
       scopes: settings.oauthScopes ?? "",
       authorizationParams,
       authorizationUrl: settings.oauthAuthorizationUrl ?? "",
@@ -1132,6 +1136,34 @@ export function ServerSettingsForm({
                           onOAuthChange({
                             ...currentOAuth(),
                             clientPrivateKey: "",
+                          })
+                        }
+                      />
+                    ) : null
+                  }
+                />
+              ) : null}
+              {/* Pins where the resource-AS credentials may go; EMA only. */}
+              {enterpriseManaged ? (
+                <ClearableTextInput
+                  label="Resource AS Expected Issuer"
+                  description={RESOURCE_AS_EXPECTED_ISSUER_DESCRIPTION}
+                  placeholder="https://auth.example.com"
+                  value={settings.oauthExpectedIssuer ?? ""}
+                  onChange={(e) =>
+                    onOAuthChange({
+                      ...currentOAuth(),
+                      expectedIssuer: e.currentTarget.value,
+                    })
+                  }
+                  rightSection={
+                    settings.oauthExpectedIssuer ? (
+                      <ClearButton
+                        aria-label="Clear Resource AS Expected Issuer"
+                        onClick={() =>
+                          onOAuthChange({
+                            ...currentOAuth(),
+                            expectedIssuer: "",
                           })
                         }
                       />

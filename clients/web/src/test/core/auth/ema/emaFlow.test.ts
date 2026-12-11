@@ -139,7 +139,11 @@ function mockEmaFetch(idToken: string) {
       if (body.get("grant_type") === "refresh_token") {
         const refreshed = jwtWithExp(Math.floor(Date.now() / 1000) + 3600);
         return new Response(
-          JSON.stringify({ id_token: refreshed, token_type: "Bearer" }),
+          JSON.stringify({
+            access_token: "idp-access",
+            id_token: refreshed,
+            token_type: "Bearer",
+          }),
         );
       }
       if (body.get("grant_type") === "authorization_code") {
@@ -284,8 +288,83 @@ describe("emaFlow", () => {
 
   it("mintEmaResourceTokens throws when IdP session is missing", async () => {
     await expect(
-      mintEmaResourceTokens(baseConfig(storage), resourceContext()),
+      mintEmaResourceTokens(
+        { ...baseConfig(storage), fetchFn: mockEmaFetch("unused") },
+        resourceContext(),
+      ),
     ).rejects.toThrow("Valid IdP ID Token required for EMA token mint");
+  });
+
+  // The resource-AS credentials are configured per server, but the MCP
+  // server's own metadata names the authorization server. An expected issuer
+  // pins it, and a mismatch must stop the mint before anything is sent.
+  describe("expected issuer of the resource authorization server", () => {
+    function sentTokenRequests(fetchFn: ReturnType<typeof mockEmaFetch>) {
+      return fetchFn.mock.calls
+        .map(([input]) => String(input))
+        .filter((url) => url.endsWith("/token"));
+    }
+
+    it("aborts before the ID Token is read or any token request is sent on a mismatch", async () => {
+      // Expired, with a refresh token: reading it would POST to the IdP.
+      idpSessions[IDP_ISSUER] = {
+        idToken: jwtWithExp(Math.floor(Date.now() / 1000) - 60),
+        refreshToken: "rt",
+      };
+      const fetchFn = mockEmaFetch(jwtWithExp(0));
+
+      await expect(
+        mintEmaResourceTokens(
+          {
+            ...baseConfig(storage),
+            resourceExpectedIssuer: "https://other-as.ema.test",
+            fetchFn,
+          },
+          resourceContext(),
+        ),
+      ).rejects.toThrow(
+        `The MCP server's authorization server is ${AS_ISSUER}, not the expected issuer https://other-as.ema.test configured for this server; no credentials were sent`,
+      );
+      expect(sentTokenRequests(fetchFn)).toEqual([]);
+      expect(storage.getIdpSession).not.toHaveBeenCalled();
+    });
+
+    it("mints when the issuer matches, tolerating one trailing slash", async () => {
+      const idToken = jwtWithExp(Math.floor(Date.now() / 1000) + 3600);
+      idpSessions[IDP_ISSUER] = { idToken };
+      const fetchFn = mockEmaFetch(idToken);
+
+      const { tokens } = await mintEmaResourceTokens(
+        {
+          ...baseConfig(storage),
+          resourceExpectedIssuer: ` ${AS_ISSUER}/ `,
+          fetchFn,
+        },
+        resourceContext(),
+      );
+
+      expect(tokens.access_token).toBe("resource-access-token");
+      expect(sentTokenRequests(fetchFn)).toEqual([
+        `${IDP_ISSUER}/token`,
+        `${AS_ISSUER}/token`,
+      ]);
+    });
+
+    it("is not enforced when unset or blank", async () => {
+      const idToken = jwtWithExp(Math.floor(Date.now() / 1000) + 3600);
+      idpSessions[IDP_ISSUER] = { idToken };
+
+      const { tokens } = await mintEmaResourceTokens(
+        {
+          ...baseConfig(storage),
+          resourceExpectedIssuer: "  ",
+          fetchFn: mockEmaFetch(idToken),
+        },
+        resourceContext(),
+      );
+
+      expect(tokens.access_token).toBe("resource-access-token");
+    });
   });
 
   it("mintEmaResourceTokens throws when resource client id is missing", async () => {
@@ -524,7 +603,11 @@ describe("emaFlow", () => {
           const body = new URLSearchParams(init?.body as string);
           if (body.get("grant_type") === "refresh_token") {
             return new Response(
-              JSON.stringify({ id_token: refreshed, token_type: "Bearer" }),
+              JSON.stringify({
+                access_token: "idp-access",
+                id_token: refreshed,
+                token_type: "Bearer",
+              }),
             );
           }
           expect(body.get("grant_type")).toBe(GRANT_TYPE_TOKEN_EXCHANGE);
