@@ -8,6 +8,7 @@ import {
   resolveConfig,
   ExternalAccessTokenValidator,
   extractScopesFromJwtPayload,
+  extractJktFromJwtPayload,
   TestServerHttp,
   createExternalResourceOAuthTestServerConfig,
 } from "@modelcontextprotocol/inspector-test-server";
@@ -71,6 +72,15 @@ describe("ExternalAccessTokenValidator", () => {
     expect(extractScopesFromJwtPayload({ scopes: ["tools:read"] })).toEqual([
       "tools:read",
     ]);
+  });
+
+  // #3227: an external AS binds a DPoP token through `cnf.jkt` (RFC 9449 §6.1).
+  it("extracts the cnf.jkt key binding from JWT payload", () => {
+    expect(extractJktFromJwtPayload({ cnf: { jkt: "thumb" } })).toBe("thumb");
+    expect(extractJktFromJwtPayload({})).toBeUndefined();
+    expect(extractJktFromJwtPayload({ cnf: null })).toBeUndefined();
+    expect(extractJktFromJwtPayload({ cnf: ["thumb"] })).toBeUndefined();
+    expect(extractJktFromJwtPayload({ cnf: { jkt: 42 } })).toBeUndefined();
   });
 
   it("accepts JWTs signed by the AS and rejects wrong issuer", async () => {

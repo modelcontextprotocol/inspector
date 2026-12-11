@@ -491,7 +491,12 @@ export function createBearerTokenMiddleware(
     // #2981: a DPoP-bound token arrives under the `DPoP` scheme with a proof,
     // and is refused under `Bearer` (RFC 9449 §7.1).
     if (config.dpop && authHeader?.startsWith("DPoP ")) {
-      checkDpopResourceRequest(config, req, res, authHeader.substring(5), next);
+      const token = authHeader.substring(5);
+      const binding =
+        mode === "protected-resource"
+          ? await externalDpopBinding(externalValidator!, token)
+          : localDpopBinding(token);
+      checkDpopResourceRequest(config, req, res, token, binding, next);
       return;
     }
     if (!authHeader || !authHeader.startsWith("Bearer ")) {
@@ -524,6 +529,12 @@ export function createBearerTokenMiddleware(
       try {
         const validated =
           await externalValidator!.validateAccessTokenWithScopes(token);
+        // #3227: an external AS binds a DPoP token through its `cnf.jkt`
+        // claim, and a bound token is refused under `Bearer` (RFC 9449 §7.1).
+        if (validated.jkt !== undefined) {
+          sendDpopChallenge(res, "invalid_token");
+          return;
+        }
         valid = validated.valid;
         grantedScopes = validated.scopes;
       } catch {
@@ -577,6 +588,39 @@ function sendDpopChallenge(
   });
 }
 
+/** A live DPoP-bound token: the key it is bound to and the scopes it grants. */
+interface DpopTokenBinding {
+  jkt: string;
+  scopes: string[];
+}
+
+/** A token this server issued and bound (#2981), or `undefined`. */
+function localDpopBinding(token: string): DpopTokenBinding | undefined {
+  const jkt = getDpopTokenBinding(token);
+  return isValidToken(token) && jkt !== undefined
+    ? { jkt, scopes: getAccessTokenScopes(token) }
+    : undefined;
+}
+
+/**
+ * A JWT an external AS issued and bound through `cnf.jkt` (#3227) — the
+ * enterprise-managed path, where the resource AS that minted the token is not
+ * this server — or `undefined` for an invalid or unbound token.
+ */
+async function externalDpopBinding(
+  validator: ExternalAccessTokenValidator,
+  token: string,
+): Promise<DpopTokenBinding | undefined> {
+  try {
+    const validated = await validator.validateAccessTokenWithScopes(token);
+    return validated.valid && validated.jkt !== undefined
+      ? { jkt: validated.jkt, scopes: validated.scopes }
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Accept a `DPoP`-scheme resource request (#2981): a live token, bound to the
  * key that signed this request's proof, with the proof's `ath` naming it.
@@ -586,10 +630,10 @@ function checkDpopResourceRequest(
   req: Request,
   res: Response,
   token: string,
+  binding: DpopTokenBinding | undefined,
   next: express.NextFunction,
 ): void {
-  const jkt = getDpopTokenBinding(token);
-  if (!isValidToken(token) || jkt === undefined) {
+  if (binding === undefined) {
     sendDpopChallenge(res, "invalid_token");
     return;
   }
@@ -603,14 +647,14 @@ function checkDpopResourceRequest(
     sendDpopChallenge(res, proof.error);
     return;
   }
-  if (proof.jkt !== jkt) {
+  if (proof.jkt !== binding.jkt) {
     sendDpopChallenge(res, "invalid_token");
     return;
   }
   recordAcceptedDpopProof("resource");
   const oauthReq = req as OAuthRequest;
   oauthReq.oauthToken = token;
-  oauthReq.oauthTokenScopes = getAccessTokenScopes(token);
+  oauthReq.oauthTokenScopes = binding.scopes;
   next();
 }
 
