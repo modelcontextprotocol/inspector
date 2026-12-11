@@ -22,6 +22,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { AlertCircle } from "lucide-react";
 import { useToast } from "@/lib/hooks/useToast";
 import { parseHttpUrl } from "@/utils/urlValidation";
+import { gateAppToolCalls } from "@/utils/appToolVisibility";
 
 interface AppRendererProps {
   sandboxPath: string;
@@ -42,6 +43,14 @@ const AppRenderer = ({
 }: AppRendererProps) => {
   const [error, setError] = useState<string | null>(null);
   const { toast } = useToast();
+
+  // The app's bridge forwards its tools/call requests through this client, so
+  // gate them here (GHSA-6977). Memoized: the renderer rebuilds its bridge
+  // whenever the client identity changes.
+  const appClient = useMemo(
+    () => (mcpClient ? gateAppToolCalls(mcpClient) : null),
+    [mcpClient],
+  );
 
   const normalizedToolResult = useMemo<CallToolResult | undefined>(() => {
     if (!toolResult) {
@@ -113,7 +122,7 @@ const AppRenderer = ({
     }
   };
 
-  if (!mcpClient) {
+  if (!appClient) {
     return (
       <Alert>
         <AlertCircle className="h-4 w-4" />
@@ -136,7 +145,7 @@ const AppRenderer = ({
         style={{ minHeight: "400px" }}
       >
         <McpUiAppRenderer
-          client={mcpClient}
+          client={appClient}
           onOpenLink={handleOpenLink}
           onMessage={handleMessage}
           onLoggingMessage={handleLoggingMessage}
