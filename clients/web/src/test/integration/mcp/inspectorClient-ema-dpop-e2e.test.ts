@@ -266,6 +266,7 @@ describe("InspectorClient EMA + DPoP E2E (#3227)", () => {
   async function connectEmaWithDpop(
     topology: Topology,
     requireNonce: boolean,
+    getTempScopes?: string[],
   ): Promise<{ storage: OAuthStorage; mcpUrl: string }> {
     const keys = await createEmaMockKeyMaterial();
     mockAs = await startMockResourceAsServer({
@@ -274,8 +275,16 @@ describe("InspectorClient EMA + DPoP E2E (#3227)", () => {
     });
     mockIdp = await startMockIdpServer();
 
+    const baseConfig = getDefaultServerConfig();
     mcpServer = new TestServerHttp({
-      ...getDefaultServerConfig(),
+      ...baseConfig,
+      ...(getTempScopes && {
+        tools: baseConfig.tools!.map((tool) =>
+          tool.name === "get_temp"
+            ? { ...tool, requiredScopes: getTempScopes }
+            : tool,
+        ),
+      }),
       serverType: "streamable-http",
       ...createExternalResourceOAuthTestServerConfig({
         authorizationServers: [mockAs.baseUrl],
@@ -433,6 +442,42 @@ describe("InspectorClient EMA + DPoP E2E (#3227)", () => {
     expect(forgedRes.status).toBe(401);
     expect(forgedRes.headers.get("www-authenticate")).toMatch(
       /^DPoP error="invalid_token"/,
+    );
+  });
+
+  // An external AS's token is bound by `cnf.jkt`, not in the server's own
+  // binding map, so the scope check must still answer it under the `DPoP`
+  // scheme (Copilot, PR #3228).
+  it("challenges a bound token's insufficient_scope under the DPoP scheme", async () => {
+    const [nodeTopology] = topologies;
+    const { storage, mcpUrl } = await connectEmaWithDpop(nodeTopology!, false, [
+      "weather:read",
+    ]);
+    const token = (await client!.getOAuthTokens())!.access_token;
+    const stored = (await storage.getDpopKey(mcpUrl))!;
+    const res = await fetch(mcpUrl, {
+      method: "POST",
+      headers: {
+        Authorization: `DPoP ${token}`,
+        DPoP: await buildProof(
+          { ...stored.privateJwk } as JWK,
+          { ...stored.publicJwk } as JWK,
+          mcpUrl,
+          token,
+        ),
+        "Content-Type": "application/json",
+        Accept: "application/json, text/event-stream",
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: "get_temp", arguments: { city: "NYC" } },
+      }),
+    });
+    expect(res.status).toBe(403);
+    expect(res.headers.get("www-authenticate")).toMatch(
+      /^DPoP error="insufficient_scope", scope="weather:read"/,
     );
   });
 });

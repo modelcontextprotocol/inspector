@@ -22,6 +22,8 @@ import {
 type OAuthRequest = Request & {
   oauthToken?: string;
   oauthTokenScopes?: string[];
+  /** Accepted under the `DPoP` scheme, so challenged under it too (#3227). */
+  oauthTokenDpopBound?: boolean;
 };
 
 /**
@@ -655,6 +657,7 @@ function checkDpopResourceRequest(
   const oauthReq = req as OAuthRequest;
   oauthReq.oauthToken = token;
   oauthReq.oauthTokenScopes = binding.scopes;
+  oauthReq.oauthTokenDpopBound = true;
   next();
 }
 
@@ -1799,9 +1802,11 @@ export function createScopeCheckMiddleware(
     res.setHeader("Content-Type", "application/json");
     // A DPoP-bound token is challenged under the `DPoP` scheme (RFC 9449
     // §7.1), with the same auth-params a Bearer challenge carries (#3195).
+    // An external AS's token (#3227) is bound by its `cnf.jkt`, not in this
+    // server's own binding map, so the auth middleware's verdict counts too.
     res.setHeader(
       "WWW-Authenticate",
-      getDpopTokenBinding(token) === undefined
+      getDpopTokenBinding(token) === undefined && !oauthReq.oauthTokenDpopBound
         ? `Bearer error="insufficient_scope", scope="${scopeHeader}"`
         : `DPoP error="insufficient_scope", scope="${scopeHeader}", algs="ES256"`,
     );
