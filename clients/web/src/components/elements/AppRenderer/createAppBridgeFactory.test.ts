@@ -13,12 +13,24 @@ import type { Client } from "@modelcontextprotocol/client";
 // --- ext-apps mock -------------------------------------------------------
 const bridgeInstances: MockBridge[] = [];
 
+type CallToolHandler = (
+  params: { name: string; arguments?: Record<string, unknown> },
+  extra: { mcpReq: { signal: AbortSignal } },
+) => Promise<unknown>;
+
+/**
+ * When set, the mock bridge's `connect` installs this as `oncalltool`, the way
+ * the real `AppBridge.connect()` installs its forward-to-server handler.
+ */
+let connectInstallsCallTool: CallToolHandler | undefined;
+
 interface MockBridge {
   ctorArgs: unknown[];
   listeners: Record<string, ((p: unknown) => void)[]>;
   addEventListener: ReturnType<typeof vi.fn>;
   sendSandboxResourceReady: ReturnType<typeof vi.fn>;
   connect: ReturnType<typeof vi.fn>;
+  oncalltool?: CallToolHandler;
   onopenlink?: (params: { url: string }) => Promise<{ isError?: boolean }>;
   ondownloadfile?: (params: {
     contents: (
@@ -37,7 +49,10 @@ vi.mock("@modelcontextprotocol/ext-apps/app-bridge", () => {
       (this.listeners[event] ??= []).push(handler);
     });
     sendSandboxResourceReady = vi.fn().mockResolvedValue(undefined);
-    connect = vi.fn().mockResolvedValue(undefined);
+    oncalltool?: CallToolHandler;
+    connect = vi.fn(async () => {
+      if (connectInstallsCallTool) this.oncalltool = connectInstallsCallTool;
+    });
     onopenlink?: (params: { url: string }) => Promise<{ isError?: boolean }>;
     emit = (event: string, payload?: unknown) => {
       (this.listeners[event] ?? []).forEach((h) => h(payload));
@@ -83,6 +98,9 @@ function makeIframe(hasWindow = true): HTMLIFrameElement {
 
 const fakeClient = { name: "sdk-client" } as unknown as Client;
 
+/** A tool lookup for tests that never exercise an app `tools/call`. */
+const noLookup = vi.fn(async () => undefined);
+
 /**
  * A UI resource read result. `meta` is the MCP Apps sandbox metadata, which the
  * spec nests under the `_meta` bag's `ui` key — the helper wraps it so every
@@ -122,11 +140,67 @@ async function flush(): Promise<void> {
 describe("createAppBridgeFactory", () => {
   beforeEach(() => {
     bridgeInstances.length = 0;
+    connectInstallsCallTool = undefined;
+  });
+
+  describe("app tools/call visibility", () => {
+    const visibleTool: Tool = {
+      name: "visible",
+      inputSchema: { type: "object" },
+      _meta: { ui: { visibility: ["app"] } },
+    };
+    const modelOnlyTool: Tool = {
+      name: "model_only",
+      inputSchema: { type: "object" },
+      _meta: { ui: { visibility: ["model"] } },
+    };
+
+    async function buildGatedBridge(): Promise<{
+      bridge: MockBridge;
+      forward: ReturnType<typeof vi.fn<CallToolHandler>>;
+      lookupTool: ReturnType<typeof vi.fn>;
+    }> {
+      const forward = vi.fn<CallToolHandler>().mockResolvedValue({
+        content: [],
+      });
+      connectInstallsCallTool = forward;
+      const listed: Tool[] = [visibleTool, modelOnlyTool];
+      const lookupTool = vi.fn(async (name: string) =>
+        listed.find((t) => t.name === name),
+      );
+      const factory = createAppBridgeFactory({
+        getClient: () => fakeClient,
+        lookupTool,
+        readResource: vi.fn(),
+      });
+      await factory(makeIframe(), { kind: "tool", tool });
+      return { bridge: bridgeInstances[0], forward, lookupTool };
+    }
+
+    const extra = () => ({ mcpReq: { signal: new AbortController().signal } });
+
+    it("refuses a model-only tool without the call reaching the client", async () => {
+      const { bridge, forward, lookupTool } = await buildGatedBridge();
+      await expect(
+        bridge.oncalltool!({ name: "model_only" }, extra()),
+      ).rejects.toThrow(/not available to this app/);
+      expect(lookupTool).toHaveBeenCalledTimes(1);
+      expect(forward).not.toHaveBeenCalled();
+    });
+
+    it("forwards a call to an app-visible tool", async () => {
+      const { bridge, forward } = await buildGatedBridge();
+      await expect(
+        bridge.oncalltool!({ name: "visible" }, extra()),
+      ).resolves.toEqual({ content: [] });
+      expect(forward).toHaveBeenCalledTimes(1);
+    });
   });
 
   it("throws when no client is connected", async () => {
     const factory = createAppBridgeFactory({
       getClient: () => null,
+      lookupTool: noLookup,
       readResource: vi.fn(),
     });
     await expect(factory(makeIframe(), { kind: "tool", tool })).rejects.toThrow(
@@ -137,6 +211,7 @@ describe("createAppBridgeFactory", () => {
   it("throws when the iframe has no contentWindow", async () => {
     const factory = createAppBridgeFactory({
       getClient: () => fakeClient,
+      lookupTool: noLookup,
       readResource: vi.fn(),
     });
     await expect(
@@ -150,6 +225,7 @@ describe("createAppBridgeFactory", () => {
     try {
       const factory = createAppBridgeFactory({
         getClient: () => fakeClient,
+        lookupTool: noLookup,
         readResource: vi.fn().mockResolvedValue(uiResource("<h1>hi</h1>")),
       });
       await factory(makeIframe(), { kind: "tool", tool });
@@ -179,6 +255,7 @@ describe("createAppBridgeFactory", () => {
     // capability there would tell those apps something untrue about the host.
     const factory = createAppBridgeFactory({
       getClient: () => fakeClient,
+      lookupTool: noLookup,
       readResource: vi.fn(),
     });
     await factory(makeIframe(), { kind: "tool", tool });
@@ -192,6 +269,7 @@ describe("createAppBridgeFactory", () => {
     const factory = createAppBridgeFactory({
       advertiseElicitation: true,
       getClient: () => fakeClient,
+      lookupTool: noLookup,
       readResource: vi.fn(),
     });
     await factory(makeIframe(), {
@@ -210,6 +288,7 @@ describe("createAppBridgeFactory", () => {
     );
     const factory = createAppBridgeFactory({
       getClient: () => fakeClient,
+      lookupTool: noLookup,
       readResource,
     });
     await factory(makeIframe(), { kind: "tool", tool });
@@ -263,6 +342,7 @@ describe("createAppBridgeFactory", () => {
     );
     const factory = createAppBridgeFactory({
       getClient: () => fakeClient,
+      lookupTool: noLookup,
       readResource,
     });
     await factory(makeIframe(), { kind: "tool", tool });
@@ -294,6 +374,7 @@ describe("createAppBridgeFactory", () => {
     );
     const factory = createAppBridgeFactory({
       getClient: () => fakeClient,
+      lookupTool: noLookup,
       readResource,
     });
     await factory(makeIframe(), { kind: "tool", tool });
@@ -323,6 +404,7 @@ describe("createAppBridgeFactory", () => {
       );
     const factory = createAppBridgeFactory({
       getClient: () => fakeClient,
+      lookupTool: noLookup,
       readResource,
       getListedResourceMeta: () =>
         listedMeta({ csp: { connectDomains: ["https://listed.example.com"] } }),
@@ -352,6 +434,7 @@ describe("createAppBridgeFactory", () => {
     );
     const factory = createAppBridgeFactory({
       getClient: () => fakeClient,
+      lookupTool: noLookup,
       readResource,
       getListedResourceMeta,
     });
@@ -385,6 +468,7 @@ describe("createAppBridgeFactory", () => {
     );
     const factory = createAppBridgeFactory({
       getClient: () => fakeClient,
+      lookupTool: noLookup,
       readResource,
       getListedResourceMeta,
     });
@@ -408,6 +492,7 @@ describe("createAppBridgeFactory", () => {
     const readResource = vi.fn().mockResolvedValue(uiResource("<h1>x</h1>"));
     const factory = createAppBridgeFactory({
       getClient: () => fakeClient,
+      lookupTool: noLookup,
       readResource,
       getListedResourceMeta: () => undefined,
     });
@@ -436,6 +521,7 @@ describe("createAppBridgeFactory", () => {
     };
     const factory = createAppBridgeFactory({
       getClient: () => fakeClient,
+      lookupTool: noLookup,
       readResource: vi.fn().mockResolvedValue(result),
       getListedResourceMeta: () =>
         listedMeta({ csp: { connectDomains: ["https://listed.example.com"] } }),
@@ -464,6 +550,7 @@ describe("createAppBridgeFactory", () => {
       );
     const factory = createAppBridgeFactory({
       getClient: () => fakeClient,
+      lookupTool: noLookup,
       readResource,
       getListedResourceMeta: () =>
         listedMeta({
@@ -500,6 +587,7 @@ describe("createAppBridgeFactory", () => {
       );
     const factory = createAppBridgeFactory({
       getClient: () => fakeClient,
+      lookupTool: noLookup,
       readResource,
     });
     await factory(makeIframe(), { kind: "tool", tool });
@@ -533,6 +621,7 @@ describe("createAppBridgeFactory", () => {
         .mockResolvedValue("http://localhost:6278/app-document/abc");
       const factory = createAppBridgeFactory({
         getClient: () => fakeClient,
+        lookupTool: noLookup,
         readResource,
         publishAppDocument,
       });
@@ -565,6 +654,7 @@ describe("createAppBridgeFactory", () => {
         .mockResolvedValue("http://localhost:6278/app-document/abc");
       const factory = createAppBridgeFactory({
         getClient: () => fakeClient,
+        lookupTool: noLookup,
         readResource: vi
           .fn()
           .mockResolvedValue(uiResource("<h1>x</h1>", { domain })),
@@ -585,6 +675,7 @@ describe("createAppBridgeFactory", () => {
         .mockResolvedValue("http://localhost:6278/app-document/abc");
       const factory = createAppBridgeFactory({
         getClient: () => fakeClient,
+        lookupTool: noLookup,
         readResource: vi.fn().mockResolvedValue(uiResource("<h1>x</h1>")),
         publishAppDocument,
       });
@@ -602,6 +693,7 @@ describe("createAppBridgeFactory", () => {
       try {
         const factory = createAppBridgeFactory({
           getClient: () => fakeClient,
+          lookupTool: noLookup,
           readResource: vi
             .fn()
             .mockResolvedValue(
@@ -629,6 +721,7 @@ describe("createAppBridgeFactory", () => {
       try {
         const factory = createAppBridgeFactory({
           getClient: () => fakeClient,
+          lookupTool: noLookup,
           readResource: vi
             .fn()
             .mockResolvedValue(
@@ -662,6 +755,7 @@ describe("createAppBridgeFactory", () => {
     );
     const factory = createAppBridgeFactory({
       getClient: () => fakeClient,
+      lookupTool: noLookup,
       readResource,
     });
     await factory(makeIframe(), { kind: "tool", tool });
@@ -682,6 +776,7 @@ describe("createAppBridgeFactory", () => {
     );
     const factory = createAppBridgeFactory({
       getClient: () => fakeClient,
+      lookupTool: noLookup,
       readResource,
     });
     await factory(makeIframe(), { kind: "tool", tool });
@@ -702,6 +797,7 @@ describe("createAppBridgeFactory", () => {
     const readResource = vi.fn();
     const factory = createAppBridgeFactory({
       getClient: () => fakeClient,
+      lookupTool: noLookup,
       readResource,
     });
     await factory(makeIframe(), {
@@ -720,6 +816,7 @@ describe("createAppBridgeFactory", () => {
     const readResource = vi.fn().mockRejectedValue(new Error("read boom"));
     const factory = createAppBridgeFactory({
       getClient: () => fakeClient,
+      lookupTool: noLookup,
       readResource,
       onResourceError,
     });
@@ -741,6 +838,7 @@ describe("createAppBridgeFactory", () => {
     const readResource = vi.fn().mockResolvedValue(uiResource(undefined));
     const factory = createAppBridgeFactory({
       getClient: () => fakeClient,
+      lookupTool: noLookup,
       readResource,
       onResourceError,
     });
@@ -763,6 +861,7 @@ describe("createAppBridgeFactory", () => {
     const readResource = vi.fn().mockRejectedValue("plain string boom");
     const factory = createAppBridgeFactory({
       getClient: () => fakeClient,
+      lookupTool: noLookup,
       readResource,
       onResourceError,
     });
@@ -782,6 +881,7 @@ describe("createAppBridgeFactory", () => {
     const readResource = vi.fn().mockRejectedValue(new Error("read boom"));
     const factory = createAppBridgeFactory({
       getClient: () => fakeClient,
+      lookupTool: noLookup,
       readResource,
     });
     await factory(makeIframe(), { kind: "tool", tool });
@@ -799,6 +899,7 @@ describe("createAppBridgeFactory", () => {
       .mockImplementation(() => null as unknown as Window);
     const factory = createAppBridgeFactory({
       getClient: () => fakeClient,
+      lookupTool: noLookup,
       readResource: vi.fn().mockResolvedValue(uiResource("<h1>x</h1>")),
     });
     await factory(makeIframe(), { kind: "tool", tool });
@@ -823,6 +924,7 @@ describe("createAppBridgeFactory", () => {
   it("advertises the downloadFile host capability", async () => {
     const factory = createAppBridgeFactory({
       getClient: () => fakeClient,
+      lookupTool: noLookup,
       readResource: vi.fn().mockResolvedValue(uiResource("<h1>x</h1>")),
     });
     await factory(makeIframe(), { kind: "tool", tool });
@@ -841,6 +943,7 @@ describe("createAppBridgeFactory", () => {
     async function buildBridge(): Promise<MockBridge> {
       const factory = createAppBridgeFactory({
         getClient: () => fakeClient,
+        lookupTool: noLookup,
         readResource: vi.fn().mockResolvedValue(uiResource("<h1>x</h1>")),
       });
       await factory(makeIframe(), { kind: "tool", tool });

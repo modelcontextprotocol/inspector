@@ -123,6 +123,17 @@ export function useMcpApps({
     [],
   );
 
+  // The server's own tools/list entry for a tool an app asks to call, so the
+  // bridge can refuse a tool whose `_meta.ui.visibility` excludes "app".
+  // Looked up fresh per call; see `InspectorClient.findListedTool`.
+  const lookupTool = useCallback(
+    async (name: string, signal: AbortSignal | undefined) => {
+      if (!inspectorClient) throw new Error("No MCP client connected.");
+      return inspectorClient.findListedTool(name, signal);
+    },
+    [inspectorClient],
+  );
+
   // `_meta.ui.domain` support (#2056): hand a wrapped app document to the
   // backend so it can serve it from a dedicated origin, giving the app's
   // requests a real `Origin`. Resolves `null` on any backend that can't, and
@@ -148,6 +159,7 @@ export function useMcpApps({
       createAppBridgeFactory({
         publishAppDocument: publishDocument,
         getClient: () => inspectorClient?.getAppRendererClient() ?? null,
+        lookupTool,
         getListedResourceMeta,
         readResource: async (uri) => {
           if (!inspectorClient) throw new Error("No MCP client connected.");
@@ -168,7 +180,7 @@ export function useMcpApps({
           });
         },
       }),
-    [inspectorClient, getListedResourceMeta, publishDocument],
+    [inspectorClient, lookupTool, getListedResourceMeta, publishDocument],
   );
 
   // App-rendered form elicitations (#1854). The controller is created once and
@@ -202,6 +214,7 @@ export function useMcpApps({
         advertiseElicitation: true,
         publishAppDocument: publishDocument,
         getClient: () => inspectorClient?.getAppRendererClient() ?? null,
+        lookupTool,
         getListedResourceMeta,
         readResource: async (uri) => {
           if (!inspectorClient) throw new Error("No MCP client connected.");
@@ -219,7 +232,7 @@ export function useMcpApps({
           });
         },
       }),
-    [inspectorClient, getListedResourceMeta, publishDocument],
+    [inspectorClient, lookupTool, getListedResourceMeta, publishDocument],
   );
 
   const newAppElicitationSession = useCallback(() => {

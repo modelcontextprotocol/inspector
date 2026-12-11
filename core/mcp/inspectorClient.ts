@@ -7,6 +7,7 @@
  * the same server.
  */
 
+import { isRecord } from "../json/isRecord.js";
 import {
   Client,
   DEFAULT_REQUEST_TIMEOUT_MSEC,
@@ -3950,6 +3951,126 @@ export class InspectorClient extends InspectorClientEventTarget {
   }
 
   /**
+   * One page of `tools/list` with pagination validated but every entry left
+   * raw, or `null` when a modern page lacks the era envelope the SDK codec would
+   * have enforced (the raw-wire path goes around that codec).
+   *
+   * Modern pages travel the raw-wire channel because the modern codec validates
+   * against the strict spec schema before the caller's lenient one is
+   * consulted; legacy pages keep ordinary SDK request semantics. Both go through
+   * `invokeMcpClient`, so direct auth recovery applies.
+   */
+  private async requestLenientToolsPage(
+    cursor: string | undefined,
+    metadata: RequestMetadata | undefined,
+    signal?: AbortSignal,
+  ): Promise<unknown> {
+    const effectiveMeta = this.mergeMeta(metadata);
+    const params = {
+      ...(effectiveMeta ? { _meta: effectiveMeta } : {}),
+      // See `salvageList`: "" is a valid cursor.
+      ...(cursor !== undefined && { cursor }),
+    };
+    const pageSchema = lenientListPageSchema(ListToolsResultSchema, "tools");
+    const requestOptions = this.getRequestOptions(
+      this.progressTokenOf(metadata),
+      signal,
+    );
+    const page = await this.invokeMcpClient(
+      () =>
+        this.isModernEra()
+          ? this.rawWireRequest(
+              "tools/list",
+              this.withModernEnvelope(params),
+              pageSchema,
+              {
+                signal: requestOptions.signal,
+                timeoutMs: requestOptions.timeout,
+              },
+            )
+          : this.client!.request(
+              { method: "tools/list", params },
+              pageSchema,
+              requestOptions,
+            ),
+      { method: "tools/list" },
+    );
+    if (
+      this.isModernEra() &&
+      !ModernResultEnvelopeSchema.safeParse(page).success
+    ) {
+      return null;
+    }
+    return page;
+  }
+
+  /**
+   * The server's own `tools/list` entry for `name`, exactly as listed, or
+   * `undefined` when no listed entry has that name. Used by the MCP Apps host
+   * to decide whether an app may call a tool (`_meta.ui.visibility`).
+   *
+   * Every call walks the server's listing fresh, page by page, rather than
+   * reading the managed tool list or the SDK's response cache: a stale listing
+   * could wrongly admit a tool whose visibility the server has since narrowed,
+   * and the managed list may hold only the pages loaded so far.
+   *
+   * Entries are matched RAW, for two reasons. The strict aggregate rejects the
+   * whole listing when any one entry fails the schema, which would make every
+   * lookup fail on a server with a single malformed tool. And it silently
+   * drops tools with invalid `x-mcp-header` declarations, which would then look
+   * as though the server did not list them at all. The caller reads only the
+   * fields it needs, from the server's own entry.
+   *
+   * Bounded by {@link LIST_MAX_PAGES} like every other walk; hitting the cap
+   * throws rather than reporting "not found" from a partial listing. A page the
+   * lenient schema still rejects (a bad `nextCursor`, a `tools` that is not a
+   * list, a modern page without its envelope) throws too.
+   */
+  async findListedTool(
+    name: string,
+    signal?: AbortSignal,
+  ): Promise<Record<string, unknown> | undefined> {
+    if (!this.client) {
+      throw new Error("Client is not connected");
+    }
+    const seenCursors = new Set<string>();
+    let cursor: string | undefined;
+    let pages = 0;
+    do {
+      if (pages >= LIST_MAX_PAGES) throw listPaginationExceeded("tools/list");
+      pages += 1;
+      const page = await this.requestLenientToolsPage(
+        cursor,
+        undefined,
+        signal,
+      );
+      if (page === null) {
+        throw new Error(
+          "tools/list result is missing the modern result envelope",
+        );
+      }
+      const items = rawItemsOf(page, "tools");
+      /* v8 ignore next 3 -- the lenient page schema already requires `tools`
+         to be an array, so this only narrows the type */
+      if (items === undefined) {
+        throw new Error("tools/list result has no tools array");
+      }
+      const match = items.find(
+        (item): item is Record<string, unknown> =>
+          isRecord(item) && item.name === name,
+      );
+      if (match) return match;
+      cursor = nextCursorOf(page);
+      if (cursor !== undefined) {
+        // A repeated cursor would re-serve entries already searched.
+        if (seenCursors.has(cursor)) return undefined;
+        seenCursors.add(cursor);
+      }
+    } while (cursor !== undefined);
+    return undefined;
+  }
+
+  /**
    * One page of the RAW `tools/list` for the SEP-2243 scan, tolerating a
    * malformed sibling entry (#1632 + #1909).
    *
@@ -3984,48 +4105,10 @@ export class InspectorClient extends InspectorClientEventTarget {
       const rejectedResponseId =
         this.lastAnsweredRequestByMethod.get("tools/list");
       try {
-        const effectiveMeta = this.mergeMeta(metadata);
-        const params = {
-          ...(effectiveMeta ? { _meta: effectiveMeta } : {}),
-          // See `salvageList`: "" is a valid cursor.
-          ...(cursor !== undefined && { cursor }),
-        };
-        const pageSchema = lenientListPageSchema(
-          ListToolsResultSchema,
-          "tools",
-        );
-        // Apply direct auth recovery and route modern pages below the SDK codec
-        // while legacy pages retain ordinary SDK request semantics.
-        const requestOptions = this.getRequestOptions(
-          this.progressTokenOf(metadata),
-        );
-        const page = await this.invokeMcpClient(
-          () =>
-            this.isModernEra()
-              ? this.rawWireRequest(
-                  "tools/list",
-                  this.withModernEnvelope(params),
-                  pageSchema,
-                  {
-                    signal: requestOptions.signal,
-                    timeoutMs: requestOptions.timeout,
-                  },
-                )
-              : this.client!.request(
-                  { method: "tools/list", params },
-                  pageSchema,
-                  requestOptions,
-                ),
-          { method: "tools/list" },
-        );
-        // Same era-envelope check as `salvageList` — the raw-wire path bypasses
+        const page = await this.requestLenientToolsPage(cursor, metadata);
+        // Same era-envelope check as `salvageList`: the raw-wire path bypasses
         // the codec that would otherwise enforce it.
-        if (
-          this.isModernEra() &&
-          !ModernResultEnvelopeSchema.safeParse(page).success
-        ) {
-          throw err;
-        }
+        if (page === null) throw err;
         const items = rawItemsOf(page, "tools");
         // Not a list at all — a top-level violation the per-item pass can't
         // explain, so the strict error stands (mirrors `salvageList`).

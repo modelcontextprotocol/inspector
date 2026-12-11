@@ -36,6 +36,8 @@ import {
 } from "../../../lib/downloadFile";
 import { snapshotHostContext } from "./hostContext";
 import { observeAppCapabilities } from "./appCapabilities";
+import { gateAppToolCalls } from "./appToolVisibility";
+import type { ServerToolLookup } from "./appToolVisibility";
 import type { AppRenderSource, BridgeFactory } from "./AppRenderer";
 
 /**
@@ -87,6 +89,14 @@ export const HOST_AVAILABLE_DISPLAY_MODES: readonly McpUiDisplayMode[] = [
 export interface AppBridgeFactoryDeps {
   /** The connected SDK client to back the bridge, or null when disconnected. */
   getClient: () => Client | null;
+  /**
+   * The server's own, freshly listed `tools/list` entry for a tool name, or
+   * `undefined` when the server does not list it. Consulted on every
+   * `tools/call` the app sends, to enforce the MCP Apps rule that an app may
+   * only call tools whose `_meta.ui.visibility` includes "app". Required: a
+   * bridge without it could not enforce that rule.
+   */
+  lookupTool: ServerToolLookup;
   /** Reads a UI resource (resources/read) and returns the SDK result. */
   readResource: (uri: string) => Promise<ReadResourceResult>;
   /**
@@ -302,8 +312,9 @@ function downloadResourceItem(item: EmbeddedResource | ResourceLink): boolean {
  *  4. handles `downloadFile` by confirming with the user, then writing each
  *     embedded resource to disk via an object-URL anchor (resource links are
  *     opened in a new tab),
- *  5. connects a {@link PostMessageTransport} to the iframe and returns the
- *     live bridge.
+ *  5. connects a {@link PostMessageTransport} to the iframe, restricts the
+ *     app's `tools/call` to tools whose visibility includes "app", and returns
+ *     the live bridge.
  *
  * Host-initiated tool input/result are pushed separately through the renderer's
  * imperative handle (see `AppRenderer`), gated on the view's `initialized`
@@ -504,6 +515,11 @@ export function createAppBridgeFactory(
     // own schema strips the keys it predates (#1854). Must follow `connect`,
     // which is what installs the handler this wraps.
     observeAppCapabilities(bridge, transport);
+    // `connect` also installed a `tools/call` handler that forwards every call
+    // the app makes straight to the server. Wrap it so a tool whose
+    // `_meta.ui.visibility` excludes "app" is refused here, as the MCP Apps
+    // spec requires of the host, checked against the server's own listing.
+    gateAppToolCalls(bridge, deps.lookupTool);
     return bridge;
   };
 }
