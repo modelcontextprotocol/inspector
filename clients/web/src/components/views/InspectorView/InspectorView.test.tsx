@@ -2673,6 +2673,16 @@ describe("InspectorView", () => {
 
     it.each([
       {
+        tab: "Tasks",
+        filter: "Filter tasks",
+        option: "working",
+        overrides: {
+          tasks: { tasksUi: { ...EMPTY_TASKS_UI, search: "full-size" } },
+        },
+        handler: (p: InspectorViewProps) => p.tasks.onTasksUiChange,
+        expected: { search: "full-size", statusFilter: "working" },
+      },
+      {
         tab: "Logs",
         filter: "Filter log levels",
         option: "debug",

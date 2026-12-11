@@ -7,6 +7,7 @@
 import { Button, Group, Select, Stack, TextInput, Title } from "@mantine/core";
 import { ClearButton } from "../../elements/ClearButton/ClearButton";
 import type { TaskStatus } from "@modelcontextprotocol/client";
+import { TASK_STATUSES } from "../monitorFilterOptions";
 
 // h2 under the page's visually hidden h1 (#2827), sized as the h4 it was so
 // the look is unchanged; sections below it are h3 (axe `heading-order`).
@@ -16,20 +17,10 @@ const PanelHeading = Title.withProps({ order: 2, size: "h4" });
 // it was so the look is unchanged.
 const SubHeading = Title.withProps({ order: 3, size: "h5" });
 
-const STATUS_OPTIONS: TaskStatus[] = [
-  "working",
-  "input_required",
-  "completed",
-  "failed",
-  "cancelled",
-];
-
 // The Select's value as a status filter: a cleared (or unknown) value means
 // no filter.
 function toStatusFilter(value: string | null): TaskStatus | undefined {
-  return value && STATUS_OPTIONS.includes(value as TaskStatus)
-    ? (value as TaskStatus)
-    : undefined;
+  return TASK_STATUSES.find((status) => status === value);
 }
 
 const ToolbarButton = Button.withProps({
@@ -91,7 +82,7 @@ export function TaskControls({
 
       <FilterTitle>Filter by Status</FilterTitle>
       <StatusSelect
-        data={STATUS_OPTIONS}
+        data={TASK_STATUSES}
         value={statusFilter ?? null}
         onChange={(value) => onStatusFilterChange(toStatusFilter(value))}
       />

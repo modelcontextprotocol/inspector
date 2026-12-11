@@ -1,7 +1,8 @@
 /**
  * The Tasks tab: search and status filter beside the task list, also embedded
- * in the monitoring sidebar (list-only there). Filter state is lifted to App so
- * it survives tab changes (#1417).
+ * in the monitoring sidebar, where the list's own compact header carries the
+ * status filter and Refresh (#3236). Filter state is lifted to App so it
+ * survives tab changes (#1417) and is shared by both views.
  */
 
 import { Card, Stack } from "@mantine/core";
@@ -21,8 +22,9 @@ export interface TasksScreenProps {
   onCancel: (taskId: string) => void;
   /**
    * True when rendered inside the monitoring sidebar: the screen fills its
-   * parent's height (instead of the viewport calc) and drops the filter
-   * sidebar so the narrow column is list-only. Mirrors `LoggingScreen`.
+   * parent's height (instead of the viewport calc) and drops the controls
+   * card, whose status filter and Refresh move into the list's compact header
+   * (#3236). Mirrors `LoggingScreen`.
    */
   embedded?: boolean;
 }
@@ -55,6 +57,9 @@ export function TasksScreen({
   embedded = false,
 }: TasksScreenProps) {
   const { search, statusFilter } = ui;
+  function setStatusFilter(value: TaskStatus | undefined) {
+    onUiChange({ ...ui, statusFilter: value });
+  }
   return (
     // Embedded fills the monitoring sidebar column (100%); standalone keeps the
     // ScreenLayout's default full-screen height. Only override `h` when embedded
@@ -69,9 +74,7 @@ export function TasksScreen({
               searchText={search}
               statusFilter={statusFilter}
               onSearchChange={(value) => onUiChange({ ...ui, search: value })}
-              onStatusFilterChange={(value) =>
-                onUiChange({ ...ui, statusFilter: value })
-              }
+              onStatusFilterChange={setStatusFilter}
               onRefresh={onRefresh}
             />
           </SidebarCard>
@@ -85,6 +88,8 @@ export function TasksScreen({
         onCancel={onCancel}
         onClearCompleted={onClearCompleted}
         embedded={embedded}
+        onStatusFilterChange={setStatusFilter}
+        onRefresh={onRefresh}
       />
     </ScreenLayout>
   );
