@@ -95,8 +95,6 @@ import { SecretFileLockHeldError } from "@inspector/core/auth/node/secret-store.
 import { consumeMethodOutcome } from "./handlers/consume-outcome.js";
 import { assertMethodFlagsApply } from "./method-flags.js";
 import {
-  positiveIntegerParser,
-  positiveNumberParser,
   LOAD_FLAG_CONFLICT,
   loadSummaryWarnings,
   resolveLoadOptions,
@@ -124,7 +122,6 @@ import {
   checkLoadRegression,
   compareLoadToBaseline,
   formatLoadBaselineComparison,
-  maxRegressionParser,
   resolveLoadBaseline,
   type LoadBaselineGate,
 } from "@inspector/core/cli/handlers/load-baseline.js";
@@ -140,9 +137,6 @@ import {
   readLoadScenarioFile,
 } from "@inspector/core/cli/handlers/load-files.js";
 import {
-  loadRampParser,
-  loadStepByParser,
-  loadStepsParser,
   resolveLoadStages,
   type LoadRamp,
   type LoadStepBy,
@@ -154,15 +148,11 @@ import {
 } from "./handlers/load-interrupt.js";
 import {
   checkLoadThresholds,
-  fractionParser,
-  maxP50Parser,
-  maxP95Parser,
-  maxP99Parser,
-  minThroughputParser,
   resolveLoadThresholds,
   type LoadThresholds,
 } from "@inspector/core/cli/handlers/load-thresholds.js";
 import { runMethod } from "@inspector/core/cli/handlers/run-method.js";
+import { addLoadOptions } from "@inspector/core/cli/handlers/load-options.js";
 import {
   isOneShotMethod,
   ONE_SHOT_METHODS,
@@ -1479,153 +1469,13 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
     .option(
       "--require-digests",
       'With --verify: exit 9 when a skill advertises no digests (resources: "dynamic"), instead of reporting it as unverifiable and exiting 0.',
-    )
-    .option(
-      "--load",
-      "Load-test one tool: call it repeatedly and concurrently, then print a latency and error-rate summary instead of a result. Use with --method tools/call --tool-name <name>, or --method tools/call --load-scenario <file> for a weighted mix. Bounded by --load-duration (default 10s) and/or --load-requests.",
-    )
-    .option(
-      "--load-scenario <file>",
-      "With --load: run the weighted mix of tools/call, resources/read and prompts/get steps in this JSON file instead of one tool, and break the summary down per step. Replaces --tool-name, --tool-arg, --tool-args-json and --tool-metadata.",
-    )
-    .option(
-      "--load-args-file <file>",
-      "With --load: NDJSON file of argument objects, one per line; each call merges the next row over --tool-arg (row wins), cycling. Placeholders {{seq}}, {{worker}}, {{uuid}} and {{rand:<min>-<max>}} work in rows and in --tool-arg values.",
-    )
-    .option(
-      "--load-args-random",
-      "With --load-args-file: pick each call's row at random instead of in turn.",
-    )
-    .option(
-      "--load-steps <list>",
-      "With --load: run consecutive stages at these levels (comma-separated, e.g. 10,25,50,100), each for --load-step-duration, with one summary row per stage. Levels are concurrency unless --load-step-by rate.",
-      loadStepsParser,
-    )
-    .option(
-      "--load-ramp <from:to:sec>",
-      "With --load: a staircase of stages from <from> to <to> over <sec> seconds, one stage per --load-step-duration, levels spaced evenly (concurrency unless --load-step-by rate).",
-      loadRampParser,
-    )
-    .option(
-      "--load-step-by <what>",
-      "With --load-steps or --load-ramp: what each level sets, concurrency (default) or rate (calls per second over --load-concurrency workers).",
-      loadStepByParser,
-    )
-    .option(
-      "--load-step-duration <sec>",
-      "With --load-steps or --load-ramp: how long each stage runs (default 10).",
-      positiveNumberParser("--load-step-duration"),
-    )
-    .option(
-      "--load-interval <sec>",
-      "With --load: also report the run as a time series of buckets this many seconds long (completions, errors, latency per bucket) in an intervals array.",
-      positiveNumberParser("--load-interval"),
-    )
-    .option(
-      "--load-warmup <sec>",
-      "With --load: run this many seconds first at the same concurrency and rate, and leave those calls out of every statistic.",
-      positiveNumberParser("--load-warmup"),
-    )
-    .option(
-      "--load-progress <sec>",
-      "With --load: print a progress line on stderr this often (default 5; --quiet turns it off).",
-      positiveNumberParser("--load-progress"),
-    )
-    .option(
-      "--load-open-loop",
-      "With --load-rate: open-loop mode. Keep every slot of the rate grid instead of dropping the ones no worker is free for, and time each call from its scheduled start, so queueing shows in the latency.",
-    )
-    .option(
-      "--load-stop-on-breach",
-      "With --load-steps or --load-ramp and a --load-max-* threshold: stop after the first stage that breaches it (the run still exits 10).",
-    )
-    .option(
-      "--load-churn",
-      "With --load: session churn. Each worker connects, makes --load-churn-calls calls, disconnects, and repeats, so session setup and teardown are under load too; connect times and failures are reported apart from call latency. HTTP or SSE only; not with --load-connections.",
-    )
-    .option(
-      "--load-churn-calls <n>",
-      "With --load-churn: calls per session before it is closed (positive integer; default 1).",
-      positiveIntegerParser("--load-churn-calls"),
-    )
-    .option(
-      "--load-subscribe <uri>",
-      "With --load: notification fan-out. Subscribe --load-subscribers sessions to this resource and report how notifications/resources/updated reaches them: per-notification delivery latency, misses per session, and subscribe cost. With --tool-name (or --load-scenario) each successful call is a trigger and latency runs from its start; without one the run listens for --load-duration to the server's own updates. Triggers run one at a time.",
-    )
-    .option(
-      "--load-subscribers <n>",
-      "With --load-subscribe: sessions to subscribe, this connection included (positive integer; default 1; above 1 needs an HTTP or SSE server).",
-      positiveIntegerParser("--load-subscribers"),
-    )
-    .option(
-      "--load-subscribe-wait <sec>",
-      "With --load-subscribe: how long subscribers get to catch up after the run before a notification counts as missed (default 2).",
-      positiveNumberParser("--load-subscribe-wait"),
-    )
-    .option(
-      "--load-workers <n>",
-      "With --load: spread the run over this many generator processes, each with its share of --load-concurrency, --load-requests and --load-rate, and merge their results into one summary (positive integer; default 1). For when the generator, not the server, is the bottleneck. HTTP or SSE only; not with --load-steps, --load-ramp, --load-interval, --load-connections, --load-churn, --load-subscribe or --output.",
-      positiveIntegerParser("--load-workers"),
-    )
-    .option(
-      "--load-concurrency <n>",
-      "With --load: most calls in flight at once (positive integer; default 10).",
-      positiveIntegerParser("--load-concurrency"),
-    )
-    .option(
-      "--load-connections <n>",
-      "With --load: spread the calls over this many independent connections (sessions) to an HTTP or SSE server, opened before timing starts (positive integer, at most --load-concurrency; default 1).",
-      positiveIntegerParser("--load-connections"),
-    )
-    .option(
-      "--load-duration <sec>",
-      "With --load: stop starting calls after this many seconds; in-flight calls still finish (default 10 when --load-requests is not set).",
-      positiveNumberParser("--load-duration"),
-    )
-    .option(
-      "--load-requests <n>",
-      "With --load: stop after starting this many calls (positive integer).",
-      positiveIntegerParser("--load-requests"),
-    )
-    .option(
-      "--load-rate <n>",
-      "With --load: start at most this many calls per second, spread evenly (positive number; default unlimited).",
-      positiveNumberParser("--load-rate"),
-    )
-    .option(
-      "--load-max-error-rate <fraction>",
-      "With --load: exit 10 (load_error_rate_exceeded) when the share of failed calls is above this value, after printing the summary (0 to 1; 0 fails on any failed call).",
-      fractionParser("--load-max-error-rate"),
-    )
-    .option(
-      "--load-max-p99 <ms>",
-      "With --load: exit 10 (load_p99_exceeded) when the p99 latency of the successful calls is above this many milliseconds, or when no call succeeded, after printing the summary (positive number).",
-      maxP99Parser,
-    )
-    .option(
-      "--load-max-p50 <ms>",
-      "With --load: exit 10 (load_p50_exceeded) when the p50 latency of the successful calls is above this many milliseconds, or when no call succeeded, after printing the summary (positive number).",
-      maxP50Parser,
-    )
-    .option(
-      "--load-max-p95 <ms>",
-      "With --load: exit 10 (load_p95_exceeded) when the p95 latency of the successful calls is above this many milliseconds, or when no call succeeded, after printing the summary (positive number).",
-      maxP95Parser,
-    )
-    .option(
-      "--load-min-throughput <n>",
-      "With --load: exit 10 (load_throughput_below) when fewer than this many calls per second succeeded (okThroughput), after printing the summary (positive number).",
-      minThroughputParser,
-    )
-    .option(
-      "--load-baseline <file>",
-      "With --load: compare the run's p50, p99, error rate and ok throughput against a summary saved from an earlier run with --format json, printing the comparison on stderr. The runs must be shaped alike (same tool or scenario, concurrency, bounds, rate, connections and stages), or the run exits 1 (load_baseline_mismatch).",
-    )
-    .option(
-      "--load-max-regression <pct>",
-      "With --load-baseline: exit 10 (load_regression) when p50 or p99 is higher, or ok throughput lower, than the baseline by more than this percentage, or the error rate higher by more than this many percentage points (e.g. 10 or 10%).",
-      maxRegressionParser,
-    )
+    );
+
+  // The `--load-*` options come from the table the CLI shares with mcpdo
+  // (#3216), registered here so `--help` keeps listing them in this place.
+  addLoadOptions(program, "cli");
+
+  program
     .option(
       "--connect-timeout <ms>",
       `Connection timeout in ms (default ${DEFAULT_CONNECT_TIMEOUT_MS} for ad-hoc --server-url / target invocations; 0 = no timeout).`,
