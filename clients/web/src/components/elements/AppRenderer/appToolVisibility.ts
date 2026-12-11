@@ -13,6 +13,7 @@ import type {
   CallToolResult,
 } from "@modelcontextprotocol/client";
 import type { AppBridge } from "@modelcontextprotocol/ext-apps/app-bridge";
+import { isRecord } from "@inspector/core/json/isRecord.js";
 
 /** The `tools/call` handler shape `AppBridge` exposes as `oncalltool`. */
 type CallToolHandler = NonNullable<AppBridge["oncalltool"]>;
@@ -45,11 +46,6 @@ export type ServerToolLookup = (
   signal: AbortSignal | undefined,
 ) => Promise<ListedToolEntry | undefined>;
 
-/** A plain JSON object (not null, not an array). */
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 /**
  * Whether the MCP Apps spec lets an app call this tool.
  *
@@ -69,10 +65,10 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 export function isToolCallableByApp(tool: ListedToolEntry): boolean {
   const meta = tool._meta;
   if (meta === undefined) return true;
-  if (!isPlainObject(meta)) return false;
+  if (!isRecord(meta)) return false;
   const ui = meta.ui;
   if (ui === undefined) return true;
-  if (!isPlainObject(ui)) return false;
+  if (!isRecord(ui)) return false;
   const visibility = ui.visibility;
   if (visibility === undefined) return true;
   return Array.isArray(visibility) && visibility.includes("app");

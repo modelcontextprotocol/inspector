@@ -7,6 +7,7 @@
  * the same server.
  */
 
+import { isRecord } from "../json/isRecord.js";
 import {
   Client,
   DEFAULT_REQUEST_TIMEOUT_MSEC,
@@ -4056,10 +4057,7 @@ export class InspectorClient extends InspectorClientEventTarget {
       }
       const match = items.find(
         (item): item is Record<string, unknown> =>
-          typeof item === "object" &&
-          item !== null &&
-          !Array.isArray(item) &&
-          (item as { name?: unknown }).name === name,
+          isRecord(item) && item.name === name,
       );
       if (match) return match;
       cursor = nextCursorOf(page);
