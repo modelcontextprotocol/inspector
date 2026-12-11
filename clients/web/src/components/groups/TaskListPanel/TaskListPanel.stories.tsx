@@ -5,6 +5,10 @@ import { expect, fn, screen, userEvent, within } from "storybook/test";
 import { TaskListPanel, type TaskListPanelProps } from "./TaskListPanel";
 import { expectNoHorizontalOverflow } from "../../../test/scrollAreaStoryAssertions";
 import { narrowSidebarDecorator } from "../../../test/narrowSidebarDecorator";
+import {
+  expectEmbeddedHeaderControls,
+  expectEmbeddedHeaderTitleOnly,
+} from "../../../test/embeddedHeaderStoryAssertions";
 
 const sampleTasks: Task[] = [
   {
@@ -129,6 +133,10 @@ export const Embedded: Story = {
   decorators: [narrowSidebarDecorator],
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
+    await expectEmbeddedHeaderControls(canvasElement, {
+      filterLabel: "Filter tasks",
+      withToggle: true,
+    });
     await userEvent.click(
       await canvas.findByRole("button", { name: "Filter tasks" }),
     );
@@ -140,10 +148,13 @@ export const Embedded: Story = {
   },
 };
 
-// The sidebar panel with no tasks yet: the menu's Clear Completed is disabled,
-// and the filter is still available.
+// The sidebar panel with no tasks yet: nothing to filter, refresh, clear or
+// expand, so the header is the title alone (#3238).
 export const EmbeddedEmpty: Story = {
   args: { tasks: [], onRefresh: fn() },
   render: (args) => <EmbeddedDemo {...args} />,
   decorators: [narrowSidebarDecorator],
+  play: async ({ canvasElement }) => {
+    await expectEmbeddedHeaderTitleOnly(canvasElement, "Tasks");
+  },
 };

@@ -196,8 +196,19 @@ describe("LoggingScreen", () => {
   it("toggles a level from the column's compact filter (#3167)", async () => {
     const user = userEvent.setup();
     const onUiChange = vi.fn();
+    // An entry to filter: an empty panel shows no compact filter (#3238).
     renderWithMantine(
-      <LoggingScreen {...baseProps} onUiChange={onUiChange} embedded />,
+      <LoggingScreen
+        {...baseProps}
+        entries={[
+          {
+            receivedAt: new Date(),
+            params: { level: "info" as const, data: "x" },
+          },
+        ]}
+        onUiChange={onUiChange}
+        embedded
+      />,
     );
     await user.click(screen.getByRole("button", { name: "Filter log levels" }));
     await user.click(await screen.findByRole("option", { name: "debug" }));

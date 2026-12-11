@@ -156,6 +156,9 @@ export function TaskListPanel({
       {embedded ? (
         <EmbeddedPanelHeader
           heading={<PanelHeading>Tasks</PanelHeading>}
+          // Every task, across both sections and before the filter or search
+          // (#3238), so a filter that hides them all can still be undone.
+          hasItems={tasks.length > 0}
           filterLabel="Filter tasks"
           filterGroups={[statusFilterGroup]}
           menu={{

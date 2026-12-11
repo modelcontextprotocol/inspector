@@ -239,6 +239,15 @@ describe("TaskListPanel", () => {
       ).toBeInTheDocument();
     });
 
+    // #3238: with no tasks there is nothing to filter, refresh, clear or
+    // expand, so the header is the title alone.
+    it("shows the title alone with no tasks", () => {
+      renderWithMantine(<TaskListPanel {...baseProps} tasks={[]} embedded />);
+      expect(screen.getByText("Tasks")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Filter tasks" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "More actions" })).toBeNull();
+    });
+
     it("summarizes the chosen status on the filter trigger", () => {
       renderWithMantine(
         <TaskListPanel

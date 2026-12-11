@@ -2677,7 +2677,10 @@ describe("InspectorView", () => {
         filter: "Filter tasks",
         option: "working",
         overrides: {
-          tasks: { tasksUi: { ...EMPTY_TASKS_UI, search: "full-size" } },
+          tasks: {
+            tasks: [sampleTask],
+            tasksUi: { ...EMPTY_TASKS_UI, search: "full-size" },
+          },
         },
         handler: (p: InspectorViewProps) => p.tasks.onTasksUiChange,
         expected: { search: "full-size", statusFilter: "working" },
@@ -2687,7 +2690,15 @@ describe("InspectorView", () => {
         filter: "Filter log levels",
         option: "debug",
         overrides: {
-          logs: { logsUi: { ...EMPTY_LOGS_UI, filterText: "full-size" } },
+          logs: {
+            logs: [
+              {
+                receivedAt: new Date(),
+                params: { level: "info" as const, data: "loghello" },
+              },
+            ],
+            logsUi: { ...EMPTY_LOGS_UI, filterText: "full-size" },
+          },
         },
         handler: (p: InspectorViewProps) => p.logs.onLogsUiChange,
         expected: { filterText: "full-size" },
@@ -2698,6 +2709,18 @@ describe("InspectorView", () => {
         option: "client → server",
         overrides: {
           protocol: {
+            protocol: [
+              {
+                id: "h1",
+                timestamp: new Date(),
+                direction: "request" as const,
+                message: {
+                  jsonrpc: "2.0" as const,
+                  id: 1,
+                  method: "initialize",
+                },
+              },
+            ],
             protocolUi: { ...EMPTY_PROTOCOL_UI, search: "full-size" },
           },
         },
@@ -2710,6 +2733,16 @@ describe("InspectorView", () => {
         option: "auth",
         overrides: {
           network: {
+            network: [
+              {
+                id: "f1",
+                timestamp: new Date(),
+                method: "POST",
+                url: "http://localhost:3000/mcp",
+                requestHeaders: {},
+                category: "transport" as const,
+              },
+            ],
             networkUi: { ...EMPTY_NETWORK_UI, filterText: "full-size" },
           },
         },
@@ -2721,7 +2754,8 @@ describe("InspectorView", () => {
       async ({ tab, filter, option, overrides, handler, expected }) => {
         // The column shows its own (shared) search in place of the screen's,
         // so a filter change made there must not write that search back over
-        // the full-size screen's.
+        // the full-size screen's. Each list holds an item: an empty panel
+        // shows no compact filter (#3238).
         window.localStorage.setItem("inspector.monitor.pinned", "true");
         window.localStorage.setItem("inspector.monitor.tab", tab);
         const props = connectedHttp(overrides);
