@@ -145,16 +145,27 @@ describe("ConsoleScreen", () => {
       expect(onExport).toHaveBeenCalledOnce();
     });
 
-    it("disables the menu's Clear and Export with no entries", async () => {
-      const user = userEvent.setup();
+    // #3238: with nothing captured there is nothing to sort, clear or export.
+    it("shows the title alone with no entries", () => {
       renderWithMantine(
         <ConsoleScreen {...makeProps({ embedded: true, entries: [] })} />,
       );
-      await user.click(screen.getByRole("button", { name: "More actions" }));
+      expect(screen.getByText("Server Console")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "More actions" })).toBeNull();
+    });
+
+    // The count is the total, not the search's matches: a search that hides
+    // every line still leaves Clear and Export something to act on.
+    it("keeps the menu when the search hides every entry", () => {
+      renderWithMantine(
+        <ConsoleScreen
+          {...makeProps({ embedded: true, ui: { filterText: "no-such-line" } })}
+        />,
+      );
+      expect(screen.queryByText("first line")).toBeNull();
       expect(
-        await screen.findByRole("menuitem", { name: "Clear" }),
-      ).toBeDisabled();
-      expect(screen.getByRole("menuitem", { name: "Export" })).toBeDisabled();
+        screen.getByRole("button", { name: "More actions" }),
+      ).toBeInTheDocument();
     });
   });
 });

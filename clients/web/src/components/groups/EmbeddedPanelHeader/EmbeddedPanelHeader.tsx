@@ -14,6 +14,7 @@ import {
   MonitoringOverflowMenu,
   type MonitoringOverflowMenuProps,
 } from "../../elements/MonitoringOverflowMenu/MonitoringOverflowMenu";
+import { STREAM_SCROLLBAR_SIZE_PX } from "../../elements/EmbeddableScrollArea/EmbeddableScrollArea";
 
 interface EmbeddedPanelHeaderBaseProps {
   /** The panel's heading (and any badge beside it). */
@@ -46,9 +47,12 @@ type EmbeddedPanelHeaderFilterProps =
 type EmbeddedPanelHeaderProps = EmbeddedPanelHeaderBaseProps &
   EmbeddedPanelHeaderFilterProps;
 
+// Inset by the list's scrollbar gutter, so the right-hand controls end where
+// the cards below do rather than overshooting them into the gutter.
 const HeaderStack = Stack.withProps({
   gap: "xs",
   mb: "sm",
+  pr: STREAM_SCROLLBAR_SIZE_PX,
 });
 
 // Both rows put their left content at the left edge and their last control at

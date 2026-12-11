@@ -134,6 +134,7 @@ export function LogStreamPanel({
       {embedded ? (
         <EmbeddedPanelHeader
           heading={<PanelHeading>Log Stream</PanelHeading>}
+          hasItems={entries.length > 0}
           filterLabel="Filter log levels"
           filterGroups={[levelFilter]}
           menu={{

@@ -220,6 +220,7 @@ export function NetworkStreamPanel({
           heading={
             <PanelHeading>{formatTitle(filteredEntries.length)}</PanelHeading>
           }
+          hasItems={hasEntries}
           filterLabel="Filter request categories"
           filterGroups={[categoryFilter]}
           menu={{

@@ -52,8 +52,8 @@ const meta: Meta<typeof EmbeddedPanelHeader> = {
 export default meta;
 type Story = StoryObj<typeof EmbeddedPanelHeader>;
 
-// The expand/collapse toggle at the title row's right, and the overflow menu
-// beside the compact filter in the row below (#3238).
+// The expand/collapse toggle at the title row's right, and the overflow menu at
+// the right of the row below, opposite the compact filter (#3238).
 export const WithListToggle: Story = {
   args: {
     listToggle: <ListToggle compact onToggle={fn()} />,
@@ -62,16 +62,21 @@ export const WithListToggle: Story = {
     const canvas = within(canvasElement);
     const toggle = canvas.getByRole("button", { name: "Expand all" });
     const overflow = canvas.getByRole("button", { name: "More actions" });
-    const filter = canvas.getByRole("button", {
+    const filterRow = canvas.getByRole("button", {
       name: "Filter request categories",
-    });
-    await expect(toggle.parentElement).toHaveTextContent("Requests (17)");
-    await expect(overflow.parentElement).toBe(filter.parentElement);
+    }).parentElement;
+    await expect(filterRow).not.toContainElement(toggle);
+    await expect(filterRow?.lastElementChild).toBe(overflow);
+    // Both rows end at the same edge, so the two controls share a column.
+    await expect(toggle.getBoundingClientRect().right).toBeCloseTo(
+      overflow.getBoundingClientRect().right,
+      0,
+    );
   },
 };
 
-// A panel with no toggle to show (Logs, or an empty list): the title row holds
-// the heading alone, and the menu stays beside the filter.
+// A panel with no toggle to show (Logs): the title row holds the heading
+// alone, and the menu stays opposite the filter.
 export const WithoutListToggle: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -79,10 +84,40 @@ export const WithoutListToggle: Story = {
       null,
     );
     await expect(
-      canvas.getByRole("button", { name: "More actions" }).parentElement,
-    ).toBe(
       canvas.getByRole("button", { name: "Filter request categories" })
-        .parentElement,
+        .parentElement?.lastElementChild,
+    ).toBe(canvas.getByRole("button", { name: "More actions" }));
+  },
+};
+
+// A panel with no compact filter (Console): no row below the title, so the menu
+// takes the title row's right, after any toggle.
+export const WithoutFilter: Story = {
+  args: {
+    heading: <PanelHeading>Server Console</PanelHeading>,
+    filterLabel: undefined,
+    filterGroups: undefined,
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.queryByRole("button", { name: /^Filter / })).toBe(null);
+    await expect(
+      canvas.getByRole("button", { name: "More actions" }),
+    ).toBeInTheDocument();
+  },
+};
+
+// An empty panel: nothing to filter, sort, clear, export or expand, so the
+// header is the title alone (#3238).
+export const Empty: Story = {
+  args: {
+    heading: <PanelHeading>Requests (0)</PanelHeading>,
+    listToggle: <ListToggle compact onToggle={fn()} />,
+    hasItems: false,
+  },
+  play: async ({ canvasElement }) => {
+    await expect(within(canvasElement).queryAllByRole("button")).toHaveLength(
+      0,
     );
   },
 };
