@@ -179,6 +179,7 @@ export function ConsoleScreen({
           // the header has no compact filter row.
           <EmbeddedPanelHeader
             heading={heading}
+            hasItems={hasEntries}
             menu={{
               sortDirection,
               onSortChange,

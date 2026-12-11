@@ -613,6 +613,52 @@ describe("ProtocolListPanel", () => {
       expect(screen.queryByText("send_message")).toBeNull();
     });
 
+    it("puts expand/collapse in the title row and the menu opposite the filter (#3238)", () => {
+      renderWithMantine(
+        <ProtocolListPanel {...baseProps} entries={directed} embedded />,
+      );
+      const toggle = screen.getByRole("button", { name: "Expand all" });
+      const filterRow = screen.getByRole("button", {
+        name: "Filter messages",
+      }).parentElement;
+      expect(filterRow).not.toContainElement(toggle);
+      expect(
+        toggle.compareDocumentPosition(filterRow as Node) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+      expect(filterRow?.lastElementChild).toBe(
+        screen.getByRole("button", { name: "More actions" }),
+      );
+    });
+
+    // #3238: with nothing logged, the header is the title alone.
+    it("shows the title alone with no entries", () => {
+      renderWithMantine(
+        <ProtocolListPanel {...baseProps} entries={[]} embedded />,
+      );
+      expect(screen.getByText("Messages")).toBeInTheDocument();
+      expect(screen.queryAllByRole("button")).toHaveLength(0);
+    });
+
+    // The count is the total: a filter that hides every message keeps its
+    // controls, or it could not be undone.
+    it("keeps the filter and menu when the filter hides every message", () => {
+      renderWithMantine(
+        <ProtocolListPanel
+          {...baseProps}
+          entries={directed}
+          visibleDirections={{ client: false, server: false }}
+          embedded
+        />,
+      );
+      expect(
+        screen.getByRole("button", { name: "Filter messages" }),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "More actions" }),
+      ).toBeInTheDocument();
+    });
+
     it("applies the method filter", () => {
       renderWithMantine(
         <ProtocolListPanel

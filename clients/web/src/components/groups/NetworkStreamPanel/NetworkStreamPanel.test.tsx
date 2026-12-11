@@ -245,7 +245,7 @@ describe("NetworkStreamPanel", () => {
       category: "auth",
     };
 
-    it("applies the category filter and keeps expand/collapse beside it", () => {
+    it("applies the category filter, with expand/collapse in the title row and the menu beside the filter (#3238)", () => {
       renderWithMantine(
         <NetworkStreamPanel
           {...baseProps}
@@ -255,9 +255,18 @@ describe("NetworkStreamPanel", () => {
         />,
       );
       expect(screen.getByText("Requests (1)")).toBeInTheDocument();
+      const toggle = screen.getByRole("button", { name: "Expand all" });
+      const filterRow = screen.getByRole("button", {
+        name: "Filter request categories",
+      }).parentElement;
+      expect(filterRow).not.toContainElement(toggle);
       expect(
-        screen.getByRole("button", { name: "Expand all" }),
-      ).toBeInTheDocument();
+        toggle.compareDocumentPosition(filterRow as Node) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+      expect(filterRow?.lastElementChild).toBe(
+        screen.getByRole("button", { name: "More actions" }),
+      );
       expect(screen.queryByRole("button", { name: "Export" })).toBeNull();
     });
 
@@ -282,21 +291,36 @@ describe("NetworkStreamPanel", () => {
       expect(onToggleAllCategories).toHaveBeenCalledTimes(1);
     });
 
-    it("tolerates a filter click with no handlers wired, and hides the toggle with no results", async () => {
+    // The count is the total: a filter that hides every request keeps the
+    // filter and menu (so it can be undone) but has no rows to expand.
+    it("tolerates a filter click with no handlers wired, and hides only the toggle when the filter hides everything", async () => {
       const user = userEvent.setup();
       renderWithMantine(
-        <NetworkStreamPanel {...baseProps} entries={[]} embedded />,
+        <NetworkStreamPanel
+          {...baseProps}
+          visibleCategories={{ auth: false, transport: false }}
+          embedded
+        />,
       );
       expect(screen.queryByRole("button", { name: "Expand all" })).toBeNull();
       await user.click(
         screen.getByRole("button", { name: "Filter request categories" }),
       );
       await user.click(await screen.findByRole("option", { name: "auth" }));
-      await user.click(screen.getByRole("option", { name: "Deselect All" }));
+      await user.click(screen.getByRole("option", { name: "Select All" }));
       await user.click(screen.getByRole("button", { name: "More actions" }));
       expect(
         await screen.findByRole("menuitem", { name: "Clear" }),
-      ).toBeDisabled();
+      ).toBeEnabled();
+    });
+
+    // #3238: with nothing captured, the header is the title alone.
+    it("shows the title alone with no entries", () => {
+      renderWithMantine(
+        <NetworkStreamPanel {...baseProps} entries={[]} embedded />,
+      );
+      expect(screen.getByText("Requests (0)")).toBeInTheDocument();
+      expect(screen.queryAllByRole("button")).toHaveLength(0);
     });
   });
 });

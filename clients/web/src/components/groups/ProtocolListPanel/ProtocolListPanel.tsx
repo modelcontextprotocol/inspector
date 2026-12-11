@@ -502,6 +502,9 @@ export function ProtocolListPanel({
       {embedded ? (
         <EmbeddedPanelHeader
           heading={heading}
+          // The total, pinned messages included: a filter that hides every
+          // row keeps its controls so it can be undone (#3238).
+          hasItems={entries.length > 0}
           filterLabel="Filter messages"
           filterGroups={[directionFilter, methodFilterGroup]}
           menu={{

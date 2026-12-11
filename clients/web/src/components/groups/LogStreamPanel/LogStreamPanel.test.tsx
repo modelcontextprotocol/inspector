@@ -203,8 +203,15 @@ describe("LogStreamPanel", () => {
       );
       expect(screen.queryByText("Failed to read")).toBeNull();
       expect(screen.getByText("Loading config")).toBeInTheDocument();
-      // No header buttons: they live in the overflow menu.
+      // No header buttons: they live in the overflow menu, at the right of
+      // the filter's row (#3238).
       expect(screen.queryByRole("button", { name: "Clear" })).toBeNull();
+      const filterRow = screen.getByRole("button", {
+        name: "Filter log levels",
+      }).parentElement;
+      expect(filterRow?.lastElementChild).toBe(
+        screen.getByRole("button", { name: "More actions" }),
+      );
       await user.click(screen.getByRole("button", { name: "More actions" }));
       await user.click(
         await screen.findByRole("menuitem", { name: "Oldest First" }),
@@ -252,16 +259,35 @@ describe("LogStreamPanel", () => {
       ).toHaveTextContent("All");
     });
 
-    it("disables Clear and Export with no entries", async () => {
-      const user = userEvent.setup();
+    // #3238: with nothing logged there is nothing to filter, sort, clear or
+    // export, so the header is the title alone.
+    it("shows the title alone with no entries", () => {
       renderWithMantine(
         <LogStreamPanel {...baseProps} entries={[]} embedded />,
       );
-      await user.click(screen.getByRole("button", { name: "More actions" }));
+      expect(screen.getByText("Log Stream")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "More actions" })).toBeNull();
       expect(
-        await screen.findByRole("menuitem", { name: "Clear" }),
-      ).toBeDisabled();
-      expect(screen.getByRole("menuitem", { name: "Export" })).toBeDisabled();
+        screen.queryByRole("button", { name: "Filter log levels" }),
+      ).toBeNull();
+    });
+
+    // The count is the total: a filter that hides every entry keeps its
+    // controls, or it could not be undone.
+    it("keeps the filter and menu when the level filter hides every entry", () => {
+      const noneVisible = Object.fromEntries(
+        Object.keys(allVisible).map((level) => [level, false]),
+      ) as Record<LoggingLevel, boolean>;
+      renderWithMantine(
+        <LogStreamPanel {...baseProps} visibleLevels={noneVisible} embedded />,
+      );
+      expect(screen.queryByText("Loading config")).toBeNull();
+      expect(
+        screen.getByRole("button", { name: "Filter log levels" }),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "More actions" }),
+      ).toBeInTheDocument();
     });
   });
 });

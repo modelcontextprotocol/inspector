@@ -10,6 +10,10 @@ import {
   expectScrollbarGutterIdleHidden,
 } from "../../../test/scrollAreaStoryAssertions";
 import { narrowSidebarDecorator } from "../../../test/narrowSidebarDecorator";
+import {
+  expectEmbeddedHeaderControls,
+  expectEmbeddedHeaderTitleOnly,
+} from "../../../test/embeddedHeaderStoryAssertions";
 
 const meta: Meta<typeof LogStreamPanel> = {
   title: "Groups/LogStreamPanel",
@@ -161,12 +165,21 @@ export const Embedded: Story = {
   args: { entries },
   render: (args) => <EmbeddedDemo {...args} />,
   decorators: [narrowSidebarDecorator],
+  play: async ({ canvasElement }) => {
+    await expectEmbeddedHeaderControls(canvasElement, {
+      filterLabel: "Filter log levels",
+      withToggle: false,
+    });
+  },
 };
 
-// The sidebar panel with nothing captured yet: the menu's Clear and Export are
-// disabled, and the filter is still available.
+// The sidebar panel with nothing captured yet: nothing to filter, sort, clear,
+// export or expand, so the header is the title alone (#3238).
 export const EmbeddedEmpty: Story = {
   render: (args) => <EmbeddedDemo {...args} />,
   args: { entries: [] },
   decorators: [narrowSidebarDecorator],
+  play: async ({ canvasElement }) => {
+    await expectEmbeddedHeaderTitleOnly(canvasElement, "Log Stream");
+  },
 };

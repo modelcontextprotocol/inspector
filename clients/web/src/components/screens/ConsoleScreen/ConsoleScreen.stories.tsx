@@ -145,19 +145,17 @@ export const Embedded: Story = {
   },
 };
 
-// The sidebar panel with nothing captured yet: the menu's Clear and Export are
-// disabled.
+// The sidebar panel with nothing captured yet: nothing to sort, clear or
+// export, so the header is the title alone (#3238).
 export const EmbeddedEmpty: Story = {
   args: { entries: [] },
   render: (args) => <EmbeddedDemo {...args} />,
   decorators: [narrowSidebarDecorator],
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await userEvent.click(canvas.getByRole("button", { name: "More actions" }));
-    const body = within(canvasElement.ownerDocument.body);
+    await expect(canvas.getByText("Server Console")).toBeInTheDocument();
     await expect(
-      await body.findByRole("menuitem", { name: "Clear" }),
-    ).toBeDisabled();
-    await expect(body.getByRole("menuitem", { name: "Export" })).toBeDisabled();
+      canvas.queryByRole("button", { name: "More actions" }),
+    ).toBeNull();
   },
 };

@@ -56,11 +56,20 @@ export interface EmbeddableScrollAreaProps {
 // grow wider than its viewport; see `constrainContentWidth`.
 const CONSTRAIN_CONTENT_STYLES = { content: { minWidth: 0 } } as const;
 
+/**
+ * The scrollbar's width, which `offsetScrollbars` also reserves as a gutter at
+ * the list's right, so the cards end this far short of the panel's edge.
+ * Mantine's default, stated so the embedded header (#3238) can inset its
+ * controls by the same amount and line them up with the cards.
+ */
+export const STREAM_SCROLLBAR_SIZE_PX = 12;
+
 // Shared scroll region for both hosts; the differing props (viewportRef, mah,
 // styles) are passed at each call site.
 const StreamScrollArea = ScrollArea.Autosize.withProps({
   type: "scroll",
   offsetScrollbars: true,
+  scrollbarSize: STREAM_SCROLLBAR_SIZE_PX,
   viewportProps: { tabIndex: 0 },
 });
 
