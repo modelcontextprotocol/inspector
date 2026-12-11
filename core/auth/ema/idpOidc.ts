@@ -3,16 +3,27 @@
  * the enterprise IdP, the authorization-code login, refresh, and a cached "give
  * me a valid ID Token" accessor. The ID Token it yields is what the later legs
  * exchange for resource-server tokens.
+ *
+ * The token requests themselves — the code exchange and the refresh — are the
+ * SDK's (`startAuthorization`, `exchangeAuthorization`, `refreshAuthorization`),
+ * so they share its token-endpoint hardening. What stays here is what the SDK
+ * has no notion of: an OIDC Discovery 1.0 lookup tried before RFC 8414 (the
+ * only document that carries `end_session_endpoint`), and an IdP session keyed
+ * by issuer that caches the ID Token and refreshes it on expiry. The SDK's
+ * `auth()` orchestrates a login against the MCP server's own authorization
+ * server and persists access tokens, not an ID Token for a second AS.
  */
 
 import {
   discoverAuthorizationServerMetadata,
   exchangeAuthorization,
+  refreshAuthorization,
   startAuthorization,
 } from "@modelcontextprotocol/client";
 import type {
   OAuthClientInformation,
   OAuthMetadata,
+  OAuthTokens,
 } from "@modelcontextprotocol/client";
 import { OAuthMetadataSchema } from "@modelcontextprotocol/core";
 import type { OAuthStorage } from "../storage.js";
@@ -21,10 +32,7 @@ import { generateOAuthState, parseHttpUrl } from "../utils.js";
 import { IDP_OIDC_SCOPES } from "./constants.js";
 import { isJwtExpired, jwtExpiresAtMs } from "./jwt.js";
 import { idpOAuthStorageKey, normalizeIdpIssuer } from "./storage.js";
-import {
-  parseOAuthTokenErrorResponse,
-  postOAuthTokenRequest,
-} from "./tokenEndpoint.js";
+import { observeRedirects, wrapTokenRequestError } from "./wire.js";
 
 function idpClientInformation(
   idp: EnterpriseManagedAuthIdpConfig,
@@ -246,32 +254,30 @@ export async function refreshIdpOidcSession(params: {
     throw new Error("IdP metadata missing token_endpoint");
   }
 
-  const body = new URLSearchParams({
-    grant_type: "refresh_token",
-    refresh_token: session.refreshToken,
-  });
-
-  const response = await postOAuthTokenRequest(
-    parseHttpUrl(
-      metadata.token_endpoint,
-      "IdP token_endpoint (from OIDC discovery)",
-    ),
-    body,
-    metadata,
-    idpClientInformation(params.idp),
-    params.fetchFn,
-  );
-  if (!response.ok) {
-    throw await parseOAuthTokenErrorResponse(
-      response,
+  // The SDK makes the request, so the IdP's token endpoint gets the same
+  // hardening as every other token request: `https:` (loopback excepted), and
+  // no redirect that would carry the refresh token and client secret to
+  // another origin.
+  const observed = observeRedirects(params.fetchFn);
+  let json: OAuthTokens;
+  try {
+    json = await refreshAuthorization(
+      parseHttpUrl(issuer, "EMA IdP issuer (Client Settings)"),
+      {
+        metadata,
+        clientInformation: idpClientInformation(params.idp),
+        refreshToken: session.refreshToken,
+        fetchFn: observed.fetchFn,
+      },
+    );
+  } catch (err) {
+    throw wrapTokenRequestError(
+      err,
       "EMA IdP refresh (OIDC refresh_token grant)",
+      observed.lastRedirect(),
     );
   }
 
-  const json = (await response.json()) as {
-    id_token?: string;
-    refresh_token?: string;
-  };
   const idToken = json.id_token;
   if (!idToken) {
     throw new Error("IdP refresh did not return an ID Token");
@@ -279,7 +285,9 @@ export async function refreshIdpOidcSession(params: {
 
   await params.storage.saveIdpSession(issuer, {
     idToken,
-    refreshToken: json.refresh_token ?? session.refreshToken,
+    // `refreshAuthorization` carries the presented refresh token forward when
+    // the IdP rotates none, so this is always set.
+    refreshToken: json.refresh_token,
     idTokenExpiresAt: jwtExpiresAtMs(idToken),
   });
 
