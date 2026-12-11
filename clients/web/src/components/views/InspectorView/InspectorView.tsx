@@ -15,7 +15,7 @@ import {
   VisuallyHidden,
   type MantineTransition,
 } from "@mantine/core";
-import { useLocalStorage } from "@mantine/hooks";
+import { useElementSize, useLocalStorage } from "@mantine/hooks";
 import type { Implementation, Tool } from "@modelcontextprotocol/client";
 import type { ServerEntry } from "@inspector/core/mcp/types.js";
 import { isTerminalStatus } from "@inspector/core/mcp/types.js";
@@ -60,6 +60,13 @@ import { MonitoringScreen } from "../../groups/MonitoringScreen/MonitoringScreen
 import { ResizeHandle } from "../../elements/ResizeHandle/ResizeHandle";
 import { getServerType } from "@inspector/core/mcp/config.js";
 import { INSPECTOR_SERVERS_TAB } from "../../../utils/inspectorTabs";
+import {
+  MONITOR_WIDTH_DEFAULT,
+  MONITOR_WIDTH_MIN,
+  MONITOR_WIDTH_STEP,
+  clampMonitorWidth,
+  monitorWidthMax,
+} from "../../../utils/monitorWidth";
 import {
   correlateFetchEntry,
   correlatedFetchStatusById,
@@ -211,22 +218,6 @@ function isMonitorTab(tab: string): tab is MonitorTab {
     tab === NETWORK_TAB ||
     tab === CONSOLE_TAB
   );
-}
-
-// Monitoring sidebar width bounds (px). MIN keeps the stream legible: at 480 a
-// Protocol or Network entry's header (time, direction or method, badges,
-// duration, status) still fits on one line, where the old 320 wrapped request
-// headers a few characters per line (#3172). MAX stops the column from
-// crowding out the primary area. The default is the minimum, so a fresh
-// install gets the most content room that still reads; a width stored under
-// an older, lower minimum clamps up to it on read.
-const MONITOR_WIDTH_MIN = 480;
-const MONITOR_WIDTH_MAX = 720;
-const MONITOR_WIDTH_DEFAULT = MONITOR_WIDTH_MIN;
-const MONITOR_WIDTH_STEP = 16;
-
-function clampMonitorWidth(value: number): number {
-  return Math.min(MONITOR_WIDTH_MAX, Math.max(MONITOR_WIDTH_MIN, value));
 }
 
 // localStorage adapters for the monitoring-column preferences, matching the
@@ -625,7 +616,14 @@ export function InspectorView({
   // Transient width during a drag; committed to `monitorWidth` on release so
   // localStorage takes a single write per drag rather than one per pointer move.
   const [dragWidth, setDragWidth] = useState<number | null>(null);
-  const columnWidth = dragWidth ?? monitorWidth;
+  // The sidebar's upper bound follows the split row's measured width, so it
+  // can never leave the primary screen too narrow for its forms (#3233). The
+  // stored width is clamped at render rather than rewritten: a window that
+  // shrinks narrows the column, and widening it again restores the preference.
+  const { ref: splitRowRef, width: splitRowWidth } =
+    useElementSize<HTMLDivElement>();
+  const monitorMax = monitorWidthMax(splitRowWidth);
+  const columnWidth = clampMonitorWidth(dragWidth ?? monitorWidth, monitorMax);
 
   // Open the monitoring sidebar when a connection is established (#1616) OR when a
   // connect *attempt* fails (#1621). Gated on the *transition into* the target
@@ -1248,7 +1246,7 @@ export function InspectorView({
         )}
       </AppShell.Header>
       <AppShell.Main>
-        <SplitRow>
+        <SplitRow ref={splitRowRef}>
           <ScreenStageContainer>
             <ScreenStage active={activeTab === SERVERS_TAB}>
               <ServerListScreen
@@ -1425,7 +1423,7 @@ export function InspectorView({
                 <ResizeHandle
                   value={columnWidth}
                   min={MONITOR_WIDTH_MIN}
-                  max={MONITOR_WIDTH_MAX}
+                  max={monitorMax}
                   step={MONITOR_WIDTH_STEP}
                   onChange={setDragWidth}
                   onCommit={commitMonitorWidth}
