@@ -432,6 +432,9 @@ describe("BrowserOAuthStorage", () => {
         issuer: "https://as-a.example.com",
         revocation_endpoint: "https://as-a.example.com/revoke",
       });
+      expect(snapshot.discoveryAuthorizationServerUrl).toBe(
+        "https://as-a.example.com",
+      );
       expect(await storage.getDiscoveryState(testServerUrl)).toBeUndefined();
     });
 

@@ -30,6 +30,7 @@ import {
   OAuthTokensSchema,
 } from "@modelcontextprotocol/core";
 import type { InspectorLogger } from "../logging/index.js";
+import { issuerMatchesAuthorizationServerUrl } from "./issuerBinding.js";
 import type { OAuthStorage, RevocationSnapshot } from "./storage.js";
 
 /**
@@ -451,7 +452,7 @@ export async function clearAndPlanRevocation(
         {
           status: "failed",
           detail:
-            "no authorization-server metadata was stored for this server, so its revocation endpoint is unknown and the grant was cleared without revocation",
+            "no trusted authorization-server metadata was stored for this server, so its revocation endpoint is unknown and the grant was cleared without revocation",
         },
         failures,
       );
@@ -502,7 +503,7 @@ function selectRevocationMetadata(
   grants: StoredGrant[],
 ): CachedMetadata | undefined {
   const candidates = [
-    parseServerMetadata(snapshot.discoveryMetadata),
+    trustedDiscoveryMetadata(snapshot),
     parseServerMetadata(snapshot.serverMetadata),
   ].filter((candidate): candidate is CachedMetadata => candidate !== undefined);
   return (
@@ -512,6 +513,33 @@ function selectRevocationMetadata(
         grants.some((grant) => grant.issuer === candidate.issuer),
     ) ?? candidates[0]
   );
+}
+
+/**
+ * The discovery-state metadata, only when its `issuer` passes the RFC 8414 §3.3
+ * match against the authorization-server URL recorded with it.
+ *
+ * The same gate `BaseOAuthClientProvider.discoveryState()` applies under strict
+ * validation, so a document the OAuth flow would refuse is not trusted with a
+ * refresh token here either. Applied unconditionally: the per-server
+ * `skipIssuerMetadataValidation` setting is not reachable from a storage
+ * snapshot, and failing closed costs only the revocation, which is then
+ * reported as unrevoked rather than sent somewhere unverified.
+ */
+function trustedDiscoveryMetadata(
+  snapshot: RevocationSnapshot,
+): CachedMetadata | undefined {
+  const metadata = parseServerMetadata(snapshot.discoveryMetadata);
+  const url = snapshot.discoveryAuthorizationServerUrl;
+  if (
+    !metadata ||
+    typeof metadata.issuer !== "string" ||
+    typeof url !== "string" ||
+    !issuerMatchesAuthorizationServerUrl(metadata.issuer, url)
+  ) {
+    return undefined;
+  }
+  return metadata;
 }
 
 /**

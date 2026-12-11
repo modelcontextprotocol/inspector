@@ -71,6 +71,12 @@ export interface RevocationSnapshot {
    * read it — reading only `serverMetadata` left nothing to revoke against.
    */
   discoveryMetadata?: unknown;
+  /**
+   * The authorization-server URL recorded with that discovery state, which
+   * {@link RevocationSnapshot.discoveryMetadata}'s `issuer` must match
+   * (RFC 8414 §3.3) before revocation trusts the document.
+   */
+  discoveryAuthorizationServerUrl?: unknown;
 }
 
 export interface OAuthStorage {

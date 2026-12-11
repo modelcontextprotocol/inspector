@@ -25,6 +25,7 @@ import { generateOAuthState, parseOAuthState } from "./utils.js";
 import type { PkceFlowStore } from "./pkce-flow-store.js";
 import { applyAuthorizationParams } from "./authorizationParams.js";
 import { scopeForDeclinedRefreshGrant } from "./scopes.js";
+import { issuerMatchesAuthorizationServerUrl } from "./issuerBinding.js";
 import {
   createStoredDpopKey,
   dpopSessionFromStoredKey,
@@ -190,25 +191,6 @@ export type OAuthProviderConfig = {
    */
   dpop?: boolean;
 };
-
-/**
- * The SDK's RFC 8414 §3.3 comparison, exactly as
- * `discoverAuthorizationServerMetadata` applies it: string equality, with the
- * one allowance that a URL ending in `/` matches an issuer without it. Kept
- * identical on purpose — anything looser would accept a document the SDK
- * rejects, and anything stricter would withhold metadata the SDK itself
- * validated and cached.
- */
-function issuerMatchesAuthorizationServerUrl(
-  issuer: string,
-  authorizationServerUrl: string,
-): boolean {
-  return (
-    issuer === authorizationServerUrl ||
-    (authorizationServerUrl.endsWith("/") &&
-      issuer === authorizationServerUrl.slice(0, -1))
-  );
-}
 
 /**
  * DPoP key creations in flight, per storage and server (#2981), so providers

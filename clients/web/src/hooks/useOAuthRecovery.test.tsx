@@ -2108,7 +2108,7 @@ describe("useOAuthRecovery", () => {
 
       const text = revocationSuffix(outcome);
       expect(fetchFn).not.toHaveBeenCalled();
-      expect(text).toContain("no authorization-server metadata");
+      expect(text).toContain("no trusted authorization-server metadata");
       expect(text).toContain("may still be valid");
     });
 

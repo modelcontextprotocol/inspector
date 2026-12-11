@@ -505,6 +505,7 @@ function stubSnapshotShape(snapshot: {
   preregisteredClientInformation?: unknown;
   serverMetadata?: unknown;
   discoveryMetadata?: unknown;
+  discoveryAuthorizationServerUrl?: unknown;
 }): {
   byIssuer: Record<
     string,
@@ -515,6 +516,7 @@ function stubSnapshotShape(snapshot: {
   preregisteredClientInformation?: unknown;
   serverMetadata?: unknown;
   discoveryMetadata?: unknown;
+  discoveryAuthorizationServerUrl?: unknown;
 } {
   return { byIssuer: {}, ...snapshot };
 }
@@ -1007,7 +1009,7 @@ describe("revokeStoredOAuthTokens (plan + execute)", () => {
     });
     expect(outcome).toMatchObject({ status: "failed" });
     expect(outcome.status === "failed" ? outcome.detail : "").toContain(
-      "no authorization-server metadata",
+      "no trusted authorization-server metadata",
     );
     expect(fetchFn).not.toHaveBeenCalled();
   });
@@ -1114,6 +1116,123 @@ describe("revokeStoredOAuthTokens (plan + execute)", () => {
       expect(fetchFn.mock.calls[0]![0]).toBe(OTHER_REVOKE);
     });
 
+    // The plan carries one endpoint, so with grants under two issuers only the
+    // one the chosen document describes is sent; the other is reported as
+    // unrevoked, never dropped quietly.
+    it("revokes the grant the discovery document matches and reports the other", async () => {
+      const ISSUER_B = "https://as-b.example.com";
+      stubSnapshot(storage, {
+        byIssuer: {
+          [ISSUER]: {
+            tokens: { access_token: "a", token_type: "Bearer" },
+          },
+          [ISSUER_B]: {
+            tokens: { access_token: "b", token_type: "Bearer" },
+          },
+        },
+        discoveryMetadata: metadata(),
+        discoveryAuthorizationServerUrl: ISSUER,
+        serverMetadata: metadata({
+          issuer: ISSUER_B,
+          revocation_endpoint: "https://as-b.example.com/revoke",
+        }),
+      });
+      const fetchFn = vi.fn<typeof fetch>(
+        async () => new Response(null, { status: 200 }),
+      );
+
+      const outcome = await revokeStoredOAuthTokens({
+        serverUrl: SERVER_URL,
+        storage,
+        fetchFn,
+      });
+
+      expect(fetchFn).toHaveBeenCalledTimes(1);
+      expect(fetchFn.mock.calls[0]![0]).toBe(REVOKE_URL);
+      expect(body(fetchFn.mock.calls[0]![1]!).get("token")).toBe("a");
+      expect(outcome).toMatchObject({ status: "failed" });
+      expect(outcome.status === "failed" ? outcome.detail : "").toContain(
+        ISSUER_B,
+      );
+    });
+
+    // RFC 8414 §3.3, as the OAuth flow applies it under strict validation: a
+    // cached document whose issuer does not match the authorization-server URL
+    // it was recorded against is not trusted with a token.
+    it("does not trust a discovery document whose issuer fails the RFC 8414 check", async () => {
+      await storage.saveTokens(
+        SERVER_URL,
+        { access_token: "a", token_type: "Bearer", refresh_token: "r" },
+        { issuer: ISSUER },
+      );
+      await storage.saveDiscoveryState(SERVER_URL, {
+        authorizationServerUrl: "https://elsewhere.example.com",
+        authorizationServerMetadata: metadata(),
+      });
+      const fetchFn = vi.fn<typeof fetch>();
+
+      const outcome = await revokeStoredOAuthTokens({
+        serverUrl: SERVER_URL,
+        storage,
+        fetchFn,
+      });
+
+      expect(fetchFn).not.toHaveBeenCalled();
+      expect(outcome).toMatchObject({ status: "failed" });
+      expect(outcome.status === "failed" ? outcome.detail : "").toContain(
+        "no trusted authorization-server metadata",
+      );
+    });
+
+    it("does not trust a discovery document with no recorded URL or issuer", async () => {
+      for (const discovery of [
+        { discoveryMetadata: metadata() },
+        {
+          discoveryMetadata: metadata({ issuer: undefined }),
+          discoveryAuthorizationServerUrl: ISSUER,
+        },
+      ]) {
+        stubSnapshot(storage, {
+          byIssuer: {
+            [ISSUER]: { tokens: { access_token: "a", token_type: "Bearer" } },
+          },
+          ...discovery,
+        });
+        const fetchFn = vi.fn<typeof fetch>();
+        const outcome = await revokeStoredOAuthTokens({
+          serverUrl: SERVER_URL,
+          storage,
+          fetchFn,
+        });
+        expect(fetchFn).not.toHaveBeenCalled();
+        expect(outcome).toMatchObject({ status: "failed" });
+      }
+    });
+
+    // The trailing-slash allowance the SDK's own comparison makes.
+    it("accepts a recorded URL that differs only by a trailing slash", async () => {
+      await storage.saveTokens(
+        SERVER_URL,
+        { access_token: "a", token_type: "Bearer" },
+        { issuer: ISSUER },
+      );
+      await storage.saveDiscoveryState(SERVER_URL, {
+        authorizationServerUrl: `${ISSUER}/`,
+        authorizationServerMetadata: metadata(),
+      });
+      const fetchFn = vi.fn<typeof fetch>(
+        async () => new Response(null, { status: 200 }),
+      );
+
+      const outcome = await revokeStoredOAuthTokens({
+        serverUrl: SERVER_URL,
+        storage,
+        fetchFn,
+      });
+
+      expect(outcome).toMatchObject({ status: "revoked" });
+    });
+
     // When neither document names the grant's issuer, the discovery-state one
     // is planned against — and the issuer check then refuses the grant.
     it("prefers the discovery-state document when neither matches", async () => {
@@ -1124,6 +1243,7 @@ describe("revokeStoredOAuthTokens (plan + execute)", () => {
           },
         },
         discoveryMetadata: metadata(),
+        discoveryAuthorizationServerUrl: ISSUER,
         serverMetadata: metadata({ issuer: "https://as-b.example.com" }),
       });
       const fetchFn = vi.fn<typeof fetch>();
