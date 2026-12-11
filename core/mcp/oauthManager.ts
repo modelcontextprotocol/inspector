@@ -40,6 +40,7 @@ import {
 import { ensureCimdClientRegistration } from "../auth/cimd.js";
 import type { OAuthConnectionState } from "../auth/types.js";
 import { EmaTransportOAuthProvider } from "../auth/ema/transportProvider.js";
+import { skipsIssuerMetadataValidation } from "../auth/ema/resourceContext.js";
 import type {
   AuthChallenge,
   AuthChallengeOutcome,
@@ -122,6 +123,8 @@ export class OAuthManager {
     clientSecret?: string;
     /** EMA leg 3 `private_key_jwt` key (#2989). */
     clientPrivateKey?: string;
+    /** EMA: the resource authorization server's expected `issuer`. */
+    expectedIssuer?: string;
     clientMetadataUrl?: string;
     scope?: string;
     enterpriseManaged?: boolean;
@@ -156,9 +159,19 @@ export class OAuthManager {
   private issuerMetadataValidationOptions(): {
     skipIssuerMetadataValidation?: true;
   } {
-    return this.oauthConfig.skipIssuerMetadataValidation === true
+    return this.skipsIssuerMetadataValidation()
       ? { skipIssuerMetadataValidation: true }
       : {};
+  }
+
+  /** The opt-out, unless an EMA expected issuer overrides it. */
+  private skipsIssuerMetadataValidation(): boolean {
+    return skipsIssuerMetadataValidation({
+      skipIssuerMetadataValidation:
+        this.oauthConfig.skipIssuerMetadataValidation,
+      enterpriseManaged: this.oauthConfig.enterpriseManaged,
+      expectedIssuer: this.oauthConfig.expectedIssuer,
+    });
   }
 
   /**
@@ -230,8 +243,7 @@ export class OAuthManager {
       scopeOnRefresh: this.oauthConfig.scopeOnRefresh,
       // #2983: per-server opt-out of the issuer metadata check. The provider
       // needs it to stop serving cached metadata the check would now reject.
-      skipIssuerMetadataValidation:
-        this.oauthConfig.skipIssuerMetadataValidation === true,
+      skipIssuerMetadataValidation: this.skipsIssuerMetadataValidation(),
       // #2068: lets the provider tell an `offline_access` the user asked for
       // from one inherited from a previous grant's persisted scope.
       configuredScope: this.oauthConfig.scope,
@@ -295,6 +307,7 @@ export class OAuthManager {
       resourceClientId: this.oauthConfig.clientId,
       resourceClientSecret: this.oauthConfig.clientSecret,
       resourceClientPrivateKey: this.oauthConfig.clientPrivateKey,
+      resourceExpectedIssuer: this.oauthConfig.expectedIssuer,
       scope:
         computeScopeUnion(this.oauthConfig.scope, storedScope) ||
         this.oauthConfig.scope,

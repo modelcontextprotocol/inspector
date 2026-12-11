@@ -982,6 +982,7 @@ describe("ServerSettingsForm", () => {
       clientId: "a",
       clientSecret: "",
       clientPrivateKey: "",
+      expectedIssuer: "",
       scopes: "",
       authorizationParams: [],
       authorizationUrl: "",
@@ -1718,6 +1719,7 @@ describe("ServerSettingsForm", () => {
       clientId: "",
       clientSecret: "",
       clientPrivateKey: "",
+      expectedIssuer: "",
       scopes: "",
       authorizationParams: [],
       authorizationUrl: "",
@@ -1841,6 +1843,62 @@ describe("ServerSettingsForm", () => {
     );
   });
 
+  it("hides the Resource AS Expected Issuer while EMA is off", () => {
+    renderWithMantine(
+      <ServerSettingsForm
+        {...baseHandlers}
+        settings={{ ...emptySettings, oauthExpectedIssuer: "https://as.test" }}
+        expandedSections={["oauth"]}
+      />,
+    );
+    expect(screen.queryByLabelText("Resource AS Expected Issuer")).toBeNull();
+  });
+
+  it("edits and clears the Resource AS Expected Issuer while EMA is on", async () => {
+    const user = userEvent.setup();
+    const onOAuthChange = vi.fn();
+    const { rerender } = renderWithMantine(
+      <ServerSettingsForm
+        {...baseHandlers}
+        onOAuthChange={onOAuthChange}
+        settings={{ ...emptySettings, enterpriseManaged: true }}
+        expandedSections={["oauth"]}
+      />,
+    );
+    const input = screen.getByLabelText("Resource AS Expected Issuer");
+    // Not a secret, so not masked.
+    expect(input).not.toHaveAttribute("type", "password");
+    expect(screen.getByText(/refused before the credentials/i)).toBeVisible();
+    expect(
+      screen.queryByRole("button", {
+        name: "Clear Resource AS Expected Issuer",
+      }),
+    ).toBeNull();
+    await user.type(input, "h");
+    expect(onOAuthChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ expectedIssuer: "h", enterpriseManaged: true }),
+    );
+
+    rerender(
+      <ServerSettingsForm
+        {...baseHandlers}
+        onOAuthChange={onOAuthChange}
+        settings={{
+          ...emptySettings,
+          enterpriseManaged: true,
+          oauthExpectedIssuer: "https://as.test",
+        }}
+        expandedSections={["oauth"]}
+      />,
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Clear Resource AS Expected Issuer" }),
+    );
+    expect(onOAuthChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ expectedIssuer: "" }),
+    );
+  });
+
   it("documents the space-separated Scopes delimiter (#1692)", () => {
     renderWithMantine(
       <ServerSettingsForm
@@ -1954,6 +2012,7 @@ describe("ServerSettingsForm", () => {
       clientId: "",
       clientSecret: "z",
       clientPrivateKey: "",
+      expectedIssuer: "",
       scopes: "",
       authorizationParams: [],
       authorizationUrl: "",

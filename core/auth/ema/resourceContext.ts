@@ -2,7 +2,8 @@
  * Resource-side discovery for enterprise-managed authorization (EMA): the MCP
  * server's RFC 9728 protected-resource metadata, its authorization server's
  * metadata, and the scope to request. A configured scope wins; otherwise every
- * advertised `scopes_supported` value is requested.
+ * advertised `scopes_supported` value is requested. Also the comparison the
+ * per-server expected-issuer pin uses against the discovered metadata.
  */
 
 import {
@@ -91,4 +92,37 @@ export async function discoverResourceAsMetadata(
     );
   }
   return metadata;
+}
+
+/**
+ * Whether a discovered authorization-server `issuer` is the configured one.
+ * Exact, apart from the single trailing-slash difference the SDK's SEP-2352
+ * binding also tolerates — so the check here and the SDK's own at leg 3 agree.
+ */
+export function issuerMatchesExpected(
+  expected: string,
+  actual: string,
+): boolean {
+  const strip = (value: string) => value.replace(/\/$/, "");
+  return strip(expected) === strip(actual);
+}
+
+/**
+ * Whether the RFC 8414 §3.3 issuer check on authorization-server metadata is
+ * really skipped, given the per-server opt-out (#2983). An EMA server with an
+ * expected issuer keeps the check regardless: the pin compares against the
+ * metadata's `issuer`, which only means something when that value is tied to
+ * the URL the document came from. The expected issuer is the user's explicit
+ * statement of which authorization server is legitimate, so it wins over the
+ * opt-out.
+ */
+export function skipsIssuerMetadataValidation(options: {
+  skipIssuerMetadataValidation?: boolean;
+  enterpriseManaged?: boolean;
+  expectedIssuer?: string;
+}): boolean {
+  if (options.skipIssuerMetadataValidation !== true) return false;
+  return !(
+    options.enterpriseManaged === true && options.expectedIssuer?.trim()
+  );
 }

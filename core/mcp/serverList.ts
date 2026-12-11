@@ -529,6 +529,7 @@ export function oauthOptionsFromSettings(
       clientId?: string;
       clientSecret?: string;
       clientPrivateKey?: string;
+      expectedIssuer?: string;
       scope?: string;
       authorizationParams?: Record<string, string>;
       authorizationUrl?: string;
@@ -572,6 +573,10 @@ export function oauthOptionsFromSettings(
     // OAuth config exists — `enterpriseManaged` does.
     ...(savedSettings.oauthClientPrivateKey && {
       clientPrivateKey: savedSettings.oauthClientPrivateKey,
+    }),
+    // Likewise EMA-only: it pins where those credentials may go.
+    ...(savedSettings.oauthExpectedIssuer?.trim() && {
+      expectedIssuer: savedSettings.oauthExpectedIssuer.trim(),
     }),
     ...(savedSettings.oauthScopes && { scope: savedSettings.oauthScopes }),
     ...(serverAuthorizationParams && {
@@ -734,6 +739,8 @@ export function storedFieldsToInspectorSettings(
     settings.oauthClientSecret = stored.oauth.clientSecret;
   if (stored.oauth?.clientPrivateKey)
     settings.oauthClientPrivateKey = stored.oauth.clientPrivateKey;
+  if (stored.oauth?.expectedIssuer)
+    settings.oauthExpectedIssuer = stored.oauth.expectedIssuer;
   if (stored.oauth?.scopes) settings.oauthScopes = stored.oauth.scopes;
   // Optional record with no default; carried through only when the file has a
   // non-empty object, so an absent/empty field reads back as unset and the
@@ -941,6 +948,8 @@ export function inspectorSettingsToStoredFields(
     oauthFields.clientSecret = settings.oauthClientSecret;
   if (settings.oauthClientPrivateKey)
     oauthFields.clientPrivateKey = settings.oauthClientPrivateKey;
+  if (settings.oauthExpectedIssuer?.trim())
+    oauthFields.expectedIssuer = settings.oauthExpectedIssuer.trim();
   if (settings.oauthScopes) oauthFields.scopes = settings.oauthScopes;
   // Blank-key rows (a row the user added but never filled in) are dropped, so
   // an all-blank list writes nothing — matching the read side's omit-on-empty.

@@ -2050,6 +2050,7 @@ export function createRemoteApp(
     clientId?: string;
     clientSecret?: string;
     clientPrivateKey?: string;
+    expectedIssuer?: string;
     scopes?: string;
     authorizationParams?: Record<string, string>;
     authorizationUrl?: string;
@@ -2067,6 +2068,7 @@ export function createRemoteApp(
       "clientId",
       "clientSecret",
       "clientPrivateKey",
+      "expectedIssuer",
       "scopes",
       // #1906 — shape only; the values are validated as absolute http(s) URLs
       // where they're applied (core/auth/endpointOverrides.ts), so a typo drops
@@ -2257,7 +2259,7 @@ export function createRemoteApp(
       if ("oauth" in valObj && !isOauthObject(valObj.oauth)) {
         logWarn(
           { route: "/api/servers", id, droppedKey: "oauth" },
-          "Dropping malformed `oauth` field — expected `{ clientId?, clientSecret?, clientPrivateKey?, scopes?, authorizationParams?, authorizationUrl?, tokenUrl?, enterpriseManaged?, onInsufficientScope?, requestRefreshToken?, scopeOnRefresh?, skipIssuerMetadataValidation?, dpop?, revokeOnClear? }`.",
+          "Dropping malformed `oauth` field — expected `{ clientId?, clientSecret?, clientPrivateKey?, expectedIssuer?, scopes?, authorizationParams?, authorizationUrl?, tokenUrl?, enterpriseManaged?, onInsufficientScope?, requestRefreshToken?, scopeOnRefresh?, skipIssuerMetadataValidation?, dpop?, revokeOnClear? }`.",
         );
         delete valObj.oauth;
       }
@@ -2559,6 +2561,7 @@ export function createRemoteApp(
       "oauthClientId",
       "oauthClientSecret",
       "oauthClientPrivateKey",
+      "oauthExpectedIssuer",
       "oauthScopes",
       // #1906 — string-shaped on the wire; URL validity is checked where the
       // override is applied, not here.
@@ -2754,6 +2757,12 @@ export function createRemoteApp(
       obj.oauthClientPrivateKey !== ""
     ) {
       value.oauthClientPrivateKey = obj.oauthClientPrivateKey;
+    }
+    if (
+      typeof obj.oauthExpectedIssuer === "string" &&
+      obj.oauthExpectedIssuer.trim() !== ""
+    ) {
+      value.oauthExpectedIssuer = obj.oauthExpectedIssuer.trim();
     }
     if (typeof obj.oauthScopes === "string" && obj.oauthScopes !== "") {
       value.oauthScopes = obj.oauthScopes;

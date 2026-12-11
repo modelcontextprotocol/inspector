@@ -6850,6 +6850,8 @@ export class InspectorClient extends InspectorClientEventTarget {
     clientSecret?: string;
     /** EMA leg 3 `private_key_jwt` key (#2989). */
     clientPrivateKey?: string;
+    /** EMA: the resource authorization server's expected `issuer`. */
+    expectedIssuer?: string;
     clientMetadataUrl?: string;
     scope?: string;
     /** Custom authorization-request parameters (#2018). Authorize URL only. */

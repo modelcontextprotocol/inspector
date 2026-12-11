@@ -250,6 +250,13 @@ export type StoredMCPServer = MCPServerConfig & {
      * never written to `mcp.json` by the Inspector.
      */
     clientPrivateKey?: string;
+    /**
+     * The `issuer` of the resource authorization server the client
+     * credentials above belong to. Under EMA, a server whose metadata names
+     * an authorization server with any other issuer is refused before any
+     * credential is sent. Unset, the server's metadata decides. Not a secret.
+     */
+    expectedIssuer?: string;
     scopes?: string;
     /** When true, connect via enterprise IdP (EMA) instead of standard resource OAuth. */
     enterpriseManaged?: boolean;
@@ -752,6 +759,11 @@ export interface OAuthSettings {
    * `OAuthSettings` for the other fields need not supply it.
    */
   clientPrivateKey?: string;
+  /**
+   * EMA: the resource authorization server's expected `issuer`. Optional for
+   * the same reason as `clientPrivateKey`.
+   */
+  expectedIssuer?: string;
   scopes: string;
   /**
    * Custom authorization-request parameters as controlled key/value rows.
@@ -1001,6 +1013,14 @@ export interface InspectorServerSettings {
    * Used only when `enterpriseManaged` is on; wins over the secret. (#2989)
    */
   oauthClientPrivateKey?: string;
+  /**
+   * EMA: the `issuer` the resource authorization server must have, persisted
+   * as `oauth.expectedIssuer`. When set, an MCP server that points at any
+   * other authorization server is refused before the resource-AS
+   * credentials, the ID Token or an ID-JAG are sent. Used only when
+   * `enterpriseManaged` is on.
+   */
+  oauthExpectedIssuer?: string;
   oauthScopes?: string;
   /**
    * Custom authorization-request parameters, edited as controlled key/value
@@ -1610,6 +1630,11 @@ export interface InspectorClientOptions {
      * leg 3 sends a signed client assertion instead of `clientSecret` (#2989).
      */
     clientPrivateKey?: string;
+    /**
+     * EMA: the resource authorization server's expected `issuer`. When set,
+     * any other authorization server is refused before legs 2 and 3.
+     */
+    expectedIssuer?: string;
     clientMetadataUrl?: string;
     scope?: string;
     /** Route to EMA flow when true (resource AS creds in clientId/clientSecret). */

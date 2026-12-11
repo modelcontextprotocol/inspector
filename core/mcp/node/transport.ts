@@ -28,6 +28,7 @@ import { createProxyFetch } from "./proxyFetch.js";
 import { createGuardedFetch } from "./fetchGuard.js";
 import { exemptMcpEndpoint } from "../../auth/requestTimeout.js";
 import { routeOAuthRequests } from "../../auth/routeOAuthRequests.js";
+import { skipsIssuerMetadataValidation } from "../../auth/ema/resourceContext.js";
 import { createEventsMcpNameFetch } from "../../extension/events/headers.js";
 import { createNotificationHeadersFetch } from "./notificationHeadersFetch.js";
 import { createSuppressNotificationStreamFetch } from "./suppressNotificationStreamFetch.js";
@@ -110,10 +111,14 @@ export function createTransportNode(
   // issuer check, for the `auth()` the SDK transport runs itself on a 401.
   // Spread into the SSE and streamable-HTTP transports; absent unless the
   // setting is explicitly `true`, which leaves the SDK's check on.
-  const skipIssuerMetadataValidation =
-    settings?.oauthSkipIssuerMetadataValidation === true
-      ? { skipIssuerMetadataValidation: true }
-      : {};
+  // An EMA expected issuer keeps the check on regardless.
+  const skipIssuerMetadataValidation = skipsIssuerMetadataValidation({
+    skipIssuerMetadataValidation: settings?.oauthSkipIssuerMetadataValidation,
+    enterpriseManaged: settings?.enterpriseManaged,
+    expectedIssuer: settings?.oauthExpectedIssuer,
+  })
+    ? { skipIssuerMetadataValidation: true }
+    : {};
   // Purely passive, so — unlike proxying and interception — it is safe to
   // apply to any fetch, including a caller's explicit one.
   const withChallengeObserver = (inner: typeof fetch): typeof fetch =>

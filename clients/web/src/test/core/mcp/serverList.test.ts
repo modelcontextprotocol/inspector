@@ -1339,6 +1339,31 @@ describe("EMA leg 3 private key (#2989)", () => {
     });
   });
 
+  it("round-trips the expected issuer through the settings shape, trimmed, and keeps it on disk", () => {
+    const settings = storedFieldsToInspectorSettings({
+      oauth: { clientId: "resource-as", expectedIssuer: "https://as.test" },
+    })!;
+    expect(settings.oauthExpectedIssuer).toBe("https://as.test");
+    expect(
+      inspectorSettingsToStoredFields({
+        ...settings,
+        oauthExpectedIssuer: " https://as.test ",
+      }).oauth,
+    ).toEqual({ clientId: "resource-as", expectedIssuer: "https://as.test" });
+    // Not a secret: nothing is lifted into the keychain for it.
+    const { stripped, secrets } = extractSecretsFromStored({
+      type: "streamable-http",
+      url: "https://x.test",
+      oauth: { clientId: "resource-as", expectedIssuer: "https://as.test" },
+    });
+    expect(secrets).toEqual({});
+    expect(stripped.oauth?.expectedIssuer).toBe("https://as.test");
+    expect(
+      inspectorSettingsToStoredFields({ ...settings, oauthExpectedIssuer: " " })
+        .oauth,
+    ).toEqual({ clientId: "resource-as" });
+  });
+
   it("reads an empty key back as unset and writes nothing for it", () => {
     const settings = storedFieldsToInspectorSettings({
       oauth: { clientId: "resource-as", clientPrivateKey: "" },
@@ -2516,6 +2541,7 @@ describe("oauthOptionsFromSettings (#3203)", () => {
         clientId: "cid",
         clientSecret: "secret",
         clientPrivateKey: "pem",
+        expectedIssuer: "https://as.example",
         scopes: "a b",
         authorizationParams: { audience: "api" },
         authorizationUrl: "https://as.example/authorize",
@@ -2531,6 +2557,7 @@ describe("oauthOptionsFromSettings (#3203)", () => {
       clientId: "cid",
       clientSecret: "secret",
       clientPrivateKey: "pem",
+      expectedIssuer: "https://as.example",
       scope: "a b",
       authorizationParams: { audience: "api" },
       authorizationUrl: "https://as.example/authorize",
@@ -2541,6 +2568,28 @@ describe("oauthOptionsFromSettings (#3203)", () => {
       skipIssuerMetadataValidation: true,
       dpop: true,
     });
+  });
+
+  it("does not treat an expected issuer alone as an OAuth config", () => {
+    const settings = storedFieldsToInspectorSettings({
+      oauth: { expectedIssuer: "https://as.example" },
+    });
+    expect(oauthOptionsFromSettings(settings)).toBeUndefined();
+  });
+
+  it("drops a blank expected issuer and trims a padded one", () => {
+    expect(
+      oauthOptionsFromSettings({
+        ...storedFieldsToInspectorSettings({ oauth: { clientId: "cid" } })!,
+        oauthExpectedIssuer: "   ",
+      }),
+    ).toEqual({ clientId: "cid" });
+    expect(
+      oauthOptionsFromSettings({
+        ...storedFieldsToInspectorSettings({ oauth: { clientId: "cid" } })!,
+        oauthExpectedIssuer: " https://as.example/ ",
+      })?.expectedIssuer,
+    ).toBe("https://as.example/");
   });
 
   it("does not treat a private key alone as an OAuth config", () => {
