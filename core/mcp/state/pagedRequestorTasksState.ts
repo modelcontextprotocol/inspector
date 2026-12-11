@@ -19,6 +19,7 @@ import { mergeTaskIntoList } from "./mergeTaskIntoList.js";
 
 export interface PagedRequestorTasksStateEventMap {
   tasksChange: Task[];
+  errorChange: Error | null;
 }
 
 export interface LoadPageResult {
@@ -29,6 +30,10 @@ export interface LoadPageResult {
 export class PagedRequestorTasksState extends TypedEventTarget<PagedRequestorTasksStateEventMap> {
   private tasks: Task[] = [];
   private nextCursor: string | undefined = undefined;
+  // The last page load's failure, kept as observable state like the other
+  // paged stores' (#1998), so a `tasks/list` that fails on a list-changed
+  // refetch is recorded rather than left an unhandled rejection (#3190).
+  private error: Error | null = null;
   private client: InspectorClientProtocol | null = null;
   private unsubscribe: (() => void) | null = null;
 
@@ -40,10 +45,13 @@ export class PagedRequestorTasksState extends TypedEventTarget<PagedRequestorTas
         this.tasks = [];
         this.nextCursor = undefined;
         this.dispatchTypedEvent("tasksChange", []);
+        this.setError(null);
       }
     };
     const onTasksListChanged = (): void => {
-      void this.loadPage(undefined);
+      // No caller to await this one, so its rejection is caught here. Not a
+      // swallow: `loadPage` has already recorded the failure via `setError`.
+      void this.loadPage(undefined).catch(() => {});
     };
     const onTaskStatusChange = (
       e: TypedEventGeneric<InspectorClientEventMap, "taskStatusChange">,
@@ -103,10 +111,22 @@ export class PagedRequestorTasksState extends TypedEventTarget<PagedRequestorTas
     return this.nextCursor;
   }
 
+  /** The last page load's failure, or `null` when the last load succeeded. */
+  getError(): Error | null {
+    return this.error;
+  }
+
+  private setError(value: Error | null): void {
+    if (this.error === value) return;
+    this.error = value;
+    this.dispatchTypedEvent("errorChange", value);
+  }
+
   clear(): void {
     this.tasks = [];
     this.nextCursor = undefined;
     this.dispatchTypedEvent("tasksChange", this.tasks);
+    this.setError(null);
   }
 
   async loadPage(cursor?: string): Promise<LoadPageResult> {
@@ -114,7 +134,15 @@ export class PagedRequestorTasksState extends TypedEventTarget<PagedRequestorTas
     if (!c || c.getStatus() !== "connected") {
       return { tasks: [], nextCursor: undefined };
     }
-    const result = await c.listRequestorTasks(cursor);
+    let result: Awaited<ReturnType<typeof c.listRequestorTasks>>;
+    try {
+      result = await c.listRequestorTasks(cursor);
+    } catch (err) {
+      // Recorded AND re-thrown: a caller of `loadPage` still sees the failure.
+      this.setError(err instanceof Error ? err : new Error(String(err)));
+      throw err;
+    }
+    this.setError(null);
     this.tasks =
       cursor === undefined
         ? [...result.tasks]

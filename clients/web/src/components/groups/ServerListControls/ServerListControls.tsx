@@ -1,3 +1,8 @@
+/**
+ * Toolbar above the server list: expand/collapse all, export the list as
+ * `mcp.json`, and the Add Server menu, which is hidden in a read-only session.
+ */
+
 import { Button, Group } from "@mantine/core";
 import { ListToggle } from "../../elements/ListToggle/ListToggle";
 import {

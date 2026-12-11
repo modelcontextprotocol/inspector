@@ -293,7 +293,7 @@ describe("ema-login-helper", () => {
       writeClientConfig();
       process.stdout.write = (() => {
         throw new Error("EPIPE");
-      }) as unknown as typeof process.stdout.write;
+      }) as typeof process.stdout.write;
       startIdpOidcAuthorization.mockResolvedValue({
         authorizationUrl: new URL("https://idp.example.com/authorize?x=2"),
       });

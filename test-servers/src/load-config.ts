@@ -61,6 +61,10 @@ export interface ConfigFileOAuth {
   supportRefreshTokens?: boolean;
   /** RFC 7009 revocation endpoint; default true (#2144). */
   supportRevocation?: boolean;
+  /** Speak DPoP (RFC 9449) — see `test-server-dpop.ts` (#2981). */
+  dpop?: boolean;
+  /** With `dpop`, require the server nonce on every proof (#2981). */
+  dpopRequireNonce?: boolean;
   /**
    * Endpoints that accept the request and withhold the response, to drive the
    * OAuth-path request timeouts against a real socket (#2382). One of

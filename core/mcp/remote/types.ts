@@ -11,6 +11,7 @@ import type {
 import type { JSONRPCMessage } from "@modelcontextprotocol/client";
 import type { AuthChallenge } from "../../auth/challenge.js";
 import type { OAuthTokens } from "@modelcontextprotocol/client";
+import type { CompleteDpopKey } from "../../auth/dpop.js";
 
 /** OAuth token set pushed to the remote backend for upstream MCP Bearer auth. */
 export interface RemoteMcpOAuthTokens {
@@ -37,6 +38,13 @@ export interface RemoteAuthState {
     client_id: string;
     client_secret?: string;
   };
+  /**
+   * The DPoP proof key the tokens are bound to (#2981), when the server has
+   * DPoP on. The browser runs the token exchange, but the backend presents the
+   * tokens, so the key travels with them — the same key, never a second one.
+   * Key material: never log it.
+   */
+  dpopKey?: CompleteDpopKey;
 }
 
 export function oauthTokensToRemoteAuthState(
@@ -110,10 +118,6 @@ export interface RemoteSessionListResponse {
 export interface RemoteSetAuthStateRequest {
   sessionId: string;
   authState: RemoteAuthState;
-}
-
-export interface RemoteSetAuthStateResponse {
-  ok: true;
 }
 
 export interface RemoteConnectResponseSuccess {
@@ -192,15 +196,6 @@ export interface RemoteSendRequest {
    */
   protocolVersion?: string;
 }
-
-export type RemoteEventType =
-  | "message"
-  | "fetch_request"
-  | "fetch_request_body_update"
-  | "fetch_stream_update"
-  | "stdio_log"
-  | "transport_error"
-  | "auth_challenge";
 
 export interface RemoteEventMessage {
   type: "message";

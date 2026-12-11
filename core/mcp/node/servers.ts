@@ -1,3 +1,10 @@
+/**
+ * Loads the servers a Node runner can connect to — from a catalog or config
+ * file or an ad-hoc target — into SDK transport config plus Inspector server
+ * settings. Shared by the CLI and TUI so both apply the same file-to-settings
+ * resolution (#1482); see the comment on `loadServerEntries` below.
+ */
+
 import type { SecretStore } from "../../auth/node/secret-store.js";
 import { defaultSecretStore } from "../../auth/node/secret-store-selection.js";
 import type {
@@ -23,6 +30,8 @@ import {
 } from "./config.js";
 import { rehydrateMcpConfigFromKeychain } from "./server-secrets.js";
 import { getOwnEntry } from "../../storage/own-entry.js";
+// Server-selection refusals are refusals of the command line (#3138).
+import { UsageError } from "../../cli/exit-codes.js";
 
 /**
  * A server resolved from a catalog/config file or an ad-hoc target, paired with
@@ -47,6 +56,9 @@ export type ServerLoadOptions = ServerConfigOptions & {
    * file's per-server skills catalog budget the same way (#2420). */
   skillCatalogMaxSkills?: number;
   skillCatalogMaxBytes?: number;
+  /** `--dpop`: turns on `oauthDpop` (the file's `oauth.dpop`) the same way
+   * (#3193). Opt-in only — absent or false leaves the file's value alone. */
+  dpop?: boolean;
   /** Test injection; defaults to the selected store (see
    * `secret-store-selection.ts`) for catalog/config loads. */
   secretStore?: SecretStore;
@@ -86,7 +98,7 @@ function defaultServerSettings(): InspectorServerSettings {
 }
 
 /**
- * Overlay `--header` / `--protocol-era` / `--skill-catalog-max-*` onto the
+ * Overlay `--header` / `--protocol-era` / `--skill-catalog-max-*` / `--dpop` onto the
  * settings lifted from the file (or onto nothing, for an ad-hoc target). Only
  * those fields are overridden — timeouts, OAuth, and the rest of the file's
  * settings are preserved. Returns `base` untouched when no such flag was given.
@@ -95,7 +107,11 @@ function mergeSettings(
   base: InspectorServerSettings | undefined,
   overrides: Pick<
     ServerLoadOptions,
-    "headers" | "protocolEra" | "skillCatalogMaxSkills" | "skillCatalogMaxBytes"
+    | "headers"
+    | "protocolEra"
+    | "skillCatalogMaxSkills"
+    | "skillCatalogMaxBytes"
+    | "dpop"
   >,
 ): InspectorServerSettings | undefined {
   let settings = base;
@@ -123,6 +139,9 @@ function mergeSettings(
       skillCatalogMaxBytes: overrides.skillCatalogMaxBytes,
     };
   }
+  if (overrides.dpop === true) {
+    settings = { ...(settings ?? defaultServerSettings()), oauthDpop: true };
+  }
   return settings;
 }
 
@@ -147,7 +166,7 @@ export async function loadServerEntries(
     hasAdHoc: hasAdHocServerOptions(serverOptions),
   });
   if (conflict) {
-    throw new Error(conflict);
+    throw new UsageError(conflict);
   }
 
   const source = resolveServerSource(serverOptions);
@@ -165,7 +184,7 @@ export async function loadServerEntries(
           cwd: serverOptions.cwd,
         }),
         // Deliberate broadcast: a single `--header` set (and `--protocol-era`,
-        // `--skill-catalog-max-*`) is merged into EVERY server in the
+        // `--skill-catalog-max-*`, `--dpop`) is merged into EVERY server in the
         // catalog/config (fine for the common single-server case; for
         // multi-server files, prefer per-server settings in the file itself).
         settings: mergeSettings(entry.settings, serverOptions),
@@ -176,7 +195,7 @@ export async function loadServerEntries(
 
   const configs = resolveServerConfigs(serverOptions, "multi");
   if (configs.length === 0) {
-    throw new Error(
+    throw new UsageError(
       "At least one server is required. Use --catalog/--config <path> or an ad-hoc target (command/URL).",
     );
   }
@@ -213,7 +232,7 @@ export function selectServerEntry(
   if (serverName) {
     const entry = getOwnEntry(entries, serverName);
     if (!entry) {
-      throw new Error(
+      throw new UsageError(
         `Server '${serverName}' not found. Available servers: ${names.join(", ")}`,
       );
     }
@@ -223,7 +242,7 @@ export function selectServerEntry(
     throw new Error("No servers found in config file");
   }
   if (names.length > 1) {
-    throw new Error(
+    throw new UsageError(
       `Multiple servers found in config file. Please specify one with --server. Available servers: ${names.join(", ")}`,
     );
   }

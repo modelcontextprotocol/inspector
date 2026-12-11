@@ -11,7 +11,7 @@
  * in `utils/multiSelectField.ts`.
  */
 
-import React, { useState } from "react";
+import { useState } from "react";
 import { Box, useInput } from "ink";
 import { Text } from "./Text.js";
 import type {
@@ -90,9 +90,7 @@ export function MultiSelectInput({
 }
 
 /** Whether ink-form handed this manager the field kind it is registered for. */
-export function isMultiSelectField(
-  field: FormField,
-): field is FormFieldMultiSelect {
+function isMultiSelectField(field: FormField): field is FormFieldMultiSelect {
   return field.type === MULTISELECT_FIELD_TYPE;
 }
 

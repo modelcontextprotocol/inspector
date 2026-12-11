@@ -1,3 +1,8 @@
+/**
+ * The permanent strip in the settings modals telling the user where entered
+ * secrets are stored (#1950). See the comment on `SecretStorageFooter` below.
+ */
+
 import type { ReactNode } from "react";
 import {
   CopyButton,
@@ -20,7 +25,7 @@ import {
  * modal footer standing a few pixels taller than the one behind it would
  * read as a different kind of thing.
  */
-export const SECRET_STORAGE_FOOTER_HEIGHT = 32;
+const SECRET_STORAGE_FOOTER_HEIGHT = 32;
 
 export interface SecretStorageFooterProps {
   /**

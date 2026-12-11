@@ -1,3 +1,10 @@
+/**
+ * Authorization-server discovery helpers layered over the SDK: picks which URL
+ * to treat as the authorization server and fetches its RFC 8414 metadata. See
+ * the comment on `serverUrlAsAuthorizationServer` below for why the server
+ * URL's path is kept (#2110).
+ */
+
 import { discoverAuthorizationServerMetadata } from "@modelcontextprotocol/client";
 import type { OAuthProtectedResourceMetadata } from "@modelcontextprotocol/client";
 import { parseHttpUrl } from "./utils.js";

@@ -1,3 +1,11 @@
+/**
+ * The Protocol screen's main panel: the JSON-RPC message log split into pinned
+ * and history sections, each filterable, clearable and exportable, with MRTR
+ * rounds grouped into one conversation row. Rows are memoized and mounted
+ * lazily so a busy log stays cheap to render; see the comment on
+ * `ProtocolEntryRow` below.
+ */
+
 import { memo, useMemo, useState, type ReactNode } from "react";
 import type { Tool } from "@modelcontextprotocol/client";
 import {
@@ -31,6 +39,9 @@ import { extractMethod, groupProtocolEntries } from "../protocolUtils.js";
 import { useScrollMemory } from "../../../hooks/useScrollMemory";
 import { useLazyMountRegistry } from "../../../hooks/useLazyMountRegistry";
 import { useLatestCallback } from "../../../hooks/useLatestCallback";
+import { EmbeddedPanelHeader } from "../EmbeddedPanelHeader/EmbeddedPanelHeader";
+import type { CompactFilterGroup } from "../../elements/CompactFilter/CompactFilter";
+import { MESSAGE_DIRECTIONS } from "../monitorFilterOptions";
 
 // h2 under the page's visually hidden h1 (#2827), sized as the h4 it was so
 // the look is unchanged; sections below it are h3 (axe `heading-order`).
@@ -83,6 +94,21 @@ export interface ProtocolListPanelProps {
    * `-32601` to a genuine modern 404 (see {@link ProtocolEntry}).
    */
   correlatedStatusById?: Map<string, number>;
+  /** Toggle one direction's visibility — the sidebar's compact filter (#3167). */
+  onToggleDirection?: (direction: MessageOrigin, visible: boolean) => void;
+  /** Select or deselect both directions — the sidebar's compact filter. */
+  onToggleAllDirections?: () => void;
+  /** Choose the method to show, or undefined for all — the sidebar's compact
+   *  filter (#3167). */
+  onMethodFilterChange?: (method: MessageMethod | undefined) => void;
+}
+
+const DIRECTION_FILTER_OPTIONS = MESSAGE_DIRECTIONS.map(
+  ({ origin, label, color }) => ({ value: origin, label, color }),
+);
+
+function isMessageOrigin(value: string): value is MessageOrigin {
+  return MESSAGE_DIRECTIONS.some((d) => d.origin === value);
 }
 
 const PanelContainer = Paper.withProps({
@@ -302,17 +328,12 @@ function matchesFilters(
   searchText: string,
   visibleDirections: Record<MessageOrigin, boolean>,
   methodFilter: MessageMethod | undefined,
-  // The embedded column exposes only the search box (no direction/method
-  // controls), so it applies the text filter but skips those (#1616).
-  ignoreDirectionAndMethod: boolean,
 ): boolean {
   const method = extractMethod(entry);
-  if (!ignoreDirectionAndMethod) {
-    // Hide a direction when its toggle is off. Entries with no recorded origin
-    // (legacy / pre-origin logs) are never filtered out by direction.
-    if (entry.origin && !visibleDirections[entry.origin]) return false;
-    if (methodFilter && method !== methodFilter) return false;
-  }
+  // Hide a direction when its toggle is off. Entries with no recorded origin
+  // (legacy / pre-origin logs) are never filtered out by direction.
+  if (entry.origin && !visibleDirections[entry.origin]) return false;
+  if (methodFilter && method !== methodFilter) return false;
   if (searchText) {
     const term = searchText.toLowerCase();
     const responseText = entry.response ? JSON.stringify(entry.response) : "";
@@ -345,6 +366,9 @@ export function ProtocolListPanel({
   onRevealInNetwork,
   revealableIds,
   correlatedStatusById,
+  onToggleDirection,
+  onToggleAllDirections,
+  onMethodFilterChange,
 }: ProtocolListPanelProps) {
   const viewportRef = useScrollMemory("protocol-list");
   // Declared after the scroll memory, so the rows' first-paint checks run
@@ -362,30 +386,22 @@ export function ProtocolListPanel({
   const [pinnedOpen, setPinnedOpen] = useState(true);
   const [historyOpen, setHistoryOpen] = useState(true);
   const filteredEntries = useMemo(() => {
-    // Embedded column filters by text only (its direction/method controls live
-    // in the full-size sidebar). See LogStreamPanel (#1616). `.filter()` returns
-    // a fresh array, so sorting in-place is safe.
+    // `.filter()` returns a fresh array, so sorting in-place is safe.
     const sorted = entries
       .filter((e) =>
-        matchesFilters(
-          e,
-          searchText,
-          visibleDirections,
-          methodFilter,
-          embedded,
-        ),
+        matchesFilters(e, searchText, visibleDirections, methodFilter),
       )
       .sort((a, b) => a.timestamp.getTime() - b.timestamp.getTime());
     if (sortDirection === "newest-first") sorted.reverse();
     return sorted;
-  }, [
-    entries,
-    searchText,
-    visibleDirections,
-    methodFilter,
-    sortDirection,
-    embedded,
-  ]);
+  }, [entries, searchText, visibleDirections, methodFilter, sortDirection]);
+
+  // Same derivation as the full-size screen's method Select (ProtocolScreen):
+  // every method seen in the unfiltered log, sorted.
+  const availableMethods = useMemo(
+    () => Array.from(new Set(entries.map(extractMethod))).sort(),
+    [entries],
+  );
 
   const pinnedEntries = useMemo(
     () => filteredEntries.filter((e) => pinnedIds.has(e.id)),
@@ -446,34 +462,90 @@ export function ProtocolListPanel({
       ),
     );
 
+  const heading = (
+    <Group gap="sm">
+      <PanelHeading>Messages</PanelHeading>
+      {protocolEra && <EraBadge era={protocolEra} />}
+    </Group>
+  );
+
+  const methodFilterGroup: CompactFilterGroup = {
+    kind: "single",
+    label: "Method",
+    options: availableMethods.map((method) => ({
+      value: method,
+      label: method,
+    })),
+    value: methodFilter,
+    // Resolve the option's string back to the typed method it was built from;
+    // undefined (Deselect, or the chosen method clicked again) clears it.
+    onChange: (value) =>
+      onMethodFilterChange?.(availableMethods.find((m) => m === value)),
+  };
+
+  const directionFilter: CompactFilterGroup = {
+    kind: "multi",
+    label: "Direction",
+    options: DIRECTION_FILTER_OPTIONS,
+    selected: visibleDirections,
+    onToggle: (value, visible) => {
+      // The guard narrows the string back to its type; its false arm is
+      // unreachable, since every option was built from that same list.
+      /* v8 ignore next -- unreachable false arm, see above */
+      if (isMessageOrigin(value)) onToggleDirection?.(value, visible);
+    },
+    onToggleAll: () => onToggleAllDirections?.(),
+  };
+
   return (
     <PanelContainer>
-      <HeaderRow>
-        <Group gap="sm">
-          <PanelHeading>Messages</PanelHeading>
-          {protocolEra && <EraBadge era={protocolEra} />}
-        </Group>
-        <Group gap="xs">
-          <SortToggle
-            value={sortDirection}
-            onChange={onSortChange}
-            aria-label="History sort direction"
-          />
-          <Button
-            variant="default"
-            onClick={onClearAll}
-            disabled={unpinnedEntries.length === 0}
-          >
-            Clear
-          </Button>
-          <Button variant="default" onClick={onExport} disabled={!hasResults}>
-            Export
-          </Button>
-          {hasResults && (
-            <ListToggle compact={compact} onToggle={onToggleCompact} />
-          )}
-        </Group>
-      </HeaderRow>
+      {embedded ? (
+        <EmbeddedPanelHeader
+          heading={heading}
+          // The total, pinned messages included: a filter that hides every
+          // row keeps its controls so it can be undone (#3238).
+          hasItems={entries.length > 0}
+          filterLabel="Filter messages"
+          filterGroups={[directionFilter, methodFilterGroup]}
+          menu={{
+            sortDirection,
+            onSortChange,
+            onClear: onClearAll,
+            onExport,
+            canClear: unpinnedEntries.length > 0,
+            canExport: hasResults,
+          }}
+          listToggle={
+            hasResults ? (
+              <ListToggle compact={compact} onToggle={onToggleCompact} />
+            ) : undefined
+          }
+        />
+      ) : (
+        <HeaderRow>
+          {heading}
+          <Group gap="xs">
+            <SortToggle
+              value={sortDirection}
+              onChange={onSortChange}
+              aria-label="History sort direction"
+            />
+            <Button
+              variant="default"
+              onClick={onClearAll}
+              disabled={unpinnedEntries.length === 0}
+            >
+              Clear
+            </Button>
+            <Button variant="default" onClick={onExport} disabled={!hasResults}>
+              Export
+            </Button>
+            {hasResults && (
+              <ListToggle compact={compact} onToggle={onToggleCompact} />
+            )}
+          </Group>
+        </HeaderRow>
+      )}
 
       {!hasResults ? (
         <EmptyCenter>

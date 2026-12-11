@@ -1,3 +1,9 @@
+/**
+ * ESLint flat config for clients/launcher: plain Node TypeScript, so the web
+ * config minus React/Storybook, with a type-aware block over both tsconfig
+ * projects for `no-floating-promises`.
+ */
+
 import js from "@eslint/js";
 import globals from "globals";
 import tseslint from "typescript-eslint";

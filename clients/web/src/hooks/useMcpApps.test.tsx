@@ -248,6 +248,30 @@ describe("useMcpApps", () => {
     });
   });
 
+  describe("lookupTool", () => {
+    it("asks the live client for the server's listed entry, passing the signal", async () => {
+      const entry = { name: "t", _meta: { ui: { visibility: ["app"] } } };
+      const findListedTool = vi.fn().mockResolvedValue(entry);
+      harness({ inspectorClient: client({ findListedTool }) });
+      const signal = new AbortController().signal;
+      await expect(latestDeps().sandbox.lookupTool("t", signal)).resolves.toBe(
+        entry,
+      );
+      await expect(
+        latestDeps().elicitation.lookupTool("t", undefined),
+      ).resolves.toBe(entry);
+      expect(findListedTool).toHaveBeenNthCalledWith(1, "t", signal);
+      expect(findListedTool).toHaveBeenNthCalledWith(2, "t", undefined);
+    });
+
+    it("rejects while disconnected", async () => {
+      harness();
+      await expect(
+        latestDeps().sandbox.lookupTool("t", undefined),
+      ).rejects.toThrow("No MCP client connected.");
+    });
+  });
+
   describe("onResourceError", () => {
     it("names the Apps tab for the sandbox factory", () => {
       harness();

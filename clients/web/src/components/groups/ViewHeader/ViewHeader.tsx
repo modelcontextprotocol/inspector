@@ -1,3 +1,12 @@
+/**
+ * The app's top header bar. Connected, it shows the server's name, status and
+ * latency, the screen tabs, Disconnect, and the Clear OAuth, active-sessions
+ * and monitoring-sidebar controls; disconnected, it shows the title and those
+ * controls. Display data is snapshotted so each region can animate out after
+ * disconnect, and newly appearing tabs glow, with a grace window so tabs loaded
+ * just after the handshake do not.
+ */
+
 import { useEffect, useState } from "react";
 import { useValueChange } from "../../../hooks/useValueChange";
 import {
@@ -214,12 +223,12 @@ const RightConnectedGroup = Group.withProps({
 });
 
 // Center crossfade cell: the tab bar and the "MCP Inspector" title share one
-// grid cell (`gridArea: 1 / 1`, centered) and fade/slide (the keyframe-driven
-// `header-anim` class) so one replaces the other in place. The `data-anim`
-// direction is set per render.
+// grid cell (the `stackCell` Group theme variant: `gridArea: 1 / 1`, centered)
+// and fade/slide (the keyframe-driven `header-anim` class) so one replaces the
+// other in place. The `data-anim` direction is set per render.
 const HeaderStackCell = Group.withProps({
   className: "header-anim",
-  styles: { root: { gridArea: "1 / 1", placeSelf: "center" } },
+  variant: "stackCell",
 });
 
 const DisconnectIcon = ActionIcon.withProps({
@@ -348,6 +357,12 @@ export function ViewHeader(props: ViewHeaderProps) {
   // connected prompt clears the live client's credentials, the disconnected
   // one the selected entry's, and those can be different URLs.
   useValueChange(props.connected, () => setClearOAuthConfirmOpen(false));
+  // Takes the clear as an argument: the modal that calls this is mounted only
+  // while `clearOAuth` is set, so the narrowing happens at that call site.
+  const confirmClearOAuth = (onClear: () => void) => {
+    setClearOAuthConfirmOpen(false);
+    onClear();
+  };
 
   // The glow only arms once the connection has settled (GLOW_GRACE_MS after
   // connect), so tabs whose lists resolve asynchronously just after the
@@ -395,6 +410,8 @@ export function ViewHeader(props: ViewHeaderProps) {
             <LogoImage src={logoSrc} />
           </LogoLink>
         </Tooltip>
+        {/* Every Transition in this header stays inline: Transition is a
+            headless, non-`factory()` Mantine component with no `.withProps`. */}
         <Transition
           mounted={props.connected}
           transition="fade"
@@ -566,10 +583,7 @@ export function ViewHeader(props: ViewHeaderProps) {
           // Disconnected, there is no session for the clear to end (#3099).
           disconnects={props.connected}
           revokes={clearOAuth.revokes}
-          onConfirm={() => {
-            setClearOAuthConfirmOpen(false);
-            clearOAuth.onClear();
-          }}
+          onConfirm={() => confirmClearOAuth(clearOAuth.onClear)}
           onCancel={() => setClearOAuthConfirmOpen(false)}
         />
       )}

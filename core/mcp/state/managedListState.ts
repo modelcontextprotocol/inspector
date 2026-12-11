@@ -209,6 +209,7 @@ export abstract class ManagedListState<
       this.runQueued = true;
       return;
     }
+    // void: a notification handler cannot await; runListChangedOnce owns its failures.
     void this.runListChangedOnce();
   }
 

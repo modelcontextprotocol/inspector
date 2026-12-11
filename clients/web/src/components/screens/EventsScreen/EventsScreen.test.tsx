@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { describe, it, expect, vi } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import userEvent from "@testing-library/user-event";
 import {
   renderWithMantine,
@@ -7,6 +7,7 @@ import {
   within,
 } from "../../../test/renderWithMantine";
 import {
+  EVENTS_STACKED_LAYOUT_BELOW,
   EventsScreen,
   type EventsScreenProps,
   type EventsUiState,
@@ -23,6 +24,22 @@ import {
   terminatedPush,
 } from "../../../test/fixtures/events";
 import { eventSubscriptionKey } from "@inspector/core/extension/events/canonicalJson.js";
+
+// happy-dom does no layout, so the screen's measured width is driven here. The
+// default of 0 is the "not measured" case, which keeps the side-by-side layout
+// every other test in this file expects (#3172).
+const measured = vi.hoisted(() => ({ width: 0 }));
+vi.mock("@mantine/hooks", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@mantine/hooks")>();
+  return {
+    ...actual,
+    useElementSize: () => ({
+      ref: { current: null },
+      width: measured.width,
+      height: 0,
+    }),
+  };
+});
 
 function baseProps(): EventsScreenProps {
   return {
@@ -355,5 +372,85 @@ describe("EventsScreen", () => {
       );
       expect(onRefreshWebhook).toHaveBeenCalledWith(activeWebhook.id);
     });
+  });
+});
+
+describe("responsive layout (#3172)", () => {
+  afterEach(() => {
+    measured.width = 0;
+  });
+
+  it("keeps the detail and activity columns side by side on a wide screen", () => {
+    measured.width = EVENTS_STACKED_LAYOUT_BELOW;
+    renderWithMantine(<EventsScreen {...baseProps()} />);
+    expect(screen.getByTestId("events-screen")).toHaveAttribute(
+      "data-layout",
+      "side-by-side",
+    );
+    expect(screen.queryByTestId("events-stacked-column")).toBeNull();
+  });
+
+  it("stacks the detail, then the subscriptions, then the log on a narrow screen", () => {
+    measured.width = EVENTS_STACKED_LAYOUT_BELOW - 1;
+    renderWithMantine(
+      <EventsScreen
+        {...baseProps()}
+        ui={{ ...EMPTY_EVENTS_UI, selectedEventName: eventTypes[0].name }}
+      />,
+    );
+    expect(screen.getByTestId("events-screen")).toHaveAttribute(
+      "data-layout",
+      "stacked",
+    );
+    const column = screen.getByTestId("events-stacked-column");
+    const subscribe = within(column).getByRole("button", {
+      name: /^Subscribe/,
+    });
+    const subscriptionsTitle = within(column).getByText("Subscriptions (3)");
+    const occurrences = within(column).getByText(/^Occurrences/);
+    expect(
+      subscribe.compareDocumentPosition(subscriptionsTitle) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      subscriptionsTitle.compareDocumentPosition(occurrences) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it("stacks the placeholder above the activity with nothing selected", () => {
+    measured.width = 900;
+    renderWithMantine(<EventsScreen {...baseProps()} />);
+    const column = screen.getByTestId("events-stacked-column");
+    expect(
+      within(column).getByText("Select an event type to subscribe"),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps every card mounted when the screen crosses the breakpoint", () => {
+    // A remount would drop each card's local state (the form's unfinished
+    // draft, a subscription card's expanded detail), so each keeps its node.
+    const props = {
+      ...baseProps(),
+      ui: { ...EMPTY_EVENTS_UI, selectedEventName: eventTypes[0].name },
+    };
+    measured.width = EVENTS_STACKED_LAYOUT_BELOW;
+    const { rerender } = renderWithMantine(<EventsScreen {...props} />);
+    const nodes = () => [
+      screen.getByRole("button", { name: /^Subscribe/ }),
+      screen.getByText("Subscriptions (3)"),
+      screen.getByText(/^Occurrences/),
+    ];
+    const before = nodes();
+    measured.width = 900;
+    rerender(<EventsScreen {...props} />);
+    expect(screen.getByTestId("events-screen")).toHaveAttribute(
+      "data-layout",
+      "stacked",
+    );
+    nodes().forEach((node, i) => expect(node).toBe(before[i]));
+    measured.width = EVENTS_STACKED_LAYOUT_BELOW;
+    rerender(<EventsScreen {...props} />);
+    nodes().forEach((node, i) => expect(node).toBe(before[i]));
   });
 });

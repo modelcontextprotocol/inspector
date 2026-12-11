@@ -1,9 +1,14 @@
+import { useState } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import type { Task } from "@modelcontextprotocol/client";
-import { fn } from "storybook/test";
-import { TaskListPanel } from "./TaskListPanel";
+import { expect, fn, screen, userEvent, within } from "storybook/test";
+import { TaskListPanel, type TaskListPanelProps } from "./TaskListPanel";
 import { expectNoHorizontalOverflow } from "../../../test/scrollAreaStoryAssertions";
 import { narrowSidebarDecorator } from "../../../test/narrowSidebarDecorator";
+import {
+  expectEmbeddedHeaderControls,
+  expectEmbeddedHeaderTitleOnly,
+} from "../../../test/embeddedHeaderStoryAssertions";
 
 const sampleTasks: Task[] = [
   {
@@ -95,5 +100,61 @@ export const EmbeddedLongContent: Story = {
   decorators: [narrowSidebarDecorator],
   play: async ({ canvasElement }) => {
     await expectNoHorizontalOverflow(canvasElement);
+  },
+};
+
+// The sidebar panel with live state, so the compact status filter and the
+// overflow menu's Clear Completed act on the list (#3236).
+function EmbeddedDemo(props: TaskListPanelProps) {
+  const [statusFilter, setStatusFilter] = useState(props.statusFilter);
+  const [shown, setShown] = useState(props.tasks);
+  function clearCompleted() {
+    setShown((tasks) =>
+      tasks.filter(
+        (t) => t.status === "working" || t.status === "input_required",
+      ),
+    );
+  }
+  return (
+    <TaskListPanel
+      {...props}
+      tasks={shown}
+      embedded
+      statusFilter={statusFilter}
+      onStatusFilterChange={setStatusFilter}
+      onClearCompleted={clearCompleted}
+    />
+  );
+}
+
+export const Embedded: Story = {
+  args: { onRefresh: fn() },
+  render: (args) => <EmbeddedDemo {...args} />,
+  decorators: [narrowSidebarDecorator],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expectEmbeddedHeaderControls(canvasElement, {
+      filterLabel: "Filter tasks",
+      withToggle: true,
+    });
+    await userEvent.click(
+      await canvas.findByRole("button", { name: "Filter tasks" }),
+    );
+    await userEvent.click(
+      await screen.findByRole("option", { name: "failed" }),
+    );
+    await expect(await canvas.findByText("Completed (1)")).toBeVisible();
+    await expect(canvas.queryByText(/^Active/)).toBeNull();
+  },
+};
+
+// The sidebar panel with no tasks yet: nothing to filter, refresh, clear or
+// expand, so the header is the title alone (#3238).
+export const EmbeddedEmpty: Story = {
+  args: { tasks: [], onRefresh: fn() },
+  render: (args) => <EmbeddedDemo {...args} />,
+  decorators: [narrowSidebarDecorator],
+  play: async ({ canvasElement }) => {
+    await expectEmbeddedHeaderTitleOnly(canvasElement, "Tasks");
   },
 };

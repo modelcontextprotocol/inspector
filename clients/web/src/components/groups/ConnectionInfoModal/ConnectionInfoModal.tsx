@@ -1,3 +1,10 @@
+/**
+ * Modal shell for Connection Info: a compound `Modal.Root` with a sticky header
+ * and a scrolling body that renders `ConnectionInfoContent`. It only passes the
+ * connection's details through; all content and formatting live in the content
+ * component.
+ */
+
 import { CloseButton, Group, Modal, ScrollArea } from "@mantine/core";
 import type {
   ClientCapabilities,

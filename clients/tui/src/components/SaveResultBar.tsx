@@ -7,7 +7,6 @@
  * frame. Split out, the prompt text and the confirmation / failure line can be
  * asserted on directly instead of only through their side effects.
  */
-import React from "react";
 import { Box } from "ink";
 import { Text } from "./Text.js";
 import type { ResultFileFormat } from "@inspector/core/mcp/resultFile.js";

@@ -1,3 +1,9 @@
+/**
+ * Surfaces live task status as per-task toasts and keeps the taskId to
+ * progress map the Tasks screen renders from. See the comment on
+ * `useTaskToasts` below.
+ */
+
 import { useCallback, useEffect, useRef, useState } from "react";
 import { notifications } from "@mantine/notifications";
 import type { InspectorClientEventMap } from "@inspector/core/mcp/index.js";

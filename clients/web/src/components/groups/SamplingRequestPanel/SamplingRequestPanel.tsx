@@ -1,3 +1,10 @@
+/**
+ * Response panel for a server's `sampling/createMessage` request: the request's
+ * messages, model preferences and parameters, and an editable draft result to
+ * send back or reject. Only the content scrolls, so the actions stay reachable
+ * in a modal with no other close affordance (mirroring `ElicitationFormPanel`).
+ */
+
 import {
   Badge,
   Button,

@@ -148,6 +148,42 @@ npm run action:resolve-pin -- --repo actions/checkout --tag v7
 If a job started failing because it gained a secret or a scope, that is the
 guard doing its job — pin its actions rather than dropping the scope to dodge it.
 
+### `verify:source-conventions`
+
+A source convention the #3140 sweeps kept finding broken (#3153). The output
+names the check, each file and line, and the fix:
+
+- **header** — a production source file does not open with a header comment.
+  Add a `/** … */` stating what the file owns and why.
+- **void** — a `void <call>` has no comment on its line or directly above.
+  Add `// void: <case>` naming which allowed case it is (the callee owns its
+  failures, or the caller cannot await), or terminate the chain with
+  `.catch(…)` instead. An `eslint-disable` directive alone does not count.
+- **disable** — an `eslint-disable` directive has no `-- reason`.
+- **isRecord** — a private `isRecord` / `isObject` / `isPlainObject` /
+  `asRecord` function. Import `isRecord` from `core/json/isRecord.ts`.
+
+### `verify:web-styles`
+
+The web client's styling layers drifted apart (#3153):
+
+- **classNames** — a `src/theme/*.ts` `classNames` callback assigns a class
+  that `App.css` has no rule for. Delete the entry, or restore the rule.
+- **tokens** — an `--inspector-*` token in `App.css` is read nowhere. Delete it
+  from both scheme blocks. A token the MCP Apps host context maps by bare name
+  counts as read.
+- **mantine** — a fixed `var(--mantine-color-…)` or a `light-dark(` in the web
+  client's TypeScript. Add an `--inspector-*` token to `App.css :root` and use
+  that. A reference built from a caller's color name (`${c}`) is not flagged.
+
+### `verify:doc-links`
+
+A relative Markdown link names a file that does not exist, or an `#anchor`
+that is not a heading in its target (#3153). GitHub keeps `_` in a slug and
+drops other punctuation, so `## The _meta.ui.domain key` is
+`#the-_metauidomain-key`. A bold list item is not a heading: link to it with an
+explicit `<a id="…"></a>` at its start. External links are not checked.
+
 ### `verify:dep-lockstep`
 
 A dependency reaching one `tsc` program from two installs resolves to two
@@ -170,6 +206,23 @@ it turns a load-induced red into a silent green on the only pre-push gate here.
 A **failing test** is a different problem from a budget — read the failure
 before reaching for a number. An assertion that races is #1596's class and is
 fixed with fake timers or an awaited condition, not with headroom.
+
+### `verify:unused-code`
+
+knip (config: `knip.jsonc`) found unused code (#3214). Each finding is a file
+and the symbols or packages in it:
+
+- **Unused exports / exported types** — drop the `export` if the file still
+  uses the symbol, delete it if nothing does. A barrel (`index.ts`) entry is a
+  re-export nothing imports through: remove it from the barrel.
+- **Unused files** — delete the file, or import it from where it belongs.
+- **Unused / unlisted dependencies** — remove the declaration, or declare the
+  package in the manifest AGENTS.md's Dependency placement rules name. A
+  package resolving only transitively (as `jose` did) still needs declaring.
+
+Genuinely needed with no importer: add the exception to `knip.jsonc` with a
+comment saying why, or tag a staged type `@public` in its JSDoc. An `import`
+that is never read is tsc's `noUnusedLocals`, not this guard.
 
 ### `lint`
 

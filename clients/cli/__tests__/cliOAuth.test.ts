@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, afterEach } from "vitest";
+import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { AuthRecoveryRequiredError } from "@inspector/core/auth/challenge.js";
 import { MutableRedirectUrlProvider } from "@inspector/core/auth/index.js";
 import * as runnerInteractive from "@inspector/core/auth/node/runner-interactive-oauth.js";
@@ -100,6 +100,13 @@ const STDIO_CONFIG = {
 const INTERACTIVE = { isTTY: true as const };
 
 describe("cliOAuth", () => {
+  // The flows print their step-up prompt and "Authorization complete." to
+  // stderr; silence it for every test. A test asserting on that output
+  // re-spies the same method and reads its own calls.
+  beforeEach(() => {
+    vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+  });
+
   afterEach(() => {
     vi.restoreAllMocks();
     mockQuestion.mockReset();
@@ -508,6 +515,9 @@ describe("cliOAuth", () => {
     it("declines when stdin EOF closes the readline interface before an answer", async () => {
       const runSpy = vi.spyOn(runnerInteractive, "runRunnerInteractiveOAuth");
       vi.mocked(createInterface).mockImplementationOnce(
+        // Double cast, not `partialMock`: the fake's `on`/`once` return the
+        // fake itself and take loose listeners, which no single cast relates
+        // to readline's overloaded `Interface` methods.
         () =>
           createMockReadline({
             question: () => new Promise(() => {}),
@@ -536,6 +546,9 @@ describe("cliOAuth", () => {
         .spyOn(runnerInteractive, "runRunnerInteractiveOAuth")
         .mockResolvedValue({ kind: "success" });
       vi.mocked(createInterface).mockImplementationOnce(
+        // Double cast, not `partialMock`: the fake's `on`/`once` return the
+        // fake itself and take loose listeners, which no single cast relates
+        // to readline's overloaded `Interface` methods.
         () =>
           createMockReadline({
             question: () => new Promise(() => {}),

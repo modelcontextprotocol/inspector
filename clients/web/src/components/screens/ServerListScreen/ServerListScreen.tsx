@@ -1,3 +1,10 @@
+/**
+ * The server list: a card per configured server with connect and catalog
+ * controls, and drag-to-reorder. A read-only list (a `--config` session or
+ * ad-hoc launch) hides every mutation control. The reorder logic lives in
+ * `reorderIds` and `serverReorder` so it can be unit-tested.
+ */
+
 import {
   Alert,
   Code,
@@ -116,7 +123,7 @@ const PanelContainer = Paper.withProps({
   variant: "panel",
   // The box takes the same surface as the header and footer (white in light
   // mode) rather than the grey app background.
-  bg: "var(--mantine-color-body)",
+  bg: "var(--inspector-surface-base)",
 });
 
 // Header row inside the box: "Servers" title on the left, the Export / Add /
@@ -153,6 +160,9 @@ const EmptyState = Text.withProps({
 // without touching the shared token or the variant logic. `alignItems: start`
 // keeps rows top-aligned so a taller card (e.g. one whose action row wrapped)
 // doesn't stretch its shorter row-mates.
+// Kept as `styles` here rather than a SimpleGrid theme variant on purpose: the
+// token override is the server list's own choice of card tone, which is domain
+// semantics, and AGENTS.md keeps those out of `src/theme/`.
 const GRID_SURFACE_STYLES = {
   root: {
     "--inspector-surface-card": "var(--inspector-surface-card-server)",

@@ -1,3 +1,9 @@
+/**
+ * Outline badge naming a server's transport on its card. Both `sse` and
+ * `streamable-http` render as "HTTP", so the badge separates local STDIO
+ * servers from remote ones rather than naming the HTTP transport variant.
+ */
+
 import { Badge } from "@mantine/core";
 import type { ServerType } from "@inspector/core/mcp/types.js";
 

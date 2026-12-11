@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { runMethod } from "@inspector/core/cli/handlers/run-method.js";
 import type { InspectorClient } from "@inspector/core/mcp/index.js";
+import { partialMock } from "@inspector/core/__tests__/partialMock.js";
 
 function mockClient(overrides: Partial<InspectorClient> = {}): InspectorClient {
   const base = {
@@ -25,7 +26,7 @@ function mockClient(overrides: Partial<InspectorClient> = {}): InspectorClient {
     readResource: vi.fn(),
     getPrompt: vi.fn(),
   };
-  return { ...base, ...overrides } as unknown as InspectorClient;
+  return partialMock<InspectorClient>({ ...base, ...overrides });
 }
 
 vi.mock("@inspector/core/mcp/state/index.js", async (importOriginal) => {
@@ -117,7 +118,7 @@ describe("runMethod (mocked client)", () => {
       removeEventListener: vi.fn((_type: string, fn: (ev: Event) => void) =>
         listeners.delete(fn),
       ),
-    } as unknown as Partial<InspectorClient>);
+    });
     const outcome = await runMethod(client, {
       method: "resources/subscribe",
       uri: "test://early",
@@ -156,7 +157,7 @@ describe("runMethod (mocked client)", () => {
         listeners.delete(fn),
       ),
       subscribeToResource: vi.fn().mockRejectedValue(new Error("nope")),
-    } as unknown as Partial<InspectorClient>);
+    });
     await expect(
       runMethod(client, { method: "resources/subscribe", uri: "test://f" }),
     ).rejects.toThrow("nope");
@@ -437,6 +438,9 @@ describe("runMethod (mocked client)", () => {
       const lines: unknown[] = [];
       const stop = tail.start((o) => lines.push(o));
       const logMod = await import("@inspector/core/mcp/state/index.js");
+      // Double cast, not a partial mock: the module is mocked above, so this
+      // reads the fake class's test-only static `last`, which the real
+      // `MessageLogState` type has no member for.
       const FakeLog = logMod.MessageLogState as unknown as {
         last?: {
           addEventListener: ReturnType<typeof vi.fn>;

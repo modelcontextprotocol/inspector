@@ -8,7 +8,7 @@ import {
   createTestServerInfo,
   type TestServerContext,
 } from "@modelcontextprotocol/inspector-test-server";
-import { runMcp } from "./helpers/mcp-runner.js";
+import { DAEMON_COMMAND_MS, runMcp } from "./helpers/mcp-runner.js";
 import {
   createSampleTestConfig,
   createTestConfig,
@@ -982,8 +982,6 @@ describe("writeRpcOutcome for a load result", () => {
   });
 });
 
-/** Deadline for one `runMcp` call that reaches the auto-spawned daemon. */
-const DAEMON_COMMAND_MS = 20_000;
 /**
  * The longest test here runs three daemon commands in sequence, so its own
  * budget has to exceed all three deadlines (AGENTS.md: an inner budget is

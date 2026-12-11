@@ -1,5 +1,12 @@
+/**
+ * `--load-subscribe`: notification fan-out load, measuring how a server
+ * delivers `notifications/resources/updated` to many subscribed sessions. See
+ * the comment below the imports.
+ */
+
 import type { InspectorClient } from "../../mcp/index.js";
 import type { MethodArgs } from "./method-types.js";
+import { UsageError } from "../exit-codes.js";
 import { summarizeLatency, LatencyRecorder } from "./load-latency.js";
 import {
   ErrorTally,
@@ -106,7 +113,7 @@ export type LoadSubscriber = LoadConnection & {
 };
 
 /** The {@link LoadSubscriber} view of a live client. */
-export function subscriberOf(client: InspectorClient): LoadSubscriber {
+function subscriberOf(client: InspectorClient): LoadSubscriber {
   return {
     disconnect: () => client.disconnect(),
     subscribeToResource: (uri) => client.subscribeToResource(uri),
@@ -151,7 +158,7 @@ export function runLoadOrFanout(
  * Fan-out over live clients: the caller's `inspectorClient` subscribes and
  * runs the triggers; `extra.openConnection` opens the other subscribers.
  */
-export async function runFanoutLoadTest(
+async function runFanoutLoadTest(
   inspectorClient: InspectorClient,
   args: MethodArgs,
   options: LoadOptions,
@@ -165,7 +172,7 @@ export async function runFanoutLoadTest(
     !triggered &&
     (options.durationMs === undefined || options.requests !== undefined)
   ) {
-    throw new Error(
+    throw new UsageError(
       "--load-subscribe without a tool listens for --load-duration; --load-requests has no calls to count.",
     );
   }

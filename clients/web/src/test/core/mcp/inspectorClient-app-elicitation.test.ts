@@ -15,6 +15,7 @@ import {
   MCP_APP_MIME_TYPE,
   UI_EXTENSION_KEY,
 } from "@inspector/core/mcp/extensions.js";
+import { partialMock } from "@inspector/core/__tests__/partialMock.js";
 
 /**
  * Routing coverage for app-rendered form elicitations (#1854).
@@ -130,7 +131,7 @@ class ElicitTransport implements Transport {
       jsonrpc: "2.0",
       method,
       ...(params && { params }),
-    } as unknown as JSONRPCMessage);
+    } as JSONRPCMessage);
   }
 
   private deliver(message: JSONRPCMessage): void {
@@ -366,7 +367,7 @@ describe("app-rendered elicitation routing (#1854)", () => {
       const renderer = vi.fn();
       const client = await connectClient({
         transport,
-        appElicitation: renderer as unknown as AppElicitationRenderer,
+        appElicitation: partialMock<AppElicitationRenderer>(renderer),
       });
       await expectNativeFallback(transport, client, 20, appParams());
       expect(renderer).not.toHaveBeenCalled();
@@ -378,7 +379,7 @@ describe("app-rendered elicitation routing (#1854)", () => {
       const renderer = vi.fn();
       const client = await connectClient({
         transport,
-        appElicitation: renderer as unknown as AppElicitationRenderer,
+        appElicitation: partialMock<AppElicitationRenderer>(renderer),
       });
       await expectNativeFallback(
         transport,
@@ -395,7 +396,7 @@ describe("app-rendered elicitation routing (#1854)", () => {
       const renderer = vi.fn();
       const client = await connectClient({
         transport,
-        appElicitation: renderer as unknown as AppElicitationRenderer,
+        appElicitation: partialMock<AppElicitationRenderer>(renderer),
       });
       await expectNativeFallback(
         transport,
@@ -412,7 +413,7 @@ describe("app-rendered elicitation routing (#1854)", () => {
       const renderer = vi.fn();
       const client = await connectClient({
         transport,
-        appElicitation: renderer as unknown as AppElicitationRenderer,
+        appElicitation: partialMock<AppElicitationRenderer>(renderer),
         elicit: { form: true, url: true },
       });
       // A url-mode request carries no `requestedSchema` — it is a different

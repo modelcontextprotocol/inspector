@@ -1,3 +1,10 @@
+/**
+ * Modal wrapper around `ServerSettingsForm` for one server's settings. It owns
+ * the expanded-section state, counting only the sections actually rendered for
+ * this server toward expand/collapse-all, and shows where secrets typed here
+ * are stored.
+ */
+
 import { useState } from "react";
 import { CloseButton, Group, Modal, ScrollArea } from "@mantine/core";
 import type { ProtocolEra } from "@modelcontextprotocol/client";
@@ -187,6 +194,7 @@ export function ServerSettingsModal({
       oauthClientId: oauth.clientId,
       oauthClientSecret: oauth.clientSecret,
       oauthClientPrivateKey: oauth.clientPrivateKey,
+      oauthExpectedIssuer: oauth.expectedIssuer || undefined,
       oauthScopes: oauth.scopes,
       // #2018: kept as rows (blank ones included) so a half-typed parameter
       // survives a re-render; the drop-blank/omit-empty filtering happens on the
@@ -211,6 +219,8 @@ export function ServerSettingsModal({
       // #2983: same shape — `undefined` means off, so only the opt-in persists.
       oauthSkipIssuerMetadataValidation:
         oauth.skipIssuerMetadataValidation === true ? true : undefined,
+      // #2981: same shape — `undefined` means off, so only the opt-in persists.
+      oauthDpop: oauth.dpop === true ? true : undefined,
       // #2144: same shape — `undefined` means on, so only the opt-out persists.
       oauthRevokeOnClear: oauth.revokeOnClear === false ? false : undefined,
     });

@@ -1,10 +1,10 @@
-import React from "react";
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { render } from "./helpers/renderTui";
 import type { InspectorClient } from "@inspector/core/mcp/index.js";
 import type { SamplingCreateMessage } from "@inspector/core/mcp/samplingCreateMessage.js";
 import type { ElicitationCreateMessage } from "@inspector/core/mcp/elicitationCreateMessage.js";
 import type { PendingRequestOrigin } from "@inspector/core/mcp/types.js";
+import { partialMock } from "@inspector/core/__tests__/partialMock.js";
 
 vi.mock("ink-form", () => import("./helpers/inkFormMock.js"));
 vi.mock("ink-scroll-view", () => import("./helpers/inkScrollViewMock.js"));
@@ -64,7 +64,9 @@ function entry(
 
 // The modal reads only id/origin/taskId/request and calls respond/reject, so
 // a structural fake stands in for core's classes, whose private settle state
-// a test cannot construct without a live client.
+// a test cannot construct without a live client. Double cast, not
+// `partialMock`: the fakes' `respond`/`reject` are untyped `vi.fn()` mocks,
+// which no single cast relates to the classes' typed settle methods.
 const asSamples = (entries: FakeEntry[]) =>
   entries as unknown as SamplingCreateMessage[];
 const asElicitations = (entries: FakeEntry[]) =>
@@ -224,6 +226,27 @@ describe("PendingRequestModal", () => {
       });
     });
 
+    it("accepts an untouched default as the server sent it, not escaped (#3135)", async () => {
+      const elicitation = entry("e1", {
+        ...formParams,
+        requestedSchema: {
+          type: "object",
+          properties: { name: { type: "string", default: "a\r\nb" } },
+          required: ["name"],
+        },
+      });
+      const { stdin } = mount({ elicitations: [elicitation] });
+      await tick();
+      // What ink-form holds for the field: the escaped default it was seeded with.
+      setSubmitValue({ name: "a\nb" });
+      stdin.write("\r");
+      await tick();
+      expect(elicitation.respond).toHaveBeenCalledWith({
+        action: "accept",
+        content: { name: "a\r\nb" },
+      });
+    });
+
     it("scrolls a long message without settling", async () => {
       const elicitation = entry("e1", {
         ...formParams,
@@ -352,7 +375,7 @@ describe("PendingRequestModal", () => {
         .mockRejectedValueOnce(new Error("network down"))
         .mockResolvedValueOnce(undefined);
       // Only cancelRequestorTask is reached on this path.
-      const client = { cancelRequestorTask } as unknown as InspectorClient;
+      const client = partialMock<InspectorClient>({ cancelRequestorTask });
       const { stdin } = mount({ elicitations: [elicitation], client });
       await tick();
       for (let i = 0; i < 2; i++) {
@@ -371,7 +394,7 @@ describe("PendingRequestModal", () => {
       });
       const cancelRequestorTask = vi.fn(async () => {});
       // Only cancelRequestorTask is reached on this path.
-      const client = { cancelRequestorTask } as unknown as InspectorClient;
+      const client = partialMock<InspectorClient>({ cancelRequestorTask });
       const { stdin } = mount({ elicitations: [elicitation], client });
       await tick();
       stdin.write(ESC);

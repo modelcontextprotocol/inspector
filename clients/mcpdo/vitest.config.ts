@@ -1,3 +1,9 @@
+/**
+ * Vitest config for clients/mcpdo. Gates every `src/` file at 90% except the
+ * two process entry points, which only run in spawned processes, and pins the
+ * in-memory secret store so spawned daemons never touch the OS keychain.
+ */
+
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";

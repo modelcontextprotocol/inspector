@@ -1,40 +1,10 @@
-export {
-  assertDaemonToken,
-  generateDaemonToken,
-  getDaemonTokenFromEnv,
-  readDaemonTokenFile,
-  tokensEqual,
-} from "./auth.js";
+/**
+ * Public entry point for mcpdo's daemon layer: re-exports the client, spawn
+ * and socket-path pieces the front end imports through this path. The rest of
+ * the layer is imported from its own modules (trimmed in #3214).
+ */
+
 export { callDaemon } from "./client.js";
 export { streamDaemon } from "./stream-client.js";
-export { ensureDaemon, resolveDaemonScriptPath } from "./ensure.js";
-export { encodeRequest, encodeResponse, parseRequestLine } from "./framing.js";
-export {
-  assertSocketPathWithinLimit,
-  createPrivateDaemonDir,
-  DAEMON_DIR_ENV,
-  DAEMON_TOKEN_ENV,
-  ensureDaemonDir,
-  getDaemonDir,
-  getDaemonLockPath,
-  getDaemonLogPath,
-  getDaemonSocketPath,
-  getDaemonTokenPath,
-} from "./paths.js";
-export type {
-  ConnectParams,
-  DaemonOp,
-  DaemonRequest,
-  DaemonResponse,
-  DaemonStatus,
-  RpcParams,
-  RpcResult,
-  ConnectionInfo,
-  ConnectionNameParams,
-} from "./protocol.js";
-export { DaemonServer } from "./server.js";
-export {
-  DEFAULT_IDLE_MS,
-  isConnectionAuthRequiredError,
-  ConnectionRegistry,
-} from "./connections.js";
+export { ensureDaemon } from "./ensure.js";
+export { assertSocketPathWithinLimit, getDaemonSocketPath } from "./paths.js";

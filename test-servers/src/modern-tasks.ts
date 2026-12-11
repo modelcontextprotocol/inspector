@@ -27,7 +27,7 @@ import type { ToolDefinition } from "./composable-test-server.js";
 export const TASKS_EXTENSION_KEY = "io.modelcontextprotocol/tasks";
 
 /** Names of the modern task-augmented tools whose `tools/call` returns a task. */
-export const MODERN_TASK_TOOL_NAMES = new Set([
+const MODERN_TASK_TOOL_NAMES = new Set([
   "modern_task",
   "modern_input_task",
   // Never completes — stays `input_required` on every poll, so a client keeps

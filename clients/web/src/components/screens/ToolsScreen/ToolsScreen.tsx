@@ -1,3 +1,10 @@
+/**
+ * The Tools tab: tool list in the sidebar, then the argument form and the call
+ * result, which stack when the screen is too narrow for both (#3172). Selection
+ * and form values are lifted to App because the screen unmounts on tab switch
+ * (#1414, #1417).
+ */
+
 import { useState } from "react";
 import { Card, Flex, Stack, Text } from "@mantine/core";
 import type { MalformedListItem } from "@inspector/core/mcp";
@@ -19,6 +26,7 @@ import { resultHasResourceLinks } from "../../groups/ToolResultPanel/toolResultU
 import { ToolRunHistoryPanel } from "../../groups/ToolRunHistoryPanel/ToolRunHistoryPanel";
 import { LoadTestModal } from "../../groups/LoadTestModal/LoadTestModal";
 import type { RunLoadTest } from "../../../lib/loadTest";
+import { useStackedLayout } from "../../../hooks/useStackedLayout";
 import { collectSchemaDefaults, toFormSchema } from "../../../utils/jsonUtils";
 import { effectiveRunAsTask, findToolByRowKey } from "../../../utils/toolUtils";
 import {
@@ -27,6 +35,7 @@ import {
   type ToolRun,
   type ToolRunHistory,
 } from "../../../utils/toolRunHistory";
+import { ScreenLayout } from "../screenLayout";
 
 export interface ToolCallState {
   status: "idle" | "pending" | "ok" | "error";
@@ -118,27 +127,24 @@ export interface ToolsScreenProps {
   onRunLoadTest?: RunLoadTest;
 }
 
-// Caps the detail/result columns at the screen's available height: full
-// viewport minus the app-shell header and the screen's top+bottom xl padding,
-// leaving the bottom margin the overflow used to eat.
-const SCROLL_MAX_HEIGHT =
-  "calc(100dvh - var(--app-shell-header-height, 0px) - var(--app-shell-footer-height, 0px) - var(--mantine-spacing-xl) * 2)";
+// Widened from 340 to comfortably fit the pagination controls
+// (Load-next-page button + status) without cramping list entries (#1721).
+const SIDEBAR_WIDTH = 360;
 
-// No `align` override: children stretch to the row's full height, giving each
-// column pane a definite height. That definite height is what lets a column's
-// inner ScrollArea know how much it can shrink into (a bare `mah` doesn't —
-// see the Prompts/Resources preview panes this mirrors).
-const ScreenLayout = Flex.withProps({
-  variant: "screen",
-  h: "calc(100dvh - var(--app-shell-header-height, 0px) - var(--app-shell-footer-height, 0px))",
-  gap: "md",
-  p: "xl",
-});
+// The narrowest the form and result columns may each be before the screen
+// stacks them (#3172). Side by side, both share what the sidebar leaves; below
+// this a result's code blocks and resource links wrap a few characters per
+// line, so the result moves under the form instead and gets the full width.
+const MIN_SIDE_BY_SIDE_PANE_WIDTH = 480;
+
+// The screen width that fits the sidebar plus two panes at that minimum, with
+// the `md` gap between its three columns (2 × 16px). Measured as the content
+// box, which already excludes `ScreenLayout`'s `xl` padding.
+export const TOOLS_STACKED_LAYOUT_BELOW =
+  SIDEBAR_WIDTH + 2 * 16 + 2 * MIN_SIDE_BY_SIDE_PANE_WIDTH;
 
 const Sidebar = Stack.withProps({
-  // Widened from 340 to comfortably fit the pagination controls
-  // (Load-next-page button + status) without cramping list entries (#1721).
-  w: 360,
+  w: SIDEBAR_WIDTH,
   flex: "0 0 auto",
 });
 
@@ -149,15 +155,6 @@ const SidebarCard = Card.withProps({
   withBorder: true,
   padding: "lg",
   variant: "sidebar",
-});
-
-// Column wrapper: stretches to the screen's available height (capped by the
-// consumer-set `mah`) so the card inside has a definite height to shrink into.
-const ContentPane = Flex.withProps({
-  flex: 1,
-  miw: 0,
-  direction: "column",
-  align: "stretch",
 });
 
 // Detail/result column card: `variant="preview"` (overflow: hidden) lets the
@@ -178,13 +175,34 @@ const DetailCard = Card.withProps({
   padding: "lg",
 });
 
-// The form card with the tool's run history under it (#2830). The two share
-// the pane's height; the form scrolls its own body and the history caps its
-// run list, so neither pushes the other out of view.
-const FormStack = Stack.withProps({
-  gap: "md",
+// Everything right of the sidebar (#3172), holding the form, the result and
+// the run history in that DOM order — the order keyboard and screen-reader
+// users meet them in — whatever the layout:
+// - side by side, with a result: the Flex `leadSideGrid` variant puts the form
+//   top left, the history under it and the result down the right;
+// - side by side, without one: a column (form, then history) that shares the
+//   screen's height, the form scrolling its own body and the history capping
+//   its run list (#2830);
+// - stacked: one column that scrolls as a whole (the Flex `scrollColumn`
+//   variant), every card at its natural height.
+// Each card keeps the same ancestors in every layout, so crossing the
+// breakpoint re-renders it rather than remounting it and losing its local
+// state (an unfinished draft, an expanded resource link, a compare selection).
+const ContentArea = Flex.withProps({
   flex: 1,
+  miw: 0,
   mih: 0,
+  gap: "md",
+  direction: "column",
+});
+
+// One card's place in `ContentArea`. `mih`/`miw: 0` let it shrink to its grid
+// area or its share of the column, with the card inside scrolling its body.
+const Slot = Flex.withProps({
+  miw: 0,
+  mih: 0,
+  direction: "column",
+  align: "stretch",
 });
 
 const EmptyState = Text.withProps({
@@ -226,6 +244,9 @@ export function ToolsScreen({
   const [rerunCount, setRerunCount] = useState(0);
   // Open, and whether the form's arguments were sendable when it opened.
   const [loadTest, setLoadTest] = useState<{ argsReady: boolean } | null>(null);
+  const { ref: layoutRef, stacked } = useStackedLayout(
+    TOOLS_STACKED_LAYOUT_BELOW,
+  );
 
   const handleSelectTool = (key: string) => {
     // Seed the form with the tool's schema defaults so default-only fields the
@@ -292,7 +313,7 @@ export function ToolsScreen({
 
   const historyNode =
     selectedTool && runs.length > 0 ? (
-      <ContentCard>
+      <ContentCard flex={stacked ? "0 0 auto" : undefined}>
         <ToolRunHistoryPanel
           runs={runs}
           isExecuting={isExecuting}
@@ -301,13 +322,41 @@ export function ToolsScreen({
       </ContentCard>
     ) : null;
 
+  const formNode = selectedTool ? (
+    <ContentCard flex={stacked ? "0 0 auto" : undefined}>
+      <ToolDetailPanel
+        tool={selectedTool}
+        // The row key, not the name — a server may list the same
+        // tool name twice (#1957), and the panel is reused across
+        // selections — plus the re-run count (see above).
+        resetKey={`${selectedToolKey}#${rerunCount}`}
+        formValues={formValues}
+        isExecuting={isExecuting}
+        progress={callState?.progress}
+        serverSupportsTaskToolCalls={serverSupportsTaskToolCalls}
+        runAsTask={ui.runAsTask}
+        onRunAsTaskChange={(value) => onUiChange({ ...ui, runAsTask: value })}
+        onFormChange={(values) => onUiChange({ ...ui, formValues: values })}
+        onExecute={(runAsTask) =>
+          onCallTool(selectedTool.name, formValues, runAsTask)
+        }
+        onCancel={() => onCancelCall?.()}
+        onLoadTest={
+          onRunLoadTest ? (argsReady) => setLoadTest({ argsReady }) : undefined
+        }
+      />
+    </ContentCard>
+  ) : null;
+
   return (
     // `data-*` readiness contract for the headless tab smoke (#2148); see
     // clients/web/README.md#core-tab-automation-contract. Attributes are not
     // part of a component's typed props, so they are passed here rather than
     // baked into the `ScreenLayout` constant.
     <ScreenLayout
+      ref={layoutRef}
       data-testid="tools-screen"
+      data-layout={stacked ? "stacked" : "side-by-side"}
       data-tool-count={tools.length}
       data-call-status={callState?.status ?? "idle"}
     >
@@ -330,47 +379,37 @@ export function ToolsScreen({
       </Sidebar>
 
       {selectedTool || resultNode ? (
-        <>
-          {selectedTool && (
-            <ContentPane mah={SCROLL_MAX_HEIGHT}>
-              <FormStack>
-                <ContentCard>
-                  <ToolDetailPanel
-                    tool={selectedTool}
-                    // The row key, not the name — a server may list the same
-                    // tool name twice (#1957), and the panel is reused across
-                    // selections — plus the re-run count (see above).
-                    resetKey={`${selectedToolKey}#${rerunCount}`}
-                    formValues={formValues}
-                    isExecuting={isExecuting}
-                    progress={callState?.progress}
-                    serverSupportsTaskToolCalls={serverSupportsTaskToolCalls}
-                    runAsTask={ui.runAsTask}
-                    onRunAsTaskChange={(value) =>
-                      onUiChange({ ...ui, runAsTask: value })
-                    }
-                    onFormChange={(values) =>
-                      onUiChange({ ...ui, formValues: values })
-                    }
-                    onExecute={(runAsTask) =>
-                      onCallTool(selectedTool.name, formValues, runAsTask)
-                    }
-                    onCancel={() => onCancelCall?.()}
-                    onLoadTest={
-                      onRunLoadTest
-                        ? (argsReady) => setLoadTest({ argsReady })
-                        : undefined
-                    }
-                  />
-                </ContentCard>
-                {historyNode}
-              </FormStack>
-            </ContentPane>
+        <ContentArea
+          variant={
+            stacked
+              ? "scrollColumn"
+              : selectedTool && resultNode
+                ? "leadSideGrid"
+                : undefined
+          }
+          data-testid={stacked ? "tools-stacked-column" : undefined}
+        >
+          {formNode && (
+            <Slot variant="gridLead" flex={stacked ? "0 0 auto" : "0 1 auto"}>
+              {formNode}
+            </Slot>
           )}
           {resultNode && (
-            <ContentPane mah={SCROLL_MAX_HEIGHT}>{resultNode}</ContentPane>
+            // Alone (no tool selected), the result fills the column so a
+            // Resource Links box can expand into it.
+            <Slot
+              variant="gridSide"
+              flex={stacked ? "0 0 auto" : selectedTool ? "0 1 auto" : 1}
+            >
+              {resultNode}
+            </Slot>
           )}
-        </>
+          {historyNode && (
+            <Slot variant="gridFollow" flex={stacked ? "0 0 auto" : "0 1 auto"}>
+              {historyNode}
+            </Slot>
+          )}
+        </ContentArea>
       ) : (
         // Empty placeholder fills the full screen height (like Prompts/Resources)
         // rather than shrinking to its text.

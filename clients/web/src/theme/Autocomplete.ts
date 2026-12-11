@@ -1,3 +1,8 @@
+/**
+ * App-wide Mantine defaults for `Autocomplete`: clearable by default, with the
+ * clear button kept out of the keyboard tab order.
+ */
+
 import { Autocomplete } from "@mantine/core";
 
 export const ThemeAutocomplete = Autocomplete.extend({

@@ -1,3 +1,10 @@
+/**
+ * Hosts app-rendered elicitations (#1854): one modal, sandbox and bridge per
+ * pending request, with a short init timeout after which the native elicitation
+ * UI takes over. See the comments on `APP_ELICITATION_INIT_TIMEOUT_MS`,
+ * `ElicitationModal` and `AppElicitationHost` below.
+ */
+
 import { Alert, CloseButton, Group, Modal, Stack, Text } from "@mantine/core";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ElicitResult } from "@modelcontextprotocol/client";

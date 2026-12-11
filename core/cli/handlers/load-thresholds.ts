@@ -1,4 +1,10 @@
-import { CliExitCodeError, EXIT_CODES } from "../exit-codes.js";
+/**
+ * Judges a finished `--load` summary against the opt-in `--load-max-*`
+ * thresholds, so the exit code carries the verdict. See the comment below the
+ * imports for why it is kept apart from the engine.
+ */
+
+import { CliExitCodeError, EXIT_CODES, UsageError } from "../exit-codes.js";
 import { positiveNumberParser } from "./load-parsers.js";
 import type { LoadSummary } from "./load-test.js";
 
@@ -40,11 +46,11 @@ export const LOAD_ERROR_RATE_EXCEEDED = "load_error_rate_exceeded";
 /** Envelope code for a p99 above `--load-max-p99` (or no p99 to compare). */
 export const LOAD_P99_EXCEEDED = "load_p99_exceeded";
 /** Envelope code for a p50 above `--load-max-p50` (#2838). */
-export const LOAD_P50_EXCEEDED = "load_p50_exceeded";
+const LOAD_P50_EXCEEDED = "load_p50_exceeded";
 /** Envelope code for a p95 above `--load-max-p95` (#2838). */
-export const LOAD_P95_EXCEEDED = "load_p95_exceeded";
+const LOAD_P95_EXCEEDED = "load_p95_exceeded";
 /** Envelope code for an ok throughput below `--load-min-throughput` (#2838). */
-export const LOAD_THROUGHPUT_BELOW = "load_throughput_below";
+const LOAD_THROUGHPUT_BELOW = "load_throughput_below";
 
 /**
  * Commander-style parser for a fraction flag (`--load-max-error-rate`):
@@ -56,7 +62,7 @@ export function fractionParser(flag: string): (value: string) => number {
   return (value: string): number => {
     const n = value.trim() === "" ? NaN : Number(value);
     if (!Number.isFinite(n) || n < 0 || n > 1) {
-      throw new Error(`${flag} must be a number from 0 to 1.`);
+      throw new UsageError(`${flag} must be a number from 0 to 1.`);
     }
     return n;
   };

@@ -3225,6 +3225,10 @@ export function createOAuthTestServerConfig(options: {
   supportRefreshTokens?: boolean;
   /** RFC 7009 revocation endpoint; default true (#2144). */
   supportRevocation?: boolean;
+  /** Speak DPoP (RFC 9449, #2981); see `test-server-dpop.ts`. */
+  dpop?: boolean;
+  /** With `dpop`, require the server nonce on every proof (#2981). */
+  dpopRequireNonce?: boolean;
   /**
    * Move the RFC 9728 metadata document off the well-known path and advertise
    * it via `WWW-Authenticate: Bearer resource_metadata="…"` (#2071).
@@ -3261,6 +3265,8 @@ export function createOAuthTestServerConfig(options: {
       tokenExpirationSeconds: options.tokenExpirationSeconds ?? 3600,
       supportRefreshTokens: options.supportRefreshTokens ?? true,
       supportRevocation: options.supportRevocation ?? true,
+      ...(options.dpop && { dpop: true }),
+      ...(options.dpopRequireNonce && { dpopRequireNonce: true }),
     },
   };
 }
@@ -3277,6 +3283,13 @@ export function createExternalResourceOAuthTestServerConfig(options: {
   accessTokenIssuers?: string[];
   jwksUri?: string;
   resourceAudience?: string;
+  /**
+   * Accept DPoP-bound tokens the external AS binds through `cnf.jkt`
+   * (RFC 9449 §6.1, #3227), under the `DPoP` scheme with a matching proof.
+   */
+  dpop?: boolean;
+  /** With `dpop`, require the server nonce on every resource proof. */
+  dpopRequireNonce?: boolean;
 }): Partial<ServerConfig> {
   return {
     oauth: {
@@ -3289,6 +3302,8 @@ export function createExternalResourceOAuthTestServerConfig(options: {
       accessTokenIssuers: options.accessTokenIssuers,
       jwksUri: options.jwksUri,
       resourceAudience: options.resourceAudience,
+      ...(options.dpop && { dpop: true }),
+      ...(options.dpopRequireNonce && { dpopRequireNonce: true }),
     },
   };
 }

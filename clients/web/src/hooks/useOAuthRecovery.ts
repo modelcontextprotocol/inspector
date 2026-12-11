@@ -1,3 +1,10 @@
+/**
+ * OAuth recovery for the web client: the re-auth banner, the redirect to the
+ * authorization server and the `/oauth/callback` resume, plus the
+ * command-scoped step-up recovery other hooks route through. See the comment
+ * on `useOAuthRecovery` below.
+ */
+
 import type { Dispatch, SetStateAction } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { RefObject } from "react";
@@ -82,6 +89,11 @@ import type { SessionRef } from "./useSessionRef";
 import type { TabUiState, TabUiStateSetters } from "./useTabUiState";
 import { errorMessage } from "../utils/errorFormat";
 import { redactUrlsInText } from "@inspector/core/mcp/fetchTracking.js";
+import {
+  TOAST_AUTOCLOSE_LONG_MS,
+  TOAST_AUTOCLOSE_MEDIUM_MS,
+  TOAST_AUTOCLOSE_SHORT_MS,
+} from "../utils/toasts/toastDurations";
 
 /** The banner raised when a session needs the user to authorize again. */
 export interface ReAuthBannerState {
@@ -384,7 +396,7 @@ export function useOAuthRecovery({
           message:
             "Complete or cancel the current step-up prompt before starting another.",
           color: "yellow",
-          autoClose: 5000,
+          autoClose: TOAST_AUTOCLOSE_MEDIUM_MS,
         });
         return false;
       }
@@ -539,7 +551,7 @@ export function useOAuthRecovery({
           : "Refreshing authorization",
         message: "Refreshing authorization…",
         color: "blue",
-        autoClose: 4000,
+        autoClose: TOAST_AUTOCLOSE_SHORT_MS,
       });
     };
 
@@ -635,7 +647,7 @@ export function useOAuthRecovery({
           title: preRedirectToast.title,
           message: preRedirectToast.message,
           color: "blue",
-          autoClose: 4000,
+          autoClose: TOAST_AUTOCLOSE_SHORT_MS,
         });
       }
       const oauthClient = client ?? inspectorClient;
@@ -710,7 +722,7 @@ export function useOAuthRecovery({
         title: "Authorization restored",
         message: authRecoveryRestoredMessage({ recoverySource }),
         color: "green",
-        autoClose: 4000,
+        autoClose: TOAST_AUTOCLOSE_SHORT_MS,
       });
       return true;
     },
@@ -763,14 +775,14 @@ export function useOAuthRecovery({
           message:
             "A new authorization request replaced the previous deferred recovery.",
           color: "yellow",
-          autoClose: 5000,
+          autoClose: TOAST_AUTOCLOSE_MEDIUM_MS,
         });
       } else {
         notifications.show({
           title: "Authorization pending",
           message: "Return to this tab to continue authorization.",
           color: "blue",
-          autoClose: 5000,
+          autoClose: TOAST_AUTOCLOSE_MEDIUM_MS,
         });
       }
       setPendingReauth(pending);
@@ -988,7 +1000,7 @@ export function useOAuthRecovery({
               recoverySource: pending.source,
             }),
             color: "green",
-            autoClose: 4000,
+            autoClose: TOAST_AUTOCLOSE_SHORT_MS,
           });
           return;
         }
@@ -1064,7 +1076,7 @@ export function useOAuthRecovery({
             ? authRecoveryRetryFailedMessage(detail)
             : authRecoveryAbandonedMessage(detail),
           color: "yellow",
-          autoClose: 6000,
+          autoClose: TOAST_AUTOCLOSE_LONG_MS,
         });
       } finally {
         reauthResumeInProgressRef.current = false;
@@ -1511,7 +1523,7 @@ export function useOAuthRecovery({
             recoverySource: resumeSnapshot.recoverySource,
           }),
           color: "green",
-          autoClose: 6000,
+          autoClose: TOAST_AUTOCLOSE_LONG_MS,
         });
       }
     })().catch((err: unknown) => {
@@ -1687,7 +1699,7 @@ export function useOAuthRecovery({
         title: "Organization permissions",
         message: emaStepUpInProgressMessage(),
         color: "blue",
-        autoClose: 4000,
+        autoClose: TOAST_AUTOCLOSE_SHORT_MS,
       });
       try {
         const outcome = await client.handleAuthChallenge(stepUp.challenge, {
@@ -1701,7 +1713,7 @@ export function useOAuthRecovery({
               recoverySource: stepUp.source,
             }),
             color: "green",
-            autoClose: 5000,
+            autoClose: TOAST_AUTOCLOSE_MEDIUM_MS,
           });
           if (retry) {
             try {
@@ -1717,7 +1729,7 @@ export function useOAuthRecovery({
                 title: "Retry failed",
                 message,
                 color: "red",
-                autoClose: 6000,
+                autoClose: TOAST_AUTOCLOSE_LONG_MS,
               });
               setSourceScopedError(stepUp.source, message);
             }
@@ -1748,7 +1760,7 @@ export function useOAuthRecovery({
             title: "Organization permissions",
             message: failureMessage,
             color: "red",
-            autoClose: 6000,
+            autoClose: TOAST_AUTOCLOSE_LONG_MS,
           });
           setSourceScopedError(stepUp.source, failureMessage);
         }
@@ -1763,7 +1775,7 @@ export function useOAuthRecovery({
           title: "Organization permissions",
           message: failureMessage,
           color: "red",
-          autoClose: 6000,
+          autoClose: TOAST_AUTOCLOSE_LONG_MS,
         });
         setSourceScopedError(stepUp.source, failureMessage);
       } finally {
@@ -1805,7 +1817,7 @@ export function useOAuthRecovery({
         title: "Authorization cancelled",
         message: cancelled,
         color: "gray",
-        autoClose: 4000,
+        autoClose: TOAST_AUTOCLOSE_SHORT_MS,
       });
     }
   };

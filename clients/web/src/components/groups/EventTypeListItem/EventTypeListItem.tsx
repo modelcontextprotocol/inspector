@@ -1,3 +1,8 @@
+/**
+ * One event-type row in the Events sidebar. See the comment on
+ * `EventTypeListItem` below.
+ */
+
 import { Group, Stack, Text, UnstyledButton } from "@mantine/core";
 import type { EventType } from "@inspector/core/extension/events/schemas.js";
 import { DeliveryModeBadge } from "../../elements/DeliveryModeBadge/DeliveryModeBadge";

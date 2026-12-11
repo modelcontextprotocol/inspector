@@ -88,6 +88,7 @@ import {
   SdkError,
   SdkErrorCode,
 } from "@modelcontextprotocol/client";
+import { partialMock } from "@inspector/core/__tests__/partialMock.js";
 
 /** Get all tools from the client via listTools() (paginates if needed). */
 async function getAllTools(client: InspectorClient): Promise<Tool[]> {
@@ -820,8 +821,16 @@ describe("InspectorClient", () => {
       });
 
       await client.connect();
-      // Settle: drain pending microtasks so the listTools response can fold.
-      await new Promise((r) => setTimeout(r, 100));
+      // Wait for the listTools response to arrive and fold into its request.
+      await vi.waitFor(() =>
+        expect(
+          messageLogState
+            .getMessages()
+            .find(
+              (m) => (m.message as { method?: string }).method === "tools/list",
+            )?.response,
+        ).toBeDefined(),
+      );
 
       const requests = messageLogState
         .getMessages()
@@ -3589,7 +3598,9 @@ describe("InspectorClient", () => {
       // client must NOT also dispatch the `error` event (which is reserved for
       // non-awaited, mid-session failures). See #1323.
       const failingFactory = () => ({
-        transport: {
+        transport: partialMock<
+          import("@modelcontextprotocol/client").Transport
+        >({
           start: () => Promise.reject(new Error("handshake refused")),
           send: async () => {},
           close: async () => {},
@@ -3597,7 +3608,7 @@ describe("InspectorClient", () => {
           onerror: undefined,
           onmessage: undefined,
           sessionId: undefined,
-        } as unknown as import("@modelcontextprotocol/client").Transport,
+        }),
       });
       client = new InspectorClient(
         { type: "streamable-http", url: "http://localhost:1/never" },
@@ -3635,7 +3646,9 @@ describe("InspectorClient", () => {
       };
       const factory = () => ({
         transport:
-          transport as unknown as import("@modelcontextprotocol/client").Transport,
+          partialMock<import("@modelcontextprotocol/client").Transport>(
+            transport,
+          ),
       });
       client = new InspectorClient(
         { type: "streamable-http", url: "http://localhost:1/never" },
@@ -6075,9 +6088,7 @@ describe("InspectorClient", () => {
         await expectThrow(() => c.listAllPrompts());
 
         // single-item fetch
-        await expectThrow(() =>
-          c.callTool({ name: "x" } as unknown as Tool, {}),
-        );
+        await expectThrow(() => c.callTool({ name: "x" } as Tool, {}));
         await expectThrow(() => c.readResource("res://x"));
         await expectThrow(() =>
           c.readResourceFromTemplate("file:///{p}", { p: "x" }),
@@ -6103,9 +6114,7 @@ describe("InspectorClient", () => {
 
         // callToolStream: throws synchronously? Actually returns Promise from
         // the iterator's first .next() — call and assert rejection.
-        await expectThrow(() =>
-          c.callToolStream({ name: "x" } as unknown as Tool, {}),
-        );
+        await expectThrow(() => c.callToolStream({ name: "x" } as Tool, {}));
 
         // getCompletions short-circuits to { values: [] } rather than throwing
         await expect(

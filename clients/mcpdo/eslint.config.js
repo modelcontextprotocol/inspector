@@ -1,3 +1,9 @@
+/**
+ * ESLint flat config for clients/mcpdo, mirroring clients/cli: Node-only
+ * TypeScript plus a type-aware block over both tsconfig projects so
+ * `no-floating-promises` can run.
+ */
+
 import js from "@eslint/js";
 import globals from "globals";
 import tseslint from "typescript-eslint";

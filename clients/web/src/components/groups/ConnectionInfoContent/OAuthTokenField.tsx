@@ -1,3 +1,8 @@
+/**
+ * One labelled OAuth token row in Connection Info, with copy and JWT decode.
+ * See the comment on `OAuthTokenField` below.
+ */
+
 import { Fragment, useMemo, useState } from "react";
 import { Button, Code, Flex, Stack, Text } from "@mantine/core";
 import { decodeJwtPayload, isJwtFormat } from "@inspector/core/auth/ema/jwt.js";

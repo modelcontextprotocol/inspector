@@ -1,3 +1,11 @@
+/**
+ * The interactive OAuth flow for Node runners (CLI, TUI, mcpdo): start the
+ * loopback listener, send the user to the browser, wait for the callback with a
+ * timeout, and exchange the code. Its errors are typed so a runner can classify
+ * them without parsing prose (#2842); see the comments on the error classes and
+ * on `handleSignals` below.
+ */
+
 import type {
   AuthChallenge,
   CheckAuthChallengeSatisfiedOptions,

@@ -1,3 +1,9 @@
+/**
+ * Vitest config for clients/launcher. It takes only the shared timeouts and
+ * no-retry guard from vitest.shared.mts, and excludes the `src/index.ts`
+ * bootstrap from the per-file coverage gate since the launcher smokes cover it.
+ */
+
 import { defineConfig } from "vitest/config";
 import { NO_RETRY_SETUP, TIMEOUTS } from "../../vitest.shared.mts";
 

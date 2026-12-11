@@ -13,10 +13,11 @@
  * App's handler sees each keypress too: `x` cancel, `f` refresh, `l` clear
  * completed, Enter fetch the result, `+` zoom.
  */
-import React, { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Box, useInput, type Key } from "ink";
 import { Text } from "./Text.js";
 import { ScrollView, type ScrollViewRef } from "ink-scroll-view";
+import { scrollByKey } from "../utils/scrollKeys.js";
 import type { CallToolResult, Task } from "@modelcontextprotocol/client";
 import type { InspectorClient } from "@inspector/core/mcp/index.js";
 import { AuthRecoveryRequiredError } from "@inspector/core/auth/challenge.js";
@@ -143,6 +144,7 @@ export function TasksTab({
       if (input === "x" && selectedTask && inspectorClient) {
         if (!isTaskActive(selectedTask.status)) return;
         const { taskId } = selectedTask;
+        // void: `run` owns every rejection, and a key handler cannot await.
         void run("Cancelling…", () =>
           inspectorClient.cancelRequestorTask(taskId),
         );
@@ -151,6 +153,7 @@ export function TasksTab({
       if (key.return && selectedTask && inspectorClient) {
         if (!hasTaskResult(selectedTask.status)) return;
         const { taskId } = selectedTask;
+        // void: `run` owns every rejection, and a key handler cannot await.
         void run("Fetching result…", async () => {
           const value = await inspectorClient.getRequestorTaskResult(taskId);
           setResult({ taskId, value });
@@ -172,17 +175,7 @@ export function TasksTab({
         onViewDetails(selectedTask, selectedResult);
         return;
       }
-      if (key.upArrow) {
-        scrollViewRef.current?.scrollBy(-1);
-      } else if (key.downArrow) {
-        scrollViewRef.current?.scrollBy(1);
-      } else if (key.pageUp) {
-        const viewportHeight = scrollViewRef.current?.getViewportHeight() || 1;
-        scrollViewRef.current?.scrollBy(-viewportHeight);
-      } else if (key.pageDown) {
-        const viewportHeight = scrollViewRef.current?.getViewportHeight() || 1;
-        scrollViewRef.current?.scrollBy(viewportHeight);
-      }
+      scrollByKey(scrollViewRef.current, key);
     },
     {
       isActive:

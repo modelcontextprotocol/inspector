@@ -236,4 +236,91 @@ describe("NetworkStreamPanel", () => {
     await waitFor(() => expect(latest).toHaveBeenCalledTimes(1));
     expect(first).not.toHaveBeenCalled();
   });
+
+  describe("embedded in the monitoring sidebar (#3167)", () => {
+    const authEntry: FetchRequestEntry = {
+      ...entry,
+      id: "n-2",
+      url: "https://example.com/oauth/token",
+      category: "auth",
+    };
+
+    it("applies the category filter, with expand/collapse in the title row and the menu beside the filter (#3238)", () => {
+      renderWithMantine(
+        <NetworkStreamPanel
+          {...baseProps}
+          entries={[entry, authEntry]}
+          visibleCategories={{ auth: true, transport: false }}
+          embedded
+        />,
+      );
+      expect(screen.getByText("Requests (1)")).toBeInTheDocument();
+      const toggle = screen.getByRole("button", { name: "Expand all" });
+      const filterRow = screen.getByRole("button", {
+        name: "Filter request categories",
+      }).parentElement;
+      expect(filterRow).not.toContainElement(toggle);
+      expect(
+        toggle.compareDocumentPosition(filterRow as Node) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+      expect(filterRow?.lastElementChild).toBe(
+        screen.getByRole("button", { name: "More actions" }),
+      );
+      expect(screen.queryByRole("button", { name: "Export" })).toBeNull();
+    });
+
+    it("forwards the compact filter's toggles", async () => {
+      const user = userEvent.setup();
+      const onToggleCategory = vi.fn();
+      const onToggleAllCategories = vi.fn();
+      renderWithMantine(
+        <NetworkStreamPanel
+          {...baseProps}
+          embedded
+          onToggleCategory={onToggleCategory}
+          onToggleAllCategories={onToggleAllCategories}
+        />,
+      );
+      await user.click(
+        screen.getByRole("button", { name: "Filter request categories" }),
+      );
+      await user.click(await screen.findByRole("option", { name: "auth" }));
+      expect(onToggleCategory).toHaveBeenCalledWith("auth", false);
+      await user.click(screen.getByRole("option", { name: "Deselect All" }));
+      expect(onToggleAllCategories).toHaveBeenCalledTimes(1);
+    });
+
+    // The count is the total: a filter that hides every request keeps the
+    // filter and menu (so it can be undone) but has no rows to expand.
+    it("tolerates a filter click with no handlers wired, and hides only the toggle when the filter hides everything", async () => {
+      const user = userEvent.setup();
+      renderWithMantine(
+        <NetworkStreamPanel
+          {...baseProps}
+          visibleCategories={{ auth: false, transport: false }}
+          embedded
+        />,
+      );
+      expect(screen.queryByRole("button", { name: "Expand all" })).toBeNull();
+      await user.click(
+        screen.getByRole("button", { name: "Filter request categories" }),
+      );
+      await user.click(await screen.findByRole("option", { name: "auth" }));
+      await user.click(screen.getByRole("option", { name: "Select All" }));
+      await user.click(screen.getByRole("button", { name: "More actions" }));
+      expect(
+        await screen.findByRole("menuitem", { name: "Clear" }),
+      ).toBeEnabled();
+    });
+
+    // #3238: with nothing captured, the header is the title alone.
+    it("shows the title alone with no entries", () => {
+      renderWithMantine(
+        <NetworkStreamPanel {...baseProps} entries={[]} embedded />,
+      );
+      expect(screen.getByText("Requests (0)")).toBeInTheDocument();
+      expect(screen.queryAllByRole("button")).toHaveLength(0);
+    });
+  });
 });

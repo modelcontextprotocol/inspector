@@ -616,6 +616,21 @@ describe("useConnectionLifecycle", () => {
       ).toBe(true);
     });
 
+    it("forwards the DPoP opt-in on its own (#2981)", () => {
+      // Now the last operand of the "is there any per-server OAuth?" chain.
+      const settings: InspectorServerSettings = {
+        ...EMPTY_SETTINGS,
+        oauthDpop: true,
+      };
+      const h = harness({
+        servers: [entry("a", { settings })],
+        persisted: { a: settings },
+      });
+
+      const client = h.published()!(entry("a", { settings }));
+      expect(client.getServerSettings()?.oauthDpop).toBe(true);
+    });
+
     it("threads the per-server authorization params and endpoint overrides", () => {
       const settings: InspectorServerSettings = {
         ...EMPTY_SETTINGS,
@@ -1062,6 +1077,9 @@ describe("useConnectionLifecycle", () => {
       expect(h.spies.prepareOAuthRedirect).toHaveBeenCalledWith(
         expect.objectContaining({ authorizationUrl: authUrl }),
       );
+      // #3130: capture only — `prepareOAuthRedirect` navigates after it has
+      // written the resume snapshot.
+      expect(authenticateSpy).toHaveBeenCalledWith({ navigate: false });
     });
 
     it("reports an unconfigured IdP raised by the 401 authorization attempt", async () => {
@@ -1652,6 +1670,7 @@ describe("useConnectionLifecycle", () => {
           expect.objectContaining({ serverId: "a", authorizationUrl: authUrl }),
         ),
       );
+      expect(authenticateSpy).toHaveBeenCalledWith({ navigate: false });
     });
 
     it("names the server when the in-place re-authorization fails", async () => {

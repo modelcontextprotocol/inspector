@@ -1,3 +1,9 @@
+/**
+ * Argument templating and `--load-args-file` rows for `--load`, so the calls in
+ * a run vary. See the comment below the imports for the placeholder syntax and
+ * why identical calls mislead.
+ */
+
 import {
   isSerializableJson,
   type StrictJsonValue,

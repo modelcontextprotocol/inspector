@@ -14,6 +14,7 @@ import {
   emaClientNotConfiguredMessage,
 } from "@inspector/core/auth/ema/clientConfigError.js";
 import * as emaFlow from "@inspector/core/auth/ema/emaFlow.js";
+import { EmaTransportOAuthProvider } from "@inspector/core/auth/ema/transportProvider.js";
 import { mcpAuth } from "@inspector/core/auth/mcpAuth.js";
 import type { OAuthTokens } from "@modelcontextprotocol/client";
 
@@ -72,6 +73,8 @@ function createMockParams(
     getDiscoveryState: vi.fn().mockResolvedValue(undefined),
     saveDiscoveryState: vi.fn().mockResolvedValue(undefined),
     clearDiscoveryState: vi.fn().mockResolvedValue(undefined),
+    getDpopKey: vi.fn().mockResolvedValue(undefined),
+    saveDpopKey: vi.fn().mockResolvedValue(undefined),
   };
 
   const redirectUrlProvider = {
@@ -584,6 +587,76 @@ describe("OAuthManager", () => {
     });
   });
 
+  // #3194 — under EMA, leg 3 signs with the server's DPoP key.
+  describe("EMA DPoP (#3194)", () => {
+    function emaDpopManager(dpop: boolean): OAuthManager {
+      const params = createMockParams({
+        enterpriseManagedAuth: {
+          idp: {
+            issuer: "https://idp.example.com",
+            clientId: "app-client",
+            clientSecret: "secret",
+          },
+        },
+      });
+      // A storage that keeps the key it is given, so every provider built
+      // for this server resolves the same one.
+      let storedKey: unknown;
+      const storage = storageOf(params);
+      storage.saveDpopKey!.mockImplementation(async (_url, key) => {
+        storedKey = key;
+      });
+      storage.getDpopKey!.mockImplementation(async () => storedKey);
+      const manager = new OAuthManager(params);
+      manager.setOAuthConfig({ enterpriseManaged: true, dpop });
+      return manager;
+    }
+
+    it("hands the EMA flow a DPoP session getter only with DPoP on", async () => {
+      const silentSpy = vi
+        .spyOn(emaFlow, "trySilentEmaAuth")
+        .mockResolvedValue({ status: "no_idp_session" });
+      try {
+        await emaDpopManager(true).trySilentEnterpriseManagedAuth();
+        const onConfig = silentSpy.mock.calls.at(-1)![0];
+        expect(onConfig.dpop).toBeTypeOf("function");
+        const binding = await onConfig.dpop!();
+        expect(binding?.session.thumbprint).toBe(binding?.key.thumbprint);
+
+        await emaDpopManager(false).trySilentEnterpriseManagedAuth();
+        expect(silentSpy.mock.calls.at(-1)![0].dpop).toBeUndefined();
+      } finally {
+        silentSpy.mockRestore();
+      }
+    });
+
+    it("gives the EMA transport provider the inner provider's DPoP session", async () => {
+      const refreshSpy = vi
+        .spyOn(emaFlow, "refreshEmaResourceTokens")
+        .mockResolvedValue(undefined);
+      try {
+        const transportProvider =
+          await emaDpopManager(true).createOAuthProviderForTransport();
+        expect(transportProvider).toBeInstanceOf(EmaTransportOAuthProvider);
+        const session = await transportProvider.dpop();
+        expect(session).toBeDefined();
+        // No stored tokens, so `tokens()` refreshes through legs 2–3 with the
+        // transport's own session.
+        await transportProvider.tokens();
+        const refreshConfig = refreshSpy.mock.calls.at(-1)![0];
+        expect((await refreshConfig.dpop!())?.session).toBe(session);
+
+        const off =
+          await emaDpopManager(false).createOAuthProviderForTransport();
+        expect(await off.dpop()).toBeUndefined();
+        await off.tokens();
+        expect(refreshSpy.mock.calls.at(-1)![0].dpop).toBeUndefined();
+      } finally {
+        refreshSpy.mockRestore();
+      }
+    });
+  });
+
   describe("authenticate (quick, standard)", () => {
     it("captures the authorization URL, runs onBeforeOAuthRedirect, and stores flow state", async () => {
       const capturedUrl = new URL(
@@ -631,6 +704,47 @@ describe("OAuthManager", () => {
       });
 
       parseSpy.mockRestore();
+      captureSpy.mockRestore();
+    });
+
+    it("suppresses the provider's navigation for the SDK call when navigate is false (#3130)", async () => {
+      const capturedUrl = new URL(
+        "https://auth.example.com/authorize?state=abc",
+      );
+      const providers = await import("@inspector/core/auth/providers.js");
+      const suppressSpy = vi.spyOn(
+        providers.BaseOAuthClientProvider.prototype,
+        "setSuppressAuthorizationNavigation",
+      );
+      let suppressedDuringAuth: boolean | undefined;
+      mockedMcpAuth.mockImplementation(async () => {
+        suppressedDuringAuth = suppressSpy.mock.lastCall?.[0];
+        return "REDIRECT";
+      });
+      const params = createMockParams();
+      storageOf(params).getClientInformation.mockResolvedValue({
+        client_id: "cid",
+      });
+      const manager = new OAuthManager(params);
+      const captureSpy = vi
+        .spyOn(
+          providers.BaseOAuthClientProvider.prototype,
+          "getCapturedAuthUrl",
+        )
+        .mockReturnValue(capturedUrl);
+
+      const result = await manager.authenticate({ navigate: false });
+
+      expect(result).toEqual(capturedUrl);
+      expect(suppressedDuringAuth).toBe(true);
+      // Restored afterwards, so the provider's later navigations are unaffected.
+      expect(suppressSpy.mock.lastCall?.[0]).toBe(false);
+
+      suppressSpy.mockClear();
+      await manager.authenticate();
+      expect(suppressedDuringAuth).toBe(false);
+
+      suppressSpy.mockRestore();
       captureSpy.mockRestore();
     });
 
@@ -747,6 +861,24 @@ describe("OAuthManager", () => {
         expect.anything(),
         expect.objectContaining({ skipIssuerMetadataValidation: true }),
       );
+    });
+
+    it("keeps the SDK's check on for an EMA server with an expected issuer", async () => {
+      const manager = new OAuthManager(createMockParams());
+      manager.setOAuthConfig({
+        skipIssuerMetadataValidation: true,
+        enterpriseManaged: true,
+        expectedIssuer: "https://as.pinned.test",
+      });
+      // Bracket access: the factory is private, and the provider it builds is
+      // what the SDK's own auth() path reads the option from.
+      const provider = await manager["createOAuthProvider"]();
+      // The provider keeps the option in a protected field; reading it is the
+      // only way to observe it short of serving it cached metadata.
+      expect(
+        (provider as unknown as { skipIssuerMetadataValidation: boolean })
+          .skipIssuerMetadataValidation,
+      ).toBe(false);
     });
 
     it("leaves the SDK's check on unless the setting is exactly true", async () => {
@@ -1101,6 +1233,7 @@ describe("OAuthManager", () => {
         clientId: "resource-client",
         clientSecret: "resource-secret",
         clientPrivateKey: "resource-private-key",
+        expectedIssuer: "https://resource-as.test",
       });
       const spy = vi
         .spyOn(emaFlow, "trySilentEmaAuth")
@@ -1111,6 +1244,7 @@ describe("OAuthManager", () => {
           resourceClientId: "resource-client",
           resourceClientSecret: "resource-secret",
           resourceClientPrivateKey: "resource-private-key",
+          resourceExpectedIssuer: "https://resource-as.test",
         }),
       );
       spy.mockRestore();
@@ -1198,6 +1332,33 @@ describe("OAuthManager", () => {
       silentSpy.mockRestore();
       startSpy.mockRestore();
       parseSpy.mockRestore();
+    });
+
+    // #3130: the web client writes its resume snapshot between capturing the
+    // URL and navigating, so it asks for the URL alone and navigates through
+    // `beginInteractiveAuthorization` afterwards.
+    it("captures the IdP URL without navigating when navigate is false", async () => {
+      const silentSpy = vi
+        .spyOn(emaFlow, "trySilentEmaAuth")
+        .mockResolvedValue({ status: "no_idp_session" });
+      const authUrl = new URL("https://idp.example.com/authorize?state=ema");
+      const startSpy = vi
+        .spyOn(emaFlow, "startEmaIdpAuthorization")
+        .mockResolvedValue(authUrl);
+      const params = emaParams();
+      const manager = new OAuthManager(params);
+      manager.setOAuthConfig({ enterpriseManaged: true });
+
+      const result = await manager.authenticate({ navigate: false });
+
+      expect(result).toEqual(authUrl);
+      expect(
+        params.initialConfig.navigation!.navigateToAuthorization,
+      ).not.toHaveBeenCalled();
+      expect(manager.getOAuthFlowStep()).toBe("authorization_code");
+
+      silentSpy.mockRestore();
+      startSpy.mockRestore();
     });
 
     it("skips onBeforeOAuthRedirect when none is configured", async () => {
@@ -2345,6 +2506,39 @@ describe("OAuthManager", () => {
       const off = new OAuthManager(createMockParams());
       const offProvider = await off.createOAuthProviderForTransport();
       expect(await offProvider.scopeForRefresh?.(tokens)).toBeUndefined();
+    });
+
+    // #2981 — the DPoP opt-in reaches the provider. Under EMA too since
+    // #3194: leg 3 signs its token request with the same key.
+    it("forwards the DPoP opt-in to the provider it builds, EMA included", async () => {
+      const providers = await import("@inspector/core/auth/providers.js");
+      // `getOAuthTokens` builds a provider and reads its tokens; the spy's
+      // recorded `this` is that provider.
+      const tokensSpy = vi
+        .spyOn(providers.BaseOAuthClientProvider.prototype, "tokens")
+        .mockResolvedValue(undefined);
+      const dpopOf = async (config: {
+        dpop?: boolean;
+        enterpriseManaged?: boolean;
+      }) => {
+        const manager = new OAuthManager(createMockParams());
+        manager.setOAuthConfig(config);
+        await manager.getOAuthTokens();
+        const built = tokensSpy.mock.contexts.at(-1);
+        if (!(built instanceof providers.BaseOAuthClientProvider)) {
+          throw new Error("expected the manager to build a provider");
+        }
+        return built.dpop();
+      };
+      try {
+        expect(await dpopOf({ dpop: true })).toBeDefined();
+        expect(
+          await dpopOf({ dpop: true, enterpriseManaged: true }),
+        ).toBeDefined();
+        expect(await dpopOf({})).toBeUndefined();
+      } finally {
+        tokensSpy.mockRestore();
+      }
     });
 
     it("declares the refresh_token grant when the opt-out is not configured", async () => {

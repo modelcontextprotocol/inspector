@@ -39,9 +39,6 @@ export const RESERVED_AUTHORIZATION_PARAMS = [
   "state",
 ] as const;
 
-export type ReservedAuthorizationParam =
-  (typeof RESERVED_AUTHORIZATION_PARAMS)[number];
-
 const RESERVED: ReadonlySet<string> = new Set(RESERVED_AUTHORIZATION_PARAMS);
 
 /**

@@ -1,3 +1,10 @@
+/**
+ * mcpdo's Enterprise-Managed Authorization commands (`auth/ema-status`,
+ * `auth/ema-login`, `auth/ema-logout`): reads the install-level IdP config and
+ * drives or clears the IdP session in the front-end process, using the shared
+ * `core/auth/ema` flows.
+ */
+
 import {
   clearEmaIdpSession,
   getEmaIdpLoginState,

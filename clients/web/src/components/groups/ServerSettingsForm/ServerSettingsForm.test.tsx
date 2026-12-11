@@ -982,6 +982,7 @@ describe("ServerSettingsForm", () => {
       clientId: "a",
       clientSecret: "",
       clientPrivateKey: "",
+      expectedIssuer: "",
       scopes: "",
       authorizationParams: [],
       authorizationUrl: "",
@@ -990,6 +991,7 @@ describe("ServerSettingsForm", () => {
       requestRefreshToken: true,
       scopeOnRefresh: false,
       skipIssuerMetadataValidation: false,
+      dpop: false,
       revokeOnClear: true,
     });
   });
@@ -1075,6 +1077,49 @@ describe("ServerSettingsForm", () => {
     await user.click(screen.getByLabelText("Send scope on token refresh"));
     expect(onOAuthChange).toHaveBeenLastCalledWith(
       expect.objectContaining({ scopeOnRefresh: true }),
+    );
+  });
+
+  // #2981 — the DPoP opt-in. Off by default.
+  it("renders Use DPoP unchecked by default and checked when opted in", () => {
+    const { rerender } = renderWithMantine(
+      <ServerSettingsForm
+        {...baseHandlers}
+        settings={emptySettings}
+        expandedSections={["oauth"]}
+      />,
+    );
+    expect(
+      screen.getByLabelText("Use DPoP (sender-constrained tokens)"),
+    ).not.toBeChecked();
+    rerender(
+      <ServerSettingsForm
+        {...baseHandlers}
+        settings={{ ...emptySettings, oauthDpop: true }}
+        expandedSections={["oauth"]}
+      />,
+    );
+    expect(
+      screen.getByLabelText("Use DPoP (sender-constrained tokens)"),
+    ).toBeChecked();
+  });
+
+  it("toggles Use DPoP through onOAuthChange", async () => {
+    const user = userEvent.setup();
+    const onOAuthChange = vi.fn();
+    renderWithMantine(
+      <ServerSettingsForm
+        {...baseHandlers}
+        onOAuthChange={onOAuthChange}
+        settings={emptySettings}
+        expandedSections={["oauth"]}
+      />,
+    );
+    await user.click(
+      screen.getByLabelText("Use DPoP (sender-constrained tokens)"),
+    );
+    expect(onOAuthChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ dpop: true }),
     );
   });
 
@@ -1565,15 +1610,21 @@ describe("ServerSettingsForm", () => {
         expandedSections={["oauth"]}
       />,
     );
-    // Three controls carry this notice: the two endpoint overrides (#1906) and
-    // the refresh-token checkbox (#2068). The count is asserted rather than
-    // merely "present" so a control that stops annotating itself — or a new one
-    // that never starts — is caught here.
+    // Three controls carry this notice: the two endpoint overrides (#1906)
+    // and the refresh-token checkbox (#2068). The count is asserted rather
+    // than merely "present" so a control that stops annotating itself — or a
+    // new one that never starts — is caught here. The DPoP checkbox applies
+    // under EMA since #3194, so it says what it signs instead.
     expect(
       screen.getAllByText(
         /Not applied while Enterprise-managed authorization is on/,
       ),
     ).toHaveLength(3);
+    expect(
+      screen.getByText(
+        /the resource token request \(the ID-JAG redemption\) is signed/,
+      ),
+    ).toBeInTheDocument();
 
     rerender(
       <ServerSettingsForm
@@ -1668,6 +1719,7 @@ describe("ServerSettingsForm", () => {
       clientId: "",
       clientSecret: "",
       clientPrivateKey: "",
+      expectedIssuer: "",
       scopes: "",
       authorizationParams: [],
       authorizationUrl: "",
@@ -1676,6 +1728,7 @@ describe("ServerSettingsForm", () => {
       requestRefreshToken: true,
       scopeOnRefresh: false,
       skipIssuerMetadataValidation: false,
+      dpop: false,
       revokeOnClear: true,
     });
   });
@@ -1787,6 +1840,62 @@ describe("ServerSettingsForm", () => {
     );
     expect(onOAuthChange).toHaveBeenLastCalledWith(
       expect.objectContaining({ clientPrivateKey: "" }),
+    );
+  });
+
+  it("hides the Resource AS Expected Issuer while EMA is off", () => {
+    renderWithMantine(
+      <ServerSettingsForm
+        {...baseHandlers}
+        settings={{ ...emptySettings, oauthExpectedIssuer: "https://as.test" }}
+        expandedSections={["oauth"]}
+      />,
+    );
+    expect(screen.queryByLabelText("Resource AS Expected Issuer")).toBeNull();
+  });
+
+  it("edits and clears the Resource AS Expected Issuer while EMA is on", async () => {
+    const user = userEvent.setup();
+    const onOAuthChange = vi.fn();
+    const { rerender } = renderWithMantine(
+      <ServerSettingsForm
+        {...baseHandlers}
+        onOAuthChange={onOAuthChange}
+        settings={{ ...emptySettings, enterpriseManaged: true }}
+        expandedSections={["oauth"]}
+      />,
+    );
+    const input = screen.getByLabelText("Resource AS Expected Issuer");
+    // Not a secret, so not masked.
+    expect(input).not.toHaveAttribute("type", "password");
+    expect(screen.getByText(/refused before the credentials/i)).toBeVisible();
+    expect(
+      screen.queryByRole("button", {
+        name: "Clear Resource AS Expected Issuer",
+      }),
+    ).toBeNull();
+    await user.type(input, "h");
+    expect(onOAuthChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ expectedIssuer: "h", enterpriseManaged: true }),
+    );
+
+    rerender(
+      <ServerSettingsForm
+        {...baseHandlers}
+        onOAuthChange={onOAuthChange}
+        settings={{
+          ...emptySettings,
+          enterpriseManaged: true,
+          oauthExpectedIssuer: "https://as.test",
+        }}
+        expandedSections={["oauth"]}
+      />,
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Clear Resource AS Expected Issuer" }),
+    );
+    expect(onOAuthChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ expectedIssuer: "" }),
     );
   });
 
@@ -1903,6 +2012,7 @@ describe("ServerSettingsForm", () => {
       clientId: "",
       clientSecret: "z",
       clientPrivateKey: "",
+      expectedIssuer: "",
       scopes: "",
       authorizationParams: [],
       authorizationUrl: "",
@@ -1911,6 +2021,7 @@ describe("ServerSettingsForm", () => {
       requestRefreshToken: true,
       scopeOnRefresh: false,
       skipIssuerMetadataValidation: false,
+      dpop: false,
       revokeOnClear: true,
     });
   });

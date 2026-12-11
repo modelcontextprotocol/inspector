@@ -4,6 +4,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { DaemonServer } from "../src/daemon/server.js";
 import type { InspectorClient } from "@inspector/core/mcp/inspectorClient.js";
+import { partialMock } from "@inspector/core/__tests__/partialMock.js";
 
 /**
  * Covers `rpc` cancellation when the caller's IPC socket closes: an abort
@@ -37,11 +38,9 @@ function fakeClient(): {
   const target = new EventTarget();
   const cancelToolCall = vi.fn().mockReturnValue(true);
   let ambientSignal: AbortSignal | undefined;
-  const client = {
-    addEventListener: (type: string, listener: EventListener) =>
-      target.addEventListener(type, listener),
-    removeEventListener: (type: string, listener: EventListener) =>
-      target.removeEventListener(type, listener),
+  const client = partialMock<InspectorClient>({
+    addEventListener: target.addEventListener.bind(target),
+    removeEventListener: target.removeEventListener.bind(target),
     getStatus: () => "connected",
     cancelToolCall,
     setAmbientRequestSignal: (signal: AbortSignal | undefined) => {
@@ -50,7 +49,7 @@ function fakeClient(): {
         ambientSignal = undefined;
       };
     },
-  } as unknown as InspectorClient;
+  });
   return { client, cancelToolCall, getAmbientSignal: () => ambientSignal };
 }
 

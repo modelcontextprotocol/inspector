@@ -9,7 +9,8 @@
  * **The awkward skills are the point.** A fixture that only served a clean
  * skill would leave every verification and conformance path in the Inspector
  * untestable, so the set below deliberately includes three edge cases — each
- * the exact shape one of the checks in `core/mcp/skills.ts` exists to catch:
+ * the exact shape one of the checks in `core/extension/skills/conformance.ts`
+ * exists to catch:
  *
  *  - `dynamic-report` declares `resources: "dynamic"`. That is a **conforming**
  *    wire form for generated content, not a violation; what it costs is that
@@ -74,7 +75,7 @@ export const SKILLS_EXTENSION_KEY = "io.modelcontextprotocol/skills";
  * skills, so a client that stops after page one sees half the set — which is
  * what makes a broken cursor walk visible rather than merely slower.
  */
-export const SKILLS_PAGE_SIZE = 2;
+const SKILLS_PAGE_SIZE = 2;
 
 /**
  * The modern (2026-07-28) base result envelope, stamped on every skills result.
@@ -463,7 +464,7 @@ function toEntry(skill: FixtureSkill): z.infer<typeof SkillEntryShape> {
 }
 
 /** One `skills/list` page starting at `cursor` (an index, as a string). */
-export function listSkillsPage(
+function listSkillsPage(
   cursor?: string,
 ): z.infer<typeof ListSkillsResultShape> {
   const start = cursor ? Number.parseInt(cursor, 10) : 0;
@@ -481,9 +482,7 @@ export function listSkillsPage(
 }
 
 /** The `skills/get` result for one entry URI. */
-export function getSkillEntry(
-  uri: string,
-): z.infer<typeof GetSkillResultShape> {
+function getSkillEntry(uri: string): z.infer<typeof GetSkillResultShape> {
   const skill = FIXTURE_SKILLS.find(
     (candidate) => `skill://${candidate.path}/SKILL.md` === uri,
   );
@@ -503,9 +502,7 @@ export function getSkillEntry(
 }
 
 /** The `resources/read` result for a `skill://` file, or `undefined`. */
-export function readSkillFile(
-  uri: string,
-): Record<string, unknown> | undefined {
+function readSkillFile(uri: string): Record<string, unknown> | undefined {
   const file = FILES_BY_URI.get(uri);
   if (!file) return undefined;
   return {
@@ -524,7 +521,7 @@ const DIRECTORY_MIME_TYPE = "inode/directory";
  * rather than merely lucky. Same argument as {@link SKILLS_PAGE_SIZE}, one
  * notch tighter because the tree is shallower than the catalog.
  */
-export const DIRECTORY_PAGE_SIZE = 1;
+const DIRECTORY_PAGE_SIZE = 1;
 
 /**
  * Every directory URI the fixture serves, to the direct children of each.
@@ -590,7 +587,7 @@ for (const children of DIRECTORY_CHILDREN.values()) {
 }
 
 /** One `resources/directory/read` page, or `undefined` for a non-directory. */
-export function readDirectoryPage(
+function readDirectoryPage(
   uri: string,
   cursor?: string,
 ): z.infer<typeof DirectoryReadResultShape> | undefined {
@@ -646,8 +643,8 @@ const DirectoryReadParamsSchema = z.object({
  * for a fixture whose job is to be wrong only in documented ways.
  *
  * Deliberately declared here rather than imported from
- * `core/mcp/skillsSchemas.ts`: a fixture that validated itself against the
- * client's own schema could never catch the client being wrong.
+ * `core/extension/skills/schemas.ts`: a fixture that validated itself against
+ * the client's own schema could never catch the client being wrong.
  */
 const ModernEnvelopeShape = {
   resultType: z.literal("complete"),
@@ -826,7 +823,9 @@ export function wireSkillsHandlers(
 
   // Wrapped, not registered: a `skill://` URI is answered here and everything
   // else falls through to whatever the SDK registered, so a config can serve
-  // ordinary resources alongside its skills.
+  // ordinary resources alongside its skills. `Server` has no public API to wrap
+  // a registered handler, so the double cast reaches the private
+  // `_requestHandlers` map (`RawHandlerHost`), as the task-server siblings do.
   const registry = (lowLevel as unknown as RawHandlerHost)._requestHandlers;
   const sdkResourcesRead = registry.get("resources/read");
   registry.set("resources/read", async (request, ctx) => {

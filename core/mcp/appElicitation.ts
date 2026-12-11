@@ -1,3 +1,10 @@
+/**
+ * App-rendered form elicitations: detecting when an `elicitation/create`
+ * request carries an MCP App to render, and validating the app's result. See
+ * the comment below the imports for the protocol it mirrors and why these
+ * helpers are declared locally for now (#1854).
+ */
+
 import type {
   ClientCapabilities,
   ElicitRequest,

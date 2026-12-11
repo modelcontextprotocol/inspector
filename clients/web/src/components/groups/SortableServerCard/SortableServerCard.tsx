@@ -1,3 +1,8 @@
+/**
+ * Drag-and-drop wrapper around `ServerCard` for reordering the server list. See
+ * the comment on `SortableServerCard` below.
+ */
+
 import { ActionIcon, Box } from "@mantine/core";
 import { RiDraggable } from "react-icons/ri";
 import { useSortable } from "@dnd-kit/sortable";
@@ -27,6 +32,9 @@ const DragHandle = ActionIcon.withProps({
  * buttons (Clone / Edit / Remove / Settings) keep working without starting a
  * drag. It's passed into `ServerCard.dragHandle`, which renders it at the start
  * of the header row, before the server name.
+ *
+ * No story of its own: it needs a `@dnd-kit` `SortableContext` around it, so
+ * the `ServerListScreen` stories are where it renders.
  */
 export function SortableServerCard(props: SortableServerCardProps) {
   const {
@@ -51,6 +59,9 @@ export function SortableServerCard(props: SortableServerCardProps) {
   );
 
   return (
+    // A bare `Box`: a plain block wrapper around one card, whose only props are
+    // the per-instance ref and drag style, so a flex primitive would add layout
+    // and there is nothing static to extract.
     <Box
       ref={setNodeRef}
       // dnd-kit positions the item with a transform that changes every

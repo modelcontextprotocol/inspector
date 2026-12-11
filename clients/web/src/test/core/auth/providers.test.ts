@@ -23,6 +23,7 @@ import {
   BrowserNavigation,
   BrowserOAuthClientProvider,
 } from "@inspector/core/auth/browser/providers.js";
+import { partialMock } from "@inspector/core/__tests__/partialMock.js";
 
 describe("OAuthNavigation", () => {
   describe("ConsoleNavigation", () => {
@@ -191,7 +192,7 @@ describe("OAuthNavigation", () => {
     beforeEach(() => {
       // Cast through `unknown` so we can install a minimal { location } stub
       // without needing the full Window surface in tests.
-      (global as unknown as { window?: unknown }).window = {
+      (global as { window?: unknown }).window = {
         location: {
           origin: "http://localhost:5173",
           href: "http://localhost:5173",
@@ -201,7 +202,7 @@ describe("OAuthNavigation", () => {
     });
 
     afterEach(() => {
-      (global as unknown as { window?: unknown }).window = originalWindow;
+      (global as { window?: unknown }).window = originalWindow;
       (global as GlobalWithWindow).sessionStorage = originalSessionStorage;
     });
 
@@ -213,7 +214,7 @@ describe("OAuthNavigation", () => {
     });
 
     it("throws if window is undefined", () => {
-      (global as unknown as { window?: unknown }).window = undefined;
+      (global as { window?: unknown }).window = undefined;
       expect(
         () => new BrowserOAuthClientProvider("https://mcp.example.com"),
       ).toThrow(/requires browser environment/);
@@ -224,7 +225,7 @@ describe("OAuthNavigation", () => {
     const SERVER = "https://mcp.example.com";
 
     function makeStorage(): OAuthStorage {
-      return {
+      return partialMock<OAuthStorage>({
         load: vi.fn().mockResolvedValue(undefined),
         getScope: vi.fn().mockResolvedValue(undefined),
         getClientInformation: vi.fn(async () => undefined),
@@ -245,7 +246,7 @@ describe("OAuthNavigation", () => {
         saveDiscoveryState: vi.fn(async () => undefined),
         getServerMetadata: vi.fn().mockResolvedValue(null),
         saveServerMetadata: vi.fn(async () => undefined),
-      } as unknown as OAuthStorage;
+      });
     }
 
     function makeProvider(

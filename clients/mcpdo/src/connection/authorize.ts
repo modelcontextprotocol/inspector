@@ -1,3 +1,9 @@
+/**
+ * Runs OAuth in the mcpdo front-end process rather than the daemon, so tokens
+ * land in the shared `oauth.json` store the daemon reconnects from. See the
+ * comment on `authorizeInFrontend` below.
+ */
+
 import { MutableRedirectUrlProvider } from "@inspector/core/auth/index.js";
 import { NodeOAuthStorage } from "@inspector/core/auth/node/index.js";
 import {

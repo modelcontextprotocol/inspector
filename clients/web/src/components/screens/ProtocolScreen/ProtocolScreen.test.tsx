@@ -127,22 +127,47 @@ describe("ProtocolScreen", () => {
     expect(screen.queryByPlaceholderText("Search...")).toBeNull();
   });
 
-  it("applies the search text but ignores the method filter when embedded", () => {
+  it("applies the method filter as well as the search text when embedded", () => {
     renderWithMantine(
       <ProtocolScreen
         {...baseProps}
         ui={{
           ...EMPTY_PROTOCOL_UI,
-          // Method filter would exclude the tools/list entries on the full-size
-          // screen...
+          // The compact filter carries the method filter into the column, so
+          // it hides the tools/list entries the search matches (#3167).
           methodFilter: "resources/list",
-          // ...but the column search matches them.
           search: "tools",
         }}
         embedded
       />,
     );
-    expect(screen.queryByText("No request history")).toBeNull();
+    expect(screen.getByText("No request history")).toBeInTheDocument();
+  });
+
+  it("sets direction and method from the column's compact filter (#3167)", async () => {
+    const user = userEvent.setup();
+    const onUiChange = vi.fn();
+    renderWithMantine(
+      <ProtocolScreen {...baseProps} onUiChange={onUiChange} embedded />,
+    );
+    await user.click(screen.getByRole("button", { name: "Filter messages" }));
+    await user.click(
+      await screen.findByRole("option", { name: "client → server" }),
+    );
+    expect(onUiChange).toHaveBeenLastCalledWith({
+      ...EMPTY_PROTOCOL_UI,
+      visibleDirections: { client: false, server: true },
+    });
+    await user.click(screen.getByRole("option", { name: "Deselect All" }));
+    expect(onUiChange).toHaveBeenLastCalledWith({
+      ...EMPTY_PROTOCOL_UI,
+      visibleDirections: { client: false, server: false },
+    });
+    await user.click(screen.getByRole("option", { name: "tools/list" }));
+    expect(onUiChange).toHaveBeenLastCalledWith({
+      ...EMPTY_PROTOCOL_UI,
+      methodFilter: "tools/list",
+    });
   });
 
   it("hides entries not matching the column search when embedded", () => {

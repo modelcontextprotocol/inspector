@@ -1,3 +1,10 @@
+/**
+ * The Apps tab: lists tools that declare an MCP App UI, collects their input,
+ * and runs the selected app in an AppRenderer with its message and log panels.
+ * Selection and form values are lifted to App (#1417); running/maximized state
+ * stays local because it is tied to the live iframe and bridge.
+ */
+
 import { useCallback, useEffect, useRef, useState, type Ref } from "react";
 import {
   ActionIcon,
@@ -5,7 +12,6 @@ import {
   Card,
   Code,
   Collapse,
-  Flex,
   Group,
   Image,
   Paper,
@@ -44,6 +50,7 @@ import { LogLevelBadge } from "../../elements/LogLevelBadge/LogLevelBadge";
 import { hasInputFields, resolveDisplayLabel } from "../../../utils/toolUtils";
 import { collectSchemaDefaults, toFormSchema } from "../../../utils/jsonUtils";
 import { errorMessage } from "../../../utils/errorFormat";
+import { TopAlignedScreenLayout } from "../screenLayout";
 
 // h2, sized as the h5 it was (#2827). A sibling of the sidebar's h2 rather than
 // an h3 under it: maximizing the app hides the sidebar, and the app panel's own
@@ -92,14 +99,6 @@ export interface AppsUiState {
   formValues: Record<string, unknown>;
   search: string;
 }
-
-const ScreenLayout = Flex.withProps({
-  variant: "screen",
-  h: "calc(100dvh - var(--app-shell-header-height, 0px) - var(--app-shell-footer-height, 0px))",
-  gap: "md",
-  p: "xl",
-  align: "flex-start",
-});
 
 const Sidebar = Stack.withProps({
   w: 340,
@@ -547,6 +546,8 @@ export function AppsScreen({
     if (!autoOpen || autoOpenFiredRef.current) return;
     if (!selectedTool || running) return;
     autoOpenFiredRef.current = true;
+    // void: an effect body cannot await; the deferred work is state updates
+    // plus onOpenApp, whose dispatcher reports its own failures.
     void Promise.resolve().then(() => {
       resetAppChannels({ keepPartials: true });
       setRunning(true);
@@ -572,13 +573,13 @@ export function AppsScreen({
   // mounting an iframe that would render blank.
   if (!sandboxPath) {
     return (
-      <ScreenLayout>
+      <TopAlignedScreenLayout>
         <ContentCard>
           <EmptyState>
             MCP Apps are unavailable — the sandbox could not be reached.
           </EmptyState>
         </ContentCard>
-      </ScreenLayout>
+      </TopAlignedScreenLayout>
     );
   }
 
@@ -592,7 +593,7 @@ export function AppsScreen({
   const contentHeight = maximized ? undefined : appHeight;
 
   return (
-    <ScreenLayout>
+    <TopAlignedScreenLayout>
       {!maximized && (
         <Sidebar>
           <SidebarCard>
@@ -801,6 +802,6 @@ export function AppsScreen({
           <EmptyState>Select an app to view details</EmptyState>
         )}
       </ContentCard>
-    </ScreenLayout>
+    </TopAlignedScreenLayout>
   );
 }

@@ -24,7 +24,11 @@ import {
 import { spawn, spawnSync } from "node:child_process";
 import { ConnectionRegistry } from "../src/daemon/connections.js";
 import { CliExitCodeError } from "@inspector/core/cli/error-handler.js";
-import { runMcp } from "./helpers/mcp-runner.js";
+import {
+  DAEMON_COMMAND_MS,
+  DAEMON_TEST_MS,
+  runMcp,
+} from "./helpers/mcp-runner.js";
 import {
   createSampleTestConfig,
   deleteConfigFile,
@@ -51,7 +55,10 @@ import {
 // Every client call passes `dir` alongside `socketPath`: on Windows the
 // endpoint is a named pipe, from which the client cannot derive the token's
 // directory (see `daemonTokenDir` and helpers/daemon-endpoint.ts).
-describe("daemon coverage", () => {
+// Most cases here spawn a real daemon or stdio test server, and several drive
+// the daemon through `runMcp` with a `DAEMON_COMMAND_MS` deadline, which the
+// test budget has to sit strictly above (#2292).
+describe("daemon coverage", { timeout: DAEMON_TEST_MS }, () => {
   let server: DaemonServer | undefined;
   let dir: string | undefined;
   let configPath: string | undefined;
@@ -301,8 +308,8 @@ describe("daemon coverage", () => {
       { socketPath: server.socketPath, dir: server.dir },
     );
     expect(result.stopping).toBe(true);
-    // Allow async stop to finish.
-    await new Promise((r) => setTimeout(r, 100));
+    // stop() is idempotent: this awaits the shutdown daemon/stop began.
+    await server.stop("stop");
     server = undefined;
   });
 
@@ -552,6 +559,49 @@ describe("daemon coverage", () => {
     server = undefined;
   });
 
+  // #3190: the idle timer and the `daemon/stop` microtask cannot await
+  // stop(), so a failed teardown is written to the daemon's stderr (its log)
+  // instead of becoming an unhandled rejection. Not assigned to `server`:
+  // stop() memoizes the rejected promise, which afterEach would re-await.
+  it.each([
+    ["the idle timer", "idle"],
+    ["a daemon/stop request", "daemon/stop"],
+  ] as const)(
+    "reports a failed stop() started by %s on stderr",
+    async (_label, trigger) => {
+      const failing = new DaemonServer({ dir: freshDir(), idleMs: 5 });
+      vi.spyOn(failing.registry, "disconnectAll").mockRejectedValue(
+        new Error("teardown boom"),
+      );
+      const stderr = vi
+        .spyOn(process.stderr, "write")
+        .mockImplementation(() => true);
+      const unhandled: unknown[] = [];
+      const onUnhandled = (reason: unknown) => {
+        unhandled.push(reason);
+      };
+      process.on("unhandledRejection", onUnhandled);
+      try {
+        if (trigger === "idle") {
+          failing.registry.armIdleTimerIfEmpty();
+        } else {
+          await failing.handle({ id: "1", op: "daemon/stop", params: {} });
+        }
+        await vi.waitFor(() =>
+          expect(stderr).toHaveBeenCalledWith(
+            "mcpdo daemon: shutdown failed: teardown boom\n",
+          ),
+        );
+        // Node reports an unhandled rejection at the end of the turn.
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(unhandled).toEqual([]);
+      } finally {
+        process.off("unhandledRejection", onUnhandled);
+        stderr.mockRestore();
+      }
+    },
+  );
+
   it("rejects new ops while stopping but keeps status ops answerable", async () => {
     server = new DaemonServer({ dir: freshDir(), idleMs: 0 });
     let release!: () => void;
@@ -628,7 +678,7 @@ describe("daemon coverage", () => {
       hung.close();
       releaseEndpoint(sock);
     }
-  }, 5000);
+  });
 
   it("callDaemon with timeoutMs 0 arms no local deadline; daemon close still fails it", async () => {
     // rpc/connect callers pass 0 because the daemon enforces the configured
@@ -661,7 +711,7 @@ describe("daemon coverage", () => {
       silent.close();
       releaseEndpoint(sock);
     }
-  }, 5000);
+  });
 
   it("connections/use and reconnect replace an existing connection", async () => {
     const { command, args } = getTestMcpServerCommand();
@@ -694,8 +744,7 @@ describe("daemon coverage", () => {
       serverIdentity: "s",
     });
     await registry.disconnect("s", false);
-    await new Promise((r) => setTimeout(r, 60));
-    expect(idle).toBe(true);
+    await vi.waitFor(() => expect(idle).toBe(true));
     expect(registry.idleRemainingMs()).toBeNull();
   });
 
@@ -780,10 +829,11 @@ describe("daemon coverage", () => {
       serverConfig: { type: "stdio", command, args },
       serverIdentity: "b",
     });
+    // A non-event: outlast the 80ms idle window, then assert it never fired.
     await new Promise((r) => setTimeout(r, 100));
     expect(onIdle).not.toHaveBeenCalled();
     await idleReg.disconnectAll();
-  }, 20000);
+  });
 
   it("ensureDaemon reuses a running daemon and resolveDaemonScriptPath finds build", async () => {
     const d = freshDir();
@@ -809,7 +859,7 @@ describe("daemon coverage", () => {
       {},
       { socketPath: ensured.socketPath, dir: d },
     );
-    await new Promise((r) => setTimeout(r, 150));
+    // afterEach's stopDaemonIn waits for the spawned process to exit.
   });
 
   it("ping and daemon/status report stopping during shutdown", async () => {
@@ -894,11 +944,11 @@ describe("daemon coverage", () => {
         {},
         { socketPath: ensured.socketPath, dir: d },
       );
-      await new Promise((r) => setTimeout(r, 150));
+      // afterEach's stopDaemonIn waits for the spawned process to exit.
     } finally {
       oldDaemon.kill();
     }
-  }, 15000);
+  });
 
   describe("daemon from another release (#2870)", () => {
     it("assertDaemonVersion accepts a match and refuses anything else", () => {
@@ -1014,7 +1064,7 @@ describe("daemon coverage", () => {
         envelope: { code: "daemon_version_mismatch" },
         message: expect.stringContaining("mcpdo 0.0.1"),
       });
-    }, 15000);
+    });
 
     it("ensureDaemon reuses a running daemon of the same release", async () => {
       const d = freshDir();
@@ -1059,7 +1109,7 @@ describe("daemon coverage", () => {
       envelope: { code: "daemon_start_timeout" },
       message: expect.stringContaining("boom: could not start"),
     });
-  }, 15000);
+  });
 
   it("start-timeout error stays clean when the daemon logged nothing", async () => {
     const d = freshDir();
@@ -1071,7 +1121,7 @@ describe("daemon coverage", () => {
       envelope: { code: "daemon_start_timeout" },
       message: expect.not.stringContaining("Daemon log"),
     });
-  }, 15000);
+  });
 
   it("readLogTail returns the last lines and empty string when unreadable", () => {
     const d = freshDir();
@@ -1147,8 +1197,7 @@ describe("daemon coverage", () => {
     await server.start();
     // ensureDaemon from tools/list with no connections must not leak forever.
     expect(server.registry.idleRemainingMs()).not.toBeNull();
-    await new Promise((r) => setTimeout(r, 100));
-    expect(shut).toBe(true);
+    await vi.waitFor(() => expect(shut).toBe(true));
     server = undefined;
   });
 
@@ -1280,7 +1329,9 @@ describe("daemon coverage", () => {
   });
 });
 
-describe("mcp connection coverage", () => {
+// Drives the daemon through `runMcp` with a `DAEMON_COMMAND_MS` deadline,
+// which the test budget has to sit strictly above (#2292).
+describe("mcp connection coverage", { timeout: DAEMON_TEST_MS }, () => {
   let configPath: string | undefined;
   let storageDir: string | undefined;
 
@@ -1325,7 +1376,7 @@ describe("mcp connection coverage", () => {
         "--format",
         "json",
       ],
-      { env: e, timeout: 20000 },
+      { env: e, timeout: DAEMON_COMMAND_MS },
     );
     expectCliSuccess(connected);
     expect(JSON.parse(connected.stdout).name).toBe("alpha");
@@ -1357,7 +1408,7 @@ describe("mcp connection coverage", () => {
         "--format",
         "json",
       ],
-      { env: e, timeout: 20000 },
+      { env: e, timeout: DAEMON_COMMAND_MS },
     );
     expectCliSuccess(viaServer);
 
@@ -1418,7 +1469,7 @@ describe("mcp connection coverage", () => {
         command,
         ...args,
       ],
-      { env: e, timeout: 20000 },
+      { env: e, timeout: DAEMON_COMMAND_MS },
     );
     expectCliSuccess(result);
     expect(JSON.parse(result.stdout).name).toBe("adhoc");
@@ -1488,7 +1539,7 @@ describe("mcp connection coverage", () => {
     };
     const connected = await runMcp(
       ["connect", "test-stdio", "--config", configPath, "--format", "json"],
-      { env: e, timeout: 20000 },
+      { env: e, timeout: DAEMON_COMMAND_MS },
     );
     expectCliSuccess(connected);
 

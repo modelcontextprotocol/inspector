@@ -1,3 +1,9 @@
+/**
+ * Per-server optimistic `paginatedLists` value, so the sidebar toggle keeps
+ * showing what was last written even when the server list is stale. See the
+ * comment on `usePaginatedListsOverride` below.
+ */
+
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ServerEntry } from "@inspector/core/mcp/types.js";
 

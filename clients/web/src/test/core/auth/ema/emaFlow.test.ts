@@ -1,4 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import {
+  createStoredDpopKey,
+  dpopSessionFromStoredKey,
+} from "@inspector/core/auth/dpop.js";
 import type { OAuthStorage } from "@inspector/core/auth/storage.js";
 import {
   mintEmaResourceTokens,
@@ -6,6 +10,7 @@ import {
   startEmaIdpAuthorization,
   completeEmaIdpAuthorizationAndMint,
   refreshEmaResourceTokens,
+  emaDpopBinding,
   type EmaFlowConfig,
 } from "@inspector/core/auth/ema/emaFlow.js";
 import type { EmaResourceContext } from "@inspector/core/auth/ema/resourceContext.js";
@@ -21,6 +26,9 @@ import {
   EMA_MOCK_RESOURCE_CLIENT_SECRET,
   minimalOAuthAsMetadata,
 } from "../../../integration/mcp/ema-mock-servers.js";
+import { partialMock } from "@inspector/core/__tests__/partialMock.js";
+
+type ClientInfo = Awaited<ReturnType<OAuthStorage["getClientInformation"]>>;
 
 const IDP_ISSUER = "https://idp.ema.test";
 const AS_ISSUER = "https://as.ema.test";
@@ -40,9 +48,9 @@ function createMemoryStorage(
   savedTokens: Record<string, unknown> = {},
 ): OAuthStorage {
   const metadataByKey: Record<string, unknown> = {};
-  const clientInfoByKey: Record<string, unknown> = {};
+  const clientInfoByKey: Record<string, ClientInfo> = {};
   const codeVerifierByKey: Record<string, string> = {};
-  return {
+  return partialMock<OAuthStorage>({
     load: vi.fn().mockResolvedValue(undefined),
     getIdpSession: vi.fn(async (issuer: string) => idpSessions[issuer]),
     saveIdpSession: vi.fn(async (issuer: string, updates) => {
@@ -55,7 +63,7 @@ function createMemoryStorage(
     }),
     getClientInformation: vi.fn(async (key: string) => clientInfoByKey[key]),
     savePreregisteredClientInformation: vi.fn(
-      async (key: string, info: unknown) => {
+      async (key: string, info: ClientInfo) => {
         clientInfoByKey[key] = info;
       },
     ),
@@ -72,10 +80,11 @@ function createMemoryStorage(
     }),
     getScope: vi.fn(async () => undefined),
     saveScope: vi.fn(),
+    saveDpopKey: vi.fn(async () => undefined),
     clear: vi.fn(),
     clearEnterpriseManagedResourceServers: vi.fn(),
     takeRevocationSnapshot: vi.fn().mockResolvedValue({ byIssuer: {} }),
-  } as unknown as OAuthStorage;
+  });
 }
 
 function baseConfig(storage: OAuthStorage): EmaFlowConfig {
@@ -130,7 +139,11 @@ function mockEmaFetch(idToken: string) {
       if (body.get("grant_type") === "refresh_token") {
         const refreshed = jwtWithExp(Math.floor(Date.now() / 1000) + 3600);
         return new Response(
-          JSON.stringify({ id_token: refreshed, token_type: "Bearer" }),
+          JSON.stringify({
+            access_token: "idp-access",
+            id_token: refreshed,
+            token_type: "Bearer",
+          }),
         );
       }
       if (body.get("grant_type") === "authorization_code") {
@@ -197,10 +210,161 @@ describe("emaFlow", () => {
     expect(tokens.access_token).toBe("resource-access-token");
   });
 
+  // #3194: with DPoP on, leg 3 carries a proof from the configured session;
+  // leg 2 (the IdP's token exchange) never does. The key that signed is saved
+  // beside the tokens, so a key replaced mid-flight cannot orphan them.
+  it("signs only the leg-3 token request with DPoP and saves its key with the tokens", async () => {
+    const exp = Math.floor(Date.now() / 1000) + 3600;
+    const idToken = jwtWithExp(exp);
+    idpSessions[IDP_ISSUER] = { idToken };
+    const key = await createStoredDpopKey();
+    const session = await dpopSessionFromStoredKey(key);
+    const baseFetch = mockEmaFetch(idToken);
+    const dpopByUrl = new Map<string, string | null>();
+    const fetchFn = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (init?.method === "POST") {
+          dpopByUrl.set(String(input), new Headers(init.headers).get("DPoP"));
+        }
+        return baseFetch(input, init);
+      },
+    ) as typeof fetch;
+
+    const tokens = await refreshEmaResourceTokens({
+      ...baseConfig(storage),
+      fetchFn,
+      dpop: async () => ({ key, session }),
+    });
+
+    expect(tokens?.access_token).toBe("resource-access-token");
+    expect(dpopByUrl.get(`${AS_ISSUER}/token`)).toMatch(/^ey/);
+    expect(dpopByUrl.get(`${IDP_ISSUER}/token`)).toBeNull();
+    expect(storage.saveDpopKey).toHaveBeenCalledWith(SERVER_URL, key);
+  });
+
+  it("saves no DPoP key when DPoP is off", async () => {
+    const exp = Math.floor(Date.now() / 1000) + 3600;
+    const idToken = jwtWithExp(exp);
+    idpSessions[IDP_ISSUER] = { idToken };
+    await refreshEmaResourceTokens({
+      ...baseConfig(storage),
+      fetchFn: mockEmaFetch(idToken),
+    });
+    expect(storage.saveDpopKey).not.toHaveBeenCalled();
+  });
+
+  describe("emaDpopBinding (#3194)", () => {
+    it("is undefined when the provider has no key (DPoP off)", async () => {
+      expect(
+        await emaDpopBinding({
+          dpop: async () => undefined,
+          dpopKeyForRemote: async () => undefined,
+        }),
+      ).toBeUndefined();
+    });
+
+    it("reuses the provider's session when it signs with the key", async () => {
+      const key = await createStoredDpopKey();
+      const session = await dpopSessionFromStoredKey(key);
+      const binding = await emaDpopBinding({
+        dpop: async () => session,
+        dpopKeyForRemote: async () => key,
+      });
+      expect(binding).toEqual({ key, session });
+    });
+
+    it("builds a session over the key when the provider's moved on", async () => {
+      const key = await createStoredDpopKey();
+      const other = await dpopSessionFromStoredKey(await createStoredDpopKey());
+      const binding = await emaDpopBinding({
+        dpop: async () => other,
+        dpopKeyForRemote: async () => key,
+      });
+      expect(binding?.key).toBe(key);
+      expect(binding?.session).not.toBe(other);
+      expect(binding?.session.thumbprint).toBe(key.thumbprint);
+    });
+  });
+
   it("mintEmaResourceTokens throws when IdP session is missing", async () => {
     await expect(
-      mintEmaResourceTokens(baseConfig(storage), resourceContext()),
+      mintEmaResourceTokens(
+        { ...baseConfig(storage), fetchFn: mockEmaFetch("unused") },
+        resourceContext(),
+      ),
     ).rejects.toThrow("Valid IdP ID Token required for EMA token mint");
+  });
+
+  // The resource-AS credentials are configured per server, but the MCP
+  // server's own metadata names the authorization server. An expected issuer
+  // pins it, and a mismatch must stop the mint before anything is sent.
+  describe("expected issuer of the resource authorization server", () => {
+    function sentTokenRequests(fetchFn: ReturnType<typeof mockEmaFetch>) {
+      return fetchFn.mock.calls
+        .map(([input]) => String(input))
+        .filter((url) => url.endsWith("/token"));
+    }
+
+    it("aborts before the ID Token is read or any token request is sent on a mismatch", async () => {
+      // Expired, with a refresh token: reading it would POST to the IdP.
+      idpSessions[IDP_ISSUER] = {
+        idToken: jwtWithExp(Math.floor(Date.now() / 1000) - 60),
+        refreshToken: "rt",
+      };
+      const fetchFn = mockEmaFetch(jwtWithExp(0));
+
+      await expect(
+        mintEmaResourceTokens(
+          {
+            ...baseConfig(storage),
+            resourceExpectedIssuer: "https://other-as.ema.test",
+            fetchFn,
+          },
+          resourceContext(),
+        ),
+      ).rejects.toThrow(
+        `The MCP server's authorization server is ${AS_ISSUER}, not the expected issuer https://other-as.ema.test configured for this server; no credentials were sent`,
+      );
+      expect(sentTokenRequests(fetchFn)).toEqual([]);
+      expect(storage.getIdpSession).not.toHaveBeenCalled();
+    });
+
+    it("mints when the issuer matches, tolerating one trailing slash", async () => {
+      const idToken = jwtWithExp(Math.floor(Date.now() / 1000) + 3600);
+      idpSessions[IDP_ISSUER] = { idToken };
+      const fetchFn = mockEmaFetch(idToken);
+
+      const { tokens } = await mintEmaResourceTokens(
+        {
+          ...baseConfig(storage),
+          resourceExpectedIssuer: ` ${AS_ISSUER}/ `,
+          fetchFn,
+        },
+        resourceContext(),
+      );
+
+      expect(tokens.access_token).toBe("resource-access-token");
+      expect(sentTokenRequests(fetchFn)).toEqual([
+        `${IDP_ISSUER}/token`,
+        `${AS_ISSUER}/token`,
+      ]);
+    });
+
+    it("is not enforced when unset or blank", async () => {
+      const idToken = jwtWithExp(Math.floor(Date.now() / 1000) + 3600);
+      idpSessions[IDP_ISSUER] = { idToken };
+
+      const { tokens } = await mintEmaResourceTokens(
+        {
+          ...baseConfig(storage),
+          resourceExpectedIssuer: "  ",
+          fetchFn: mockEmaFetch(idToken),
+        },
+        resourceContext(),
+      );
+
+      expect(tokens.access_token).toBe("resource-access-token");
+    });
   });
 
   it("mintEmaResourceTokens throws when resource client id is missing", async () => {
@@ -260,6 +424,113 @@ describe("emaFlow", () => {
     // Leg 2 must carry `resource`, so it takes the PRM's; leg 3 omits it.
     expect(bodyFor(`${IDP_ISSUER}/token`).get("resource")).toBe(MCP_RESOURCE);
     expect(bodyFor(`${AS_ISSUER}/token`).has("resource")).toBe(false);
+  });
+
+  // #3098: the ID-JAG's audience must be the resource AS issuer exactly as its
+  // metadata advertises it. Auth0 issuers end in `/`; stripping it (the old
+  // behavior) or a `URL` round-trip adding one both break a strict IdP.
+  describe("leg 2 audience is the discovered resource AS issuer (#3098)", () => {
+    const cases: Array<{ name: string; prmIssuer: string; issuer: string }> = [
+      {
+        name: "origin with a trailing slash (Auth0)",
+        prmIssuer: "https://tenant.auth0.test/",
+        issuer: "https://tenant.auth0.test/",
+      },
+      {
+        name: "origin without a trailing slash",
+        prmIssuer: "https://as.plain.test",
+        issuer: "https://as.plain.test",
+      },
+      {
+        name: "path with a trailing slash",
+        prmIssuer: "https://as.path.test/tenant/",
+        issuer: "https://as.path.test/tenant/",
+      },
+      {
+        name: "path without a trailing slash",
+        prmIssuer: "https://as.path.test/tenant",
+        issuer: "https://as.path.test/tenant",
+      },
+    ];
+
+    function issuerFetch(idToken: string, prmIssuer: string, issuer: string) {
+      const tokenEndpoint = `${new URL(issuer).origin}/as-token`;
+      return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        const fromIdp = new URL(url).origin === IDP_ISSUER;
+        if (url.includes("/.well-known/oauth-protected-resource")) {
+          return new Response(
+            JSON.stringify({
+              resource: MCP_RESOURCE,
+              authorization_servers: [prmIssuer],
+            }),
+          );
+        }
+        if (
+          url.includes("/.well-known/oauth-authorization-server") &&
+          fromIdp
+        ) {
+          return new Response(
+            JSON.stringify(minimalOAuthAsMetadata(IDP_ISSUER)),
+          );
+        }
+        if (url === `${IDP_ISSUER}/token`) {
+          expect(
+            new URLSearchParams(init?.body as string).get("subject_token"),
+          ).toBe(idToken);
+          return new Response(
+            JSON.stringify({
+              access_token: "id-jag-from-mock",
+              issued_token_type: TOKEN_TYPE_ID_JAG,
+            }),
+          );
+        }
+        if (url.includes("/.well-known/oauth-authorization-server")) {
+          return new Response(
+            JSON.stringify({
+              ...minimalOAuthAsMetadata(issuer),
+              token_endpoint: tokenEndpoint,
+            }),
+          );
+        }
+        if (url === tokenEndpoint) {
+          return new Response(
+            JSON.stringify({
+              access_token: "resource-access-token",
+              token_type: "Bearer",
+            }),
+          );
+        }
+        throw new Error(`unexpected fetch: ${url}`);
+      });
+    }
+
+    it.each(cases)("$name", async ({ prmIssuer, issuer }) => {
+      const idToken = jwtWithExp(Math.floor(Date.now() / 1000) + 3600);
+      idpSessions[IDP_ISSUER] = { idToken };
+      const fetchFn = issuerFetch(idToken, prmIssuer, issuer);
+
+      const { tokens } = await mintEmaResourceTokens({
+        ...baseConfig(storage),
+        fetchFn,
+      });
+
+      expect(tokens.access_token).toBe("resource-access-token");
+      const leg2 = fetchFn.mock.calls.find(
+        ([input]) => String(input) === `${IDP_ISSUER}/token`,
+      );
+      expect(
+        new URLSearchParams(leg2?.[1]?.body as string).get("audience"),
+      ).toBe(issuer);
+      // Legs 2 and 3 share one discovery of the resource AS metadata.
+      const asDiscoveries = fetchFn.mock.calls.filter(
+        ([input]) =>
+          String(input).includes("/.well-known/") &&
+          new URL(String(input)).origin !== IDP_ISSUER &&
+          !String(input).includes("oauth-protected-resource"),
+      );
+      expect(asDiscoveries).toHaveLength(1);
+    });
   });
 
   it("trySilentEmaAuth saves tagged tokens when mint succeeds", async () => {
@@ -332,7 +603,11 @@ describe("emaFlow", () => {
           const body = new URLSearchParams(init?.body as string);
           if (body.get("grant_type") === "refresh_token") {
             return new Response(
-              JSON.stringify({ id_token: refreshed, token_type: "Bearer" }),
+              JSON.stringify({
+                access_token: "idp-access",
+                id_token: refreshed,
+                token_type: "Bearer",
+              }),
             );
           }
           expect(body.get("grant_type")).toBe(GRANT_TYPE_TOKEN_EXCHANGE);

@@ -1,3 +1,10 @@
+/**
+ * Sidebar for the Resources screen: accordion sections for resources, resource
+ * templates and subscriptions, with search, pagination, list-changed and
+ * load-error notices. It also shows the modern `subscriptions/listen` stream
+ * status and spells out the stream failures a user has to act on.
+ */
+
 import {
   Accordion,
   Alert,
@@ -32,6 +39,7 @@ import {
 } from "../../elements/ListPaginationControls/ListPaginationControls";
 import { ListToggle } from "../../elements/ListToggle/ListToggle";
 import { listRowKey } from "../../../utils/listRowKey";
+import { selectIfChanged } from "../../../utils/listSelection";
 import { ResourceListItem } from "../ResourceListItem/ResourceListItem";
 import { ResourceSubscribedItem } from "../ResourceSubscribedItem/ResourceSubscribedItem";
 
@@ -370,9 +378,9 @@ export function ResourceControls({
                   key={key}
                   resource={resource}
                   selected={resource.uri === selectedUri}
-                  onClick={() => {
-                    if (resource.uri !== selectedUri) onSelectUri(resource.uri);
-                  }}
+                  onClick={() =>
+                    selectIfChanged(resource.uri, selectedUri, onSelectUri)
+                  }
                 />
               ))}
             </Stack>
@@ -396,10 +404,13 @@ export function ResourceControls({
                   key={key}
                   resource={template}
                   selected={template.uriTemplate === selectedTemplateUri}
-                  onClick={() => {
-                    if (template.uriTemplate !== selectedTemplateUri)
-                      onSelectTemplate(template.uriTemplate);
-                  }}
+                  onClick={() =>
+                    selectIfChanged(
+                      template.uriTemplate,
+                      selectedTemplateUri,
+                      onSelectTemplate,
+                    )
+                  }
                 />
               ))}
             </Stack>

@@ -84,6 +84,54 @@ describe("PagedRequestorTasksState", () => {
     expect(next.map((t) => t.taskId)).toEqual(["t1", "t2"]);
   });
 
+  it("records a failed tasksListChanged refetch instead of leaving it unhandled (#3190)", async () => {
+    client.setStatus("connected");
+    const failure = new Error("tasks/list boom");
+    client.listRequestorTasks.mockRejectedValueOnce(failure);
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => {
+      unhandled.push(reason);
+    };
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      const errorPromise = new Promise<Error | null>((resolve) => {
+        state.addEventListener("errorChange", (e) => resolve(e.detail), {
+          once: true,
+        });
+      });
+      client.dispatchTypedEvent("tasksListChanged");
+      expect(await errorPromise).toBe(failure);
+      expect(state.getError()).toBe(failure);
+      // Node reports an unhandled rejection at the end of the turn.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
+  });
+
+  it("loadPage records a non-Error rejection, re-throws it, and clears it on success", async () => {
+    client.setStatus("connected");
+    client.listRequestorTasks.mockRejectedValueOnce("plain failure");
+    await expect(state.loadPage()).rejects.toBe("plain failure");
+    expect(state.getError()?.message).toBe("plain failure");
+    client.queueTaskPages({ tasks: [task("t1")] });
+    await state.loadPage();
+    expect(state.getError()).toBeNull();
+  });
+
+  it("clear and a terminal status drop a recorded error", async () => {
+    client.setStatus("connected");
+    client.listRequestorTasks.mockRejectedValueOnce(new Error("x"));
+    await expect(state.loadPage()).rejects.toThrow("x");
+    state.clear();
+    expect(state.getError()).toBeNull();
+    client.listRequestorTasks.mockRejectedValueOnce(new Error("y"));
+    await expect(state.loadPage()).rejects.toThrow("y");
+    client.setStatus("disconnected");
+    expect(state.getError()).toBeNull();
+  });
+
   it("taskStatusChange merges a known task", async () => {
     client.setStatus("connected");
     client.queueTaskPages({ tasks: [task("t1", "working")] });

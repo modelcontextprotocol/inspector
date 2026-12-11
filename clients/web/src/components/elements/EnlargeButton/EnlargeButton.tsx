@@ -1,3 +1,9 @@
+/**
+ * Button that swaps a single-line text input for a multiline text area (#2042).
+ * Its one-way behavior and tab order are deliberate; see the comment on
+ * `EnlargeButton` below.
+ */
+
 import { ActionIcon, Tooltip } from "@mantine/core";
 import { ImEnlarge2 } from "react-icons/im";
 

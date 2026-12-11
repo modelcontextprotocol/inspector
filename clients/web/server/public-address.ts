@@ -107,7 +107,7 @@ function parsePublicUrl(raw: string): Parsed {
  * Only scheme and host are shown — that is enough to identify which address was
  * refused — and an unparseable value is not echoed at all.
  */
-export function describeForLog(raw: string): string {
+function describeForLog(raw: string): string {
   try {
     const u = new URL(raw);
     return `"${u.protocol}${u.host ? `//${u.host}` : ""}"`;

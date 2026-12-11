@@ -1,3 +1,10 @@
+/**
+ * Small environment-neutral helpers over an `MCPServerConfig`: its transport
+ * type, whether OAuth applies to it, the URL OAuth state is keyed by, and the
+ * server-URL scheme check. Kept free of Node imports so the browser can use
+ * them; the file-backed config loading lives in core/mcp/node/config.ts.
+ */
+
 import type { MCPServerConfig, ServerType } from "./types.js";
 
 /**

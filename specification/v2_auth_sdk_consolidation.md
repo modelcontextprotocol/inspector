@@ -19,11 +19,13 @@ Inspector already delegated **connect-time standard OAuth** to SDK `auth()` (via
 | Change                  | Detail                                                                   |
 | ----------------------- | ------------------------------------------------------------------------ |
 | EMA leg 2 (ID-JAG mint) | `exchangeIdJag` → SDK `discoverAndRequestJwtAuthGrant`                   |
+| EMA leg 3 (resource token) | `redeemIdJagForAccessToken` → SDK `fetchToken` with a minimal JWT-bearer provider |
+| EMA IdP refresh         | `refreshIdpOidcSession` → SDK `refreshAuthorization`                      |
 | Scope union helpers     | `scopes.ts` re-exports SDK `computeScopeUnion` / `isStrictScopeSuperset` |
 
-**Not changed** (host integration or incomplete SDK helpers): remoting recovery, durable `OAuthStorage`, navigation/callbacks, EMA leg 1 + leg 3, `AuthChallenge` pipeline, `mcpAuth()`, step-up UX, `CrossAppAccessProvider`.
+**Not changed** (host integration or incomplete SDK helpers): remoting recovery, durable `OAuthStorage`, navigation/callbacks, EMA leg 1 session handling, `AuthChallenge` pipeline, `mcpAuth()`, step-up UX, `CrossAppAccessProvider`.
 
-Net effect: ~30 lines of duplicate protocol logic removed; no files deleted (`tokenEndpoint.ts` remains for leg 3).
+Net effect: every EMA token request — leg 1's code exchange, the IdP refresh, leg 2 and leg 3 — is now made by the SDK, so each one gets the SDK's token-endpoint checks (`https:` or loopback only, redirects followed only within the token endpoint's origin). `tokenEndpoint.ts` (the raw token POST) is deleted.
 
 ---
 
@@ -54,7 +56,7 @@ The SDK’s in-process 401/403 retry assumes the live provider and redirect owne
 | Grant persistence helpers                   | **Inspector**                           | `resolvePersistedScopeAfterGrant`, `resolveEffectiveGrantedScope` |
 | EMA leg 1 (IdP OIDC)                        | **Inspector** + SDK primitives          | `idpOidc.ts`                                                      |
 | EMA leg 2 (ID-JAG)                          | **SDK**                                 | Wrapped by `exchangeIdJag`                                        |
-| EMA leg 3 (resource token)                  | **Inspector**                           | `redeemIdJagForAccessToken` + `tokenEndpoint.ts`                  |
+| EMA leg 3 (resource token)                  | **SDK** (`fetchToken`)                  | Request built by `redeemIdJagForAccessToken`'s minimal provider   |
 | EMA transport adapter                       | **Inspector**                           | `EmaTransportOAuthProvider`                                       |
 | Mid-session orchestration                   | **Inspector**                           | `OAuthManager.handleAuthChallenge()`                              |
 | WWW-Authenticate → `AuthChallenge`          | **Inspector**                           | `challenge.ts` (string + remoting wire)                           |
@@ -82,9 +84,11 @@ Accepted tradeoff: the SDK helper always posts `client_id` / `client_secret` in 
 
 ## What we decided not to change (and why)
 
-### EMA leg 3 — keep local `redeemIdJagForAccessToken`
+### EMA leg 3 — SDK `fetchToken`, not `exchangeJwtAuthGrant`
 
-SDK `exchangeJwtAuthGrant` only sends `grant_type` + `assertion`. It has no `resource` or `scope` parameters. Inspector’s leg 3 (and `wire.test.ts`) set both on the JWT-bearer body. Adopting the helper today would drop wire fields. Tracked as a wishlist gap, not a permanent architectural split.
+`redeemIdJagForAccessToken` hands SDK `fetchToken` a minimal `OAuthClientProvider` whose `prepareTokenRequest()` returns the JWT-bearer grant, whose `clientInformation()` carries the resource-AS client (stamped with the configured expected issuer, so the SDK's SEP-2352 binding applies), whose `addClientAuthentication` is the `private_key_jwt` hook when a key is configured, and whose `dpop()` is the server's DPoP session. The SDK then makes the request — client-auth selection, the DPoP proof and `use_dpop_nonce` retry, `resource`, the token-endpoint checks — exactly as for its own grants.
+
+The higher-level helpers were not usable: `exchangeJwtAuthGrant` sends no `resource` / `scope` and takes no DPoP session or client-authentication hook, and `CrossAppAccessProvider` requires a client secret (no public client, no `private_key_jwt`). Putting `prepareTokenRequest()` on `EmaTransportOAuthProvider` itself was also rejected: SDK `auth()` would then use it for the transport's authorization-code callback and non-interactive branches too.
 
 ### `CrossAppAccessProvider` — do not adopt
 
@@ -114,7 +118,9 @@ Only gaps where the **SDK’s own helpers are incomplete or buggy**, such that a
 
 | Gap                                                                                                                                                                               | Fix in SDK                                                            | Then Inspector can…                                                                          |
 | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| `exchangeJwtAuthGrant` omits optional `resource` / `scope` on the JWT-bearer body (leg-2 helpers and `CrossAppAccessProvider.prepareTokenRequest` already deal in resource/scope) | Add optional `resource?` / `scope?` and set them when present         | Replace `redeemIdJagForAccessToken`; likely delete `tokenEndpoint.ts`                        |
+| `exchangeJwtAuthGrant` omits optional `resource` / `scope`, and takes no DPoP session or `addClientAuthentication` | Add those options                                                     | Call it directly instead of `fetchToken` with a minimal provider                             |
+| `CrossAppAccessProvider` requires `clientSecret`                                                                    | Allow a public client and a custom client-authentication hook        | Consider it for leg 3                                                                        |
+| `createPrivateKeyJwtAuth` writes no `kid` and imports only RSA/EC PEMs                                              | Optional `kid`; accept Ed25519 / JWK-normalized keys                  | Drop the PEM → JWK normalization in `clientAssertion.ts`                                     |
 | Leg-2 helpers hardcode body `client_secret_post`                                                                                                                                  | Optional `authMethod?: ClientAuthMethod`                              | Pass through when an IdP is Basic-only                                                       |
 | `extractWWWAuthenticateParams` is Response-only; brittle on whitespace / empty quoted `scope`                                                                                     | String overload (or shared header parser) with those edge cases fixed | Optionally thin-wrap in `parseWwwAuthenticateBearer` if behavior matches `challenge.test.ts` |
 
@@ -130,7 +136,7 @@ When a wishlist row ships: bump the client package, swap behind existing tests, 
 | ---------------------------------------- | ------------------------------------------------------------------------------------------- |
 | SDK `auth()` forwarder                   | `core/auth/mcpAuth.ts`                                                                      |
 | Provider / storage / challenges / scopes | `core/auth/providers.ts`, `oauth-storage.ts`, `challenge.ts`, `scopes.ts`                   |
-| EMA                                      | `core/auth/ema/*` (`wire.ts` leg 2 = SDK; leg 3 local)                                      |
+| EMA                                      | `core/auth/ema/*` (`wire.ts`: leg 2 and leg 3 requests made by the SDK)                     |
 | Orchestration                            | `core/mcp/oauthManager.ts`                                                                  |
 | Remoting                                 | `tokenAuthProvider.ts`, `authChallengeFetch.ts`, `remoteClientTransport.ts`                 |
 | Client UX                                | web `App.tsx` / step-up modal; TUI `tuiOAuth.ts`; CLI `cliOAuth.ts`; node loopback callback |

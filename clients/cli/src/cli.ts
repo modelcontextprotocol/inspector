@@ -1,3 +1,14 @@
+/**
+ * The one-shot CLI's command surface: `runCli` builds the commander program,
+ * resolves the target server and its settings, reuses or refreshes stored
+ * OAuth credentials, connects an InspectorClient, runs the requested method
+ * and writes the outcome. The method handlers themselves live in `core/cli/`,
+ * shared with mcpdo; this file owns argv parsing and the per-run wiring
+ * around them. `runCli` is imported in-process by the launcher and the test
+ * runner, so it must not leave process-wide state (e.g. `--quiet`'s muted
+ * `console.warn`) behind when it returns.
+ */
+
 import { Command, Option } from "commander";
 import {
   CATALOG_METHODS,
@@ -84,8 +95,6 @@ import { SecretFileLockHeldError } from "@inspector/core/auth/node/secret-store.
 import { consumeMethodOutcome } from "./handlers/consume-outcome.js";
 import { assertMethodFlagsApply } from "./method-flags.js";
 import {
-  positiveIntegerParser,
-  positiveNumberParser,
   LOAD_FLAG_CONFLICT,
   loadSummaryWarnings,
   resolveLoadOptions,
@@ -113,7 +122,6 @@ import {
   checkLoadRegression,
   compareLoadToBaseline,
   formatLoadBaselineComparison,
-  maxRegressionParser,
   resolveLoadBaseline,
   type LoadBaselineGate,
 } from "@inspector/core/cli/handlers/load-baseline.js";
@@ -129,9 +137,6 @@ import {
   readLoadScenarioFile,
 } from "@inspector/core/cli/handlers/load-files.js";
 import {
-  loadRampParser,
-  loadStepByParser,
-  loadStepsParser,
   resolveLoadStages,
   type LoadRamp,
   type LoadStepBy,
@@ -143,15 +148,11 @@ import {
 } from "./handlers/load-interrupt.js";
 import {
   checkLoadThresholds,
-  fractionParser,
-  maxP50Parser,
-  maxP95Parser,
-  maxP99Parser,
-  minThroughputParser,
   resolveLoadThresholds,
   type LoadThresholds,
 } from "@inspector/core/cli/handlers/load-thresholds.js";
 import { runMethod } from "@inspector/core/cli/handlers/run-method.js";
+import { addLoadOptions } from "@inspector/core/cli/handlers/load-options.js";
 import {
   isOneShotMethod,
   ONE_SHOT_METHODS,
@@ -191,6 +192,7 @@ import type {
 import {
   CliExitCodeError,
   EXIT_CODES,
+  UsageError,
 } from "@inspector/core/cli/error-handler.js";
 import { MutableRedirectUrlProvider } from "@inspector/core/auth/index.js";
 import { NodeOAuthStorage } from "@inspector/core/auth/node/index.js";
@@ -294,7 +296,7 @@ async function callMethod(
   // entries. Deletes the shared URL-keyed OAuth entry (not "ignore for this run").
   if (relogin) {
     if (!("url" in serverConfig && serverConfig.url)) {
-      throw new Error(
+      throw new UsageError(
         "--relogin requires an HTTP/SSE server URL (no OAuth store entry for stdio)",
       );
     }
@@ -1109,7 +1111,7 @@ function parseKeyValuePair(
   // `--prompt-args q=` already is (#3069). `JSON.parse("")` throws, so the
   // fallback below keeps it a string.
   if (!key || parts.length < 2) {
-    throw new Error(
+    throw new UsageError(
       `Invalid parameter format: ${value}. Use key=value format.`,
     );
   }
@@ -1134,7 +1136,7 @@ function parseKeyValuePair(
     // Names the key, never the value: the pair can carry a credential
     // (`credentials={"accessToken":"…","n":1e400}`) and this message lands in
     // stderr and CI logs.
-    throw new Error(
+    throw new UsageError(
       `Invalid value for "${key}": numbers must be finite (a literal like 1e400 overflows to Infinity and cannot be sent).`,
     );
   }
@@ -1295,7 +1297,10 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
       if (program.opts().quiet !== true) {
         process.stderr.write(commanderError);
       }
-      throw err;
+      // An unknown option, a missing option value, an unexpected argument: a
+      // refusal of the command line, so the envelope says `usage` (#3138)
+      // rather than the `error` a bare CommanderError would classify as.
+      throw new UsageError(err.message);
     }
   });
   // The ad-hoc target is whatever Commander does not consume as one of the
@@ -1405,7 +1410,7 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
       "Logging level (for logging/setLevel method)",
       (value: string) => {
         if (!validLogLevels.includes(value as LoggingLevel)) {
-          throw new Error(
+          throw new UsageError(
             `Invalid log level: ${value}. Valid levels are: ${validLogLevels.join(", ")}`,
           );
         }
@@ -1419,7 +1424,7 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
       (value: string) => {
         const validTransports = ["sse", "http", "stdio"];
         if (!validTransports.includes(value)) {
-          throw new Error(
+          throw new UsageError(
             `Invalid transport type: ${value}. Valid types are: ${validTransports.join(", ")}`,
           );
         }
@@ -1464,153 +1469,13 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
     .option(
       "--require-digests",
       'With --verify: exit 9 when a skill advertises no digests (resources: "dynamic"), instead of reporting it as unverifiable and exiting 0.',
-    )
-    .option(
-      "--load",
-      "Load-test one tool: call it repeatedly and concurrently, then print a latency and error-rate summary instead of a result. Use with --method tools/call --tool-name <name>, or --method tools/call --load-scenario <file> for a weighted mix. Bounded by --load-duration (default 10s) and/or --load-requests.",
-    )
-    .option(
-      "--load-scenario <file>",
-      "With --load: run the weighted mix of tools/call, resources/read and prompts/get steps in this JSON file instead of one tool, and break the summary down per step. Replaces --tool-name, --tool-arg, --tool-args-json and --tool-metadata.",
-    )
-    .option(
-      "--load-args-file <file>",
-      "With --load: NDJSON file of argument objects, one per line; each call merges the next row over --tool-arg (row wins), cycling. Placeholders {{seq}}, {{worker}}, {{uuid}} and {{rand:<min>-<max>}} work in rows and in --tool-arg values.",
-    )
-    .option(
-      "--load-args-random",
-      "With --load-args-file: pick each call's row at random instead of in turn.",
-    )
-    .option(
-      "--load-steps <list>",
-      "With --load: run consecutive stages at these levels (comma-separated, e.g. 10,25,50,100), each for --load-step-duration, with one summary row per stage. Levels are concurrency unless --load-step-by rate.",
-      loadStepsParser,
-    )
-    .option(
-      "--load-ramp <from:to:sec>",
-      "With --load: a staircase of stages from <from> to <to> over <sec> seconds, one stage per --load-step-duration, levels spaced evenly (concurrency unless --load-step-by rate).",
-      loadRampParser,
-    )
-    .option(
-      "--load-step-by <what>",
-      "With --load-steps or --load-ramp: what each level sets, concurrency (default) or rate (calls per second over --load-concurrency workers).",
-      loadStepByParser,
-    )
-    .option(
-      "--load-step-duration <sec>",
-      "With --load-steps or --load-ramp: how long each stage runs (default 10).",
-      positiveNumberParser("--load-step-duration"),
-    )
-    .option(
-      "--load-interval <sec>",
-      "With --load: also report the run as a time series of buckets this many seconds long (completions, errors, latency per bucket) in an intervals array.",
-      positiveNumberParser("--load-interval"),
-    )
-    .option(
-      "--load-warmup <sec>",
-      "With --load: run this many seconds first at the same concurrency and rate, and leave those calls out of every statistic.",
-      positiveNumberParser("--load-warmup"),
-    )
-    .option(
-      "--load-progress <sec>",
-      "With --load: print a progress line on stderr this often (default 5; --quiet turns it off).",
-      positiveNumberParser("--load-progress"),
-    )
-    .option(
-      "--load-open-loop",
-      "With --load-rate: open-loop mode. Keep every slot of the rate grid instead of dropping the ones no worker is free for, and time each call from its scheduled start, so queueing shows in the latency.",
-    )
-    .option(
-      "--load-stop-on-breach",
-      "With --load-steps or --load-ramp and a --load-max-* threshold: stop after the first stage that breaches it (the run still exits 10).",
-    )
-    .option(
-      "--load-churn",
-      "With --load: session churn. Each worker connects, makes --load-churn-calls calls, disconnects, and repeats, so session setup and teardown are under load too; connect times and failures are reported apart from call latency. HTTP or SSE only; not with --load-connections.",
-    )
-    .option(
-      "--load-churn-calls <n>",
-      "With --load-churn: calls per session before it is closed (positive integer; default 1).",
-      positiveIntegerParser("--load-churn-calls"),
-    )
-    .option(
-      "--load-subscribe <uri>",
-      "With --load: notification fan-out. Subscribe --load-subscribers sessions to this resource and report how notifications/resources/updated reaches them: per-notification delivery latency, misses per session, and subscribe cost. With --tool-name (or --load-scenario) each successful call is a trigger and latency runs from its start; without one the run listens for --load-duration to the server's own updates. Triggers run one at a time.",
-    )
-    .option(
-      "--load-subscribers <n>",
-      "With --load-subscribe: sessions to subscribe, this connection included (positive integer; default 1; above 1 needs an HTTP or SSE server).",
-      positiveIntegerParser("--load-subscribers"),
-    )
-    .option(
-      "--load-subscribe-wait <sec>",
-      "With --load-subscribe: how long subscribers get to catch up after the run before a notification counts as missed (default 2).",
-      positiveNumberParser("--load-subscribe-wait"),
-    )
-    .option(
-      "--load-workers <n>",
-      "With --load: spread the run over this many generator processes, each with its share of --load-concurrency, --load-requests and --load-rate, and merge their results into one summary (positive integer; default 1). For when the generator, not the server, is the bottleneck. HTTP or SSE only; not with --load-steps, --load-ramp, --load-interval, --load-connections, --load-churn, --load-subscribe or --output.",
-      positiveIntegerParser("--load-workers"),
-    )
-    .option(
-      "--load-concurrency <n>",
-      "With --load: most calls in flight at once (positive integer; default 10).",
-      positiveIntegerParser("--load-concurrency"),
-    )
-    .option(
-      "--load-connections <n>",
-      "With --load: spread the calls over this many independent connections (sessions) to an HTTP or SSE server, opened before timing starts (positive integer, at most --load-concurrency; default 1).",
-      positiveIntegerParser("--load-connections"),
-    )
-    .option(
-      "--load-duration <sec>",
-      "With --load: stop starting calls after this many seconds; in-flight calls still finish (default 10 when --load-requests is not set).",
-      positiveNumberParser("--load-duration"),
-    )
-    .option(
-      "--load-requests <n>",
-      "With --load: stop after starting this many calls (positive integer).",
-      positiveIntegerParser("--load-requests"),
-    )
-    .option(
-      "--load-rate <n>",
-      "With --load: start at most this many calls per second, spread evenly (positive number; default unlimited).",
-      positiveNumberParser("--load-rate"),
-    )
-    .option(
-      "--load-max-error-rate <fraction>",
-      "With --load: exit 10 (load_error_rate_exceeded) when the share of failed calls is above this value, after printing the summary (0 to 1; 0 fails on any failed call).",
-      fractionParser("--load-max-error-rate"),
-    )
-    .option(
-      "--load-max-p99 <ms>",
-      "With --load: exit 10 (load_p99_exceeded) when the p99 latency of the successful calls is above this many milliseconds, or when no call succeeded, after printing the summary (positive number).",
-      maxP99Parser,
-    )
-    .option(
-      "--load-max-p50 <ms>",
-      "With --load: exit 10 (load_p50_exceeded) when the p50 latency of the successful calls is above this many milliseconds, or when no call succeeded, after printing the summary (positive number).",
-      maxP50Parser,
-    )
-    .option(
-      "--load-max-p95 <ms>",
-      "With --load: exit 10 (load_p95_exceeded) when the p95 latency of the successful calls is above this many milliseconds, or when no call succeeded, after printing the summary (positive number).",
-      maxP95Parser,
-    )
-    .option(
-      "--load-min-throughput <n>",
-      "With --load: exit 10 (load_throughput_below) when fewer than this many calls per second succeeded (okThroughput), after printing the summary (positive number).",
-      minThroughputParser,
-    )
-    .option(
-      "--load-baseline <file>",
-      "With --load: compare the run's p50, p99, error rate and ok throughput against a summary saved from an earlier run with --format json, printing the comparison on stderr. The runs must be shaped alike (same tool or scenario, concurrency, bounds, rate, connections and stages), or the run exits 1 (load_baseline_mismatch).",
-    )
-    .option(
-      "--load-max-regression <pct>",
-      "With --load-baseline: exit 10 (load_regression) when p50 or p99 is higher, or ok throughput lower, than the baseline by more than this percentage, or the error rate higher by more than this many percentage points (e.g. 10 or 10%).",
-      maxRegressionParser,
-    )
+    );
+
+  // The `--load-*` options come from the table the CLI shares with mcpdo
+  // (#3216), registered here so `--help` keeps listing them in this place.
+  addLoadOptions(program, "cli");
+
+  program
     .option(
       "--connect-timeout <ms>",
       `Connection timeout in ms (default ${DEFAULT_CONNECT_TIMEOUT_MS} for ad-hoc --server-url / target invocations; 0 = no timeout).`,
@@ -1619,10 +1484,12 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
         // which would silently mean "no timeout" (#3072).
         const n = v.trim() === "" ? NaN : Number(v);
         if (!Number.isFinite(n) || n < 0) {
-          throw new Error(`--connect-timeout must be a non-negative number.`);
+          throw new UsageError(
+            `--connect-timeout must be a non-negative number.`,
+          );
         }
         if (n > MAX_CONNECTION_TIMEOUT_MS) {
-          throw new Error(CONNECT_TIMEOUT_TOO_LARGE_MESSAGE);
+          throw new UsageError(CONNECT_TIMEOUT_TOO_LARGE_MESSAGE);
         }
         return n;
       },
@@ -1647,7 +1514,7 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
       "Output format: text (default; pretty-printed) or json (one JSON object on stdout, no banners).",
       (v: string): OutputFormat => {
         if (v !== "text" && v !== "json") {
-          throw new Error(`--format must be 'text' or 'json'.`);
+          throw new UsageError(`--format must be 'text' or 'json'.`);
         }
         return v;
       },
@@ -1690,6 +1557,10 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
       `OAuth redirect/callback listener URL; must be loopback (default: ${DEFAULT_RUNNER_OAUTH_CALLBACK_URL}, or MCP_OAUTH_CALLBACK_URL)`,
     )
     .option(
+      "--dpop",
+      "Sender-constrain this server's OAuth tokens with DPoP (RFC 9449): the token request and every resource request carry a proof signed with a per-server key. Turns on oauth.dpop for this run (a catalog/config entry's own oauth.dpop already does); on servers/add and servers/edit, writes it to the entry. Off by default; applies under enterprise-managed authorization too. Cannot be combined with --use-stored-auth or --wait-for-auth, which present the stored token as a plain Bearer header.",
+    )
+    .option(
       "--use-stored-auth",
       "Read the OAuth access token for --server-url from the OAuth state file (written by the web inspector) and inject it as Authorization: Bearer.",
     )
@@ -1715,14 +1586,14 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
       (v: string) => {
         const n = Number(v);
         if (!Number.isFinite(n) || n <= 0) {
-          throw new Error(
+          throw new UsageError(
             `--wait-for-auth must be a positive number of seconds.`,
           );
         }
         // The wait is one `setTimeout` race, which overflows to 1 ms past
         // 2^31-1 ms and floods stderr with TimeoutOverflowWarning (#3071).
         if (n * 1000 > MAX_CONNECTION_TIMEOUT_MS) {
-          throw new Error(
+          throw new UsageError(
             `--wait-for-auth must be at most ${MAX_CONNECTION_TIMEOUT_MS / 1000} seconds (about 24.8 days).`,
           );
         }
@@ -1834,6 +1705,7 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
     clientSecret?: string;
     clientMetadataUrl?: string;
     callbackUrl?: string;
+    dpop?: boolean;
     useStoredAuth?: boolean;
     storedAuthOnly?: boolean;
     relogin?: boolean;
@@ -1875,17 +1747,33 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
     loadMaxRegression?: number;
   };
 
+  // `--use-stored-auth` / `--wait-for-auth` inject the stored access token as a
+  // static `Authorization: Bearer` header, outside the OAuth provider that
+  // signs DPoP proofs, so a DPoP-bound token sent that way is refused by the
+  // resource server. Refused here rather than accepted and silently ignored;
+  // `--stored-auth-only` reads the same store through the provider (#3193).
+  if (
+    options.dpop === true &&
+    (options.useStoredAuth || options.waitForAuth !== undefined)
+  ) {
+    throw new UsageError(
+      `--dpop cannot be combined with ${options.waitForAuth !== undefined ? "--wait-for-auth" : "--use-stored-auth"}, which presents the stored token as a plain Bearer header with no DPoP proof. Use --stored-auth-only --dpop to present the stored token through the OAuth provider instead.`,
+    );
+  }
+
   if (options.relogin) {
     if (options.storedAuthOnly) {
-      throw new Error("--relogin cannot be combined with --stored-auth-only");
+      throw new UsageError(
+        "--relogin cannot be combined with --stored-auth-only",
+      );
     }
     if (options.useStoredAuth || options.waitForAuth !== undefined) {
-      throw new Error(
+      throw new UsageError(
         "--relogin cannot be combined with --use-stored-auth or --wait-for-auth",
       );
     }
     if (options.listStoredAuth || options.printHandoff) {
-      throw new Error(
+      throw new UsageError(
         "--relogin cannot be combined with --list-stored-auth or --print-handoff",
       );
     }
@@ -1894,7 +1782,7 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
       options.method === "servers/show" ||
       isCatalogWriteMethod(options.method)
     ) {
-      throw new Error(
+      throw new UsageError(
         "--relogin cannot be combined with a --method servers/* catalog command (no OAuth connect)",
       );
     }
@@ -1906,7 +1794,9 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
   // true only because nothing was going to be cleared. Rejected here, ahead of
   // the short-circuit returns, for the same reason `--strict` is (#2144).
   if (options.revoke === false && !options.relogin) {
-    throw new Error("--no-revoke requires --relogin (it has no other effect).");
+    throw new UsageError(
+      "--no-revoke requires --relogin (it has no other effect).",
+    );
   }
 
   // `--output` / `--output-format` (#2431), ahead of the short-circuit returns
@@ -1922,13 +1812,13 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
   // `--app-info` pairing rejection exists to prevent.
   if (options.strict) {
     if (options.method !== "tools/list") {
-      throw new Error("--strict requires --method tools/list.");
+      throw new UsageError("--strict requires --method tools/list.");
     }
     // `tools/list --app-info` returns NDJSON straight from `runMethod` and
     // never reaches `emitResult`, where the lint runs. Accepting the pair
     // would hand a CI caller a gate that can never fail.
     if (options.appInfo) {
-      throw new Error(
+      throw new UsageError(
         "--strict cannot be combined with --app-info; run tools/list twice, once for each.",
       );
     }
@@ -1940,7 +1830,7 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
   // ignoring a flag documented as skills-only.
   if (options.verify) {
     if (options.method !== "skills/list" && options.method !== "skills/get") {
-      throw new Error(
+      throw new UsageError(
         "--verify requires --method skills/list or --method skills/get.",
       );
     }
@@ -1948,16 +1838,16 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
   // Same reasoning: a policy flag with no report to apply it to would be
   // accepted and then silently do nothing.
   if (options.requireDigests && !options.verify) {
-    throw new Error("--require-digests requires --verify.");
+    throw new UsageError("--require-digests requires --verify.");
   }
   // The skills catalog budget is read only by `verifySkills`, so without
   // `--verify` it bounds nothing — and a job that set it would look bounded
   // when it is not (#2420).
   if (options.skillCatalogMaxSkills !== undefined && !options.verify) {
-    throw new Error("--skill-catalog-max-skills requires --verify.");
+    throw new UsageError("--skill-catalog-max-skills requires --verify.");
   }
   if (options.skillCatalogMaxBytes !== undefined && !options.verify) {
-    throw new Error("--skill-catalog-max-bytes requires --verify.");
+    throw new UsageError("--skill-catalog-max-bytes requires --verify.");
   }
 
   // `--load` (#2439) is checked here for the same reason as `--strict`: the
@@ -2069,7 +1959,7 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
       options.method === "servers/show" ||
       isCatalogWriteMethod(options.method))
   ) {
-    throw new Error(
+    throw new UsageError(
       "--advertise-apps requires a command that connects to a server; it has no effect with --list-stored-auth, --print-handoff, or a --method servers/* catalog command.",
     );
   }
@@ -2079,6 +1969,18 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
   // `--strict` above: a flag the selected method does not read must fail, not
   // be accepted and ignored (#3073). After the `--load` checks, so a load run
   // keeps its own, more specific conflict messages.
+  //
+  // An unsupported `--method` is refused first, though (#3133): weighing a
+  // flag against a method the CLI cannot run names the flag as the mistake
+  // when the method is. `--list-stored-auth` and `--print-handoff` run no
+  // method, so they keep ignoring `--method` as they always have.
+  if (
+    options.method !== undefined &&
+    !options.listStoredAuth &&
+    !options.printHandoff
+  ) {
+    assertMethodSupported(options.method);
+  }
   assertMethodFlagsApply(options);
 
   // State-path precedence (getStateFilePath): MCP_INSPECTOR_OAUTH_STATE_PATH →
@@ -2101,7 +2003,7 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
   }
   if (options.printHandoff) {
     if (!options.serverUrl) {
-      throw new Error("--print-handoff requires --server-url");
+      throw new UsageError("--print-handoff requires --server-url");
     }
     await awaitableLog(
       stringifySafe(
@@ -2113,18 +2015,15 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
 
   // Validate --method before stored-auth network work (refresh / wait) so a
   // typo or stream method fails locally without burning a token round-trip.
+  // Whether a given --method is supported was already checked above, ahead of
+  // the method-specific flags (#3133); only its absence is left to refuse.
   if (!options.method) {
-    throw new Error(
+    throw new UsageError(
       "Method is required. Use --method to specify the method to invoke.",
     );
   }
-  if (!isCatalogMethod(options.method) && !isOneShotMethod(options.method)) {
-    throw new Error(
-      `Unsupported method: ${options.method}. Supported --cli methods: ${[...ONE_SHOT_METHODS, ...CATALOG_METHODS].join(", ")}.`,
-    );
-  }
   if (options.rename !== undefined && options.method !== "servers/edit") {
-    throw new Error("--rename is only valid with --method servers/edit.");
+    throw new UsageError("--rename is only valid with --method servers/edit.");
   }
 
   // Catalog add / edit / remove (#2433) — no MCP connection. Resolves its own
@@ -2143,6 +2042,7 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
       env: options.e,
       headers: options.header as Record<string, string> | undefined,
       protocolEra: options.protocolEra,
+      dpop: options.dpop === true,
     });
     await writeFormattedResult(
       written,
@@ -2182,6 +2082,9 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
     // web sets in Server Settings, read by `verifySkills` (#2420).
     skillCatalogMaxSkills: options.skillCatalogMaxSkills,
     skillCatalogMaxBytes: options.skillCatalogMaxBytes,
+    // `--dpop` turns on `oauth.dpop` the same way, so an ad-hoc `--server-url`
+    // run can opt in without an mcp.json entry (#3193).
+    dpop: options.dpop === true,
   };
 
   // Catalog list / show — no MCP connection. Run before stored-auth refresh so
@@ -2196,7 +2099,7 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
   }
   if (options.method === "servers/show") {
     if (!options.server?.trim()) {
-      throw new Error(
+      throw new UsageError(
         "servers/show requires --server <name> to select a catalog entry.",
       );
     }
@@ -2210,7 +2113,7 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
 
   if (options.waitForAuth !== undefined || options.useStoredAuth) {
     if (!options.serverUrl) {
-      throw new Error(
+      throw new UsageError(
         `${options.waitForAuth !== undefined ? "--wait-for-auth" : "--use-stored-auth"} requires --server-url`,
       );
     }
@@ -2304,7 +2207,7 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
     options.method !== "tools/call" &&
     options.method !== "tools/list"
   ) {
-    throw new Error(
+    throw new UsageError(
       "--app-info requires --method tools/call (with --tool-name) or --method tools/list.",
     );
   }
@@ -2324,7 +2227,7 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
   let toolArg: Record<string, JsonValue> | undefined;
   if (options.toolArgsJson !== undefined) {
     if (toolArgText) {
-      throw new Error(
+      throw new UsageError(
         "--tool-args-json cannot be combined with --tool-arg; pick one.",
       );
     }
@@ -2334,9 +2237,11 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
     } catch (e) {
       // "Passed verbatim" includes the digits of an integer (#3068).
       if (e instanceof ImpreciseJsonIntegerError) {
-        throw new Error(`Invalid --tool-args-json: ${e.message}`, { cause: e });
+        throw new UsageError(`Invalid --tool-args-json: ${e.message}`, {
+          cause: e,
+        });
       }
-      throw new Error(
+      throw new UsageError(
         `--tool-args-json is not valid JSON: ${e instanceof Error ? e.message : String(e)}`,
         { cause: e },
       );
@@ -2346,14 +2251,14 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
       typeof parsed !== "object" ||
       Array.isArray(parsed)
     ) {
-      throw new Error("--tool-args-json must be a JSON object.");
+      throw new UsageError("--tool-args-json must be a JSON object.");
     }
     // Valid JSON syntax is not sendable JSON: `1e400` parses to `Infinity`,
     // which `JSON.stringify` writes as `null`, so the tool would receive a
     // value the user never typed (#3067). Worded after mcpdo's message and,
     // like `--tool-arg`'s, never echoes the value — it can carry a credential.
     if (!isSerializableJson(parsed)) {
-      throw new Error(
+      throw new UsageError(
         "Invalid --tool-args-json: numbers must be finite. A literal like 1e400 overflows to Infinity, which has no JSON representation (it would silently reach the tool as null).",
       );
     }
@@ -2433,6 +2338,19 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
       load: resolveCliLoadOptions(options, loadThresholds),
     }),
   };
+}
+
+/**
+ * Refuse a `--method` the one-shot CLI cannot run. Called ahead of the
+ * method-specific flag checks (#3133), so the unsupported method is what the
+ * error names rather than a flag weighed against it.
+ */
+function assertMethodSupported(method: string): void {
+  if (!isCatalogMethod(method) && !isOneShotMethod(method)) {
+    throw new UsageError(
+      `Unsupported method: ${method}. Supported --cli methods: ${[...ONE_SHOT_METHODS, ...CATALOG_METHODS].join(", ")}.`,
+    );
+  }
 }
 
 /**
@@ -2670,16 +2588,13 @@ async function runParsedCli(argv?: string[]): Promise<void> {
   // A bad --callback-url / MCP_OAUTH_CALLBACK_URL is a *usage* error, but its
   // messages contain "OAuth", which the exit-code heuristic (error-handler.ts)
   // would otherwise classify as AUTH_REQUIRED (exit 3) — telling an automated
-  // caller to kick the auth flow instead of fixing the flag. `core/` can't
-  // import CliExitCodeError, so pin the class here.
+  // caller to kick the auth flow instead of fixing the flag. So pin the
+  // class here, with the `usage` code every bad flag value carries (#3138).
   let callbackUrlConfig: RunnerOAuthCallbackConfig;
   try {
     callbackUrlConfig = parseRunnerOAuthCallbackUrl(callbackUrl);
   } catch (err) {
-    throw new CliExitCodeError(
-      EXIT_CODES.USAGE,
-      err instanceof Error ? err.message : String(err),
-    );
+    throw new UsageError(err instanceof Error ? err.message : String(err));
   }
   await callMethod(
     serverConfig,

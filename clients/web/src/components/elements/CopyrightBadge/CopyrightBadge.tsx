@@ -1,3 +1,9 @@
+/**
+ * The project copyright notice shown in the footer row, and the
+ * `COPYRIGHT_NOTICE` string it renders. See the comment on `CopyrightBadge`
+ * below.
+ */
+
 import { Text } from "@mantine/core";
 
 /** The project's copyright notice. */

@@ -8,6 +8,7 @@ import {
   startIdpOidcAuthorization,
 } from "@inspector/core/auth/ema/idpOidc.js";
 import { minimalOAuthAsMetadata } from "../../../integration/mcp/ema-mock-servers.js";
+import { partialMock } from "@inspector/core/__tests__/partialMock.js";
 
 const IDP_ISSUER = "https://idp.refresh.test";
 
@@ -28,7 +29,7 @@ describe("idpOidc refresh", () => {
 
   beforeEach(() => {
     Object.keys(idpSessions).forEach((k) => delete idpSessions[k]);
-    storage = {
+    storage = partialMock<OAuthStorage>({
       load: vi.fn().mockResolvedValue(undefined),
       getIdpSession: vi.fn(async (issuer: string) => idpSessions[issuer]),
       saveIdpSession: vi.fn(async (issuer: string, updates) => {
@@ -36,7 +37,7 @@ describe("idpOidc refresh", () => {
       }),
       getServerMetadata: vi.fn(async () => minimalOAuthAsMetadata(IDP_ISSUER)),
       clearIdpSession: vi.fn(),
-    } as unknown as OAuthStorage;
+    });
   });
 
   const idp = {
@@ -62,6 +63,7 @@ describe("idpOidc refresh", () => {
           expect(body.get("refresh_token")).toBe("rt-abc");
           return new Response(
             JSON.stringify({
+              access_token: "idp-access",
               id_token: refreshed,
               refresh_token: "rt-rotated",
               token_type: "Bearer",
@@ -94,7 +96,11 @@ describe("idpOidc refresh", () => {
     const fetchFn = vi.fn(async (input: RequestInfo | URL) => {
       if (String(input) === `${IDP_ISSUER}/token`) {
         return new Response(
-          JSON.stringify({ id_token: refreshed, token_type: "Bearer" }),
+          JSON.stringify({
+            access_token: "idp-access",
+            id_token: refreshed,
+            token_type: "Bearer",
+          }),
         );
       }
       throw new Error(`unexpected fetch: ${String(input)}`);
@@ -103,6 +109,81 @@ describe("idpOidc refresh", () => {
     const idToken = await getValidIdToken({ idp, storage, fetchFn });
     expect(idToken).toBe(refreshed);
     expect(fetchFn).toHaveBeenCalledTimes(1);
+  });
+
+  // The refresh request is the SDK's, so the refresh token and the IdP client
+  // secret only go to the token endpoint's own origin, and only over TLS.
+  describe("refresh token-request hardening", () => {
+    const OTHER_ORIGIN = "https://other-origin.test/token";
+
+    it("refuses a cross-origin 307 without forwarding the body", async () => {
+      idpSessions[IDP_ISSUER] = {
+        idToken: jwtWithExp(Math.floor(Date.now() / 1000) - 60),
+        refreshToken: "rt-abc",
+      };
+      const calls: string[] = [];
+      const fetchFn = vi.fn(async (input: RequestInfo | URL) => {
+        calls.push(String(input));
+        return new Response(null, {
+          status: 307,
+          headers: { Location: OTHER_ORIGIN },
+        });
+      });
+
+      await expect(
+        refreshIdpOidcSession({ idp, storage, fetchFn }),
+      ).rejects.toThrow(
+        `EMA IdP refresh (OIDC refresh_token grant): the token endpoint redirected to ${OTHER_ORIGIN}, which was not followed`,
+      );
+      expect(calls).toEqual([`${IDP_ISSUER}/token`]);
+      // The cached session is left as it was.
+      expect(idpSessions[IDP_ISSUER]?.refreshToken).toBe("rt-abc");
+    });
+
+    it("refuses a non-loopback http token endpoint before sending anything", async () => {
+      idpSessions[IDP_ISSUER] = {
+        idToken: jwtWithExp(Math.floor(Date.now() / 1000) - 60),
+        refreshToken: "rt-abc",
+      };
+      storage.getServerMetadata = vi.fn(async () => ({
+        ...minimalOAuthAsMetadata(IDP_ISSUER),
+        token_endpoint: "http://idp.refresh.test/token",
+      })) as OAuthStorage["getServerMetadata"];
+      const fetchFn = vi.fn(async () => new Response("{}"));
+
+      await expect(
+        refreshIdpOidcSession({ idp, storage, fetchFn }),
+      ).rejects.toThrow(/^EMA IdP refresh \(OIDC refresh_token grant\): /);
+      expect(fetchFn).not.toHaveBeenCalled();
+    });
+
+    it("allows an http token endpoint on loopback", async () => {
+      const loopback = "http://127.0.0.1:4456";
+      const loopbackIdp = { ...idp, issuer: loopback };
+      const refreshed = jwtWithExp(Math.floor(Date.now() / 1000) + 3600);
+      idpSessions[loopback] = {
+        idToken: jwtWithExp(Math.floor(Date.now() / 1000) - 60),
+        refreshToken: "rt-abc",
+      };
+      storage.getServerMetadata = vi.fn(async () =>
+        minimalOAuthAsMetadata(loopback),
+      ) as OAuthStorage["getServerMetadata"];
+      const fetchFn = vi.fn<typeof fetch>(
+        async () =>
+          new Response(
+            JSON.stringify({
+              access_token: "idp-access",
+              id_token: refreshed,
+              token_type: "Bearer",
+            }),
+          ),
+      );
+
+      expect(
+        await refreshIdpOidcSession({ idp: loopbackIdp, storage, fetchFn }),
+      ).toBe(refreshed);
+      expect(String(fetchFn.mock.calls[0]![0])).toBe(`${loopback}/token`);
+    });
   });
 
   it("getValidIdToken returns undefined when refresh fails", async () => {
@@ -179,7 +260,10 @@ describe("idpOidc refresh", () => {
       refreshToken: "rt-abc",
     };
     const fetchFn = vi.fn(
-      async () => new Response(JSON.stringify({ token_type: "Bearer" })),
+      async () =>
+        new Response(
+          JSON.stringify({ access_token: "idp-access", token_type: "Bearer" }),
+        ),
     );
     await expect(
       refreshIdpOidcSession({ idp, storage, fetchFn }),
@@ -191,8 +275,7 @@ describe("idpOidc refresh", () => {
       idToken: jwtWithExp(Math.floor(Date.now() / 1000) - 60),
       refreshToken: "rt-keep",
     };
-    storage.getServerMetadata =
-      vi.fn() as unknown as OAuthStorage["getServerMetadata"];
+    storage.getServerMetadata = vi.fn() as OAuthStorage["getServerMetadata"];
     const refreshed = jwtWithExp(Math.floor(Date.now() / 1000) + 3600);
     const fetchFn = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
@@ -201,7 +284,11 @@ describe("idpOidc refresh", () => {
       }
       if (url === `${IDP_ISSUER}/token`) {
         return new Response(
-          JSON.stringify({ id_token: refreshed, token_type: "Bearer" }),
+          JSON.stringify({
+            access_token: "idp-access",
+            id_token: refreshed,
+            token_type: "Bearer",
+          }),
         );
       }
       throw new Error(`unexpected fetch: ${url}`);
@@ -355,7 +442,7 @@ describe("startIdpOidcAuthorization", () => {
 
   beforeEach(() => {
     Object.keys(saved).forEach((k) => delete saved[k]);
-    storage = {
+    storage = partialMock<OAuthStorage>({
       load: vi.fn().mockResolvedValue(undefined),
       getServerMetadata: vi.fn(async () => null),
       saveCodeVerifier: vi.fn(async (key: string, value: string) => {
@@ -369,7 +456,7 @@ describe("startIdpOidcAuthorization", () => {
       saveServerMetadata: vi.fn(async (key: string, meta: unknown) => {
         saved[`meta:${key}`] = meta;
       }),
-    } as unknown as OAuthStorage;
+    });
   });
 
   const idp = {
@@ -424,7 +511,7 @@ describe("completeIdpOidcAuthorization", () => {
   const clearedVerifiers: string[] = [];
 
   function buildStorage(overrides: Partial<OAuthStorage> = {}): OAuthStorage {
-    return {
+    return partialMock<OAuthStorage>({
       load: vi.fn().mockResolvedValue(undefined),
       getServerMetadata: vi.fn(async () => minimalOAuthAsMetadata(IDP_ISSUER)),
       getClientInformation: vi.fn(async () => ({
@@ -433,14 +520,14 @@ describe("completeIdpOidcAuthorization", () => {
         token_endpoint_auth_method: "client_secret_post",
       })),
       getCodeVerifier: vi.fn(async () => "verifier-123"),
-      clearCodeVerifier: vi.fn((key: string) => {
+      clearCodeVerifier: vi.fn(async (key: string) => {
         clearedVerifiers.push(key);
       }),
       saveIdpSession: vi.fn(async (issuer: string, updates: unknown) => {
         idpSessions[issuer] = updates;
       }),
       ...overrides,
-    } as unknown as OAuthStorage;
+    });
   }
 
   const idp = {
@@ -499,8 +586,7 @@ describe("completeIdpOidcAuthorization", () => {
 
   it("throws when stored IdP metadata is missing", async () => {
     storage = buildStorage({
-      getServerMetadata:
-        vi.fn() as unknown as OAuthStorage["getServerMetadata"],
+      getServerMetadata: vi.fn() as OAuthStorage["getServerMetadata"],
     });
     await expect(
       completeIdpOidcAuthorization({

@@ -1,5 +1,13 @@
+/**
+ * The OAuthClientProvider handed to the MCP transport when a server uses
+ * enterprise-managed authorization. See the comment on
+ * `EmaTransportOAuthProvider` below for how it refreshes resource tokens and
+ * redirects to the IdP instead of the resource authorization server.
+ */
+
 import type { OAuthClientProvider } from "@modelcontextprotocol/client";
 import type {
+  DpopSession,
   OAuthClientInformationContext,
   OAuthClientInformationMixed,
   OAuthClientMetadata,
@@ -8,12 +16,14 @@ import type {
   StoredOAuthTokens,
 } from "@modelcontextprotocol/client";
 import type { BaseOAuthClientProvider } from "../providers.js";
+import type { CompleteDpopKey } from "../dpop.js";
 import {
   refreshEmaResourceTokens,
   startEmaIdpAuthorization,
   type EmaFlowConfig,
 } from "./emaFlow.js";
 import { isJwtExpired } from "./jwt.js";
+import { issuerMatchesExpected } from "./resourceContext.js";
 
 function isAccessTokenUsable(tokens: OAuthTokens, skewMs = 60_000): boolean {
   if (!tokens.access_token) return false;
@@ -58,12 +68,29 @@ export class EmaTransportOAuthProvider implements OAuthClientProvider {
   // EMA read and write land on the unkeyed slot — and, since #2242, left
   // `resolveSdkRegistrationKind` with no issuer to check, so a CIMD registration
   // made over an EMA connection was recorded as DCR (Copilot).
+  //
+  // The expected-issuer pin (`EmaFlowConfig.resourceExpectedIssuer`) applies
+  // here too: the SDK reads client information before it refreshes or
+  // exchanges anything, so refusing an issuer other than the configured one
+  // keeps the SDK's own token requests (a refresh of an EMA-minted token, say)
+  // from presenting the resource-AS credentials to another server — the same
+  // guarantee `mintEmaResourceTokens` gives legs 2 and 3.
   clientInformation(
     ctx?: OAuthClientInformationContext,
   ):
     | OAuthClientInformationMixed
     | undefined
     | Promise<OAuthClientInformationMixed | undefined> {
+    const expected = this.emaConfig.resourceExpectedIssuer?.trim();
+    if (
+      expected &&
+      ctx?.issuer !== undefined &&
+      !issuerMatchesExpected(expected, ctx.issuer)
+    ) {
+      throw new Error(
+        `The MCP server's authorization server is ${ctx.issuer}, not the expected issuer ${expected} configured for this server; no credentials were sent`,
+      );
+    }
     return this.inner.clientInformation(ctx);
   }
 
@@ -106,6 +133,20 @@ export class EmaTransportOAuthProvider implements OAuthClientProvider {
   // refresh an EMA connection's resource tokens with no `scope` regardless.
   scopeForRefresh(tokens: StoredOAuthTokens): Promise<string | undefined> {
     return this.inner.scopeForRefresh(tokens);
+  }
+
+  // #3194: the transport's `withDpopFromProvider` presents a `token_type:
+  // DPoP` token with proofs from this session — the same stored per-server
+  // key leg 3 signed its token request with (`EmaFlowConfig.dpop`), so the
+  // proof matches the token's `cnf.jkt`. `undefined` with DPoP off.
+  dpop(): Promise<DpopSession | undefined> {
+    return this.inner.dpop();
+  }
+
+  // #3194: the web backend presents the tokens, so it needs the key too
+  // (`RemoteClientTransport` attaches it to the auth state it pushes).
+  dpopKeyForRemote(): Promise<CompleteDpopKey | undefined> {
+    return this.inner.dpopKeyForRemote();
   }
 
   saveTokens(tokens: OAuthTokens): void | Promise<void> {

@@ -1,4 +1,12 @@
-import React, { useState, useEffect, useRef, useCallback } from "react";
+/**
+ * The TUI's Auth tab: the selected server's OAuth state and token details,
+ * plus the keys that authorize or cancel a pending step-up, copy the token
+ * and clear stored state. The OAuth work itself is App's; this tab renders
+ * state and calls back, and waits on the clear so it never reports "cleared"
+ * before revocation ends.
+ */
+
+import { useState, useEffect, useRef, useCallback } from "react";
 import { Box, useInput, type Key } from "ink";
 import { Text } from "./Text.js";
 import { ScrollView, type ScrollViewRef } from "ink-scroll-view";
@@ -24,7 +32,9 @@ import {
   stepUpModalTitle,
 } from "../utils/tuiOAuth.js";
 import { errorMessage } from "../utils/errorText.js";
+import { scrollByKey } from "../utils/scrollKeys.js";
 import { useStoreSnapshot } from "@inspector/core/react/useStoreSnapshot.js";
+import { useValueChange } from "@inspector/core/react/useValueChange.js";
 import {
   formatFetchRefusal,
   type FetchRefusal,
@@ -74,6 +84,10 @@ interface AuthTabProps {
    */
   onClearOAuth: () => void | Promise<void>;
   connectionStatus: ConnectionStatus;
+  /** Whether DPoP is on for this server (#3193): `oauth.dpop`, or the toggle. */
+  dpop?: boolean;
+  /** `x` toggles DPoP for the next connect. The row is hidden without it. */
+  onToggleDpop?: () => void;
 }
 
 function OAuthDetailRow({ label, value }: { label: string; value: string }) {
@@ -100,6 +114,8 @@ export function AuthTab({
   focused = false,
   onClearOAuth,
   connectionStatus,
+  dpop = false,
+  onToggleDpop,
 }: AuthTabProps) {
   const isLiveConnection =
     connectionStatus === "connected" || connectionStatus === "connecting";
@@ -112,9 +128,12 @@ export function AuthTab({
   const [oauthEntry, setOauthEntry] = useState<{
     client: InspectorClient | null;
     state: OAuthConnectionState | undefined;
+    readError?: string;
   }>({ client: null, state: undefined });
   const oauthState =
     oauthEntry.client === inspectorClient ? oauthEntry.state : undefined;
+  const oauthReadError =
+    oauthEntry.client === inspectorClient ? oauthEntry.readError : undefined;
   const inspectorClientRef = useRef(inspectorClient);
   useEffect(() => {
     inspectorClientRef.current = inspectorClient;
@@ -148,7 +167,10 @@ export function AuthTab({
     serverNameRef.current = serverName;
   }, [serverName]);
   // A new selection retires any in-flight clear and drops the previous one's
-  // banner: neither belongs to the server now on screen.
+  // banner: neither belongs to the server now on screen. The ref bookkeeping
+  // is a side effect, so it stays in an effect; the banner reset below is
+  // state, so it happens during render and never paints server A's banner
+  // under server B (#3148).
   useEffect(() => {
     clearAttemptRef.current++;
     clearInFlightRef.current = false;
@@ -156,19 +178,37 @@ export function AuthTab({
     // has no bump to skip. Left set, it would swallow the first unrelated
     // revision on the server just selected and strand that server's banner.
     ownClearRef.current = false;
-    setClearState("idle");
-    setClearFailure(null);
-    setLastClearDisconnected(false);
   }, [serverName]);
   const [lastClearDisconnected, setLastClearDisconnected] = useState(false);
   const [stepUpChoiceIndex, setStepUpChoiceIndex] = useState(0);
+  useValueChange(serverName, () => {
+    setClearState("idle");
+    setClearFailure(null);
+    setLastClearDisconnected(false);
+  });
+  // A new step-up challenge starts at its first choice.
+  useValueChange(pendingStepUp, () => setStepUpChoiceIndex(0));
 
   const refreshOAuthState = useCallback(async () => {
     if (!inspectorClient) {
       setOauthEntry({ client: null, state: undefined });
       return;
     }
-    const state = await inspectorClient.getOAuthState();
+    let state: OAuthConnectionState | undefined;
+    try {
+      state = await inspectorClient.getOAuthState();
+    } catch (err) {
+      // The read failed (malformed stored state, a backend error). Clear
+      // rather than keep the last read — a stale answer is indistinguishable
+      // from a fresh one — and say why (#3190, the web half was #2221).
+      if (inspectorClientRef.current !== inspectorClient) return;
+      setOauthEntry({
+        client: inspectorClient,
+        state: undefined,
+        readError: errorMessage(err),
+      });
+      return;
+    }
     // A read that settles after the selection moved on belongs to a server
     // no longer on screen; storing it would overwrite the current one's.
     if (inspectorClientRef.current !== inspectorClient) return;
@@ -176,10 +216,15 @@ export function AuthTab({
   }, [inspectorClient]);
 
   useEffect(() => {
+    // void: an effect body cannot await; refreshOAuthState catches its own failures.
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- an async read of the client's OAuth store, an external system; the state is set when it settles
     void refreshOAuthState();
   }, [refreshOAuthState, oauthRevision, connectionStatus]);
 
   useEffect(() => {
+    // An effect rather than `useValueChange`, deliberately: the reset is gated
+    // on `ownClearRef`, which the clear sets and this consumes, and a ref may
+    // be neither read for a decision nor written during render (#3148).
     // Skip exactly the revision bump our own clear caused; reset on the next.
     if (ownClearRef.current) {
       ownClearRef.current = false;
@@ -191,13 +236,10 @@ export function AuthTab({
   }, [oauthRevision]);
 
   useEffect(() => {
-    setStepUpChoiceIndex(0);
-  }, [pendingStepUp]);
-
-  useEffect(() => {
     if (!inspectorClient) return;
 
     const update = () => {
+      // void: a listener cannot await; refreshOAuthState catches its own failures.
       void refreshOAuthState();
     };
     inspectorClient.addEventListener("oauthComplete", update);
@@ -258,16 +300,9 @@ export function AuthTab({
 
       if (handleCopyKey(input)) return;
 
-      if (key.upArrow && scrollViewRef.current) {
-        scrollViewRef.current.scrollBy(-1);
-      } else if (key.downArrow && scrollViewRef.current) {
-        scrollViewRef.current.scrollBy(1);
-      } else if (key.pageUp && scrollViewRef.current) {
-        const h = scrollViewRef.current.getViewportHeight() || 1;
-        scrollViewRef.current.scrollBy(-h);
-      } else if (key.pageDown && scrollViewRef.current) {
-        const h = scrollViewRef.current.getViewportHeight() || 1;
-        scrollViewRef.current.scrollBy(h);
+      if (scrollByKey(scrollViewRef.current, key)) return;
+      if (input.toLowerCase() === "x" && onToggleDpop) {
+        onToggleDpop();
       } else if (input.toLowerCase() === "s") {
         // Ignore repeats while one is in flight: the second would race the
         // first over the same store entry, and the user cannot see that the
@@ -509,12 +544,26 @@ export function AuthTab({
           ) : (
             oauthStatus !== "authenticating" && (
               <Box marginTop={1} flexDirection="column" gap={0}>
+                {oauthReadError && (
+                  <Text color="red">
+                    Could not read OAuth state: {oauthReadError}
+                  </Text>
+                )}
                 <Text dimColor>No OAuth information yet.</Text>
                 <Text dimColor>
                   Connect (C) to authorize when this server requires it.
                 </Text>
               </Box>
             )
+          )}
+
+          {onToggleDpop && (
+            <Box marginTop={1} flexDirection="column" gap={0}>
+              <Text>
+                <Text bold>{dpop ? "[✓]" : "[ ]"} Use DPoP</Text>
+                <Text dimColor> (X toggles; applies on the next connect)</Text>
+              </Text>
+            </Box>
           )}
 
           <Box marginTop={2} flexDirection="column" gap={0}>
@@ -552,7 +601,7 @@ export function AuthTab({
           <Text bold color="white">
             {pendingStepUp
               ? "↑/↓ select, Enter confirm, A authorize, C cancel"
-              : `S ${isLiveConnection ? "clear+disconnect" : "clear"}, ${accessToken ? "Y copy token, W save token, " : ""}↑/↓ scroll`}
+              : `S ${isLiveConnection ? "clear+disconnect" : "clear"}, ${onToggleDpop ? "X DPoP, " : ""}${accessToken ? "Y copy token, W save token, " : ""}↑/↓ scroll`}
           </Text>
         </Box>
       )}

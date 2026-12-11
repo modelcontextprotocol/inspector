@@ -5,6 +5,7 @@ import type { AppBridge } from "@modelcontextprotocol/ext-apps/app-bridge";
 import type { Tool } from "@modelcontextprotocol/client";
 import { fn } from "storybook/test";
 import { AppRenderer, type BridgeFactory } from "./AppRenderer";
+import { partialMock } from "@inspector/core/__tests__/partialMock.js";
 
 const PLACEHOLDER_SANDBOX = "data:text/html,<title>Mock%20Sandbox</title>";
 
@@ -16,7 +17,7 @@ const cohortTool: Tool = {
 };
 
 function createMockBridge(): AppBridge {
-  return {
+  return partialMock<AppBridge>({
     sendToolInput: async () => {},
     sendToolResult: async () => {},
     sendToolCancelled: async () => {},
@@ -27,7 +28,7 @@ function createMockBridge(): AppBridge {
     close: async () => {},
     // Partial mock: implements only the `AppBridge` members the renderer
     // exercises; the double cast bridges the deliberately-incomplete shape.
-  } as unknown as AppBridge;
+  });
 }
 
 const okFactory: BridgeFactory = () => createMockBridge();

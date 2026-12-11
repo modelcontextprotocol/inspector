@@ -39,7 +39,7 @@ export const HEALTH_BODY: Readonly<{ status: "ok" }> = Object.freeze({
 });
 
 /** Response headers sent with every health response. */
-export const HEALTH_HEADERS: Readonly<Record<string, string>> = Object.freeze({
+const HEALTH_HEADERS: Readonly<Record<string, string>> = Object.freeze({
   "Content-Type": "application/json; charset=utf-8",
   "Cache-Control": "no-store",
 });

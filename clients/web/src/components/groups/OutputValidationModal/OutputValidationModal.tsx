@@ -1,3 +1,8 @@
+/**
+ * Modal showing an MCP App tool result's output-schema validation errors. See
+ * the comment on `OutputValidationModal` below.
+ */
+
 import {
   CloseButton,
   Group,

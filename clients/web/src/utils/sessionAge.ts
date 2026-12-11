@@ -1,3 +1,8 @@
+/**
+ * Formats an Active Sessions timestamp as an age against the panel's clock.
+ * Pure (the caller passes the clock in), so it is `utils`.
+ */
+
 import { formatDuration } from "@inspector/core/mcp/connectionDiagnostics.js";
 
 /**

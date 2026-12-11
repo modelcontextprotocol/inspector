@@ -60,6 +60,12 @@
   /* Subtle inset surface for modal call-outs / summary panels. Mantine's
      `default-hover` already adapts to color scheme, so no dark override. */
   --inspector-surface-subtle: var(--mantine-color-default-hover);
+  /* The opaque base surface Mantine paints the AppShell header and footer with
+     (white in light; `dark-9` in dark, set by `theme/cssVariables.ts`). For
+     anything that must read as the same layer: the Servers panel, the sticky
+     modal footer, the re-auth banner. `--mantine-color-body` is already
+     scheme-aware, so no dark override. */
+  --inspector-surface-base: var(--mantine-color-body);
 
   /* ── Inputs ────────────────────────────────────────────── */
   --inspector-input-background: var(--mantine-color-white);
@@ -67,10 +73,15 @@
   /* ── Borders ───────────────────────────────────────────── */
   --inspector-border-default: var(--mantine-color-default-border);
   --inspector-border-subtle: var(--mantine-color-gray-3);
+  /* Red hairline around the re-auth banner. The same shade in both schemes. */
+  --inspector-border-danger: var(--mantine-color-red-3);
 
   /* ── Scrollbar ─────────────────────────────────────────── */
   /* Matches Mantine ScrollArea's thumb so native scrollbars (used where a
-     ScrollArea would break flex sizing, e.g. the Resources accordion) blend in. */
+     ScrollArea would break flex sizing, e.g. the Resources accordion) blend in.
+     The one literal in the token set: the thumb is translucent black (white in
+     dark), the value Mantine's own ScrollArea compiles to, and no palette
+     variable carries an alpha. */
   --inspector-scrollbar-thumb: rgba(0, 0, 0, 0.4);
 
   /* ── Code editor (Ace) ─────────────────────────────────── */
@@ -103,26 +114,20 @@
      Clear OAuth acts on while disconnected (#3099) */
   --inspector-selected-border: var(--mantine-color-blue-6);
 
-  /* ── Log levels (RFC 5424) ─────────────────────────────── */
-  --inspector-log-debug: var(--mantine-color-gray-6);
+  /* ── Semantic info / warning / error text ──────────────── */
+  /* Named for the log levels they began as. Read as colored text, and mapped
+     to the MCP Apps host-context `--color-text-*` keys (AppRenderer). */
   --inspector-log-info: var(--mantine-color-blue-6);
-  --inspector-log-notice: var(--mantine-color-teal-6);
   --inspector-log-warning: var(--mantine-color-yellow-6);
   --inspector-log-error: var(--mantine-color-red-6);
-  --inspector-log-critical: var(--mantine-color-red-8);
-  --inspector-log-alert: var(--mantine-color-red-9);
-  --inspector-log-emergency: var(--mantine-color-red-9);
 
-  /* ── Task status ───────────────────────────────────────── */
-  --inspector-task-waiting: var(--mantine-color-gray-5);
-  --inspector-task-running: var(--mantine-color-blue-6);
-  --inspector-task-completed: var(--mantine-color-green-6);
-  --inspector-task-failed: var(--mantine-color-red-6);
-  --inspector-task-cancelled: var(--mantine-color-yellow-6);
-
-  /* ── History ───────────────────────────────────────────── */
-  --inspector-history-success: var(--mantine-color-green-6);
-  --inspector-history-error: var(--mantine-color-red-6);
+  /* ── Warning alert (Alert `warning` variant) ───────────── */
+  /* A light-yellow fill with near-black text in light mode (≈18:1); Mantine's
+     own yellow light-variant pair in dark (already AA). A bright `yellow-5`
+     left accent in both. See theme/Alert.ts. */
+  --inspector-alert-warning-bg: var(--mantine-color-yellow-1);
+  --inspector-alert-warning-fg: var(--mantine-color-black);
+  --inspector-alert-warning-accent: var(--mantine-color-yellow-5);
 
   /* ── Tool run diff (#2830) ─────────────────────────────── */
   /* Mantine's *-light tokens already adapt to the color scheme, so these need
@@ -149,6 +154,14 @@
   --inspector-badge-transport-fg: var(--mantine-color-blue-light-color);
   --inspector-badge-auth-bg: var(--mantine-color-violet-light);
   --inspector-badge-auth-fg: var(--mantine-color-violet-light-color);
+  /* Text on an amber (`orange-5` / `yellow-5`) status chip: black in both
+     schemes, ~9:1. See theme/Badge.ts. */
+  --inspector-badge-amber-fg: var(--mantine-color-black);
+  /* Resource-link MIME chip: the tinted blue light-variant pair here; a solid
+     `blue-9` fill with white text in dark (below), matching the solid
+     Protocol badges rather than a washed-out tint. */
+  --inspector-badge-mime-bg: var(--mantine-color-blue-light);
+  --inspector-badge-mime-fg: var(--mantine-color-blue-light-color);
 
   /* Accent for the modern MCP-mirrored header names (Mcp-Method / Mcp-Name /
      Mcp-Param-* / MCP-Protocol-Version) in the Network tab's header tables. */
@@ -177,7 +190,7 @@
   --inspector-input-background: var(--mantine-color-dark-9);
   --inspector-scrollbar-thumb: rgba(255, 255, 255, 0.4);
 
-  /* The semantic status/log/task colors use the same `*-6` shade in both
+  /* The semantic status/log colors use the same `*-6` shade in both
      schemes, which sits too dark on charcoal — lift them one to two steps so
      they stay legible in dark mode. Light-mode `:root` keeps the `*-6` values. */
 
@@ -189,24 +202,14 @@
   --inspector-status-connecting: var(--mantine-color-yellow-4);
   --inspector-status-error: var(--mantine-color-red-4);
 
-  /* Log levels (RFC 5424) */
+  /* Semantic info / warning / error text */
   --inspector-log-info: var(--mantine-color-blue-4);
-  --inspector-log-notice: var(--mantine-color-teal-4);
   --inspector-log-warning: var(--mantine-color-yellow-4);
   --inspector-log-error: var(--mantine-color-red-4);
-  --inspector-log-critical: var(--mantine-color-red-5);
-  --inspector-log-alert: var(--mantine-color-red-6);
-  --inspector-log-emergency: var(--mantine-color-red-7);
 
-  /* Task status */
-  --inspector-task-running: var(--mantine-color-blue-4);
-  --inspector-task-completed: var(--mantine-color-green-4);
-  --inspector-task-failed: var(--mantine-color-red-4);
-  --inspector-task-cancelled: var(--mantine-color-yellow-4);
-
-  /* History */
-  --inspector-history-success: var(--mantine-color-green-4);
-  --inspector-history-error: var(--mantine-color-red-4);
+  /* Warning alert — Mantine's yellow light-variant pair (see `:root`). */
+  --inspector-alert-warning-bg: var(--mantine-color-yellow-light);
+  --inspector-alert-warning-fg: var(--mantine-color-yellow-light-color);
 
   /* Protocol/Network badges — solid fills with light text on charcoal (the
      `*-light` tints from `:root` render washed-out here). Direction: a deep
@@ -224,6 +227,8 @@
   --inspector-badge-transport-fg: var(--mantine-color-blue-0);
   --inspector-badge-auth-bg: var(--mantine-color-violet-6);
   --inspector-badge-auth-fg: var(--mantine-color-violet-0);
+  --inspector-badge-mime-bg: var(--mantine-color-blue-9);
+  --inspector-badge-mime-fg: var(--mantine-color-white);
   --inspector-mcp-header-accent: var(--mantine-color-violet-4);
 
   /* ── A11y contrast (dark) ──────────────────────────────── */
@@ -383,15 +388,9 @@ body {
  * `[data-rotate]` is set by Mantine on the chevron slot when the item is open;
  * the class+attribute selector outranks Mantine's `:where()`-wrapped default. */
 
-/* Restore a smooth rotation: the accordion sets `transitionDuration={0}` to
- * disable its panel height animation (which fights the flex layout), and that
- * zeroes the shared `--accordion-transition-duration` the chevron would use.
- * The 200ms restates Mantine's default accordion duration — keep it in sync if
- * accordion timing is ever themed. */
-.disclosure-chevron {
-  transition: transform 200ms ease;
-}
-
+/* The chevron's transition (restoring the smooth turn the accordion's
+ * `transitionDuration={0}` would otherwise remove) is a flat property, so it
+ * lives in the `disclosure` Accordion theme variant (src/theme/Accordion.ts). */
 .disclosure-chevron[data-rotate] {
   transform: rotate(90deg);
 }
@@ -410,22 +409,16 @@ body {
  * Mantine's ScrollArea thumb (#1466). A Mantine `ScrollArea` component can't be
  * used here: its viewport has no intrinsic height, which would collapse the
  * panel's content-based `flex-basis` that the per-section sizing above depends
- * on, so the sections would no longer size to their content. */
-
-.disclosure-sections {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-}
+ * on, so the sections would no longer size to their content.
+ *
+ * The root's own flex column and each header's `flex: 0 0 auto` are flat
+ * properties, so they live in the Accordion theme (src/theme/Accordion.ts);
+ * only the open-item and panel selectors below need a stylesheet. */
 
 .disclosure-sections > .mantine-Accordion-item[data-active] {
   display: flex;
   flex-direction: column;
   min-height: 0;
-}
-
-.disclosure-sections .mantine-Accordion-control {
-  flex: 0 0 auto;
 }
 
 .disclosure-sections
@@ -480,7 +473,10 @@ body {
  * visible, instead of the hover background masking the removal of the active
  * background (issue #1460). The 1px transparent border is reserved here (not as
  * an inline style in the theme variant — inline styles outrank stylesheet
- * `:hover` rules) so the hover border doesn't shift layout. */
+ * `:hover` rules) so the hover border doesn't shift layout. The radius rounds
+ * that border and stays beside it: the class is shared by three theme variants
+ * (UnstyledButton `filterToggle`, Group `sectionHeader`, the `disclosure`
+ * Accordion control), so one rule here beats three copies in src/theme/. */
 
 .filter-toggle {
   border: 1px solid transparent;
@@ -496,7 +492,16 @@ body {
   background-color: var(--mantine-primary-color-light);
 }
 
-/* ── Select / Autocomplete dropdown / option (dark mode) ─────────
+/* ── Mantine internals in dark mode (Select / Autocomplete / Menu /
+ * SegmentedControl) ──────────────────────────────────────────────
+ *
+ * These are flat properties, but they are scoped to the dark color scheme and
+ * apply to every instance of each component. A theme `styles` value is inline
+ * and unconditional, so expressing them there would mean restating Mantine's
+ * own light-scheme values through `light-dark()`; the scheme-attribute
+ * selector is the narrower statement, so they stay here.
+ *
+ * Select / Autocomplete dropdown / option:
  *
  * Select and Autocomplete each render with their own static selector
  * (`mantine-Select-*` / `mantine-Autocomplete-*`) — they share the
@@ -543,11 +548,9 @@ body {
 
 /* ── Markdown content (third-party HTML from react-markdown) ───── */
 
-.markdown-content {
-  max-width: 100%;
-  overflow-wrap: anywhere;
-}
-
+/* The wrapper's own max-width / overflow-wrap are flat, so they live in the
+ * `markdown` Flex theme variant (src/theme/Flex.ts), which also assigns this
+ * class. Only react-markdown's child elements are styled here. */
 .markdown-content > :first-child {
   margin-top: 0;
 }
@@ -577,10 +580,10 @@ body {
 }
 
 /*
- * Reorder grip on ServerCard. The grab/grabbing cursor is a draggability
- * affordance that can't be expressed as a Mantine prop (and the active-press
- * state is a pseudo-selector), so the whole grab-cursor unit lives here rather
- * than split across the theme.
+ * Reorder grip on ServerCard. The resting `grab` cursor is a flat property, but
+ * it stays here with its `:active` `grabbing` override: theme styles are
+ * inline, and an inline cursor would outrank the pseudo-selector, so the press
+ * state would never show.
  */
 .server-drag-handle {
   cursor: grab;
@@ -592,18 +595,16 @@ body {
 
 /*
  * Draggable vertical divider between the primary screen area and the pinned
- * monitoring column (#1616). The col-resize cursor, the hover/active accent,
- * and the drag-time user-select suppression are all pseudo-selector / cursor /
- * cross-element concerns that can't be expressed as Mantine props, so the whole
- * unit lives here rather than split across the theme.
+ * monitoring column (#1616). Its flat layout (size, cursor, touch-action,
+ * transition) is the `resizeHandle` Flex theme variant (src/theme/Flex.ts),
+ * which assigns this class. What stays here: the hover/focus accent, the
+ * drag-time page-wide cursor and user-select suppression on `body`, and the
+ * resting background — because the `:hover` / `:focus-visible` rule changes
+ * that same property, and theme styles are inline, so an inline value would
+ * outrank the pseudo-selector.
  */
 .resize-handle {
-  flex: 0 0 auto;
-  width: 6px;
-  cursor: col-resize;
   background-color: var(--inspector-border-default);
-  transition: background-color 120ms ease;
-  touch-action: none;
 }
 
 .resize-handle:hover,

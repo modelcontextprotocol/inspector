@@ -1,3 +1,10 @@
+/**
+ * Writes a method's outcome (single result, NDJSON report, or long-lived
+ * stream) to stdout for the one-shot CLI. See the comment on
+ * `consumeMethodOutcome` below for how streams end and why EPIPE is not an
+ * error.
+ */
+
 import {
   awaitableError,
   awaitableLog,

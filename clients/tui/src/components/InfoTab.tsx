@@ -1,12 +1,25 @@
-import React, { useRef } from "react";
+/**
+ * The TUI's Info tab: the selected server's configuration, the connected
+ * server's information and the roots the client advertises, with `e` opening
+ * the roots editor. Like the rest of the TUI it has no Reveal control, so
+ * credential header values are only ever shown masked.
+ */
+
+import { useRef } from "react";
 import { Box, useInput, type Key } from "ink";
 import { Text } from "./Text.js";
 import { ScrollView, type ScrollViewRef } from "ink-scroll-view";
+import { scrollByKey } from "../utils/scrollKeys.js";
 import type {
   MCPServerConfig,
   ServerState,
 } from "@inspector/core/mcp/index.js";
 import type { InspectorServerSettings } from "@inspector/core/mcp/types.js";
+import {
+  REDACTED_HEADER_VALUE,
+  redactUrlQuery,
+} from "@inspector/core/mcp/fetchTracking.js";
+import { isSensitiveHeaderName } from "@inspector/core/mcp/sensitiveNames.js";
 import type { Root } from "@modelcontextprotocol/client";
 
 interface InfoTabProps {
@@ -27,6 +40,24 @@ interface InfoTabProps {
   onEditRoots?: () => void;
 }
 
+/**
+ * The configured headers as one display line, with every credential header's
+ * value masked (#3131). The TUI has no Reveal control, so — like its Network
+ * tab (#3077) — it only ever shows redacted copies; which names count as
+ * credentials is `core/mcp/sensitiveNames.ts`, the same rule the Network tab
+ * and `servers/show` use.
+ */
+function formatHeaders(
+  headers: ReadonlyArray<{ key: string; value: string }>,
+): string {
+  return headers
+    .map(
+      ({ key, value }) =>
+        `${key}=${isSensitiveHeaderName(key) ? REDACTED_HEADER_VALUE : value}`,
+    )
+    .join(", ");
+}
+
 export function InfoTab({
   serverName,
   serverConfig,
@@ -44,10 +75,7 @@ export function InfoTab({
   const headersBlock =
     headerPairs.length > 0 ? (
       <Box marginTop={1}>
-        <Text dimColor>
-          Headers:{" "}
-          {headerPairs.map(({ key, value }) => `${key}=${value}`).join(", ")}
-        </Text>
+        <Text dimColor>Headers: {formatHeaders(headerPairs)}</Text>
       </Box>
     ) : null;
   const scrollViewRef = useRef<ScrollViewRef>(null);
@@ -58,18 +86,8 @@ export function InfoTab({
       if (focused) {
         if (input === "e" && onEditRoots) {
           onEditRoots();
-        } else if (key.upArrow) {
-          scrollViewRef.current?.scrollBy(-1);
-        } else if (key.downArrow) {
-          scrollViewRef.current?.scrollBy(1);
-        } else if (key.pageUp) {
-          const viewportHeight =
-            scrollViewRef.current?.getViewportHeight() || 1;
-          scrollViewRef.current?.scrollBy(-viewportHeight);
-        } else if (key.pageDown) {
-          const viewportHeight =
-            scrollViewRef.current?.getViewportHeight() || 1;
-          scrollViewRef.current?.scrollBy(viewportHeight);
+        } else {
+          scrollByKey(scrollViewRef.current, key);
         }
       }
     },
@@ -139,13 +157,17 @@ export function InfoTab({
                   ) : serverConfig.type === "sse" ? (
                     <>
                       <Text dimColor>Type: sse</Text>
-                      <Text dimColor>URL: {serverConfig.url}</Text>
+                      <Text dimColor>
+                        URL: {redactUrlQuery(serverConfig.url)}
+                      </Text>
                       {headersBlock}
                     </>
                   ) : serverConfig.type === "streamable-http" ? (
                     <>
                       <Text dimColor>Type: streamable-http</Text>
-                      <Text dimColor>URL: {serverConfig.url}</Text>
+                      <Text dimColor>
+                        URL: {redactUrlQuery(serverConfig.url)}
+                      </Text>
                       {headersBlock}
                     </>
                   ) : null}

@@ -1,3 +1,12 @@
+/**
+ * Root Ink component of the TUI and its composition root: owns one
+ * InspectorClient and its state stores per configured server, the server list,
+ * tab and pane focus, the test and details modals, and the OAuth flows the Auth
+ * tab triggers. Stores are created with their client rather than per tab, so an
+ * update that arrives while another tab is showing is not lost. The tabs and
+ * modals under components/ only render state and call back into this file.
+ */
+
 import React, {
   useState,
   useMemo,
@@ -59,6 +68,7 @@ import { useStderrLog } from "@inspector/core/react/useStderrLog.js";
 import { useManagedRequestorTasks } from "@inspector/core/react/useManagedRequestorTasks.js";
 import { useResourceSubscriptions } from "@inspector/core/react/useResourceSubscriptions.js";
 import { useStoreSnapshot } from "@inspector/core/react/useStoreSnapshot.js";
+import { useValueChange } from "@inspector/core/react/useValueChange.js";
 import { usePendingClientRequests } from "@inspector/core/react/usePendingClientRequests.js";
 import {
   useEventLog,
@@ -91,6 +101,7 @@ import { oauthMessageToneFor } from "./oauthMessageTone.js";
 import { getTuiLogger } from "./logger.js";
 import { openUrl } from "./utils/openUrl.js";
 import { tuiServerSettings } from "./utils/tuiServerSettings.js";
+import { useTerminalDimensions } from "./hooks/useTerminalDimensions.js";
 import {
   isStepUpConfirmation,
   stepUpInsufficientScopeMessage,
@@ -160,6 +171,25 @@ const NO_EVENT_TYPES: EventType[] = [];
 const readEventTypes = (state: ManagedEventsState): EventType[] =>
   state.getEventTypes();
 
+/** Stops each of the given event subscriptions (the Events tab's `x` key). */
+function stopSubscriptions(
+  state: EventSubscriptionsState,
+  ids: readonly string[],
+): void {
+  for (const id of ids) state.stop(id);
+}
+
+/** The details-modal title for a History entry: its method, where it has one. */
+function messageDetailsLabel(message: MessageEntry): string {
+  return message.direction === "request" && "method" in message.message
+    ? message.message.method
+    : message.direction === "response"
+      ? "Response"
+      : message.direction === "notification" && "method" in message.message
+        ? message.message.method
+        : "Message";
+}
+
 // Focus management types
 type FocusArea =
   | "serverList"
@@ -178,6 +208,23 @@ type FocusArea =
   // sampling/elicitation request (#2829) is open. No pane matches it, so every
   // tab's own key handler goes inert underneath. Never stored in `paneFocus`.
   | "overlay";
+
+/**
+ * A tab's `focusedPane`: `"details"` while its details pane holds focus, the
+ * tab's own list-pane name while its list does, and `null` otherwise.
+ */
+function focusedPaneFor<ListPane extends string>(
+  focus: FocusArea,
+  listArea: FocusArea,
+  detailsArea: FocusArea,
+  listPane: ListPane,
+): ListPane | "details" | null {
+  return focus === detailsArea
+    ? "details"
+    : focus === listArea
+      ? listPane
+      : null;
+}
 
 interface AppProps {
   mcpServers: Record<string, TuiServer>;
@@ -209,7 +256,12 @@ function App({
     );
   }, [mcpServers]);
 
-  const [selectedServer, setSelectedServer] = useState<string | null>(null);
+  // Seeded with the first server rather than set by a mount effect (#3148),
+  // so the first frame already shows a selection. After mount the user's
+  // navigation owns it; `mcpServers` is fixed for the process.
+  const [selectedServer, setSelectedServer] = useState<string | null>(
+    () => Object.keys(mcpServers)[0] ?? null,
+  );
   const [activeTab, setActiveTab] = useState<TabType>("info");
   const [paneFocus, setFocus] = useState<FocusArea>("serverList");
   const [helpOpen, setHelpOpen] = useState(false);
@@ -357,24 +409,7 @@ function App({
   const [eventSubscriptionsStates, setEventSubscriptionsStates] = useState<
     Record<string, EventSubscriptionsState>
   >({});
-  const [dimensions, setDimensions] = useState({
-    width: process.stdout.columns || 80,
-    height: process.stdout.rows || 24,
-  });
-
-  useEffect(() => {
-    const updateDimensions = () => {
-      setDimensions({
-        width: process.stdout.columns || 80,
-        height: process.stdout.rows || 24,
-      });
-    };
-
-    process.stdout.on("resize", updateDimensions);
-    return () => {
-      process.stdout.off("resize", updateDimensions);
-    };
-  }, []);
+  const dimensions = useTerminalDimensions(80, 24);
 
   const serverNames = Object.keys(mcpServers);
   const selectedServerEntry = selectedServer
@@ -387,7 +422,10 @@ function App({
     Record<string, MutableRedirectUrlProvider>
   >({});
 
-  // Create InspectorClient and state managers for each server on mount
+  // Create InspectorClient and state managers for each server on mount.
+  // An effect is right here (#3148): constructing clients and stores is
+  // instantiating external subsystems, not deriving state from props, and the
+  // `setState` calls only publish what was built.
   useEffect(() => {
     // The browser could not be launched for `serverName`'s authorization page
     // (#2533). Show the manual-open note on the Auth tab, raised as a warning
@@ -533,6 +571,7 @@ function App({
       }
     }
     if (Object.keys(newClients).length > 0) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- publishes subsystems this effect built; see the note above the effect (#3148)
       setInspectorClients((prev) => ({ ...prev, ...newClients }));
       setManagedToolsStates((prev) => ({ ...prev, ...newManagers }));
       setManagedResourcesStates((prev) => ({
@@ -592,6 +631,7 @@ function App({
   // Cleanup: destroy managers and disconnect all clients on unmount
   useEffect(() => {
     return () => {
+      // void: an effect cleanup cannot await; stop() never rejects.
       void callbackServerRef.current?.stop();
       callbackServerRef.current = null;
       Object.values(managedToolsStates).forEach((manager) => {
@@ -652,21 +692,20 @@ function App({
     managedEventsStates,
   ]);
 
-  // Preselect the first server on mount
-  useEffect(() => {
-    if (serverNames.length > 0 && selectedServer === null) {
-      setSelectedServer(serverNames[0]);
-    }
-    // Mount-only by design: this seeds a default, and after mount the user's
-    // navigation owns `selectedServer`, so there is nothing to re-sync.
-    // `serverNames` is a fresh array every render (fixed contents — above).
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- preselect once on mount
-  }, []);
-
   // Clear OAuth status when switching servers; drop step-up for other servers.
-  useEffect(() => {
+  // State, so it is adjusted during render and the newly selected server never
+  // paints the previous one's OAuth status or disconnect error (#3148).
+  useValueChange(selectedServer, (next) => {
     setOauthStatus("idle");
     setOauthMessage(null);
+    setDisconnectError(null);
+    if (pendingStepUp && next && pendingStepUp.serverName !== next) {
+      setPendingStepUp(null);
+    }
+  });
+  // The attempt tokens are refs, so retiring them is a side effect and stays
+  // in an effect.
+  useEffect(() => {
     // The header banner is server-scoped, so a failure from the server we just
     // left must not be read as this one's. Clearing is not enough: a switch
     // away and back (A → B → A) would leave both the attempt token and the
@@ -678,11 +717,6 @@ function App({
     // matching again, so a clear started on the first A could publish into the
     // re-selected one.
     clearOAuthAttemptRef.current++;
-    setDisconnectError(null);
-    const stepUp = pendingStepUpRef.current;
-    if (stepUp && selectedServer && stepUp.serverName !== selectedServer) {
-      setPendingStepUp(null);
-    }
   }, [selectedServer]);
 
   useEffect(() => {
@@ -691,22 +725,51 @@ function App({
     inspectorClientsRef.current = inspectorClients;
   }, [selectedServer, mcpServers, inspectorClients]);
 
-  // Switch away from Auth tab when server is not OAuth-capable
-  useEffect(() => {
-    if (
-      activeTab === "auth" &&
-      selectedServerConfig &&
-      !isOAuthCapableServerConfig(selectedServerConfig)
-    ) {
-      setActiveTab("info");
-    }
-  }, [activeTab, selectedServerConfig]);
+  // Switch away from Auth tab when server is not OAuth-capable. Every
+  // "switch away" below is a guarded state adjustment made during render, not
+  // in an effect (#3148), so the tab being left is never painted first; the
+  // guard is false once `activeTab` is "info", which ends the re-render.
+  if (
+    activeTab === "auth" &&
+    selectedServerConfig &&
+    !isOAuthCapableServerConfig(selectedServerConfig)
+  ) {
+    setActiveTab("info");
+  }
 
   // Get InspectorClient for selected server
   const selectedInspectorClient = useMemo(
     () => (selectedServer ? inspectorClients[selectedServer] : null),
     [selectedServer, inspectorClients],
   );
+
+  // DPoP (#3193): the Auth tab's toggle, per server and for this session only
+  // — like the roots editor, it never writes mcp.json, so the entry's own
+  // `oauth.dpop` returns on the next launch. Unset means "as configured".
+  const [dpopOverrides, setDpopOverrides] = useState<Record<string, boolean>>(
+    {},
+  );
+  // The mode each client was last connected with, once the toggle has been
+  // applied to it. A ref: it is bookkeeping for `handleConnect`, never shown.
+  const appliedDpopRef = useRef<Record<string, boolean>>({});
+  // The servers whose stale transport `handleConnect` is tearing down for a
+  // DPoP change. The status still reads "error" then, so `C` would start a
+  // second attempt whose teardown could close the transport the first is
+  // about to dial. Per server, so it never holds up another server's connect.
+  const dpopTeardownRef = useRef(new Set<string>());
+  const selectedDpop = selectedServer
+    ? (dpopOverrides[selectedServer] ??
+      selectedServerEntry?.settings?.oauthDpop === true)
+    : false;
+  // Only recorded here. `handleConnect` hands it to the client, because the
+  // OAuth manager reads its config afresh for every flow: applied now, a live
+  // session's own refresh or re-authorization would switch modes under the
+  // token it holds (a DPoP-bound token refreshed without a proof).
+  const handleToggleDpop = useCallback(() => {
+    if (!selectedServer) return;
+    const next = !selectedDpop;
+    setDpopOverrides((prev) => ({ ...prev, [selectedServer]: next }));
+  }, [selectedServer, selectedDpop]);
 
   // Server-initiated sampling / elicitation requests (#2829). These arrive
   // while a call is in flight and block it until answered, so the modal that
@@ -863,15 +926,13 @@ function App({
   // only knowable after the handshake, so resetting while a reconnect is in
   // flight would bounce the user off the tab they were reading and not return
   // them to it.
-  useEffect(() => {
-    if (
-      activeTab === "skills" &&
-      inspectorStatus === "connected" &&
-      !showSkillsTab
-    ) {
-      setActiveTab("info");
-    }
-  }, [activeTab, inspectorStatus, showSkillsTab]);
+  if (
+    activeTab === "skills" &&
+    inspectorStatus === "connected" &&
+    !showSkillsTab
+  ) {
+    setActiveTab("info");
+  }
 
   // Tasks, resource subscriptions and roots (#2432) — all read from core
   // stores, so nothing about their lifecycle is decided in the TUI.
@@ -919,15 +980,13 @@ function App({
 
   // Switch away from a tab the server stops serving, for the Skills reason
   // above: the bar drops it, but `activeTab` would keep rendering its pane.
-  useEffect(() => {
-    if (inspectorStatus !== "connected") return;
-    if (
-      (activeTab === "subscriptions" && !showSubscriptionsTab) ||
-      (activeTab === "tasks" && !showTasksTab)
-    ) {
-      setActiveTab("info");
-    }
-  }, [activeTab, inspectorStatus, showSubscriptionsTab, showTasksTab]);
+  if (
+    inspectorStatus === "connected" &&
+    ((activeTab === "subscriptions" && !showSubscriptionsTab) ||
+      (activeTab === "tasks" && !showTasksTab))
+  ) {
+    setActiveTab("info");
+  }
 
   // Events (#3032). Server-declared and modern-era only, so the gate is the
   // client's own (`getEventsExtension`), and only knowable once connected.
@@ -962,15 +1021,13 @@ function App({
 
   // Switch away from the Events tab when the server does not offer it, for
   // the Skills reason above.
-  useEffect(() => {
-    if (
-      activeTab === "events" &&
-      inspectorStatus === "connected" &&
-      !showEventsTab
-    ) {
-      setActiveTab("info");
-    }
-  }, [activeTab, inspectorStatus, showEventsTab]);
+  if (
+    activeTab === "events" &&
+    inspectorStatus === "connected" &&
+    !showEventsTab
+  ) {
+    setActiveTab("info");
+  }
 
   // Connect — on 401 or mid-session auth recovery, run OAuth then retry.
   type TuiOAuthRunResult =
@@ -1093,8 +1150,18 @@ function App({
       const needsStepUpConfirm =
         error.emaStepUpConfirm ||
         isStepUpConfirmation(error.authChallenge, settings);
+      // A rejected `checkAuthChallengeSatisfied` (or anything else escaping
+      // either chain below) is shown on the Auth tab, not left unhandled
+      // (#3190). It names the server: the check can settle after the
+      // selection moved on, and the Auth tab then shows a different one.
+      const reportRecoveryFailure = (err: unknown) => {
+        setOauthStatus("error");
+        setOauthMessage(
+          `Authorization check for "${serverName}" failed: ${errorMessage(err)}`,
+        );
+      };
       if (needsStepUpConfirm) {
-        void (async () => {
+        (async () => {
           if (
             client &&
             (await client.checkAuthChallengeSatisfied(error.authChallenge))
@@ -1110,10 +1177,10 @@ function App({
             error.authorizationUrl,
             settings?.enterpriseManaged,
           );
-        })();
+        })().catch(reportRecoveryFailure);
         return;
       }
-      void (async () => {
+      (async () => {
         if (
           client &&
           (await client.checkAuthChallengeSatisfied(error.authChallenge))
@@ -1155,7 +1222,7 @@ function App({
           setOauthStatus("error");
           setOauthMessage(authMsg);
         }
-      })();
+      })().catch(reportRecoveryFailure);
     },
     [presentStepUpForServer, runOAuthAuthentication],
   );
@@ -1173,6 +1240,7 @@ function App({
     if (!selectedServer || !selectedInspectorClient || !selectedServerConfig) {
       return;
     }
+    if (dpopTeardownRef.current.has(selectedServer)) return;
     // A connect attempt supersedes whatever the last disconnect reported —
     // including one still in flight, which is what the counter bump retires.
     disconnectAttemptRef.current++;
@@ -1182,6 +1250,46 @@ function App({
     // would tear down the session this connect just established.
     clearOAuthAttemptRef.current++;
     setDisconnectError(null);
+    // The Auth tab's DPoP toggle (#3193) takes effect here, on a connect the
+    // user started, and not mid-session. Only an OAuth-capable server has
+    // the OAuth manager `setOAuthConfig` writes to.
+    const pendingDpop = dpopOverrides[selectedServer];
+    const appliedDpop =
+      appliedDpopRef.current[selectedServer] ??
+      selectedServerEntry?.settings?.oauthDpop === true;
+    if (
+      pendingDpop !== undefined &&
+      pendingDpop !== appliedDpop &&
+      isOAuthCapableServerConfig(selectedServerConfig)
+    ) {
+      // A failed connect leaves its transport cached, and `connect()` reuses
+      // one that already has an auth provider, built in the old mode. Only
+      // `disconnect()` drops it, so tear it down first; if that fails, do not
+      // dial in a mode other than the one the Auth tab shows.
+      // The failure is a disconnect's, so it is reported where one is: the
+      // header line, which shows whatever the connection status.
+      // Claimed before awaiting, as `handleDisconnect` does: a rejection
+      // that settles after the user moved to another server, or started
+      // another attempt, is not published into that one's header.
+      const attempt = disconnectAttemptRef.current;
+      const attemptServer = selectedServer;
+      dpopTeardownRef.current.add(selectedServer);
+      try {
+        await disconnectInspector();
+      } catch (err) {
+        if (
+          disconnectAttemptRef.current === attempt &&
+          selectedServerRef.current === attemptServer
+        ) {
+          setDisconnectError(errorMessage(err));
+        }
+        return;
+      } finally {
+        dpopTeardownRef.current.delete(selectedServer);
+      }
+      selectedInspectorClient.setOAuthConfig({ dpop: pendingDpop });
+      appliedDpopRef.current[selectedServer] = pendingDpop;
+    }
 
     const finishConnect = async () => {
       await connectInspector();
@@ -1248,6 +1356,8 @@ function App({
     selectedServer,
     selectedInspectorClient,
     selectedServerConfig,
+    selectedServerEntry,
+    dpopOverrides,
     connectInspector,
     disconnectInspector,
     runOAuthAuthentication,
@@ -1589,7 +1699,7 @@ function App({
           </Text>
         </Box>
       )}
-      <Box marginTop={1} flexShrink={0}>
+      <Box marginTop={1} flexShrink={0} flexDirection="column">
         <Text bold>Request Headers:</Text>
         {Object.entries(request.requestHeaders).map(([key, value]) => (
           <Box key={key} marginTop={0} paddingLeft={2} flexShrink={0}>
@@ -1703,12 +1813,18 @@ function App({
   );
 
   // Update tab counts when selected server changes or InspectorClient state changes
-  // Just reflect InspectorClient state - don't try to be clever
+  // Just reflect InspectorClient state - don't try to be clever.
+  // Kept as an effect deliberately (#3148): `tabCounts` is not derivable from
+  // these values alone — each list tab also reports its *filtered* count
+  // through `onCountChange`, and this only resets the baseline when the
+  // underlying lists change. Deriving it would mean restructuring the two
+  // writers into a baseline plus per-tab overrides.
   useEffect(() => {
     if (!selectedServer) {
       return;
     }
 
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- resets the per-tab count baseline; see the note above the effect (#3148)
     setTabCounts({
       resources: managedResources.length || 0,
       prompts: managedPrompts.length || 0,
@@ -1735,13 +1851,17 @@ function App({
     inspectorStderrLogs,
   ]);
 
-  // Keep focus state consistent when switching tabs (only adjust if focus is already in tab content)
-  useEffect(() => {
-    if (activeTab === "messages") {
+  // Keep focus state consistent when switching tabs (only adjust if focus is
+  // already in tab content). Adjusted during render on a tab switch (#3148),
+  // so the new tab never paints with focus still on the old tab's pane.
+  // `paneFocus` is read, not reacted to: this is a one-time adjustment when
+  // the tab changes, not a standing constraint on focus moves.
+  useValueChange(activeTab, (tab) => {
+    if (tab === "messages") {
       if (paneFocus === "tabContentList" || paneFocus === "tabContentDetails") {
         setFocus("messagesList");
       }
-    } else if (activeTab === "requests") {
+    } else if (tab === "requests") {
       if (paneFocus === "tabContentList" || paneFocus === "tabContentDetails") {
         setFocus("requestsList");
       }
@@ -1755,22 +1875,18 @@ function App({
         setFocus("tabContentList");
       }
     }
-    // Runs on a tab switch only. `paneFocus` is read, not reacted to: this is
-    // a one-time adjustment when the tab changes, and depending on it
-    // would re-run it on every focus move, turning it into a standing
-    // constraint on focus that no caller asked for.
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- react to tab switches, not focus moves
-  }, [activeTab]);
+  });
 
-  // Switch away from logging tab if server is not stdio
-  useEffect(() => {
-    if (activeTab === "logging" && selectedServer) {
-      const client = inspectorClients[selectedServer];
-      if (client && client.getServerType() !== "stdio") {
-        setActiveTab("info");
-      }
-    }
-  }, [selectedServer, activeTab, inspectorClients]);
+  // Switch away from logging tab if server is not stdio (during render, as
+  // the other "switch away" adjustments above).
+  if (
+    activeTab === "logging" &&
+    selectedServer &&
+    inspectorClients[selectedServer] &&
+    inspectorClients[selectedServer].getServerType() !== "stdio"
+  ) {
+    setActiveTab("info");
+  }
 
   useInput((input: string, key: Key) => {
     // Don't process input when modal is open
@@ -1976,6 +2092,7 @@ function App({
         input.toLowerCase() === "d" &&
         (inspectorStatus === "connected" || inspectorStatus === "connecting")
       ) {
+        // void: an Ink key handler cannot await; handleDisconnect owns its failures.
         void handleDisconnect();
       }
     }
@@ -2019,6 +2136,148 @@ function App({
   // Reserve space for server details (will grow as needed, but we'll use flexGrow)
   const serverDetailsMinHeight = 3;
   const contentHeight = availableHeight - serverDetailsMinHeight;
+
+  // Which pane of the active tab holds focus, as each tab's `focusedPane` prop
+  // names it. Computed once per render rather than restated at every tab.
+  const tabContentPane = focusedPaneFor(
+    focus,
+    "tabContentList",
+    "tabContentDetails",
+    "list",
+  );
+  const messagesPane = focusedPaneFor(
+    focus,
+    "messagesList",
+    "messagesDetail",
+    "messages",
+  );
+  const requestsPane = focusedPaneFor(
+    focus,
+    "requestsList",
+    "requestsDetail",
+    "requests",
+  );
+
+  // A tab's `onCountChange`: records its item count for the tab bar.
+  const tabCountSetter = (tab: keyof typeof tabCounts) => (count: number) =>
+    setTabCounts((prev) => ({ ...prev, [tab]: count }));
+
+  // A test modal's `onAuthRecoveryRequired`: hand the error to the shared
+  // recovery flow, then close the modal that raised it.
+  const recoverAuthAndClose =
+    (closeModal: (none: null) => void) =>
+    (error: AuthRecoveryRequiredError) => {
+      onAuthRecoveryRequired(error);
+      closeModal(null);
+    };
+
+  // AuthTab's `onAuthorizeStepUp`: run the pending step-up challenge —
+  // through EMA when the server is enterprise-managed, otherwise the
+  // interactive OAuth flow — and report the outcome on the Auth tab.
+  const handleAuthorizeStepUp = () => {
+    if (!pendingStepUp || !selectedInspectorClient) return;
+    const { challenge, authorizationUrl, enterpriseManaged } = pendingStepUp;
+    setPendingStepUp(null);
+    setOauthStatus("authenticating");
+    // void: a key handler cannot await; this IIFE owns its failures.
+    void (async () => {
+      try {
+        if (enterpriseManaged) {
+          const outcome = await selectedInspectorClient.handleAuthChallenge(
+            challenge,
+            { confirmedStepUp: true },
+          );
+          if (outcome.kind === "satisfied") {
+            await disconnectInspector().catch(() => {});
+            await connectInspector();
+            setOauthStatus("idle");
+            setOauthMessage(
+              "Step-up authorization succeeded. Retry your action.",
+            );
+            setOauthRevision((n) => n + 1);
+            return;
+          }
+          if (outcome.kind === "interactive") {
+            const oauthResult = await runOAuthAuthentication({
+              challenge: outcome.challenge,
+              authorizationUrl: outcome.authorizationUrl,
+            });
+            if (
+              oauthResult === "success" ||
+              oauthResult === "already_authorized"
+            ) {
+              setOauthStatus("idle");
+              setOauthMessage(
+                "Step-up authorization succeeded. Retry your action.",
+              );
+            } else if (oauthResult === "skipped") {
+              setOauthStatus("idle");
+              setOauthMessage("OAuth already in progress.");
+            }
+            return;
+          }
+          if (outcome.kind === "failed") {
+            setOauthStatus("error");
+            setOauthMessage(
+              emaStepUpFailureMessage(errorMessage(outcome.error)),
+            );
+            return;
+          }
+          setOauthStatus("idle");
+          setOauthMessage(
+            "Step-up authorization succeeded. Retry your action.",
+          );
+          return;
+        }
+        const oauthResult = await runOAuthAuthentication({
+          challenge,
+          authorizationUrl,
+        });
+        if (oauthResult === "success" || oauthResult === "already_authorized") {
+          setOauthStatus("idle");
+          setOauthMessage(
+            "Step-up authorization succeeded. Retry your action.",
+          );
+        } else if (oauthResult === "skipped") {
+          setOauthStatus("idle");
+          setOauthMessage("OAuth already in progress.");
+        }
+      } catch (authErr) {
+        const authMsg = errorMessage(authErr);
+        setOauthStatus("error");
+        setOauthMessage(authMsg);
+      }
+    })();
+  };
+
+  // AuthTab's `onCancelStepUp`: drop the pending challenge and say so.
+  const handleCancelStepUp = () => {
+    setPendingStepUp(null);
+    setOauthMessage("Authorization cancelled.");
+  };
+
+  const viewResourceDetails = (
+    resource: Parameters<typeof renderResourceDetails>[0],
+  ) =>
+    setDetailsModal({
+      title: `Resource: ${"uri" in resource ? resource.name || resource.uri || "Unknown" : "Resource content"}`,
+      content: renderResourceDetails(resource),
+      copyText: toCopyText(resource),
+    });
+
+  const viewTaskDetails = (task: Task, result: CallToolResult | null) =>
+    setDetailsModal({
+      title: `Task: ${task.taskId}`,
+      content: renderTaskDetails(task, result),
+      copyText: toCopyText(result === null ? task : { task, result }),
+    });
+
+  const viewMessageDetails = (message: MessageEntry) =>
+    setDetailsModal({
+      title: `Message: ${messageDetailsLabel(message)}`,
+      content: renderMessageDetails(message),
+      copyText: toCopyText(message),
+    });
 
   const getStatusColor = (status: string) => {
     switch (status) {
@@ -2294,91 +2553,8 @@ function App({
                       }
                     : null
                 }
-                onAuthorizeStepUp={() => {
-                  if (!pendingStepUp || !selectedInspectorClient) return;
-                  const { challenge, authorizationUrl, enterpriseManaged } =
-                    pendingStepUp;
-                  setPendingStepUp(null);
-                  setOauthStatus("authenticating");
-                  void (async () => {
-                    try {
-                      if (enterpriseManaged) {
-                        const outcome =
-                          await selectedInspectorClient.handleAuthChallenge(
-                            challenge,
-                            { confirmedStepUp: true },
-                          );
-                        if (outcome.kind === "satisfied") {
-                          await disconnectInspector().catch(() => {});
-                          await connectInspector();
-                          setOauthStatus("idle");
-                          setOauthMessage(
-                            "Step-up authorization succeeded. Retry your action.",
-                          );
-                          setOauthRevision((n) => n + 1);
-                          return;
-                        }
-                        if (outcome.kind === "interactive") {
-                          const oauthResult = await runOAuthAuthentication({
-                            challenge: outcome.challenge,
-                            authorizationUrl: outcome.authorizationUrl,
-                          });
-                          if (
-                            oauthResult === "success" ||
-                            oauthResult === "already_authorized"
-                          ) {
-                            setOauthStatus("idle");
-                            setOauthMessage(
-                              "Step-up authorization succeeded. Retry your action.",
-                            );
-                          } else if (oauthResult === "skipped") {
-                            setOauthStatus("idle");
-                            setOauthMessage("OAuth already in progress.");
-                          }
-                          return;
-                        }
-                        if (outcome.kind === "failed") {
-                          setOauthStatus("error");
-                          setOauthMessage(
-                            emaStepUpFailureMessage(
-                              errorMessage(outcome.error),
-                            ),
-                          );
-                          return;
-                        }
-                        setOauthStatus("idle");
-                        setOauthMessage(
-                          "Step-up authorization succeeded. Retry your action.",
-                        );
-                        return;
-                      }
-                      const oauthResult = await runOAuthAuthentication({
-                        challenge,
-                        authorizationUrl,
-                      });
-                      if (
-                        oauthResult === "success" ||
-                        oauthResult === "already_authorized"
-                      ) {
-                        setOauthStatus("idle");
-                        setOauthMessage(
-                          "Step-up authorization succeeded. Retry your action.",
-                        );
-                      } else if (oauthResult === "skipped") {
-                        setOauthStatus("idle");
-                        setOauthMessage("OAuth already in progress.");
-                      }
-                    } catch (authErr) {
-                      const authMsg = errorMessage(authErr);
-                      setOauthStatus("error");
-                      setOauthMessage(authMsg);
-                    }
-                  })();
-                }}
-                onCancelStepUp={() => {
-                  setPendingStepUp(null);
-                  setOauthMessage("Authorization cancelled.");
-                }}
+                onAuthorizeStepUp={handleAuthorizeStepUp}
+                onCancelStepUp={handleCancelStepUp}
                 width={contentWidth}
                 height={contentHeight}
                 focused={
@@ -2391,6 +2567,8 @@ function App({
                 // inert while revocation was still running (#2144).
                 onClearOAuth={handleClearOAuth}
                 connectionStatus={inspectorStatus}
+                dpop={selectedDpop}
+                onToggleDpop={handleToggleDpop}
               />
             ) : null}
             {activeTab === "resources" &&
@@ -2405,23 +2583,9 @@ function App({
                 inspectorClient={selectedInspectorClient}
                 width={contentWidth}
                 height={contentHeight}
-                onCountChange={(count) =>
-                  setTabCounts((prev) => ({ ...prev, resources: count }))
-                }
-                focusedPane={
-                  focus === "tabContentDetails"
-                    ? "details"
-                    : focus === "tabContentList"
-                      ? "list"
-                      : null
-                }
-                onViewDetails={(resource) =>
-                  setDetailsModal({
-                    title: `Resource: ${"uri" in resource ? resource.name || resource.uri || "Unknown" : "Resource content"}`,
-                    content: renderResourceDetails(resource),
-                    copyText: toCopyText(resource),
-                  })
-                }
+                onCountChange={tabCountSetter("resources")}
+                focusedPane={tabContentPane}
+                onViewDetails={viewResourceDetails}
                 onFetchResource={() => {
                   // Resource fetching is handled internally by ResourcesTab
                   // This callback is just for triggering the fetch
@@ -2454,13 +2618,7 @@ function App({
                 inspectorClient={selectedInspectorClient}
                 width={contentWidth}
                 height={contentHeight}
-                focusedPane={
-                  focus === "tabContentDetails"
-                    ? "details"
-                    : focus === "tabContentList"
-                      ? "list"
-                      : null
-                }
+                focusedPane={tabContentPane}
                 modalOpen={!!detailsModal}
                 onAuthRecoveryRequired={onAuthRecoveryRequired}
               />
@@ -2473,25 +2631,11 @@ function App({
                 inspectorClient={selectedInspectorClient}
                 width={contentWidth}
                 height={contentHeight}
-                focusedPane={
-                  focus === "tabContentDetails"
-                    ? "details"
-                    : focus === "tabContentList"
-                      ? "list"
-                      : null
-                }
+                focusedPane={tabContentPane}
                 modalOpen={!!detailsModal}
                 onRefresh={refreshRequestorTasks}
                 onClearCompleted={clearCompletedRequestorTasks}
-                onViewDetails={(task, result) =>
-                  setDetailsModal({
-                    title: `Task: ${task.taskId}`,
-                    content: renderTaskDetails(task, result),
-                    copyText: toCopyText(
-                      result === null ? task : { task, result },
-                    ),
-                  })
-                }
+                onViewDetails={viewTaskDetails}
                 onAuthRecoveryRequired={onAuthRecoveryRequired}
               />
             ) : activeTab === "events" &&
@@ -2505,19 +2649,12 @@ function App({
                 loadError={eventTypesError}
                 width={contentWidth}
                 height={contentHeight}
-                focusedPane={
-                  focus === "tabContentDetails"
-                    ? "details"
-                    : focus === "tabContentList"
-                      ? "list"
-                      : null
-                }
+                focusedPane={tabContentPane}
                 modalOpen={!!(eventSubscribeModal || detailsModal)}
                 onSubscribe={setEventSubscribeModal}
-                onStop={(ids) => {
-                  for (const id of ids)
-                    selectedEventSubscriptionsState.stop(id);
-                }}
+                onStop={(ids) =>
+                  stopSubscriptions(selectedEventSubscriptionsState, ids)
+                }
                 onClearLog={() => selectedEventSubscriptionsState.clearLog()}
               />
             ) : activeTab === "skills" &&
@@ -2533,13 +2670,7 @@ function App({
                 inspectorClient={selectedInspectorClient}
                 width={contentWidth}
                 height={contentHeight}
-                focusedPane={
-                  focus === "tabContentDetails"
-                    ? "details"
-                    : focus === "tabContentList"
-                      ? "list"
-                      : null
-                }
+                focusedPane={tabContentPane}
                 onAuthRecoveryRequired={onAuthRecoveryRequired}
                 modalOpen={
                   !!(
@@ -2561,16 +2692,8 @@ function App({
                 inspectorClient={selectedInspectorClient}
                 width={contentWidth}
                 height={contentHeight}
-                onCountChange={(count) =>
-                  setTabCounts((prev) => ({ ...prev, prompts: count }))
-                }
-                focusedPane={
-                  focus === "tabContentDetails"
-                    ? "details"
-                    : focus === "tabContentList"
-                      ? "list"
-                      : null
-                }
+                onCountChange={tabCountSetter("prompts")}
+                focusedPane={tabContentPane}
                 onViewDetails={(prompt) =>
                   setDetailsModal({
                     title: `Prompt: ${prompt.name || "Unknown"}`,
@@ -2605,16 +2728,8 @@ function App({
                 isConnected={inspectorStatus === "connected"}
                 width={contentWidth}
                 height={contentHeight}
-                onCountChange={(count) =>
-                  setTabCounts((prev) => ({ ...prev, tools: count }))
-                }
-                focusedPane={
-                  focus === "tabContentDetails"
-                    ? "details"
-                    : focus === "tabContentList"
-                      ? "list"
-                      : null
-                }
+                onCountChange={tabCountSetter("tools")}
+                focusedPane={tabContentPane}
                 onTestTool={(tool) =>
                   setToolTestModal({
                     tool,
@@ -2636,34 +2751,10 @@ function App({
                 messages={inspectorMessages}
                 width={contentWidth}
                 height={contentHeight}
-                onCountChange={(count) =>
-                  setTabCounts((prev) => ({ ...prev, messages: count }))
-                }
-                focusedPane={
-                  focus === "messagesDetail"
-                    ? "details"
-                    : focus === "messagesList"
-                      ? "messages"
-                      : null
-                }
+                onCountChange={tabCountSetter("messages")}
+                focusedPane={messagesPane}
                 modalOpen={!!(toolTestModal || detailsModal)}
-                onViewDetails={(message) => {
-                  const label =
-                    message.direction === "request" &&
-                    "method" in message.message
-                      ? message.message.method
-                      : message.direction === "response"
-                        ? "Response"
-                        : message.direction === "notification" &&
-                            "method" in message.message
-                          ? message.message.method
-                          : "Message";
-                  setDetailsModal({
-                    title: `Message: ${label}`,
-                    content: renderMessageDetails(message),
-                    copyText: toCopyText(message),
-                  });
-                }}
+                onViewDetails={viewMessageDetails}
               />
             ) : activeTab === "requests" &&
               selectedInspectorClient &&
@@ -2674,16 +2765,8 @@ function App({
                 requests={inspectorFetchRequests}
                 width={contentWidth}
                 height={contentHeight}
-                onCountChange={(count) =>
-                  setTabCounts((prev) => ({ ...prev, requests: count }))
-                }
-                focusedPane={
-                  focus === "requestsDetail"
-                    ? "details"
-                    : focus === "requestsList"
-                      ? "requests"
-                      : null
-                }
+                onCountChange={tabCountSetter("requests")}
+                focusedPane={requestsPane}
                 modalOpen={!!(toolTestModal || detailsModal)}
                 onViewDetails={(request) => {
                   setDetailsModal({
@@ -2698,9 +2781,7 @@ function App({
                 stderrLogs={inspectorStderrLogs}
                 width={contentWidth}
                 height={contentHeight}
-                onCountChange={(count) =>
-                  setTabCounts((prev) => ({ ...prev, logging: count }))
-                }
+                onCountChange={tabCountSetter("logging")}
                 focused={
                   focus === "tabContentList" || focus === "tabContentDetails"
                 }
@@ -2719,10 +2800,7 @@ function App({
           height={dimensions.height}
           onClose={() => setToolTestModal(null)}
           inputActive={!pendingRequestOpen}
-          onAuthRecoveryRequired={(error) => {
-            onAuthRecoveryRequired(error);
-            setToolTestModal(null);
-          }}
+          onAuthRecoveryRequired={recoverAuthAndClose(setToolTestModal)}
         />
       )}
 
@@ -2735,10 +2813,7 @@ function App({
           height={dimensions.height}
           onClose={() => setResourceTestModal(null)}
           inputActive={!pendingRequestOpen}
-          onAuthRecoveryRequired={(error) => {
-            onAuthRecoveryRequired(error);
-            setResourceTestModal(null);
-          }}
+          onAuthRecoveryRequired={recoverAuthAndClose(setResourceTestModal)}
         />
       )}
 
@@ -2750,10 +2825,7 @@ function App({
           height={dimensions.height}
           onClose={() => setPromptTestModal(null)}
           inputActive={!pendingRequestOpen}
-          onAuthRecoveryRequired={(error) => {
-            onAuthRecoveryRequired(error);
-            setPromptTestModal(null);
-          }}
+          onAuthRecoveryRequired={recoverAuthAndClose(setPromptTestModal)}
         />
       )}
 

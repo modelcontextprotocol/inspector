@@ -410,6 +410,34 @@ describe("BrowserOAuthStorage", () => {
       ).toEqual({});
     });
 
+    // The SDK's OAuth flow persists AS metadata with its discovery state, not
+    // in the top-level metadata slot, so the snapshot must carry it for
+    // revocation to have an endpoint to send to.
+    it("returns the metadata saved with the discovery state", async () => {
+      await storage.saveDiscoveryState(testServerUrl, {
+        authorizationServerUrl: "https://as-a.example.com",
+        authorizationServerMetadata: {
+          issuer: "https://as-a.example.com",
+          authorization_endpoint: "https://as-a.example.com/authorize",
+          token_endpoint: "https://as-a.example.com/token",
+          response_types_supported: ["code"],
+          revocation_endpoint: "https://as-a.example.com/revoke",
+        },
+      });
+
+      const snapshot = await storage.takeRevocationSnapshot(testServerUrl);
+
+      expect(snapshot.serverMetadata).toBeUndefined();
+      expect(snapshot.discoveryMetadata).toMatchObject({
+        issuer: "https://as-a.example.com",
+        revocation_endpoint: "https://as-a.example.com/revoke",
+      });
+      expect(snapshot.discoveryAuthorizationServerUrl).toBe(
+        "https://as-a.example.com",
+      );
+      expect(await storage.getDiscoveryState(testServerUrl)).toBeUndefined();
+    });
+
     it("returns the legacy unkeyed slot too", async () => {
       await storage.saveTokens(testServerUrl, {
         access_token: "legacy",
@@ -429,6 +457,7 @@ describe("BrowserOAuthStorage", () => {
       expect(snapshot.byIssuer).toEqual({});
       expect(snapshot.legacyTokens).toBeUndefined();
       expect(snapshot.serverMetadata).toBeUndefined();
+      expect(snapshot.discoveryMetadata).toBeUndefined();
     });
   });
 

@@ -1,8 +1,14 @@
+/**
+ * The `--load` engine the one-shot CLI and mcpdo share: option resolution,
+ * the concurrent `tools/call` run and its summary. See the comment below the
+ * imports.
+ */
+
 import type { Tool } from "@modelcontextprotocol/client";
 import type { InspectorClient } from "../../mcp/index.js";
 import type { RequestMetadata } from "../../mcp/types.js";
 import { ManagedToolsState } from "../../mcp/state/index.js";
-import { CliExitCodeError, EXIT_CODES } from "../exit-codes.js";
+import { CliExitCodeError, EXIT_CODES, UsageError } from "../exit-codes.js";
 import type { MethodArgs } from "./method-types.js";
 import {
   typedToolArgs,
@@ -466,12 +472,12 @@ export function resolveLoadOptions(flags: {
   assertFanoutFlags(flags);
   assertWorkerFlags(flags);
   if (flags.churnCalls !== undefined && flags.churn !== true) {
-    throw new Error("--load-churn-calls requires --load-churn.");
+    throw new UsageError("--load-churn-calls requires --load-churn.");
   }
   // Churn opens its own sessions, one per worker at a time; a fixed pool of
   // `--load-connections` is the other model, and the two do not combine.
   if (flags.churn === true && flags.connections !== undefined) {
-    throw new Error(
+    throw new UsageError(
       "--load-churn cannot be combined with --load-connections; each worker opens its own sessions.",
     );
   }
@@ -481,14 +487,14 @@ export function resolveLoadOptions(flags: {
     flags.rate === undefined &&
     stages?.by !== "rate"
   ) {
-    throw new Error(
+    throw new UsageError(
       "--load-open-loop requires --load-rate (or --load-step-by rate).",
     );
   }
   // A warm-up before a staircase would run at which stage's level? The
   // stages are the ramp-up already, so the two are not combined.
   if (flags.warmupSec !== undefined && stages !== undefined) {
-    throw new Error(
+    throw new UsageError(
       "--load-warmup cannot be combined with --load-steps or --load-ramp; the first stage is the warm-up.",
     );
   }
@@ -509,7 +515,7 @@ export function resolveLoadOptions(flags: {
     ? Math.min(...stages.levels)
     : concurrency;
   if (flags.connections !== undefined && flags.connections > fewestWorkers) {
-    throw new Error(
+    throw new UsageError(
       steppedConcurrency
         ? `--load-connections (${flags.connections}) cannot exceed the smallest concurrency stage (${fewestWorkers}); every connection needs at least one worker.`
         : `--load-connections (${flags.connections}) cannot exceed --load-concurrency (${concurrency}); every connection needs at least one worker.`,
@@ -580,17 +586,17 @@ function assertWorkerFlags(flags: {
   ] as const;
   for (const [flag, given] of conflicts) {
     if (given) {
-      throw new Error(`--load-workers cannot be combined with ${flag}.`);
+      throw new UsageError(`--load-workers cannot be combined with ${flag}.`);
     }
   }
   const concurrency = flags.concurrency ?? DEFAULT_LOAD_CONCURRENCY;
   if (concurrency < workers) {
-    throw new Error(
+    throw new UsageError(
       `--load-workers (${workers}) cannot exceed --load-concurrency (${concurrency}); every worker process needs at least one call in flight.`,
     );
   }
   if (flags.requests !== undefined && flags.requests < workers) {
-    throw new Error(
+    throw new UsageError(
       `--load-workers (${workers}) cannot exceed --load-requests (${flags.requests}); every worker process needs at least one call to make.`,
     );
   }
@@ -618,10 +624,10 @@ function assertFanoutFlags(flags: {
 }): void {
   if (flags.subscribe === undefined) {
     if (flags.subscribers !== undefined) {
-      throw new Error("--load-subscribers requires --load-subscribe.");
+      throw new UsageError("--load-subscribers requires --load-subscribe.");
     }
     if (flags.subscribeWaitSec !== undefined) {
-      throw new Error("--load-subscribe-wait requires --load-subscribe.");
+      throw new UsageError("--load-subscribe-wait requires --load-subscribe.");
     }
     return;
   }
@@ -636,11 +642,11 @@ function assertFanoutFlags(flags: {
   ] as const;
   for (const [flag, given] of conflicts) {
     if (given) {
-      throw new Error(`--load-subscribe cannot be combined with ${flag}.`);
+      throw new UsageError(`--load-subscribe cannot be combined with ${flag}.`);
     }
   }
   if (flags.concurrency !== undefined && flags.concurrency > 1) {
-    throw new Error(
+    throw new UsageError(
       "--load-subscribe runs its triggers one at a time, so each notification is matched to the call that caused it; --load-concurrency must be 1.",
     );
   }
@@ -2223,7 +2229,7 @@ export async function runToolLoad(
   extra: LoadRunExtras = {},
 ): Promise<LoadSummary> {
   if (!args.toolName) {
-    throw new Error("--load requires --tool-name.");
+    throw new UsageError("--load requires --tool-name.");
   }
   const [tool] = await findTools(inspectorClient, args, [args.toolName]);
   // Values from the CLI's own parsers are never `undefined`, so the flag

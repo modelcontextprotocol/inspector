@@ -37,6 +37,8 @@
  *   unresolved rather than freezing or crashing the form that renders it.
  */
 
+import { isRecord } from "./isRecord.js";
+
 /*
  * Where subschemas live, and nowhere else. Every other keyword's value is data
  * — `const`, `enum`, an `x-vendor` extension — and is copied untouched even
@@ -179,10 +181,6 @@ function define(target: JsonRecord, key: string, value: unknown): void {
     enumerable: true,
     configurable: true,
   });
-}
-
-function isRecord(value: unknown): value is JsonRecord {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /** The referent of a `#/…` JSON Pointer within `root`, or `undefined`. */

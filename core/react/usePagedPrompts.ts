@@ -1,3 +1,8 @@
+/**
+ * React hook over the paged prompts store, used when lists are shown one page
+ * at a time: the loaded prompts, cursor, page count, error, and page loading.
+ */
+
 import { useCallback } from "react";
 import type { InspectorClientProtocol } from "../mcp/inspectorClientProtocol.js";
 import type { RequestMetadata } from "../mcp/types.js";

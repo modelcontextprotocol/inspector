@@ -1,6 +1,12 @@
+/**
+ * The Protocol controls' message-direction filter section. See the comment on
+ * `MessageDirectionFilter` below.
+ */
+
 import { Button, Group, Stack, Title } from "@mantine/core";
 import type { MessageOrigin } from "@inspector/core/mcp/types.js";
 import { FilterToggleButton } from "../../elements/FilterToggleButton/FilterToggleButton";
+import { MESSAGE_DIRECTIONS } from "../monitorFilterOptions";
 
 const SubtleButton = Button.withProps({
   variant: "subtle",
@@ -13,18 +19,6 @@ const SectionTitle = Title.withProps({
   order: 3,
   size: "h6",
 });
-
-// The two message directions, in display order. Label + color mirror the
-// MessageDirectionBadge: outgoing (client → server) is green, incoming
-// (server → client) is violet.
-const MESSAGE_DIRECTIONS: {
-  origin: MessageOrigin;
-  label: string;
-  color: string;
-}[] = [
-  { origin: "client", label: "client → server", color: "green" },
-  { origin: "server", label: "server → client", color: "violet" },
-];
 
 export interface MessageDirectionFilterProps {
   visibleDirections: Record<MessageOrigin, boolean>;

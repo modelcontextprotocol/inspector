@@ -1,3 +1,9 @@
+/**
+ * The `--output <path>` NDJSON sample writer for `--load` runs. See the comment
+ * on `LoadSampleFile` below for why samples are never dropped and how write
+ * failures are reported.
+ */
+
 import { createWriteStream, type WriteStream } from "node:fs";
 import { CliExitCodeError, EXIT_CODES } from "../exit-codes.js";
 import type { LoadSample, LoadSampleSink } from "./load-test.js";

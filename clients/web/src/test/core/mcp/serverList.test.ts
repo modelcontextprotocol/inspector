@@ -18,6 +18,7 @@ import {
   stdioConfigFieldsFromSettings,
   oauthAuthorizationParamsFromSettings,
   oauthEndpointOverridesFromSettings,
+  oauthOptionsFromSettings,
   serverEntriesToMcpConfig,
   serializeMcpConfig,
   storedFieldsToInspectorSettings,
@@ -133,17 +134,13 @@ describe("cleanRoots", () => {
     it("drops an entry with no uri instead of throwing", () => {
       // A hand-edited `"roots": [{ "name": "Work" }]`.
       const malformed = [{ name: "Work" }, { uri: "file:///ok" }];
-      expect(cleanRoots(malformed as unknown as Root[])).toEqual([
-        { uri: "file:///ok" },
-      ]);
+      expect(cleanRoots(malformed as Root[])).toEqual([{ uri: "file:///ok" }]);
       expect(warn).toHaveBeenCalled();
     });
 
     it("drops an entry whose uri is not a string", () => {
       const malformed = [{ uri: 42 }, { uri: "file:///ok" }];
-      expect(cleanRoots(malformed as unknown as Root[])).toEqual([
-        { uri: "file:///ok" },
-      ]);
+      expect(cleanRoots(malformed as Root[])).toEqual([{ uri: "file:///ok" }]);
       expect(warn).toHaveBeenCalled();
     });
 
@@ -1263,7 +1260,7 @@ describe("extractSecretsFromStored", () => {
     const stored = {
       command: "node",
       env: { API_KEY: "v" },
-    } as unknown as StoredMCPServer;
+    } as StoredMCPServer;
     const { stripped, secrets } = extractSecretsFromStored(stored);
     expect(secrets).toEqual({ [envSecretField("API_KEY")]: "v" });
     expect((stripped as { env?: Record<string, string> }).env).toEqual({
@@ -1340,6 +1337,31 @@ describe("EMA leg 3 private key (#2989)", () => {
       clientId: "resource-as",
       clientPrivateKey: KEY,
     });
+  });
+
+  it("round-trips the expected issuer through the settings shape, trimmed, and keeps it on disk", () => {
+    const settings = storedFieldsToInspectorSettings({
+      oauth: { clientId: "resource-as", expectedIssuer: "https://as.test" },
+    })!;
+    expect(settings.oauthExpectedIssuer).toBe("https://as.test");
+    expect(
+      inspectorSettingsToStoredFields({
+        ...settings,
+        oauthExpectedIssuer: " https://as.test ",
+      }).oauth,
+    ).toEqual({ clientId: "resource-as", expectedIssuer: "https://as.test" });
+    // Not a secret: nothing is lifted into the keychain for it.
+    const { stripped, secrets } = extractSecretsFromStored({
+      type: "streamable-http",
+      url: "https://x.test",
+      oauth: { clientId: "resource-as", expectedIssuer: "https://as.test" },
+    });
+    expect(secrets).toEqual({});
+    expect(stripped.oauth?.expectedIssuer).toBe("https://as.test");
+    expect(
+      inspectorSettingsToStoredFields({ ...settings, oauthExpectedIssuer: " " })
+        .oauth,
+    ).toEqual({ clientId: "resource-as" });
   });
 
   it("reads an empty key back as unset and writes nothing for it", () => {
@@ -1648,6 +1670,42 @@ describe("oauth.scopeOnRefresh (#2805)", () => {
         ...baseSettings,
         oauthScopeOnRefresh: false,
       }).oauth,
+    ).toBeUndefined();
+  });
+});
+
+describe("oauth.dpop (#2981)", () => {
+  const baseSettings = {
+    headers: [],
+    env: [],
+    metadata: {},
+    connectionTimeout: 0,
+    requestTimeout: 0,
+    taskTtl: 60000,
+    maxFetchRequests: 1000,
+    roots: [],
+  };
+
+  it("lifts only an explicit true to settings.oauthDpop", () => {
+    expect(
+      storedFieldsToInspectorSettings({ oauth: { dpop: true } })?.oauthDpop,
+    ).toBe(true);
+    expect(
+      storedFieldsToInspectorSettings({ oauth: { clientId: "c", dpop: false } })
+        ?.oauthDpop,
+    ).toBeUndefined();
+  });
+
+  it("writes only the opt-in, and round-trips it", () => {
+    const stored = inspectorSettingsToStoredFields({
+      ...baseSettings,
+      oauthDpop: true,
+    });
+    expect(stored.oauth?.dpop).toBe(true);
+    expect(storedFieldsToInspectorSettings(stored)?.oauthDpop).toBe(true);
+    expect(
+      inspectorSettingsToStoredFields({ ...baseSettings, oauthDpop: false })
+        .oauth,
     ).toBeUndefined();
   });
 });
@@ -2464,5 +2522,98 @@ describe("stdio env/cwd settings → config mapping (#2096)", () => {
       // an empty mirror would clear an env the file does hold.
       expect(applyStdioSettingsToConfig(stdio, undefined)).toBe(stdio);
     });
+  });
+});
+
+describe("oauthOptionsFromSettings (#3203)", () => {
+  it("returns undefined with no settings, or none of the OAuth fields set", () => {
+    expect(oauthOptionsFromSettings(undefined)).toBeUndefined();
+    expect(
+      oauthOptionsFromSettings(
+        storedFieldsToInspectorSettings({ requestTimeout: 5 }),
+      ),
+    ).toBeUndefined();
+  });
+
+  it("maps every persisted OAuth field onto the client option shape", () => {
+    const settings = storedFieldsToInspectorSettings({
+      oauth: {
+        clientId: "cid",
+        clientSecret: "secret",
+        clientPrivateKey: "pem",
+        expectedIssuer: "https://as.example",
+        scopes: "a b",
+        authorizationParams: { audience: "api" },
+        authorizationUrl: "https://as.example/authorize",
+        tokenUrl: "https://as.example/token",
+        enterpriseManaged: true,
+        requestRefreshToken: false,
+        scopeOnRefresh: true,
+        skipIssuerMetadataValidation: true,
+        dpop: true,
+      },
+    });
+    expect(oauthOptionsFromSettings(settings)).toEqual({
+      clientId: "cid",
+      clientSecret: "secret",
+      clientPrivateKey: "pem",
+      expectedIssuer: "https://as.example",
+      scope: "a b",
+      authorizationParams: { audience: "api" },
+      authorizationUrl: "https://as.example/authorize",
+      tokenUrl: "https://as.example/token",
+      enterpriseManaged: true,
+      requestRefreshToken: false,
+      scopeOnRefresh: true,
+      skipIssuerMetadataValidation: true,
+      dpop: true,
+    });
+  });
+
+  it("does not treat an expected issuer alone as an OAuth config", () => {
+    const settings = storedFieldsToInspectorSettings({
+      oauth: { expectedIssuer: "https://as.example" },
+    });
+    expect(oauthOptionsFromSettings(settings)).toBeUndefined();
+  });
+
+  it("drops a blank expected issuer and trims a padded one", () => {
+    expect(
+      oauthOptionsFromSettings({
+        ...storedFieldsToInspectorSettings({ oauth: { clientId: "cid" } })!,
+        oauthExpectedIssuer: "   ",
+      }),
+    ).toEqual({ clientId: "cid" });
+    expect(
+      oauthOptionsFromSettings({
+        ...storedFieldsToInspectorSettings({ oauth: { clientId: "cid" } })!,
+        oauthExpectedIssuer: " https://as.example/ ",
+      })?.expectedIssuer,
+    ).toBe("https://as.example/");
+  });
+
+  it("does not treat a private key alone as an OAuth config", () => {
+    const settings = storedFieldsToInspectorSettings({
+      oauth: { clientPrivateKey: "pem" },
+    });
+    expect(oauthOptionsFromSettings(settings)).toBeUndefined();
+  });
+
+  it.each([
+    [{ clientSecret: "s" }, { clientSecret: "s" }],
+    [{ scopes: "x" }, { scope: "x" }],
+    [{ authorizationParams: { a: "b" } }, { authorizationParams: { a: "b" } }],
+    [{ tokenUrl: "https://t.example" }, { tokenUrl: "https://t.example" }],
+    [{ enterpriseManaged: true }, { enterpriseManaged: true }],
+    [{ requestRefreshToken: false }, { requestRefreshToken: false }],
+    [{ scopeOnRefresh: true }, { scopeOnRefresh: true }],
+    [
+      { skipIssuerMetadataValidation: true },
+      { skipIssuerMetadataValidation: true },
+    ],
+    [{ dpop: true }, { dpop: true }],
+  ])("one field alone is enough: %j", (oauth, expected) => {
+    const settings = storedFieldsToInspectorSettings({ oauth });
+    expect(oauthOptionsFromSettings(settings)).toEqual(expected);
   });
 });

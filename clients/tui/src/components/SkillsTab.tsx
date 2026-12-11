@@ -18,7 +18,7 @@
  * that gate, and the reset that leaves the tab when it goes false, live in
  * `App.tsx` because they are navigation concerns rather than this pane's.
  */
-import React, {
+import {
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -28,6 +28,7 @@ import React, {
 import { Box, useInput, type Key } from "ink";
 import { Text } from "./Text.js";
 import { ScrollView, type ScrollViewRef } from "ink-scroll-view";
+import { scrollByKey } from "../utils/scrollKeys.js";
 import type { InspectorClient } from "@inspector/core/mcp/index.js";
 import { AuthRecoveryRequiredError } from "@inspector/core/auth/challenge.js";
 import {
@@ -392,19 +393,7 @@ export function SkillsTab({
         return;
       }
       if (focusedPane === "details") {
-        if (key.upArrow) {
-          scrollViewRef.current?.scrollBy(-1);
-        } else if (key.downArrow) {
-          scrollViewRef.current?.scrollBy(1);
-        } else if (key.pageUp) {
-          const viewportHeight =
-            scrollViewRef.current?.getViewportHeight() || 1;
-          scrollViewRef.current?.scrollBy(-viewportHeight);
-        } else if (key.pageDown) {
-          const viewportHeight =
-            scrollViewRef.current?.getViewportHeight() || 1;
-          scrollViewRef.current?.scrollBy(viewportHeight);
-        }
+        scrollByKey(scrollViewRef.current, key);
       }
     },
     {

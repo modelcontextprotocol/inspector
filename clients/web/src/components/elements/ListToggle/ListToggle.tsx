@@ -1,3 +1,9 @@
+/**
+ * "Expand all / Collapse all" icon toggle for a whole list of entries. Comes in
+ * two sizes: `default` for a screen toolbar (sized to match the header's icon
+ * buttons) and `subtle` for use inside a panel.
+ */
+
 import { ActionIcon, Tooltip } from "@mantine/core";
 import { RiExpandVerticalLine, RiCollapseVerticalLine } from "react-icons/ri";
 

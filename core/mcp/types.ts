@@ -1,3 +1,11 @@
+/**
+ * The shared type model for core/mcp: server configs and catalog entries,
+ * connection state, Inspector server settings, message and fetch log entries,
+ * pending requests and tasks, and the transport factory contract. Kept in one
+ * module so every client and the web backend agree on these shapes; it is
+ * mostly types, with a few related constants and tiny helpers.
+ */
+
 import type {
   CallToolResult,
   ClientNotification,
@@ -242,6 +250,13 @@ export type StoredMCPServer = MCPServerConfig & {
      * never written to `mcp.json` by the Inspector.
      */
     clientPrivateKey?: string;
+    /**
+     * The `issuer` of the resource authorization server the client
+     * credentials above belong to. Under EMA, a server whose metadata names
+     * an authorization server with any other issuer is refused before any
+     * credential is sent. Unset, the server's metadata decides. Not a secret.
+     */
+    expectedIssuer?: string;
     scopes?: string;
     /** When true, connect via enterprise IdP (EMA) instead of standard resource OAuth. */
     enterpriseManaged?: boolean;
@@ -274,6 +289,13 @@ export type StoredMCPServer = MCPServerConfig & {
      * Inspector-specific. (#2983)
      */
     skipIssuerMetadataValidation?: boolean;
+    /**
+     * Whether the Inspector sender-constrains this server's tokens with DPoP
+     * (RFC 9449 / SEP-1932). Defaults to `false`; only `true` is written to
+     * disk. See {@link InspectorServerSettings.oauthDpop}. Inspector-specific.
+     * (#2981)
+     */
+    dpop?: boolean;
     /**
      * Whether clearing this server's OAuth state also revokes the grant at the
      * authorization server (RFC 7009). Defaults to `true`; only `false` is
@@ -672,6 +694,9 @@ export const INACTIVE_SUBSCRIPTION_STREAM_STATE: ResourceSubscriptionStreamState
  * form elicitation; v2 introduces URL elicitation as a discriminated variant
  * of the inline elicitation panel. The wrapper carries the request payload
  * plus the URL the user must visit to satisfy it.
+ *
+ * @public Staged: specification/v2_ux_interfaces.md names this as a target
+ * prop type for work not yet landed, so no module imports it yet.
  */
 export interface InspectorUrlElicitRequest {
   id: string;
@@ -689,6 +714,9 @@ export interface InspectorUrlElicitRequest {
  * dumb components. Used by the pending-request panel to list anything
  * the user must act on before the protocol can proceed (sampling, elicitation,
  * URL elicitation, roots list, etc.).
+ *
+ * @public Staged: specification/v2_ux_interfaces.md names this as a target
+ * prop type for work not yet landed, so no module imports it yet.
  */
 export interface InspectorPendingRequest {
   id: string;
@@ -704,6 +732,9 @@ export interface InspectorPendingRequest {
  * Single entry rendered in the history view. v2 extracts this from the
  * message log so the HistoryScreen can filter/group entries without needing
  * to re-derive direction or method from raw JSON-RPC frames.
+ *
+ * @public Staged: specification/v2_ux_interfaces.md names this as a target
+ * prop type for work not yet landed, so no module imports it yet.
  */
 export interface InspectorRequestHistoryItem {
   id: string;
@@ -728,6 +759,11 @@ export interface OAuthSettings {
    * `OAuthSettings` for the other fields need not supply it.
    */
   clientPrivateKey?: string;
+  /**
+   * EMA: the resource authorization server's expected `issuer`. Optional for
+   * the same reason as `clientPrivateKey`.
+   */
+  expectedIssuer?: string;
   scopes: string;
   /**
    * Custom authorization-request parameters as controlled key/value rows.
@@ -762,6 +798,11 @@ export interface OAuthSettings {
    * `authorizationParams`; `undefined` means the default, off.
    */
   skipIssuerMetadataValidation?: boolean;
+  /**
+   * Whether tokens are sender-constrained with DPoP (#2981). Optional for the
+   * same reason as `authorizationParams`; `undefined` means the default, off.
+   */
+  dpop?: boolean;
   /**
    * Whether clearing the stored OAuth state revokes the grant at the
    * authorization server (#2144). Optional for the same reason as
@@ -972,6 +1013,14 @@ export interface InspectorServerSettings {
    * Used only when `enterpriseManaged` is on; wins over the secret. (#2989)
    */
   oauthClientPrivateKey?: string;
+  /**
+   * EMA: the `issuer` the resource authorization server must have, persisted
+   * as `oauth.expectedIssuer`. When set, an MCP server that points at any
+   * other authorization server is refused before the resource-AS
+   * credentials, the ID Token or an ID-JAG are sent. Used only when
+   * `enterpriseManaged` is on.
+   */
+  oauthExpectedIssuer?: string;
   oauthScopes?: string;
   /**
    * Custom authorization-request parameters, edited as controlled key/value
@@ -1049,6 +1098,19 @@ export interface InspectorServerSettings {
    * rest of the OAuth block.
    */
   oauthSkipIssuerMetadataValidation?: boolean;
+  /**
+   * Whether the Inspector sender-constrains this server's tokens with DPoP
+   * (RFC 9449 / SEP-1932, #2981). `undefined` (the default) means off.
+   * Persisted as `oauth.dpop` only when on.
+   *
+   * On, the token request carries a DPoP proof signed with a per-server key,
+   * and a token the authorization server issues as `token_type: DPoP` is
+   * presented with the `DPoP` scheme plus a fresh proof on every request. A
+   * server that answers with a plain Bearer token is unaffected. The key is
+   * stored with the tokens and cleared with them; see `specification/dpop.md`.
+   * Read at connect time like the rest of the OAuth block.
+   */
+  oauthDpop?: boolean;
   /**
    * Whether clearing this server's stored OAuth state also revokes the grant
    * at the authorization server, per RFC 7009 (#2144). `undefined` (the
@@ -1568,6 +1630,11 @@ export interface InspectorClientOptions {
      * leg 3 sends a signed client assertion instead of `clientSecret` (#2989).
      */
     clientPrivateKey?: string;
+    /**
+     * EMA: the resource authorization server's expected `issuer`. When set,
+     * any other authorization server is refused before legs 2 and 3.
+     */
+    expectedIssuer?: string;
     clientMetadataUrl?: string;
     scope?: string;
     /** Route to EMA flow when true (resource AS creds in clientId/clientSecret). */
@@ -1596,6 +1663,11 @@ export interface InspectorClientOptions {
      * (#2983). Security-weakening; defaults to `false`.
      */
     skipIssuerMetadataValidation?: boolean;
+    /**
+     * Sender-constrain tokens with DPoP (RFC 9449, #2981). Defaults to
+     * `false`.
+     */
+    dpop?: boolean;
   };
 
   /**

@@ -1,4 +1,8 @@
-import React from "react";
+/**
+ * Shared renderer for a request/response body in the TUI, with a bounded line
+ * count. See the comment on `BodyLines` below.
+ */
+
 import { Box } from "ink";
 import { Text } from "./Text.js";
 import { layoutBody } from "../utils/bodyLines.js";

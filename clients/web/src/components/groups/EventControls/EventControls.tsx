@@ -1,3 +1,8 @@
+/**
+ * Events sidebar listing the server's event types. See the comment on
+ * `EventControls` below.
+ */
+
 import {
   Divider,
   Group,
@@ -23,6 +28,7 @@ import { EventTypeListItem } from "../EventTypeListItem/EventTypeListItem";
 import { useScrollMemory } from "../../../hooks/useScrollMemory";
 import { filterEventTypes } from "../../../utils/eventsUtils";
 import { formatCountedLabel, listCountOf } from "../../../utils/listCount";
+import { selectIfChanged } from "../../../utils/listSelection";
 
 export interface EventControlsProps {
   eventTypes: EventType[];
@@ -165,11 +171,9 @@ export function EventControls({
               key={eventType.name}
               eventType={eventType}
               selected={eventType.name === selectedName}
-              onClick={() => {
-                if (eventType.name !== selectedName) {
-                  onSelectEventType(eventType.name);
-                }
-              }}
+              onClick={() =>
+                selectIfChanged(eventType.name, selectedName, onSelectEventType)
+              }
             />
           ))}
           {excludedTypes.length > 0 && (

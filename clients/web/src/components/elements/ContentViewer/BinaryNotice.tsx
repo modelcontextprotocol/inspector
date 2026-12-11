@@ -1,3 +1,8 @@
+/**
+ * "Preview not supported" fallback for content ContentViewer cannot render. Its
+ * own module to avoid an import cycle; see the comment on `BinaryNotice` below.
+ */
+
 import { Code, Flex, Stack } from "@mantine/core";
 
 const ContentWrapper = Flex.withProps({

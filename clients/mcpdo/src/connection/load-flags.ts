@@ -1,3 +1,10 @@
+/**
+ * Validates mcpdo's `tools/call --load` flags and resolves them into the
+ * shared load engine's options, thresholds and baseline. See the comment on
+ * `resolveLoadFlags` below for which combinations are refused and why files
+ * are read in the front end rather than the daemon.
+ */
+
 import {
   CliExitCodeError,
   EXIT_CODES,
@@ -260,7 +267,7 @@ export function resolveLoadFlags(flags: {
  * Room left in a daemon request line for everything besides the load
  * options: the method, connection name and tool arguments.
  */
-export const LOAD_REQUEST_HEADROOM_BYTES = 64 * 1024;
+const LOAD_REQUEST_HEADROOM_BYTES = 64 * 1024;
 
 /**
  * The parsed scenario and args-file rows ride to the daemon in ONE request

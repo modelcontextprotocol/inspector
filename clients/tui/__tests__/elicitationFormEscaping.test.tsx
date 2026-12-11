@@ -12,7 +12,6 @@
  * frame. How ink-form then draws an escaped structure is covered in
  * terminalText.test.tsx, against the real ink-form.
  */
-import React from "react";
 import { describe, it, expect, vi } from "vitest";
 import type { FormStructure } from "ink-form";
 import type { ElicitationCreateMessage } from "@inspector/core/mcp/elicitationCreateMessage.js";

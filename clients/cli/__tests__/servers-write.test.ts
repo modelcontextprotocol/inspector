@@ -153,6 +153,21 @@ describe("addCatalogServer", () => {
     });
   });
 
+  it("writes oauth.dpop with --dpop (#3193)", async () => {
+    await addCatalogServer({
+      server: "web",
+      catalog,
+      serverUrl: "https://example.com/mcp",
+      dpop: true,
+      secretStore: store,
+    });
+    expect(readCatalog().web).toEqual({
+      type: "streamable-http",
+      url: "https://example.com/mcp",
+      oauth: { dpop: true },
+    });
+  });
+
   it("preserves the other entries in the file", async () => {
     writeCatalog({ keep: { type: "sse", url: "https://keep.example/sse" } });
     await addCatalogServer({
@@ -325,6 +340,23 @@ describe("editCatalogServer", () => {
       protocolEra: "modern",
     });
     expect(await store.get("demo", "env:API_KEY")).toBe("sekrit");
+  });
+
+  it("turns on oauth.dpop with --dpop alone, preserving the rest (#3193)", async () => {
+    await editCatalogServer({
+      server: "demo",
+      catalog,
+      dpop: true,
+      secretStore: store,
+    });
+    expect(readCatalog().demo).toEqual({
+      type: "stdio",
+      command: "node",
+      args: ["server.js"],
+      env: { API_KEY: "" },
+      headers: { "X-Team": "a" },
+      oauth: { dpop: true },
+    });
   });
 
   it("renames, carrying the secrets to the new name", async () => {
@@ -557,11 +589,12 @@ describe("removeCatalogServer", () => {
         cwd: "/x",
         headers: { A: "1" },
         protocolEra: "modern",
+        dpop: true,
         rename: "x",
         secretStore: store,
       }),
     ).rejects.toThrow(
-      "servers/remove takes only --server <name>; remove a command/URL, --transport, -e, --cwd, --header, --protocol-era, --rename.",
+      "servers/remove takes only --server <name>; remove a command/URL, --transport, -e, --cwd, --header, --protocol-era, --dpop, --rename.",
     );
   });
 
@@ -664,6 +697,29 @@ describe("--method servers/add|edit|remove", () => {
     );
     expectCliSuccess(removed);
     expect(readCatalog()).toEqual({});
+  });
+
+  it("writes oauth.dpop from --dpop through the CLI (#3193)", async () => {
+    const added = await runCli(
+      [
+        "--server-url",
+        "https://example.com/mcp",
+        "--catalog",
+        catalog,
+        "--method",
+        "servers/add",
+        "--server",
+        "web",
+        "--dpop",
+      ],
+      { env: env() },
+    );
+    expectCliSuccess(added);
+    expect(readCatalog().web).toEqual({
+      type: "streamable-http",
+      url: "https://example.com/mcp",
+      oauth: { dpop: true },
+    });
   });
 
   it("honours MCP_CATALOG_PATH even alongside a target", async () => {

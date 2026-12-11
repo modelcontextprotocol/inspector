@@ -148,6 +148,109 @@ export function formatJson(content: string): string {
 }
 
 /**
+ * Deepest array/object nesting {@link formatJson} and
+ * {@link formatJsonDocument} will reindent. Deeper payloads are shown as they
+ * arrived.
+ *
+ * `JSON.stringify(…, null, 2)` indents every line by two spaces per level of
+ * nesting, so without a bound the output grows superlinearly with depth.
+ * Unlike the XML formatter's indent, `JSON.stringify`'s cannot be capped, so
+ * the payload falls back to its original text instead, as it already does when
+ * reindenting would misstate a value. 64 levels is well past real-world JSON
+ * (deeply nested schemas stay in the low tens). The depth bound also keeps the
+ * recursive serialization and checks within reach of the engine's stack; the
+ * output size itself is bounded by {@link MAX_JSON_FORMAT_GROWTH_FACTOR}.
+ */
+export const MAX_JSON_FORMAT_DEPTH = 64;
+
+/**
+ * How many characters per input character reindenting may add, before
+ * {@link MAX_JSON_FORMAT_GROWTH_ALLOWANCE}. Above it the payload is shown as
+ * it arrived.
+ *
+ * A depth bound alone keeps the output linear, but with a large constant: each
+ * value gets its own line indented by up to `2 * MAX_JSON_FORMAT_DEPTH`
+ * columns. So the indentation reindenting would add is predicted from the text
+ * (see {@link measureJsonReformat}) and capped relative to the input. Ordinary
+ * minified JSON a few levels deep grows by about two to four times when
+ * pretty-printed; 8 leaves room for documents deeper than that, and keeps the
+ * formatted text linear in the input (about 14 times at worst; see
+ * {@link JsonReformatMeasure.growth} for what the estimate leaves out).
+ */
+export const MAX_JSON_FORMAT_GROWTH_FACTOR = 8;
+
+/**
+ * Characters of reindentation always allowed regardless of input size, so a
+ * small document formats whatever its shape. 64 KiB of indentation is trivial
+ * to render.
+ */
+export const MAX_JSON_FORMAT_GROWTH_ALLOWANCE = 64 * 1024;
+
+/** What reindenting a JSON text would cost: see {@link measureJsonReformat}. */
+export interface JsonReformatMeasure {
+  /** Deepest array/object nesting. */
+  maxDepth: number;
+  /**
+   * Upper estimate of the structural characters `JSON.stringify(…, null, 2)`
+   * adds: a newline plus two spaces per level before every element, member and
+   * closing bracket, and a space after every colon. Empty containers are
+   * overcounted, and whitespace already in the input is not subtracted, so for
+   * structure this errs high. Two re-spellings are not counted: a lone
+   * surrogate in a string is escaped (one character becomes six), and a number
+   * literal in exponent form may be printed in full (`1e20` becomes 21
+   * digits). Each is bounded per character of input, so with them the
+   * formatted text stays within about 14 times the input plus
+   * {@link MAX_JSON_FORMAT_GROWTH_ALLOWANCE}: still linear.
+   */
+  growth: number;
+}
+
+/**
+ * Measure a JSON text for {@link reformatsFaithfully}'s size bounds in a
+ * single linear scan. Brackets and punctuation inside string literals (and
+ * escaped quotes within them) are skipped. Used on text that has already
+ * parsed, so it need not validate anything.
+ */
+export function measureJsonReformat(text: string): JsonReformatMeasure {
+  let depth = 0;
+  let maxDepth = 0;
+  let growth = 0;
+  let inString = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (inString) {
+      if (ch === "\\") i++;
+      else if (ch === '"') inString = false;
+    } else if (ch === '"') {
+      inString = true;
+    } else if (ch === "[" || ch === "{") {
+      depth++;
+      if (depth > maxDepth) maxDepth = depth;
+      growth += 1 + 2 * depth;
+    } else if (ch === ",") {
+      growth += 1 + 2 * depth;
+    } else if (ch === "]" || ch === "}") {
+      depth--;
+      growth += 1 + 2 * depth;
+    } else if (ch === ":") {
+      growth += 1;
+    }
+  }
+  return { maxDepth, growth };
+}
+
+/** Whether reindenting this JSON text stays within the size bounds. */
+function reformatIsBounded(text: string): boolean {
+  const { maxDepth, growth } = measureJsonReformat(text);
+  return (
+    maxDepth <= MAX_JSON_FORMAT_DEPTH &&
+    growth <=
+      MAX_JSON_FORMAT_GROWTH_FACTOR * text.length +
+        MAX_JSON_FORMAT_GROWTH_ALLOWANCE
+  );
+}
+
+/**
  * Whether pretty-printing this payload would show the reader the same values
  * the sender put on the wire.
  *
@@ -168,6 +271,10 @@ export function formatJson(content: string): string {
  */
 function reformatsFaithfully(text: string, parsed: unknown): boolean {
   return (
+    // Checked first: it is a cheap scan of the text, and a payload too large
+    // to reindent is shown as it arrived without walking it further. Not a
+    // fidelity check like the rest, but it falls back the same way.
+    reformatIsBounded(text) &&
     isSerializableJson(parsed) &&
     findUnsendableNumberLiteral(text) === null &&
     // A duplicate member name is the same class and the starkest instance:
@@ -215,13 +322,77 @@ export function formatJsonDocument(text: string): string | null {
 }
 
 /**
+ * Deepest nesting level {@link formatXml} indents to. Deeper elements are
+ * still printed one per line, just at this indent rather than further right.
+ *
+ * The indent grows with nesting depth, so without a cap the output grows
+ * superlinearly with the input. With the cap, each line gains at most
+ * `2 * MAX_XML_INDENT_DEPTH` characters, so output is linear in the input. 32
+ * levels is far deeper than any document a person reads indented — a hand-
+ * written or generated XML document rarely passes ten or so — and at 64
+ * columns of indent the line is already past usefully readable.
+ */
+export const MAX_XML_INDENT_DEPTH = 32;
+
+/**
+ * Longest XML text {@link formatXml} pretty-prints; anything longer is shown
+ * exactly as it arrived. 256 KiB is far above any document worth reading by
+ * eye, and it bounds the worst case of the capped indent too: the shortest
+ * line the splitter can produce is two characters, which gains a newline and
+ * up to 64 columns, roughly 33.5x, so the formatted text tops out near 9 MB
+ * rather than growing with whatever a server chooses to send.
+ */
+export const MAX_XML_FORMAT_LENGTH = 256 * 1024;
+
+/** Whether a character is a regex word character (`\w`). */
+function isWordChar(ch: string | undefined): boolean {
+  return ch !== undefined && /\w/.test(ch);
+}
+
+/**
+ * Whether a line is a complete one-line element, `<name …>text</name>`.
+ *
+ * Matches what `/^<([A-Za-z][\w-]*)\b[^>]*>.*<\/\1>$/` matched, which this
+ * replaced because its backtracking made a single long line cost time
+ * quadratic in its length. One deliberate difference: the regex's `.*` stops
+ * at the line terminators `\r`, U+2028 and U+2029, while this accepts them
+ * between the tags. A line here has already been split on `\n`, and treating
+ * `<a>x\ry</a>` as a one-line pair only keeps it at its own indent.
+ *
+ * Here the name is read off the closing tag at the end — a tag name holds no
+ * `<`, so the closing tag starts at the last `</` — and every remaining
+ * condition is one bounded scan.
+ */
+export function isOneLinePair(line: string): boolean {
+  if (!line.endsWith(">")) return false;
+  const close = line.lastIndexOf("</");
+  if (close < 0) return false;
+  const name = line.slice(close + 2, -1);
+  if (!/^[A-Za-z][\w-]*$/.test(name)) return false;
+  if (!line.startsWith(name, 1) || line[0] !== "<") return false;
+  // The `\b` after the opening name.
+  if (isWordChar(name[name.length - 1]) === isWordChar(line[name.length + 1]))
+    return false;
+  // `[^>]*>`: the opening tag ends before the closing tag begins.
+  const openEnd = line.indexOf(">", name.length + 1);
+  return openEnd < close;
+}
+
+/**
  * Indent a single-line or minified XML/HTML-ish document for readability before
  * syntax highlighting. Hand-rolled: split on `>\s*<` boundaries, then track a
  * nesting depth, decrementing on closing tags and incrementing after opening
  * tags that aren't self-closing or a one-line `<a>text</a>` pair.
+ *
+ * The output stays linear in the input: the indent is capped at
+ * {@link MAX_XML_INDENT_DEPTH} levels, and text longer than
+ * {@link MAX_XML_FORMAT_LENGTH} is returned unchanged.
  */
 export function formatXml(xml: string): string {
+  if (xml.length > MAX_XML_FORMAT_LENGTH) return xml;
   const withBreaks = xml.replace(/>\s*</g, ">\n<").trim();
+  // Depth keeps counting past the cap so that closing tags still unwind to the
+  // right level; only the indent written for it is capped.
   let depth = 0;
   const out: string[] = [];
   for (const raw of withBreaks.split("\n")) {
@@ -229,12 +400,12 @@ export function formatXml(xml: string): string {
     if (!line) continue;
     const isClosing = /^<\//.test(line);
     if (isClosing) depth = Math.max(depth - 1, 0);
-    out.push("  ".repeat(depth) + line);
+    out.push("  ".repeat(Math.min(depth, MAX_XML_INDENT_DEPTH)) + line);
     const isOpening =
       /^<[A-Za-z]/.test(line) && // a tag, not a comment / declaration
       !/\/>$/.test(line) && // not self-closing
       !isClosing && // not a closing tag
-      !/^<([A-Za-z][\w-]*)\b[^>]*>.*<\/\1>$/.test(line); // not a one-line pair
+      !isOneLinePair(line); // not a one-line `<a>text</a>` pair
     if (isOpening) depth++;
   }
   return out.join("\n");
@@ -303,7 +474,7 @@ export function wrapHtmlWithCsp(html: string): string {
  * `//evil.com` and dangerous schemes (`javascript:`, `data:`, …) so
  * user-supplied markdown can't smuggle a script-bearing link.
  */
-export const SAFE_HREF = /^(https?:|mailto:|#|\/(?!\/))/i;
+const SAFE_HREF = /^(https?:|mailto:|#|\/(?!\/))/i;
 
 /** Whether a markdown anchor `href` is safe to render as a real `<a>`. */
 export function isSafeHref(href: string | undefined): boolean {

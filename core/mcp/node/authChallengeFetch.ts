@@ -1,3 +1,12 @@
+/**
+ * Fetch wrappers that turn an MCP HTTP auth challenge into a parsed
+ * `AuthChallenge`: one intercepts it and throws, the other only observes it so
+ * the `resource_metadata` URL survives to discovery (#2071). A bare 403 is a
+ * denial, not a challenge, and passes through (#2515), as does a DPoP nonce
+ * challenge, which the SDK answers itself (#2981).
+ */
+
+import { isDpopNonceChallenge } from "@modelcontextprotocol/client";
 import {
   AuthChallengeError,
   parseAuthChallengeFromResponse,
@@ -16,6 +25,13 @@ export function createAuthChallengeInterceptFetch(
   return async (input, init) => {
     const response = await baseFetch(input, init);
     if (response.status !== 401 && response.status !== 403) {
+      return response;
+    }
+    // A DPoP `use_dpop_nonce` 401 (RFC 9449 §9, #2981) asks for a re-signed
+    // proof, not for authorization. The SDK's DPoP wrapper sits above this
+    // one and retries it inline with the server's nonce, so it has to reach
+    // that wrapper rather than become an auth challenge here.
+    if (isDpopNonceChallenge(response)) {
       return response;
     }
 

@@ -19,6 +19,7 @@ import {
   createStallRegistry,
   MAX_STALL_MS,
 } from "@modelcontextprotocol/inspector-test-server";
+import { partialMock } from "@inspector/core/__tests__/partialMock.js";
 
 /**
  * The OAuth-path request timeouts (#2319), driven against a **real, established,
@@ -493,13 +494,13 @@ describe("createOAuthStallMiddleware timer cleanup (#2382)", () => {
       },
     };
     return {
-      res: double as unknown as Response,
+      res: double as Response,
       close: () => listeners.forEach((fn) => fn()),
     };
   }
 
   function fakeReq(method: string, path: string): Request {
-    return { method, path } as unknown as Request;
+    return partialMock<Request>({ method, path });
   }
 
   const tokenReq = fakeReq("POST", "/oauth/token");

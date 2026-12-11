@@ -4,6 +4,10 @@ import { render } from "./helpers/renderTui";
 import type { Task } from "@modelcontextprotocol/client";
 import type { InspectorClient } from "@inspector/core/mcp/index.js";
 import { AuthRecoveryRequiredError } from "@inspector/core/auth/challenge.js";
+import {
+  partialMock,
+  type PartialMock,
+} from "@inspector/core/__tests__/partialMock.js";
 
 const CHALLENGE = { reason: "insufficient_scope" as const };
 
@@ -36,24 +40,17 @@ const task = (over: Partial<Task> = {}): Task =>
     ...over,
   }) as Task;
 
-interface FakeOps {
-  cancelRequestorTask: ReturnType<typeof vi.fn>;
-  getRequestorTaskResult: ReturnType<typeof vi.fn>;
-}
-
-// A deliberately partial fake: TasksTab calls only the two methods in
-// `FakeOps` on the client, and InspectorClient is a class with private members
-// that no structural object literal can satisfy, so a single `as` is refused.
-// The double cast is confined to this factory, and `FakeOps` keeps the methods
-// the tests assert on typed.
-const fakeClient = (over: Partial<FakeOps> = {}): FakeOps & InspectorClient =>
-  ({
+// A deliberately partial fake: TasksTab calls only these two methods on the
+// client. Overrides are checked against `InspectorClient` like the defaults,
+// and the tests assert on the spies through `expect`, which takes any value.
+const fakeClient = (over: PartialMock<InspectorClient> = {}): InspectorClient =>
+  partialMock<InspectorClient>({
     cancelRequestorTask: vi.fn(async () => {}),
     getRequestorTaskResult: vi.fn(async () => ({
-      content: [{ type: "text", text: "done" }],
+      content: [{ type: "text" as const, text: "done" }],
     })),
     ...over,
-  }) as unknown as FakeOps & InspectorClient;
+  });
 
 function renderTab(props: Partial<React.ComponentProps<typeof TasksTab>> = {}) {
   const onRefresh = vi.fn(async () => []);

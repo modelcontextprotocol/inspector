@@ -1,3 +1,11 @@
+/**
+ * Browser-side OAuth provider pieces: navigation that redirects the window to
+ * the authorization URL, and a client provider over the shared sessionStorage
+ * store. Kept apart from core/auth/providers.ts so Node-only callers never pull
+ * in `window`. See the comment on `BrowserNavigation` below for why
+ * `beforeNavigate` runs synchronously before the redirect.
+ */
+
 import type {
   RedirectUrlProvider,
   OAuthNavigationCallback,

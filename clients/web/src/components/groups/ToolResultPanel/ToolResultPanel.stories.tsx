@@ -1,7 +1,7 @@
 import type { Decorator, Meta, StoryObj } from "@storybook/react-vite";
 import type { CallToolResult } from "@modelcontextprotocol/client";
 import { Card, Flex } from "@mantine/core";
-import { expect, fn, waitFor } from "storybook/test";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import { ToolResultPanel } from "./ToolResultPanel";
 
 const meta: Meta<typeof ToolResultPanel> = {
@@ -135,6 +135,34 @@ export const WithDurationAndArguments: Story = {
     result: textResult,
     durationMs: 1240,
     args: { city: "San Francisco", units: "imperial" },
+  },
+};
+
+// The Arguments box expanded: the code block keeps the same `sm` gap below the
+// title row that the Resource Links box keeps under its heading (#3238).
+export const ArgumentsExpanded: Story = {
+  args: {
+    result: textResult,
+    durationMs: 1240,
+    args: { city: "San Francisco", units: "imperial" },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Expand arguments" }),
+    );
+    const headerRow = canvas.getByRole("heading", {
+      name: "Arguments",
+    }).parentElement;
+    const box = headerRow?.parentElement;
+    await waitFor(() =>
+      expect(box?.querySelector(".mantine-ScrollArea-root")).not.toBeNull(),
+    );
+    const scroll = box?.querySelector(".mantine-ScrollArea-root");
+    const gap =
+      (scroll?.getBoundingClientRect().top ?? 0) -
+      (headerRow?.getBoundingClientRect().bottom ?? 0);
+    await expect(gap).toBeGreaterThanOrEqual(8);
   },
 };
 

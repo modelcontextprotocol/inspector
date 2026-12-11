@@ -1,3 +1,11 @@
+/**
+ * One server in the server list: its name, transport and status,
+ * connect/disconnect, Connection Info, and the catalog actions (Clone, Edit,
+ * Remove, Settings, Clear OAuth). A dumb display component: drag-and-drop lives
+ * in `SortableServerCard`, and the highlight and error borders are driven by
+ * props the parent sets and clears.
+ */
+
 import { useEffect, useRef, type ReactNode } from "react";
 import {
   Badge,

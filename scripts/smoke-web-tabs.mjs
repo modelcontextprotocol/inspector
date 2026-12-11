@@ -84,7 +84,13 @@
 import { resolve } from "node:path";
 import { startProdWebServer } from "./lib/prod-web-server.mjs";
 import { stopChild } from "./lib/child-cleanup.mjs";
-import { attachPageDiagnostics, loadBrowser } from "./lib/headless-browser.mjs";
+import {
+  attachPageDiagnostics,
+  loadBrowser,
+  logBenignConsole,
+  resolveSmokeBrowser,
+  withPageDiagnostics,
+} from "./lib/headless-browser.mjs";
 import { resolveRequestedBrowser } from "./install-smoke-browser.mjs";
 import {
   buildConnectDeepLink,
@@ -106,15 +112,9 @@ const repoRoot = resolve(import.meta.dirname, "..");
 // Resolved before anything starts, so an unsupported value fails immediately
 // rather than after a web server and an MCP server are up. Every message
 // carries the engine, so a failure names which run it came from.
-let BROWSER;
-try {
-  BROWSER = resolveRequestedBrowser(process.argv.slice(2), process.env);
-} catch (err) {
-  console.error(
-    `smoke:web:tabs FAILED — ${err instanceof Error ? err.message : String(err)}`,
-  );
-  process.exit(1);
-}
+const BROWSER = resolveSmokeBrowser("smoke:web:tabs", () =>
+  resolveRequestedBrowser(process.argv.slice(2), process.env),
+);
 const LABEL = `smoke:web:tabs [${BROWSER}]`;
 
 const HOST = "127.0.0.1";
@@ -334,11 +334,7 @@ try {
       ...diagnostics.pageErrors,
       ...diagnostics.fatalConsole().map((m) => `console: ${m}`),
     ];
-    await fail(
-      `${err instanceof Error ? err.message : String(err)}${
-        notes.length ? ` — page diagnostics: ${notes.join("; ")}` : ""
-      }`,
-    );
+    await fail(withPageDiagnostics(err, notes));
   }
 
   // A drive that reached every assertion still fails if the page threw on the
@@ -348,12 +344,7 @@ try {
     await fail(`page logged uncaught error(s): ${fatal.join("; ")}`);
   }
 
-  const benign = diagnostics.benignConsole();
-  if (benign.length > 0) {
-    console.log(
-      `${LABEL} note — ${benign.length} non-fatal console error(s): ${benign.join("; ")}`,
-    );
-  }
+  logBenignConsole(LABEL, diagnostics);
 
   console.log(
     `${LABEL} OK — connected to ${mcpUrl}; Tools ran "${TOOL}" with structured ` +

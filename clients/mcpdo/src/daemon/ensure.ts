@@ -1,3 +1,10 @@
+/**
+ * Makes sure a compatible daemon is running before a command needs one: finds
+ * the built `mcpdod.js`, spawns it detached when the endpoint is unreachable,
+ * waits for it to become ready, and refuses a daemon from another release.
+ * See the comment on `ensureDaemon` below.
+ */
+
 import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as net from "node:net";
@@ -143,7 +150,7 @@ export function readLogTail(logPath: string, maxLines = 10): string {
 }
 
 /** How long ensureDaemon waits for a stopping daemon to finish exiting. */
-export const STOPPING_EXIT_TIMEOUT_MS = 10_000;
+const STOPPING_EXIT_TIMEOUT_MS = 10_000;
 const STOPPING_POLL_MS = 100;
 
 /** Signal-0 liveness probe; EPERM means alive but not ours. */

@@ -6,9 +6,9 @@
 ## Table of Contents
   * [Monolithic components](#monolithic-components)
   * [Monolithic hooks](#monolithic-hooks)
-  * [Environment variable explosion](#environment-variable-explosion-)
-  * [Disparate OAuth flows](#disparate-oauth-flows-)
-  * [CLI version combined with UI version](#cli-version-combined-with-ui-version-)
+  * [Environment variable explosion](#environment-variable-explosion)
+  * [Disparate OAuth flows](#disparate-oauth-flows)
+  * [CLI version combined with UI version](#cli-version-combined-with-ui-version)
 
 ## Monolithic components
   * Hard to read and maintain
@@ -30,7 +30,7 @@
 ### Solution
   * Extract inline logic out to function libraries / classes that are easier to reason about and test in isolation
 
-## Environment variable explosion  
+## Environment variable explosion
   * We have a configuration file but it is for servers, not things like request timeouts, etc  
   * The addition of a new environment variable for everything someone wants to configure is problematic.   
     * It’s easy to misspell the variable name and the names  
@@ -44,14 +44,14 @@
     * Expanding the format to include other settings   
     * A configuration file could be validated, so misspelled keys would be caught at startup  
 
-## Disparate OAuth flows  
+## Disparate OAuth flows
   * We often have deviations of behavior between basic flow, quick flow, and guided flow
   * Each flow has independent code paths that can break or behave differently from the others
 
 ### Solution
   * Use a single auth flow mechanism that operates in all three states while supporting different configurations
 
-## CLI version combined with UI version  
+## CLI version combined with UI version
   * Both projects are not kept in parity and do not share significant overlap as to belong in the same repo
 
 ### Solution

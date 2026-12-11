@@ -1,8 +1,16 @@
+/**
+ * `servers/list` and `servers/show` over the server catalog or a `--config`
+ * file, shared by the one-shot CLI and mcpdo. Shown configs and settings are
+ * sanitized first, so env values, sensitive header values and OAuth client
+ * secrets never reach the output.
+ */
+
 import type {
   InspectorServerSettings,
   MCPServerConfig,
 } from "../../mcp/types.js";
 import { InMemorySecretStore } from "../../auth/node/secret-store.js";
+import { UsageError } from "../exit-codes.js";
 import { isSensitiveHeaderName } from "../../mcp/sensitiveNames.js";
 import {
   loadServerEntries,
@@ -11,6 +19,7 @@ import {
   withDefaultCatalogPath,
   type ServerLoadOptions,
 } from "../../mcp/node/index.js";
+import { isRecord } from "../../json/isRecord.js";
 
 /** One catalog/config entry as returned by `servers/list`. */
 export type ServerListEntry = {
@@ -58,7 +67,7 @@ export function resolveServerListSource(
  * Mark catalog entries that have a live connection with the same name.
  * Does not mutate `entries`.
  *
- * TODO(#1432): consumed by the experimental connection CLI (`mcpdo`); kept here so
+ * Consumed by the experimental connection CLI (`mcpdo`); kept here so
  * that client can reuse catalog listing without duplicating this helper.
  */
 export function annotateServerEntriesWithConnections(
@@ -137,7 +146,7 @@ export async function showServerEntry(
 ): Promise<ServerShowEntry> {
   const name = serverName.trim();
   if (!name) {
-    throw new Error("servers/show requires a server name.");
+    throw new UsageError("servers/show requires a server name.");
   }
   const entries = await loadServerEntries(serverOptions);
   const selected = selectServerEntry(entries, name);
@@ -162,10 +171,10 @@ export function sanitizeServerConfig(
   if ("env" in config && config.env) {
     out.env = redactStringRecord(config.env);
   }
-  if ("requestInit" in config && isPlainObject(config.requestInit)) {
+  if ("requestInit" in config && isRecord(config.requestInit)) {
     out.requestInit = sanitizeInitRecord(config.requestInit);
   }
-  if ("eventSourceInit" in config && isPlainObject(config.eventSourceInit)) {
+  if ("eventSourceInit" in config && isRecord(config.eventSourceInit)) {
     out.eventSourceInit = sanitizeInitRecord(config.eventSourceInit);
   }
   return out;
@@ -205,16 +214,12 @@ function redactStringRecord(
   return Object.fromEntries(Object.keys(record).map((key) => [key, REDACTED]));
 }
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
 /** Redact sensitive header values inside requestInit / eventSourceInit. */
 function sanitizeInitRecord(
   init: Record<string, unknown>,
 ): Record<string, unknown> {
   const out: Record<string, unknown> = { ...init };
-  if (isPlainObject(init.headers)) {
+  if (isRecord(init.headers)) {
     out.headers = Object.fromEntries(
       Object.entries(init.headers).map(([key, value]) => [
         key,

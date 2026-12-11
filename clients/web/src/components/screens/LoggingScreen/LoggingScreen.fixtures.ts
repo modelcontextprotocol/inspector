@@ -1,3 +1,9 @@
+/**
+ * Sample log entries (`mixedEntries`, 50 rows cycling through every level and
+ * several loggers) for the LoggingScreen and InspectorView stories. Kept out of
+ * the story files so more than one can share them.
+ */
+
 import type { LoggingLevel } from "@modelcontextprotocol/client";
 import type { LogEntryData } from "../../elements/LogEntry/LogEntry";
 

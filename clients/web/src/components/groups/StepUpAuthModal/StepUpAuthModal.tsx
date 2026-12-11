@@ -1,3 +1,10 @@
+/**
+ * Modal shown when an operation fails with an insufficient-scope challenge,
+ * asking the user to re-authorize. It splits the scopes into those carried over
+ * and those the failing operation newly requires, and uses organization / IdP
+ * wording for enterprise-managed servers.
+ */
+
 import { Badge, Button, Group, List, Modal, Stack, Text } from "@mantine/core";
 import type { AuthChallenge } from "@inspector/core/auth/challenge.js";
 import {
@@ -48,6 +55,7 @@ export function StepUpAuthModal({
 }: StepUpAuthModalProps) {
   const additionalScopes = challenge ? stepUpAdditionalScopes(challenge) : [];
   const ema = enterpriseManaged === true;
+  // void: a click handler cannot await; the authorize handler reports its own failures.
   const handleAuthorize = () => void onAuthorize();
 
   // SEP-2350: `authorizationScopes` is the union the client will re-authorize

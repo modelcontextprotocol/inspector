@@ -1,4 +1,3 @@
-import React from "react";
 import { describe, it, expect, vi } from "vitest";
 import { render } from "./helpers/renderTui";
 import type { OAuthConnectionState } from "@inspector/core/auth/types.js";
@@ -427,6 +426,74 @@ describe("AuthTab", () => {
     const frame = lastFrame() ?? "";
     expect(frame).toContain("No OAuth information yet");
     expect(frame).toContain("Connect (C) to authorize");
+  });
+
+  // #3190: the effect and the `oauthComplete` listener cannot await the
+  // read, so refreshOAuthState catches a failure itself: the last read is
+  // cleared and the reason shown, with no unhandled rejection.
+  it("shows a failed OAuth state read instead of leaving it unhandled", async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => {
+      unhandled.push(reason);
+    };
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      const { client, getOAuthState, fire } = makeClient(sampleOAuthState);
+      const { lastFrame } = render(
+        <AuthTab
+          {...baseProps}
+          inspectorClient={client}
+          oauthStatus="idle"
+          oauthMessage={null}
+        />,
+      );
+      await tick();
+      expect(lastFrame() ?? "").toContain("abc123");
+
+      getOAuthState.mockRejectedValueOnce(new Error("stored state corrupt"));
+      fire("oauthComplete");
+      await tick();
+      const frame = lastFrame() ?? "";
+      expect(frame).toContain("Could not read OAuth state");
+      expect(frame).toContain("stored state corrupt");
+      expect(frame).not.toContain("abc123");
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
+  });
+
+  it("drops a failed OAuth state read that settles after the server changed", async () => {
+    const a = makeClient(undefined);
+    let failRead: (err: Error) => void = () => {};
+    a.getOAuthState.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          failRead = reject;
+        }),
+    );
+    const b = makeClient(undefined);
+    const { lastFrame, rerender } = render(
+      <AuthTab
+        {...baseProps}
+        inspectorClient={a.client}
+        oauthStatus="idle"
+        oauthMessage={null}
+      />,
+    );
+    rerender(
+      <AuthTab
+        {...baseProps}
+        serverName="other"
+        inspectorClient={b.client}
+        oauthStatus="idle"
+        oauthMessage={null}
+      />,
+    );
+    await tick();
+    failRead(new Error("late failure"));
+    await tick();
+    expect(lastFrame() ?? "").not.toContain("late failure");
   });
 
   it("renders authenticating and error status messages", async () => {
@@ -888,6 +955,141 @@ describe("AuthTab", () => {
       await tick();
       expect(lastFrame()).toContain("token-for-server-B");
       expect(lastFrame()).not.toContain("token-for-server-A");
+    });
+  });
+});
+
+// #3148: state that follows from a prop is adjusted during render, so the
+// terminal never paints a frame holding the previous prop's state. `frames`
+// records every write, which is what makes the stale frame observable.
+describe("AuthTab prop-derived state paints no stale frame (#3148)", () => {
+  it("never paints server A's clear banner after switching to server B", async () => {
+    const onClearOAuth = vi.fn(() => new Promise<void>(() => {}));
+    const props = {
+      ...baseProps,
+      onClearOAuth,
+      inspectorClient: null,
+      oauthStatus: "idle" as const,
+      oauthMessage: null,
+      focused: true,
+    };
+    const tui = render(<AuthTab {...props} serverName="a" />);
+    const { lastFrame, stdin, rerender } = tui;
+    await tick();
+    stdin.write("s");
+    await tick();
+    expect(lastFrame() ?? "").toContain("Clearing OAuth state");
+
+    const before = tui.frames.length;
+    rerender(<AuthTab {...props} serverName="b" />);
+    await tick();
+    const after = tui.frames.slice(before);
+    expect(after.length).toBeGreaterThan(0);
+    for (const frame of after) {
+      expect(frame).not.toContain("Clearing OAuth state");
+    }
+  });
+
+  it("never paints a new step-up with the previous one's choice selected", async () => {
+    const { client } = makeClient(sampleOAuthState);
+    const props = {
+      ...baseProps,
+      focused: true,
+      inspectorClient: client,
+      oauthStatus: "idle" as const,
+      oauthMessage: null,
+      onAuthorizeStepUp: vi.fn(),
+      onCancelStepUp: vi.fn(),
+    };
+    const tui = render(<AuthTab {...props} pendingStepUp={pendingStepUp} />);
+    const { stdin, rerender } = tui;
+    await tick();
+    stdin.write(DOWN);
+    await tick();
+
+    const before = tui.frames.length;
+    rerender(<AuthTab {...props} pendingStepUp={{ ...pendingStepUp }} />);
+    await tick();
+    const after = tui.frames.slice(before);
+    expect(after.length).toBeGreaterThan(0);
+    for (const frame of after) {
+      // The first choice (authorize) carries the selection marker.
+      expect(frame).toMatch(/▶ +A/);
+    }
+  });
+
+  describe("DPoP toggle (#3193)", () => {
+    it("hides the row and ignores X without a toggle handler", async () => {
+      const { client } = makeClient(sampleOAuthState);
+      const { lastFrame, stdin } = render(
+        <AuthTab
+          {...baseProps}
+          focused
+          inspectorClient={client}
+          oauthStatus="idle"
+          oauthMessage={null}
+        />,
+      );
+      await tick();
+      stdin.write("x");
+      await tick();
+      const frame = lastFrame() ?? "";
+      expect(frame).not.toContain("Use DPoP");
+      expect(frame).not.toContain("X DPoP");
+    });
+
+    it("shows the current mode and calls back on X when focused", async () => {
+      const onToggleDpop = vi.fn();
+      const { client } = makeClient(sampleOAuthState);
+      const { lastFrame, stdin, rerender } = render(
+        <AuthTab
+          {...baseProps}
+          focused
+          inspectorClient={client}
+          oauthStatus="idle"
+          oauthMessage={null}
+          onToggleDpop={onToggleDpop}
+        />,
+      );
+      await tick();
+      expect(lastFrame() ?? "").toContain("[ ] Use DPoP");
+      expect(lastFrame() ?? "").toContain("applies on the next connect");
+      expect(lastFrame() ?? "").toContain("X DPoP");
+      stdin.write("X");
+      await tick();
+      expect(onToggleDpop).toHaveBeenCalledTimes(1);
+
+      rerender(
+        <AuthTab
+          {...baseProps}
+          focused
+          inspectorClient={client}
+          oauthStatus="idle"
+          oauthMessage={null}
+          dpop
+          onToggleDpop={onToggleDpop}
+        />,
+      );
+      await tick();
+      expect(lastFrame() ?? "").toContain("[✓] Use DPoP");
+    });
+
+    it("does not toggle while unfocused", async () => {
+      const onToggleDpop = vi.fn();
+      const { client } = makeClient(sampleOAuthState);
+      const { stdin } = render(
+        <AuthTab
+          {...baseProps}
+          inspectorClient={client}
+          oauthStatus="idle"
+          oauthMessage={null}
+          onToggleDpop={onToggleDpop}
+        />,
+      );
+      await tick();
+      stdin.write("x");
+      await tick();
+      expect(onToggleDpop).not.toHaveBeenCalled();
     });
   });
 });

@@ -1,3 +1,11 @@
+/**
+ * Error classification for the one-shot CLI and mcpdo: maps any thrown error to
+ * an exit code and a redacted JSON error envelope, and is the binary's
+ * last-resort sink. Centralized so every failure path reports the same machine-
+ * readable shape; see the comment on `handleError` below for why the final
+ * write is awaited before exiting.
+ */
+
 import { redactUrlQuery, redactUrlsInText } from "../mcp/fetchTracking.js";
 import { awaitableError } from "./utils/awaitable-log.js";
 import { stringifySafe } from "./sanitize.js";
@@ -23,12 +31,21 @@ import {
   CliExitCodeError,
   EXIT_CODES,
   mapJsonStrings,
+  UsageError,
+  USAGE_ERROR_CODE,
   type ErrorEnvelope,
 } from "./exit-codes.js";
 
 // Moved to `exit-codes.ts` (#2911); re-exported so every existing importer
 // keeps working.
-export { CliExitCodeError, EXIT_CODES, mapJsonStrings, type ErrorEnvelope };
+export {
+  CliExitCodeError,
+  EXIT_CODES,
+  mapJsonStrings,
+  UsageError,
+  USAGE_ERROR_CODE,
+  type ErrorEnvelope,
+};
 
 /** The envelope fields that only a rate-limited failure carries. */
 type RateLimitFields = Pick<
@@ -318,15 +335,16 @@ function classifyUnredacted(
     };
   }
 
-  // An unsupported server URL scheme (#3070) is a usage error. Checked before
-  // the unreachable pattern, which the scheme itself could match
-  // (`aborted://`) and turn into the retryable exit 4 this check exists to
-  // avoid.
+  // An unsupported server URL scheme (#3070) is a usage error: a bad flag
+  // value, so `usage` like every other refusal of the command line (#3138).
+  // Checked before the unreachable pattern, which the scheme itself could
+  // match (`aborted://`) and turn into the retryable exit 4 this check exists
+  // to avoid.
   if (error instanceof UnsupportedServerUrlSchemeError) {
     return {
       exitCode: EXIT_CODES.USAGE,
       envelope: {
-        code: "error",
+        code: USAGE_ERROR_CODE,
         message,
         ...(url !== undefined && { url }),
       },

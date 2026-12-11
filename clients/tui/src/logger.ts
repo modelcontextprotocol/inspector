@@ -1,3 +1,9 @@
+/**
+ * The TUI's file logger. Ink owns the terminal, so log output goes to a pino
+ * file stream instead of the console; see `getTuiLogger` below for where it
+ * writes and why it is created lazily.
+ */
+
 import path from "node:path";
 import pino from "pino";
 import type { Logger } from "pino";

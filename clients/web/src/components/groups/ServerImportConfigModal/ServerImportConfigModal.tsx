@@ -1,3 +1,8 @@
+/**
+ * Modal for importing servers from another client's config file. See the
+ * comment on `ServerImportConfigModal` below.
+ */
+
 import {
   Alert,
   Badge,
@@ -122,6 +127,11 @@ export function ServerImportConfigModal({
   });
   const { plan } = vm;
 
+  const importSelectedSource = () => {
+    // void: a click handler cannot await; pickSource shows its own failure.
+    if (vm.selectedType) void vm.pickSource(vm.selectedType);
+  };
+
   return (
     <AppModalLg
       opened={opened}
@@ -148,14 +158,13 @@ export function ServerImportConfigModal({
               />
               <Button
                 disabled={!vm.selectedType}
-                onClick={() => {
-                  if (vm.selectedType) void vm.pickSource(vm.selectedType);
-                }}
+                onClick={importSelectedSource}
               >
                 Import
               </Button>
               <FileButton
                 accept="application/json,.json"
+                // void: pickFile shows its own failure.
                 onChange={(file) => void vm.pickFile(file)}
               >
                 {(props) => (
@@ -252,6 +261,7 @@ export function ServerImportConfigModal({
                 Back
               </Button>
               <Button
+                // void: runImport records each entry's failure in the summary.
                 onClick={() => void vm.runImport()}
                 disabled={!vm.canImport}
               >

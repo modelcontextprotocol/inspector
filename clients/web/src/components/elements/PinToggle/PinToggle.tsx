@@ -1,3 +1,8 @@
+/**
+ * Icon toggle that pins or unpins a Protocol/Network entry. See the comment on
+ * `PinToggle` below.
+ */
+
 import { ActionIcon, Tooltip } from "@mantine/core";
 import { TiPin, TiPinOutline } from "react-icons/ti";
 

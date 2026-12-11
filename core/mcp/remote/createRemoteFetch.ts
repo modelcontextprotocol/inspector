@@ -31,6 +31,7 @@ import {
   isFetchTargetRefusedWire,
 } from "../../auth/fetchRefusal.js";
 import { redactUrlQuery } from "../fetchTracking.js";
+import { REMOTE_AUTH_HEADER } from "./constants.js";
 
 export interface RemoteFetchOptions {
   /** Base URL of the remote server (e.g. http://localhost:3000) */
@@ -141,7 +142,7 @@ export function createRemoteFetch(options: RemoteFetchOptions): typeof fetch {
       ...headers,
     };
     if (options.authToken) {
-      reqHeaders["x-mcp-remote-auth"] = `Bearer ${options.authToken}`;
+      reqHeaders[REMOTE_AUTH_HEADER] = `Bearer ${options.authToken}`;
     }
 
     // #2319: forward the caller's cancellation onto the proxy hop. Without it
@@ -170,6 +171,13 @@ export function createRemoteFetch(options: RemoteFetchOptions): typeof fetch {
     // to the upstream server, so a marker header would leak to a third party.
     const timeoutMs = deadlineForRequestInit(init);
 
+    // A caller asking for `redirect: "manual"` (the SDK's token, registration
+    // and discovery requests) must see a redirect rather than have the backend
+    // follow it, or the SDK's same-origin redirect policy never applies. Sent
+    // only when asked for, so every other request keeps the backend following.
+    const redirect =
+      init?.redirect ?? (input instanceof Request ? input.redirect : undefined);
+
     const res = await fetchFn(`${baseUrl}/api/fetch`, {
       method: "POST",
       headers: reqHeaders,
@@ -179,6 +187,7 @@ export function createRemoteFetch(options: RemoteFetchOptions): typeof fetch {
         headers,
         body,
         ...(timeoutMs !== undefined && { timeoutMs }),
+        ...(redirect === "manual" && { redirect }),
       }),
       signal,
     });

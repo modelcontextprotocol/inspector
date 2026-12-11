@@ -1,11 +1,17 @@
+/**
+ * ANSI and OSC 8 styling for the CLIs' human-readable output, collapsing to
+ * plain text when styling is off. See the comment on `Style` below for which
+ * client uses which helpers.
+ */
+
 import type { OutputFormat } from "./handlers/format-output.js";
 
 /**
  * ANSI / OSC 8 styling helpers.
  *
- * TODO(#1432): the CLI OAuth path only needs {@link Style.link} today; bold /
- * color helpers and {@link styleFromOpts} are used by the experimental session
- * CLI (`mcpdo`) human formatter.
+ * The CLI OAuth path only needs {@link Style.link}; the bold / color helpers
+ * and {@link styleFromOpts} are used by the experimental connection CLI
+ * (`mcpdo`) human formatter.
  */
 export type Style = {
   /** Whether ANSI styling is enabled. */

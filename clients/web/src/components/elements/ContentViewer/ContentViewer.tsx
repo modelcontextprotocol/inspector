@@ -1,4 +1,12 @@
+/**
+ * Renders an MCP content block or raw resource contents, dispatching on type
+ * and effective MIME type to markdown, JSON, highlighted code, CSV, HTML, PDF,
+ * media or a binary notice. One viewer for tool results, prompt messages and
+ * resource reads, so every surface renders the same content the same way.
+ */
+
 import { Code, Flex, Image, Stack } from "@mantine/core";
+import { useMemo } from "react";
 import type { ReactNode } from "react";
 import type {
   BlobResourceContents,
@@ -112,7 +120,7 @@ const CopyOverlay = Flex.withProps({
 });
 
 const MarkdownWrapper = Flex.withProps({
-  className: "markdown-content",
+  variant: "markdown",
   direction: "column",
 });
 
@@ -129,7 +137,9 @@ const CodeBlock = Code.withProps({
 
 // Markdown anchors are constrained to a safe-scheme allowlist: a non-matching
 // href (e.g. `javascript:`, protocol-relative `//evil.com`) renders as inert
-// text so user-supplied markdown can't smuggle a script-bearing link.
+// text so user-supplied markdown can't smuggle a script-bearing link. The native
+// `<a>`/`<span>` are deliberate: this replaces react-markdown's own `a` output,
+// which `.markdown-content` styles as third-party HTML (see App.css).
 const SafeAnchor: Components["a"] = ({ href, children }) =>
   isSafeHref(href) ? <a href={href}>{children}</a> : <span>{children}</span>;
 
@@ -201,8 +211,8 @@ function HighlightedContent({
  * A read-only JSON payload, rendered in the same Ace editor the JSON *input*
  * surfaces use (#2151).
  *
- * Highlighting is not what this buys — JSON already highlighted here, through
- * the lazily-imported Prism grammar `CodeHighlight` loads. What Ace adds is
+ * Highlighting is not what this buys — JSON was already highlighted here,
+ * through a Prism grammar `CodeHighlight` loaded lazily. What Ace adds is
  * **folding**, line numbers and a gutter, which is the difference between
  * reading a large `tools/call` result and scrolling past it. Prism's `json`
  * grammar was dropped in the same change rather than kept beside this: two
@@ -282,7 +292,17 @@ function PlainTextContent({
   //
   // The formatted text comes back from the same call that decided, so the
   // payload is parsed once rather than once to test and again to render.
-  const asJson = wrap ? formatJsonDocument(text) : null;
+  //
+  // Both formatting calls are memoized on the text, so a re-render with the
+  // same content does not parse and reindent it again.
+  const asJson = useMemo(
+    () => (wrap ? formatJsonDocument(text) : null),
+    [wrap, text],
+  );
+  const displayText = useMemo(
+    () => (asJson === null && looksLikeJson(text) ? formatJson(text) : text),
+    [asJson, text],
+  );
   if (asJson !== null) {
     return (
       <JsonContent
@@ -294,7 +314,6 @@ function PlainTextContent({
       />
     );
   }
-  const displayText = looksLikeJson(text) ? formatJson(text) : text;
   return (
     <CopyableWrapper copyable={copyable} copyValue={text}>
       <CodeBlock
@@ -309,6 +328,52 @@ function PlainTextContent({
         {displayText}
       </CodeBlock>
     </CopyableWrapper>
+  );
+}
+
+/**
+ * A *declared* `application/json` payload. It renders as JSON even when it does
+ * not parse — the server said what it sent — so this cannot go through
+ * `formatJsonDocument`, which reports unparseable text as not-JSON.
+ * `formatJson` returns the original on failure. Memoized on the text so a
+ * re-render with the same payload does not parse and reindent it again.
+ */
+function DeclaredJsonContent({
+  text,
+  copyable,
+  label,
+  maxLines,
+}: {
+  text: string;
+  copyable: boolean;
+  label: string;
+  maxLines: number;
+}) {
+  const formatted = useMemo(() => formatJson(text), [text]);
+  return (
+    <JsonContent
+      text={text}
+      formatted={formatted}
+      copyable={copyable}
+      label={label}
+      maxLines={maxLines}
+    />
+  );
+}
+
+/**
+ * Syntax-highlighted XML, indented by `formatXml`. The formatting is memoized
+ * on the text so a re-render with the same resource does not redo it.
+ */
+function XmlContent({ text, copyable }: { text: string; copyable: boolean }) {
+  const code = useMemo(() => formatXml(text), [text]);
+  return (
+    <HighlightedContent
+      code={code}
+      language="xml"
+      copyValue={text}
+      copyable={copyable}
+    />
   );
 }
 
@@ -343,13 +408,8 @@ function TextualContent({
       // line is exactly what that prop is documented not to be used for, so
       // that caller keeps the plain renderer.
       return wrap ? (
-        <JsonContent
+        <DeclaredJsonContent
           text={text}
-          // A *declared* `application/json` renders as JSON even when it does
-          // not parse — the server said what it sent — so this cannot go
-          // through `formatJsonDocument`, which reports unparseable text as
-          // not-JSON. `formatJson` returns the original on failure.
-          formatted={formatJson(text)}
           copyable={copyable}
           label={jsonLabel}
           maxLines={jsonMaxLines}
@@ -364,14 +424,7 @@ function TextualContent({
         />
       );
     case "xml":
-      return (
-        <HighlightedContent
-          code={formatXml(text)}
-          language="xml"
-          copyValue={text}
-          copyable={copyable}
-        />
-      );
+      return <XmlContent text={text} copyable={copyable} />;
     case "css":
       return (
         <HighlightedContent

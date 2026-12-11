@@ -1,3 +1,9 @@
+/**
+ * The floating container for the re-auth banner, split out from `ReAuthBanner`
+ * as a styled `Paper` constant. See the comment below for why it floats, is
+ * centered, has no overlay and caps its width.
+ */
+
 import { Paper } from "@mantine/core";
 
 // The re-auth popup. A `Paper` so every static style is a prop; the stacking
@@ -41,7 +47,7 @@ export const ReAuthBannerBar = Paper.withProps({
   left: "50%",
   w: "calc(100vw - 2rem)",
   maw: 420,
-  bg: "var(--mantine-color-body)",
+  bg: "var(--inspector-surface-base)",
   shadow: "xl",
   radius: "md",
 });

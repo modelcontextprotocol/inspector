@@ -278,10 +278,9 @@ describe("InspectorClient resumeAfterOAuth branches", () => {
     ) as RemoteClientTransport;
     const attachToSession = vi.fn().mockResolvedValue(undefined);
     const pushAuthState = vi.fn().mockResolvedValue(undefined);
-    (transport as unknown as { attachToSession: unknown }).attachToSession =
+    (transport as { attachToSession: unknown }).attachToSession =
       attachToSession;
-    (transport as unknown as { pushAuthState: unknown }).pushAuthState =
-      pushAuthState;
+    (transport as { pushAuthState: unknown }).pushAuthState = pushAuthState;
     internalsOf(client).baseTransport = transport;
 
     const connectSpy = vi.spyOn(client, "connect").mockResolvedValue(undefined);

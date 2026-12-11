@@ -184,4 +184,110 @@ describe("LogStreamPanel", () => {
     await user.click(await screen.findByText("Oldest First"));
     expect(onSortChange).toHaveBeenCalledWith("oldest-first");
   });
+
+  describe("embedded in the monitoring sidebar (#3167)", () => {
+    it("applies the level filter and moves sort/clear/export to the menu", async () => {
+      const user = userEvent.setup();
+      const onClear = vi.fn();
+      const onExport = vi.fn();
+      const onSortChange = vi.fn();
+      renderWithMantine(
+        <LogStreamPanel
+          {...baseProps}
+          visibleLevels={{ ...allVisible, error: false }}
+          onClear={onClear}
+          onExport={onExport}
+          onSortChange={onSortChange}
+          embedded
+        />,
+      );
+      expect(screen.queryByText("Failed to read")).toBeNull();
+      expect(screen.getByText("Loading config")).toBeInTheDocument();
+      // No header buttons: they live in the overflow menu, at the right of
+      // the filter's row (#3238).
+      expect(screen.queryByRole("button", { name: "Clear" })).toBeNull();
+      const filterRow = screen.getByRole("button", {
+        name: "Filter log levels",
+      }).parentElement;
+      expect(filterRow?.lastElementChild).toBe(
+        screen.getByRole("button", { name: "More actions" }),
+      );
+      await user.click(screen.getByRole("button", { name: "More actions" }));
+      await user.click(
+        await screen.findByRole("menuitem", { name: "Oldest First" }),
+      );
+      expect(onSortChange).toHaveBeenCalledWith("oldest-first");
+      await user.click(screen.getByRole("button", { name: "More actions" }));
+      await user.click(await screen.findByRole("menuitem", { name: "Clear" }));
+      expect(onClear).toHaveBeenCalled();
+      await user.click(screen.getByRole("button", { name: "More actions" }));
+      await user.click(await screen.findByRole("menuitem", { name: "Export" }));
+      expect(onExport).toHaveBeenCalled();
+    });
+
+    it("forwards the compact filter's toggles", async () => {
+      const user = userEvent.setup();
+      const onToggleLevel = vi.fn();
+      const onToggleAllLevels = vi.fn();
+      renderWithMantine(
+        <LogStreamPanel
+          {...baseProps}
+          embedded
+          onToggleLevel={onToggleLevel}
+          onToggleAllLevels={onToggleAllLevels}
+        />,
+      );
+      await user.click(
+        screen.getByRole("button", { name: "Filter log levels" }),
+      );
+      await user.click(await screen.findByRole("option", { name: "warning" }));
+      expect(onToggleLevel).toHaveBeenCalledWith("warning", false);
+      await user.click(screen.getByRole("option", { name: "Deselect All" }));
+      expect(onToggleAllLevels).toHaveBeenCalledTimes(1);
+    });
+
+    it("tolerates a filter click with no handlers wired", async () => {
+      const user = userEvent.setup();
+      renderWithMantine(<LogStreamPanel {...baseProps} embedded />);
+      await user.click(
+        screen.getByRole("button", { name: "Filter log levels" }),
+      );
+      await user.click(await screen.findByRole("option", { name: "info" }));
+      await user.click(screen.getByRole("option", { name: "Deselect All" }));
+      expect(
+        screen.getByRole("button", { name: "Filter log levels" }),
+      ).toHaveTextContent("All");
+    });
+
+    // #3238: with nothing logged there is nothing to filter, sort, clear or
+    // export, so the header is the title alone.
+    it("shows the title alone with no entries", () => {
+      renderWithMantine(
+        <LogStreamPanel {...baseProps} entries={[]} embedded />,
+      );
+      expect(screen.getByText("Log Stream")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "More actions" })).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: "Filter log levels" }),
+      ).toBeNull();
+    });
+
+    // The count is the total: a filter that hides every entry keeps its
+    // controls, or it could not be undone.
+    it("keeps the filter and menu when the level filter hides every entry", () => {
+      const noneVisible = Object.fromEntries(
+        Object.keys(allVisible).map((level) => [level, false]),
+      ) as Record<LoggingLevel, boolean>;
+      renderWithMantine(
+        <LogStreamPanel {...baseProps} visibleLevels={noneVisible} embedded />,
+      );
+      expect(screen.queryByText("Loading config")).toBeNull();
+      expect(
+        screen.getByRole("button", { name: "Filter log levels" }),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "More actions" }),
+      ).toBeInTheDocument();
+    });
+  });
 });

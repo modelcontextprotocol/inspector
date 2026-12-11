@@ -1,3 +1,9 @@
+/**
+ * Editor for the client's roots: a table of the current roots with remove
+ * actions, plus a name/URI draft row with Browse and Add. Presentational; the
+ * roots list and the draft are owned by the parent.
+ */
+
 import {
   ActionIcon,
   Alert,

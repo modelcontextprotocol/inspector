@@ -14,6 +14,7 @@ import type {
   MCPServerConfig,
   ServerEntry,
 } from "../mcp/types.js";
+import { REMOTE_AUTH_HEADER } from "../mcp/remote/constants.js";
 
 export interface UseServersOptions {
   /** Base URL of the remote server (typically `window.location.origin`). */
@@ -103,7 +104,7 @@ function buildHeaders(
 ): Record<string, string> {
   const headers: Record<string, string> = {};
   if (includeJsonBody) headers["Content-Type"] = "application/json";
-  if (authToken) headers["x-mcp-remote-auth"] = `Bearer ${authToken}`;
+  if (authToken) headers[REMOTE_AUTH_HEADER] = `Bearer ${authToken}`;
   return headers;
 }
 
@@ -268,9 +269,11 @@ export function useServers(opts: UseServersOptions): UseServersResult {
   // sole source of truth for the list shape.
   useEffect(() => {
     if (subscribeServerChanges) {
+      // void: a change listener cannot await; refreshInternal owns its failures.
       return subscribeServerChanges(() => void refreshInternal(true));
     }
     const controller = new AbortController();
+    // void: an effect body cannot await; this IIFE owns its failures.
     void (async () => {
       try {
         const res = await doFetch(`${base}/api/servers/events`, {
@@ -311,6 +314,7 @@ export function useServers(opts: UseServersOptions): UseServersResult {
             if (isSseDataFrame(frame)) sawFrame = true;
             boundary = findSseFrameEnd(buffer);
           }
+          // void: keep reading the stream; refreshInternal owns its failures.
           if (sawFrame) void refreshInternal(true);
         }
       } catch {

@@ -1,3 +1,8 @@
+/**
+ * Badge for a modern spec JSON-RPC error code shown in the Protocol tab. See
+ * the comment on `McpErrorBadge` below.
+ */
+
 import { Badge, Tooltip } from "@mantine/core";
 import { filledBadgeColor } from "../filledBadgeColor";
 

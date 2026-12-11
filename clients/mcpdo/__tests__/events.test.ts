@@ -25,7 +25,11 @@ import {
 import { InspectorClient } from "@inspector/core/mcp/index.js";
 import { createTransportNode } from "@inspector/core/mcp/node/transport.js";
 import { eraToVersionNegotiation } from "@inspector/core/mcp/types.js";
-import { runMcp, type McpResult } from "./helpers/mcp-runner.js";
+import {
+  DAEMON_COMMAND_MS,
+  runMcp,
+  type McpResult,
+} from "./helpers/mcp-runner.js";
 import {
   createTestConfig,
   deleteConfigFile,
@@ -36,10 +40,8 @@ import {
 } from "../../cli/__tests__/helpers/assertions.js";
 import { removeDaemonDir, stopDaemonIn } from "./helpers/daemon-endpoint.js";
 
-/** Budget for each mcpdo command, matching the sibling suites. */
-const COMMAND_TIMEOUT_MS = 20_000;
 /** Several commands run in sequence; the test's own budget must exceed them. */
-const TEST_TIMEOUT_MS = 6 * COMMAND_TIMEOUT_MS + 10_000;
+const TEST_TIMEOUT_MS = 6 * DAEMON_COMMAND_MS + 10_000;
 
 const MODERN_CONFIG = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -132,7 +134,7 @@ describe("mcpdo events/* (#3032)", () => {
         MCP_INSPECTOR_DAEMON_DIR: storageDir,
       };
       const run = (args: string[]) =>
-        runMcp(["@ev", ...args], { env, timeout: COMMAND_TIMEOUT_MS });
+        runMcp(["@ev", ...args], { env, timeout: DAEMON_COMMAND_MS });
 
       expectCliSuccess(
         await runMcp(
@@ -146,7 +148,7 @@ describe("mcpdo events/* (#3032)", () => {
             "--format",
             "json",
           ],
-          { env, timeout: COMMAND_TIMEOUT_MS },
+          { env, timeout: DAEMON_COMMAND_MS },
         ),
       );
 
@@ -209,7 +211,7 @@ describe("mcpdo events/* (#3032)", () => {
         .poll(
           async () =>
             (await callControl(EVENTS_CONTROL_TOOL_NAMES.stats))?.openStreams,
-          { timeout: COMMAND_TIMEOUT_MS / 2, interval: 100 },
+          { timeout: DAEMON_COMMAND_MS / 2, interval: 100 },
         )
         .toBe(1);
       await callControl(EVENTS_CONTROL_TOOL_NAMES.removeType, {
@@ -251,12 +253,12 @@ describe("mcpdo events/* (#3032)", () => {
       expectCliSuccess(
         await runMcp(["connect", "ev", "--config", configPath], {
           env,
-          timeout: COMMAND_TIMEOUT_MS,
+          timeout: DAEMON_COMMAND_MS,
         }),
       );
       const refused = await runMcp(["@ev", "events/list"], {
         env,
-        timeout: COMMAND_TIMEOUT_MS,
+        timeout: DAEMON_COMMAND_MS,
       });
       expectCliFailure(refused);
       expect(refused.stderr).toContain("io.modelcontextprotocol/events");

@@ -1,3 +1,9 @@
+/**
+ * Remembers each scroll region's offset across the unmount a tab switch
+ * causes, keyed by a caller-supplied region id, and forgets them all on
+ * disconnect.
+ */
+
 import { useLayoutEffect, useRef } from "react";
 
 // Scroll positions survive a screen unmount by living in this module-scope map

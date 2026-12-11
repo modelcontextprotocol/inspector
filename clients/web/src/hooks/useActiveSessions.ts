@@ -1,3 +1,9 @@
+/**
+ * Hook behind the Active Sessions modal: open state, the backend's session
+ * list and the terminate action. See the comment on `UseActiveSessionsResult`
+ * below for why fetching is action-driven rather than effect-driven.
+ */
+
 import { useCallback, useRef, useState } from "react";
 import type { RemoteSessionSummary } from "@inspector/core/mcp/remote/index.js";
 import {

@@ -1,3 +1,8 @@
+/**
+ * App-level modal for server-initiated sampling and elicitation requests. See
+ * the comment on `PendingClientRequestModal` below.
+ */
+
 import { useRef, useState } from "react";
 import { Group, Modal, Text } from "@mantine/core";
 import type {
@@ -222,6 +227,27 @@ function ElicitationUrlModalBody({
   const [isWaiting, setIsWaiting] = useState(false);
   const { responded, once } = useRespondOnce();
   const safeUrl = isHttpUrl(url);
+  const handleCopyUrl = () => {
+    // A refused copy (no clipboard permission) is dropped deliberately:
+    // the URL is on screen, so it can still be copied by hand (#3190).
+    navigator.clipboard?.writeText(url).catch(() => {});
+    // Copying the URL is the other way to start the external flow (paste
+    // into a browser). Reveal the completion step too, otherwise a user who
+    // copies rather than clicking "Open in Browser" could only Cancel.
+    setIsWaiting(true);
+  };
+  const handleOpenInBrowser = () => {
+    // The panel disables the button for a refused URL; this guard keeps the
+    // allowlist at the one place a URL is actually opened as well.
+    /* v8 ignore next -- unreachable from the UI: Open in Browser is disabled whenever safeUrl is null */
+    if (!safeUrl) return;
+    window.open(safeUrl.href, "_blank", "noopener,noreferrer");
+    // Opening the URL only moves the panel into its waiting state — the
+    // inspector can't observe completion of an external flow, so the
+    // elicitation resolves only when the user explicitly confirms
+    // completion (accept) or cancels.
+    setIsWaiting(true);
+  };
   return (
     <ElicitationUrlPanel
       message={message}
@@ -230,25 +256,8 @@ function ElicitationUrlModalBody({
       requestId={id}
       isWaiting={isWaiting}
       openRefusal={elicitationUrlRefusal(safeUrl)}
-      onCopyUrl={() => {
-        void navigator.clipboard?.writeText(url);
-        // Copying the URL is the other way to start the external flow (paste
-        // into a browser). Reveal the completion step too, otherwise a user who
-        // copies rather than clicking "Open in Browser" could only Cancel.
-        setIsWaiting(true);
-      }}
-      onOpenInBrowser={() => {
-        // The panel disables the button for a refused URL; this guard keeps the
-        // allowlist at the one place a URL is actually opened as well.
-        /* v8 ignore next -- unreachable from the UI: Open in Browser is disabled whenever safeUrl is null */
-        if (!safeUrl) return;
-        window.open(safeUrl.href, "_blank", "noopener,noreferrer");
-        // Opening the URL only moves the panel into its waiting state — the
-        // inspector can't observe completion of an external flow, so the
-        // elicitation resolves only when the user explicitly confirms
-        // completion (accept) or cancels.
-        setIsWaiting(true);
-      }}
+      onCopyUrl={handleCopyUrl}
+      onOpenInBrowser={handleOpenInBrowser}
       onComplete={once(() => onRespond({ action: "accept" }))}
       onCancel={once(() => onRespond({ action: "cancel" }))}
       busy={responded}

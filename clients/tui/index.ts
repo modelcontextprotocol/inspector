@@ -1,5 +1,11 @@
 #!/usr/bin/env node
 
+/**
+ * Bin entry point for the TUI: runs `runTui` when executed directly and
+ * re-exports it for the launcher, which imports this module in-process.
+ * Startup errors print as a message, with the stack only under DEBUG.
+ */
+
 import { resolve } from "path";
 import { fileURLToPath } from "url";
 import { runTui } from "./tui.js";

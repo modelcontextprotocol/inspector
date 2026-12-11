@@ -1,3 +1,9 @@
+/**
+ * React hook over the managed (full-list) resource templates store: the
+ * templates, the last fetch error, and refresh. Read through `useStoreSnapshot`
+ * so a server switch lands in the same frame.
+ */
+
 import { useCallback } from "react";
 import type { InspectorClientProtocol } from "../mcp/inspectorClientProtocol.js";
 import type { ManagedResourceTemplatesState } from "../mcp/state/managedResourceTemplatesState.js";

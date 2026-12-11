@@ -1,3 +1,9 @@
+/**
+ * Badge labelling a connection's negotiated protocol era (Modern / Legacy). Fed
+ * from connection state only, never inferred from message frames; the era logic
+ * lives in `eraUtils` so this file exports only a component.
+ */
+
 import { Badge } from "@mantine/core";
 import type { ProtocolEra } from "@modelcontextprotocol/client";
 import { formatEra, isModernEra } from "./eraUtils";

@@ -1,3 +1,10 @@
+/**
+ * IPC authentication for the mcpdo daemon: token generation, lookup and
+ * constant-time comparison, plus the nonce/HMAC `hello` proof. The token
+ * authenticates the client to the daemon; the proof authenticates the daemon to
+ * the client. See the comment on `computeDaemonProof` below for why both exist.
+ */
+
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import * as fs from "node:fs";
 import {

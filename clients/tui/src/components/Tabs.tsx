@@ -1,4 +1,10 @@
-import React from "react";
+/**
+ * The TUI's tab bar: renders the visible tabs with their counts and underlines
+ * each tab's accelerator letter. Which tabs appear, and how many rows the bar
+ * wraps to, come from tabsConfig.ts so App sizes the pane below from the same
+ * answer.
+ */
+
 import { Box } from "ink";
 import { Text } from "./Text.js";
 import { type TabType, visibleTabs as visibleTabsFor } from "./tabsConfig.js";

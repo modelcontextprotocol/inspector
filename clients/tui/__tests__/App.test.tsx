@@ -1,4 +1,3 @@
-import React from "react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render } from "./helpers/renderTui";
 import { BodyLines } from "../src/components/BodyLines.js";
@@ -116,6 +115,7 @@ const h = vi.hoisted(() => {
     handleAuthChallenge: vi.fn<InspectorClient["handleAuthChallenge"]>(
       async () => ({ kind: "satisfied" }),
     ),
+    setOAuthConfig: vi.fn<InspectorClient["setOAuthConfig"]>(),
   };
   // Captured options from the most recent callbackServer.start(), so a test can
   // drive the onCallback / onError handlers the OAuth flows register.
@@ -280,6 +280,8 @@ const h = vi.hoisted(() => {
     handleAuthChallenge = (
       ...a: Parameters<InspectorClient["handleAuthChallenge"]>
     ) => clientSpies.handleAuthChallenge(...a);
+    setOAuthConfig = (...a: Parameters<InspectorClient["setOAuthConfig"]>) =>
+      clientSpies.setOAuthConfig(...a);
     readResource = vi.fn(async () => ({
       result: { contents: [{ uri: "file://x", text: "hello" }] },
     }));
@@ -490,6 +492,10 @@ import {
 } from "@inspector/core/auth/challenge.js";
 import { EmaClientNotConfiguredError } from "@inspector/core/auth/ema/clientConfigError.js";
 
+// A fixed settle for Ink's asynchronous stdin -> state -> frame pipeline, shared
+// by this file's ~30 interaction steps. It is not condition-based; converting
+// each step to a wait on the frame it expects is recorded on #3140 (#3150) as a
+// repeated pattern rather than done piecemeal here. Never scale this value.
 const tick = () => new Promise((r) => setTimeout(r, 25));
 const callbackUrlConfig = { hostname: "127.0.0.1", port: 0, pathname: "/cb" };
 const emptyClientConfig = {};
@@ -885,6 +891,7 @@ beforeEach(() => {
   h.clientSpies.checkAuthChallengeSatisfied.mockResolvedValue(false);
   h.clientSpies.handleAuthChallenge.mockReset();
   h.clientSpies.handleAuthChallenge.mockResolvedValue({ kind: "satisfied" });
+  h.clientSpies.setOAuthConfig.mockReset();
 });
 
 afterEach(() => {
@@ -1499,6 +1506,32 @@ describe("App (status, layout, modals)", () => {
     expect(f).toContain("Status: 200");
   });
 
+  it("lays the Network zoom's request headers out one per line (#3132)", async () => {
+    h.ctrl.status = "connected";
+    h.ctrl.fetchRequests = [
+      {
+        ...bareRequest,
+        requestHeaders: {
+          accept: "application/json",
+          "content-type": "application/json",
+        },
+      },
+    ];
+    const r = await mount(oneHttp());
+    await press(r, ["n", TAB, TAB, "+"]);
+    await expectFrame(r, "accept: application/json");
+    const lines = (r.lastFrame() ?? "").split("\n");
+    // Without a column layout the label and every header share one row.
+    expect(
+      lines.filter(
+        (l) => l.includes("Request Headers:") && l.includes("accept:"),
+      ),
+    ).toEqual([]);
+    expect(
+      lines.filter((l) => l.includes("accept:") && l.includes("content-type:")),
+    ).toEqual([]);
+  });
+
   it("opens error-request details (error branch + unparseable bodies)", async () => {
     h.ctrl.status = "connected";
     h.ctrl.fetchRequests = [errorRequest];
@@ -1727,6 +1760,139 @@ describe("App (OAuth flows)", () => {
     await waitUntil(() => h.cb.opts !== null);
     h.cb.opts!.onError({ error_description: "denied" });
     await expectFrame(r, "denied");
+  });
+
+  it("toggles DPoP from the Auth tab and applies it on the next connect (#3193)", async () => {
+    const r = await mount(oneHttp());
+    await press(r, ["a"]);
+    await expectFrame(r, "[ ] Use DPoP");
+    await press(r, ["x"]);
+    await expectFrame(r, "[✓] Use DPoP");
+    // Recorded only: a live session's own OAuth recovery keeps its mode.
+    expect(h.clientSpies.setOAuthConfig).not.toHaveBeenCalled();
+    await press(r, ["c"]);
+    await waitUntil(() => h.connect.mock.calls.length > 0);
+    expect(h.clientSpies.setOAuthConfig).toHaveBeenLastCalledWith({
+      dpop: true,
+    });
+    expect(
+      h.clientSpies.setOAuthConfig.mock.invocationCallOrder[0]!,
+    ).toBeLessThan(h.connect.mock.invocationCallOrder[0]!);
+    await press(r, ["d", "a", "x"]);
+    await expectFrame(r, "[ ] Use DPoP");
+    expect(h.clientSpies.setOAuthConfig).toHaveBeenCalledTimes(1);
+  });
+
+  it("drops a failed connect's cached transport before reconnecting in the toggled mode (#3193)", async () => {
+    h.connect
+      .mockRejectedValueOnce(new Error("ECONNREFUSED"))
+      .mockResolvedValue(undefined);
+    const r = await mount(oneHttp());
+    await press(r, ["c"]);
+    await waitUntil(() => h.connect.mock.calls.length > 0);
+    await tick();
+    expect(h.disconnect).not.toHaveBeenCalled();
+    await press(r, ["a", "x", "c"]);
+    await waitUntil(() => h.connect.mock.calls.length > 1);
+    expect(h.clientSpies.setOAuthConfig).toHaveBeenCalledWith({ dpop: true });
+    // disconnect() is what discards the transport the failed attempt cached
+    // with an auth provider in the old mode; connect() would reuse it.
+    const order = [
+      h.disconnect.mock.invocationCallOrder[0]!,
+      h.clientSpies.setOAuthConfig.mock.invocationCallOrder[0]!,
+      h.connect.mock.invocationCallOrder[1]!,
+    ];
+    expect(order).toEqual([...order].sort((x, y) => x - y));
+  });
+
+  it("ignores a second connect while a DPoP teardown is pending (#3193)", async () => {
+    let finishTeardown!: () => void;
+    h.disconnect.mockImplementationOnce(
+      () => new Promise<void>((resolve) => (finishTeardown = resolve)),
+    );
+    const r = await mount(oneHttp());
+    await press(r, ["a", "x", "c"]);
+    await waitUntil(() => h.disconnect.mock.calls.length > 0);
+    await press(r, ["c"]);
+    expect(h.disconnect).toHaveBeenCalledTimes(1);
+    expect(h.connect).not.toHaveBeenCalled();
+    finishTeardown();
+    await waitUntil(() => h.connect.mock.calls.length > 0);
+    await tick();
+    expect(h.connect).toHaveBeenCalledTimes(1);
+    expect(h.clientSpies.setOAuthConfig).toHaveBeenCalledTimes(1);
+  });
+
+  it("lets another server connect while one server's DPoP teardown is pending (#3193)", async () => {
+    let finishTeardown!: () => void;
+    h.disconnect.mockImplementationOnce(
+      () => new Promise<void>((resolve) => (finishTeardown = resolve)),
+    );
+    const r = await mount(twoHttp());
+    await press(r, ["a", "x", "c"]);
+    await waitUntil(() => h.disconnect.mock.calls.length > 0);
+    // Select the second server and connect it while the first is held.
+    await press(r, [TAB, TAB, DOWN, "c"]);
+    await waitUntil(() => h.connect.mock.calls.length > 0);
+    expect(h.clientSpies.setOAuthConfig).not.toHaveBeenCalled();
+    finishTeardown();
+    await tick();
+  });
+
+  it("does not show a DPoP teardown failure under a server selected since (#3193)", async () => {
+    let failTeardown!: (err: Error) => void;
+    h.disconnect.mockImplementationOnce(
+      () => new Promise<void>((_, reject) => (failTeardown = reject)),
+    );
+    const r = await mount(twoHttp());
+    await press(r, ["a", "x", "c"]);
+    await waitUntil(() => h.disconnect.mock.calls.length > 0);
+    await press(r, [TAB, TAB, DOWN]);
+    failTeardown(new Error("stale teardown broke"));
+    await tick();
+    expect(r.lastFrame() ?? "").not.toContain("stale teardown broke");
+    expect(h.connect).not.toHaveBeenCalled();
+  });
+
+  it("does not dial in a stale DPoP mode when the teardown fails (#3193)", async () => {
+    h.disconnect.mockRejectedValueOnce(new Error("teardown broke"));
+    const r = await mount(oneHttp());
+    await press(r, ["a", "x", "c"]);
+    await expectFrame(r, "teardown broke");
+    expect(h.clientSpies.setOAuthConfig).not.toHaveBeenCalled();
+    expect(h.connect).not.toHaveBeenCalled();
+  });
+
+  it("does not re-apply a DPoP mode the client already connected with (#3193)", async () => {
+    const r = await mount(oneHttp());
+    await press(r, ["a", "x", "x", "c"]);
+    await waitUntil(() => h.connect.mock.calls.length > 0);
+    // Toggled back to the configured mode: nothing to tear down or apply.
+    expect(h.disconnect).not.toHaveBeenCalled();
+    expect(h.clientSpies.setOAuthConfig).not.toHaveBeenCalled();
+  });
+
+  it("leaves the client's OAuth config alone on connect when DPoP was never toggled (#3193)", async () => {
+    const r = await mount(oneHttp());
+    await press(r, ["c"]);
+    await waitUntil(() => h.connect.mock.calls.length > 0);
+    expect(h.clientSpies.setOAuthConfig).not.toHaveBeenCalled();
+  });
+
+  it("starts the DPoP toggle from the entry's oauth.dpop (#3193)", async () => {
+    const servers = oneHttpNoRevoke();
+    (servers.web as { settings: { oauthDpop?: boolean } }).settings.oauthDpop =
+      true;
+    const r = await mount(servers);
+    await press(r, ["a"]);
+    await expectFrame(r, "[✓] Use DPoP");
+    await press(r, ["x"]);
+    await expectFrame(r, "[ ] Use DPoP");
+    await press(r, ["c"]);
+    await waitUntil(() => h.connect.mock.calls.length > 0);
+    expect(h.clientSpies.setOAuthConfig).toHaveBeenLastCalledWith({
+      dpop: false,
+    });
   });
 
   it("clears OAuth state from the Auth tab", async () => {
@@ -2024,6 +2190,29 @@ describe("App (mid-session auth lifecycle events)", () => {
     });
     await expectFrame(r, "Authorization updated");
   });
+
+  // #3190: both recovery chains await checkAuthChallengeSatisfied; a rejected
+  // check is shown on the Auth tab rather than left an unhandled rejection.
+  it.each([
+    ["step-up", stepUpChallenge],
+    ["reauth", { reason: "unauthorized" as const }],
+  ])(
+    "shows a failed challenge check on the %s path",
+    async (_label, challenge) => {
+      h.clientSpies.checkAuthChallengeSatisfied.mockRejectedValue(
+        new Error("challenge check boom"),
+      );
+      const r = await mount(oneHttp());
+      await press(r, ["a"]);
+      h.fireClientEvent("authChallengeInteractive", {
+        authorizationUrl: new URL("https://as.example/authorize"),
+        challenge,
+      });
+      // The message names the server (and wraps in the narrow frame).
+      await expectFrame(r, 'Authorization check for "web" failed');
+      expect(h.callbackStart).not.toHaveBeenCalled();
+    },
+  );
 
   it("auto-runs OAuth on an interactive reauth event (no step-up confirm)", async () => {
     h.clientSpies.checkAuthChallengeSatisfied.mockResolvedValue(false);
@@ -2864,5 +3053,59 @@ describe("App (pending sampling / elicitation requests, #2829)", () => {
     await expectFrame(r, "Pick a name");
     await press(r, ["?"]);
     expect(r.lastFrame() ?? "").not.toContain("Keyboard shortcuts");
+  });
+});
+
+// #3148: state that follows from other state is adjusted during render, not in
+// an effect, so no frame is painted holding the stale value. `frames` records
+// every write to the terminal, which is what makes a stale frame observable.
+describe("App (no stale frame after a state change, #3148)", () => {
+  it("paints the first frame with the first server already selected", async () => {
+    const r = renderApp(stdioServer());
+    await tick();
+    expect(r.frames[0]).toContain("▶ alpha");
+  });
+
+  it("never paints a disconnect failure under the server switched to", async () => {
+    h.ctrl.status = "connected";
+    h.disconnect.mockRejectedValue(new Error("discfail"));
+    const r = await mount(stdioServer());
+    r.stdin.write("d");
+    await expectFrame(r, "Disconnect failed: discfail");
+
+    const before = r.frames.length;
+    await press(r, [DOWN]);
+    await expectFrame(r, "▶ beta");
+    const after = r.frames.slice(before).filter((f) => f.includes("▶ beta"));
+    expect(after.length).toBeGreaterThan(0);
+    for (const frame of after) {
+      expect(frame).not.toContain("Disconnect failed");
+    }
+  });
+
+  it("never paints the Skills pane once the server stops serving it", async () => {
+    h.ctrl.status = "connected";
+    h.ctrl.skillsExtension = { directoryRead: false };
+    const r = await mount(oneStdio());
+    await expectFrame(r, "Skills");
+    r.stdin.write("k");
+    await expectFrame(r, "Select a skill to view details");
+
+    h.ctrl.skillsExtension = undefined;
+    const before = r.frames.length;
+    r.rerender(
+      <App
+        mcpServers={oneStdio()}
+        clientConfig={emptyClientConfig}
+        callbackUrlConfig={callbackUrlConfig}
+      />,
+    );
+    await tick();
+    await expectFrame(r, "Server Configuration");
+    const after = r.frames.slice(before);
+    expect(after.length).toBeGreaterThan(0);
+    for (const frame of after) {
+      expect(frame).not.toContain("Select a skill to view details");
+    }
   });
 });

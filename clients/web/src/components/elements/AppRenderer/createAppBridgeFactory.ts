@@ -1,3 +1,10 @@
+/**
+ * Builds the BridgeFactory AppRenderer uses to connect a sandbox iframe to the
+ * live MCP client, plus the host identity, capabilities and display modes the
+ * Inspector advertises to apps. See the comment on `createAppBridgeFactory`
+ * below.
+ */
+
 import {
   AppBridge,
   PostMessageTransport,
@@ -29,6 +36,8 @@ import {
 } from "../../../lib/downloadFile";
 import { snapshotHostContext } from "./hostContext";
 import { observeAppCapabilities } from "./appCapabilities";
+import { gateAppToolCalls } from "./appToolVisibility";
+import type { ServerToolLookup } from "./appToolVisibility";
 import type { AppRenderSource, BridgeFactory } from "./AppRenderer";
 
 /**
@@ -46,7 +55,7 @@ function resolveSourceUri(source: AppRenderSource): string | undefined {
  * Host identity advertised to MCP Apps during the bridge handshake. Static —
  * the value is informational (shown by some apps), not a protocol version.
  */
-export const HOST_INFO: Implementation = {
+const HOST_INFO: Implementation = {
   name: "MCP Inspector",
   version: "2.0.0",
 };
@@ -80,6 +89,14 @@ export const HOST_AVAILABLE_DISPLAY_MODES: readonly McpUiDisplayMode[] = [
 export interface AppBridgeFactoryDeps {
   /** The connected SDK client to back the bridge, or null when disconnected. */
   getClient: () => Client | null;
+  /**
+   * The server's own, freshly listed `tools/list` entry for a tool name, or
+   * `undefined` when the server does not list it. Consulted on every
+   * `tools/call` the app sends, to enforce the MCP Apps rule that an app may
+   * only call tools whose `_meta.ui.visibility` includes "app". Required: a
+   * bridge without it could not enforce that rule.
+   */
+  lookupTool: ServerToolLookup;
   /** Reads a UI resource (resources/read) and returns the SDK result. */
   readResource: (uri: string) => Promise<ReadResourceResult>;
   /**
@@ -295,8 +312,9 @@ function downloadResourceItem(item: EmbeddedResource | ResourceLink): boolean {
  *  4. handles `downloadFile` by confirming with the user, then writing each
  *     embedded resource to disk via an object-URL anchor (resource links are
  *     opened in a new tab),
- *  5. connects a {@link PostMessageTransport} to the iframe and returns the
- *     live bridge.
+ *  5. connects a {@link PostMessageTransport} to the iframe, restricts the
+ *     app's `tools/call` to tools whose visibility includes "app", and returns
+ *     the live bridge.
  *
  * Host-initiated tool input/result are pushed separately through the renderer's
  * imperative handle (see `AppRenderer`), gated on the view's `initialized`
@@ -325,8 +343,8 @@ export function createAppBridgeFactory(
       // `elicitation` is not part of ext-apps 2.0.0's `McpUiHostCapabilities`
       // (ext-apps#733 adds it), so it is spread in as an extra key. The bridge
       // forwards the capabilities object verbatim in its `ui/initialize`
-      // response, which is exactly what the app reads. TODO: drop the cast when
-      // a release containing #733 ships.
+      // response, which is exactly what the app reads. TODO(#2360): drop the cast
+      // when a release containing #733 ships.
       ...(deps.advertiseElicitation
         ? ({ elicitation: {} } as Partial<McpUiHostCapabilities>)
         : {}),
@@ -343,6 +361,7 @@ export function createAppBridgeFactory(
     // the host can show something better than a blank frame. The bridge stays
     // live so a retry path remains possible.
     bridge.addEventListener("sandboxready", () => {
+      // void: a listener cannot await; the body catches and reports its failure.
       void (async () => {
         try {
           const uri = resolveSourceUri(source);
@@ -496,6 +515,11 @@ export function createAppBridgeFactory(
     // own schema strips the keys it predates (#1854). Must follow `connect`,
     // which is what installs the handler this wraps.
     observeAppCapabilities(bridge, transport);
+    // `connect` also installed a `tools/call` handler that forwards every call
+    // the app makes straight to the server. Wrap it so a tool whose
+    // `_meta.ui.visibility` excludes "app" is refused here, as the MCP Apps
+    // spec requires of the host, checked against the server's own listing.
+    gateAppToolCalls(bridge, deps.lookupTool);
     return bridge;
   };
 }

@@ -1,3 +1,11 @@
+/**
+ * OAuth navigation for the one-shot CLI and mcpdo: prints the authorize URL to
+ * stderr and, when allowed, opens the browser. It acts only while armed, so an
+ * SDK-internal `auth()` during connect cannot print a URL no callback server is
+ * listening for; see the comments on `CliOAuthAutoOpenControl` and
+ * `createCliOAuthNavigation` below.
+ */
+
 import { CallbackNavigation } from "../auth/index.js";
 import { openUrl } from "../node/openUrl.js";
 import { createStyle, resolveAnsiEnabled } from "./style.js";

@@ -1,7 +1,7 @@
-import React from "react";
 import { describe, it, expect, vi } from "vitest";
 import { render } from "./helpers/renderTui";
 import type { Tool } from "@modelcontextprotocol/client";
+import { partialMock } from "@inspector/core/__tests__/partialMock.js";
 
 // MUST mock ink-scroll-view: the real ScrollView renders a placeholder minimap
 // in the non-TTY test env and never mounts its children. This passthrough
@@ -26,13 +26,12 @@ const DOWN = `${ESC}[B`;
 const PAGE_UP = `${ESC}[5~`;
 const PAGE_DOWN = `${ESC}[6~`;
 
-const makeTool = (over: Partial<Tool> = {}): Tool =>
-  ({
-    name: "alpha",
-    description: "First tool",
-    inputSchema: { type: "object", properties: {} },
-    ...over,
-  }) as unknown as Tool;
+const makeTool = (over: Partial<Tool> = {}): Tool => ({
+  name: "alpha",
+  description: "First tool",
+  inputSchema: { type: "object", properties: {} },
+  ...over,
+});
 
 // t0: full tool with multi-line description + input schema
 // t1: tool with no description and no input schema (absent branches)
@@ -40,11 +39,13 @@ const makeTool = (over: Partial<Tool> = {}): Tool =>
 // t3: trailing tool used for scroll-down coverage
 const tools: Tool[] = [
   makeTool({ name: "alpha", description: "Line one\nLine two" }),
-  makeTool({
-    name: "beta",
-    description: undefined,
-    inputSchema: undefined,
-  } as unknown as Tool),
+  makeTool(
+    partialMock<Tool>({
+      name: "beta",
+      description: undefined,
+      inputSchema: undefined,
+    }),
+  ),
   makeTool({ name: "", description: "gamma desc" }),
   makeTool({ name: "delta", description: "Delta desc" }),
 ];

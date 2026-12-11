@@ -1,4 +1,12 @@
-import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
+import {
+  describe,
+  it,
+  expect,
+  afterEach,
+  beforeEach,
+  vi,
+  onTestFinished,
+} from "vitest";
 import * as fs from "node:fs/promises";
 import { existsSync, readFileSync } from "node:fs";
 import * as os from "node:os";
@@ -233,6 +241,9 @@ describe("client node-persistence", () => {
   it.skipIf(unwritableDirUnsupported)(
     "restores the prior keychain secret when the client.json write fails",
     async () => {
+      // Expected: the unavailable lock is warned about. Keep it out of the run.
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      onTestFinished(() => warn.mockRestore());
       // Set/delete happens before the file write; without compensation a
       // failed write would leave the new secret paired with the old on-disk
       // config. Force the write to fail by making the directory read-only.
@@ -283,6 +294,9 @@ describe("client node-persistence", () => {
   it.skipIf(unwritableDirUnsupported)(
     "restores a cleared keychain secret when the client.json write fails",
     async () => {
+      // Expected: the unavailable lock is warned about. Keep it out of the run.
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      onTestFinished(() => warn.mockRestore());
       const filePath = await makeTmpFile(
         JSON.stringify({
           enterpriseManagedAuth: {
@@ -495,6 +509,9 @@ describe("client node-persistence", () => {
   it.skipIf(unwritableDirUnsupported)(
     "deleteClientConfigStore restores the secret when the file unlink fails",
     async () => {
+      // Expected: the unavailable lock is warned about. Keep it out of the run.
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      onTestFinished(() => warn.mockRestore());
       // The other half of all-or-nothing: the secret delete succeeded but the
       // unlink did not — without the restore, the surviving client.json would
       // reload without its credential.

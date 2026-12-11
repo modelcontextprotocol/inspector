@@ -1,3 +1,9 @@
+/**
+ * React hook over the paged Events extension event-type store, used when lists
+ * are shown one page at a time: the loaded event types, excluded entries,
+ * cursor, page count, error, and page loading.
+ */
+
 import { useCallback } from "react";
 import type { InspectorClientProtocol } from "../mcp/inspectorClientProtocol.js";
 import type {

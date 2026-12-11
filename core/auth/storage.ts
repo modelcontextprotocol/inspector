@@ -1,3 +1,10 @@
+/**
+ * The `OAuthStorage` contract every OAuth persistence backend satisfies
+ * (browser sessionStorage, Node file, remote HTTP), its option and snapshot
+ * types, and the storage-key helpers. Interface only; the shared implementation
+ * is `OAuthStorageBase` in oauth-storage.ts.
+ */
+
 import type {
   OAuthClientInformation,
   StoredOAuthClientInformation,
@@ -6,6 +13,7 @@ import type {
   OAuthDiscoveryState,
 } from "@modelcontextprotocol/client";
 import type { OAuthClientRegistrationKind } from "./types.js";
+import type { CompleteDpopKey } from "./dpop.js";
 
 /**
  * Abstract storage interface for OAuth state
@@ -49,8 +57,26 @@ export interface RevocationSnapshot {
   legacyClientInformation?: unknown;
   /** The static/preconfigured registration, if any. */
   preregisteredClientInformation?: unknown;
-  /** Cached authorization-server metadata, if discovery ever ran. */
+  /**
+   * The top-level cached authorization-server metadata slot
+   * (`saveServerMetadata`). The SDK's OAuth flow does not write it; see
+   * {@link RevocationSnapshot.discoveryMetadata} for the one it does write.
+   */
   serverMetadata?: unknown;
+  /**
+   * The authorization-server metadata the SDK persisted with its discovery
+   * state (`saveDiscoveryState` → `authorizationServerMetadata`). This is
+   * where the standard OAuth flow leaves the document describing the
+   * authorization server that minted the stored grant, so revocation has to
+   * read it — reading only `serverMetadata` left nothing to revoke against.
+   */
+  discoveryMetadata?: unknown;
+  /**
+   * The authorization-server URL recorded with that discovery state, which
+   * {@link RevocationSnapshot.discoveryMetadata}'s `issuer` must match
+   * (RFC 8414 §3.3) before revocation trusts the document.
+   */
+  discoveryAuthorizationServerUrl?: unknown;
 }
 
 export interface OAuthStorage {
@@ -133,9 +159,23 @@ export interface OAuthStorage {
 
   /**
    * Clear OAuth tokens. When `issuer` is set, clear only that AS's tokens; when
-   * omitted, clear every issuer's tokens plus the legacy unkeyed entry.
+   * omitted, clear every issuer's tokens plus the legacy unkeyed entry. The
+   * server's DPoP key (#2981) goes with the last of them: a key with no token
+   * left to present is not kept.
    */
   clearTokens(serverUrl: string, issuer?: string): Promise<void>;
+
+  /**
+   * Get the server's DPoP proof key (RFC 9449, #2981), or `undefined` when none
+   * is stored or the stored one cannot sign (its private half is missing).
+   */
+  getDpopKey(serverUrl: string): Promise<CompleteDpopKey | undefined>;
+
+  /**
+   * Save the server's DPoP proof key, beside its tokens. Cleared by
+   * {@link clearTokens} and {@link clear}, never on its own.
+   */
+  saveDpopKey(serverUrl: string, key: CompleteDpopKey): Promise<void>;
 
   /**
    * Get code verifier (for PKCE)

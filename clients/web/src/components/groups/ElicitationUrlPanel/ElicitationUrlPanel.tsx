@@ -1,3 +1,10 @@
+/**
+ * URL-mode elicitation response panel: shows the URL the server wants the user
+ * to visit, with Open, Copy, Decline and Cancel. Opening the URL does not
+ * resolve the request; the user confirms the external flow is done, and a URL
+ * that may not be opened shows why rather than offering a dead button.
+ */
+
 import {
   Alert,
   Button,

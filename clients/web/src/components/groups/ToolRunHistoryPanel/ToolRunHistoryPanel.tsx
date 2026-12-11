@@ -1,3 +1,8 @@
+/**
+ * The selected tool's run history with re-run and compare. See the comment on
+ * `ToolRunHistoryPanel` below.
+ */
+
 import { useMemo, useState } from "react";
 import {
   Badge,
@@ -244,6 +249,16 @@ export function ToolRunHistoryPanel({
     if (!next) setCompareOpen(false);
   });
 
+  const toggleCompareRun = (runId: string) =>
+    // Drop pruned ids first, so a run no longer listed can't hold
+    // one of the two comparison slots.
+    setSelectedIds((prev) =>
+      toggleCompare(
+        prev.filter((id) => runs.some((r) => r.id === id)),
+        runId,
+      ),
+    );
+
   return (
     <PanelStack>
       <HeaderRow>
@@ -270,16 +285,7 @@ export function ToolRunHistoryPanel({
               run={run}
               compared={selectedIds.includes(run.id)}
               isExecuting={isExecuting}
-              onToggleCompare={() =>
-                // Drop pruned ids first, so a run no longer listed can't hold
-                // one of the two comparison slots.
-                setSelectedIds((prev) =>
-                  toggleCompare(
-                    prev.filter((id) => runs.some((r) => r.id === id)),
-                    run.id,
-                  ),
-                )
-              }
+              onToggleCompare={() => toggleCompareRun(run.id)}
               onRerun={() => onRerun(run)}
             />
           ))}

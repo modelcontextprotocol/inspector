@@ -1,3 +1,8 @@
+/**
+ * Toast ids, colors, bodies and terminal-status checks for task-status toasts.
+ * Pure helpers, so `utils`; `useTaskToasts` does the actual showing.
+ */
+
 import type { Task } from "@modelcontextprotocol/client";
 
 // A task cancellation is a one-shot confirmation (unlike the live status toast,

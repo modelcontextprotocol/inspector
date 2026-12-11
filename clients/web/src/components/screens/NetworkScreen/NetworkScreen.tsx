@@ -1,4 +1,11 @@
-import { Card, Flex, Stack } from "@mantine/core";
+/**
+ * The Network tab: category filter beside the HTTP request stream, also
+ * embedded in the monitoring sidebar. Filter state is lifted to App so it
+ * survives tab changes (#1417); see LoggingScreen for the shared embedding
+ * conventions.
+ */
+
+import { Card, Stack } from "@mantine/core";
 import type {
   FetchRequestCategory,
   FetchRequestEntry,
@@ -10,6 +17,7 @@ import {
   ALL_CATEGORIES_VISIBLE,
   NO_CATEGORIES_VISIBLE,
 } from "./fetchCategories";
+import { ScreenLayout } from "../screenLayout";
 
 export interface NetworkScreenProps {
   entries: FetchRequestEntry[];
@@ -34,13 +42,6 @@ export interface NetworkUiState {
   filterText: string;
   visibleCategories: Record<FetchRequestCategory, boolean>;
 }
-
-const ScreenLayout = Flex.withProps({
-  variant: "screen",
-  h: "calc(100dvh - var(--app-shell-header-height, 0px) - var(--app-shell-footer-height, 0px))",
-  gap: "md",
-  p: "xl",
-});
 
 const Sidebar = Stack.withProps({
   w: 340,
@@ -119,6 +120,8 @@ export function NetworkScreen({
         compact={compact}
         onToggleCompact={onToggleCompact}
         embedded={embedded}
+        onToggleCategory={handleToggleCategory}
+        onToggleAllCategories={handleToggleAllCategories}
         revealId={revealId}
         onRevealComplete={onRevealComplete}
       />

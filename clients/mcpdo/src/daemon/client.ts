@@ -1,3 +1,9 @@
+/**
+ * Front-end IPC client for the mcpdo daemon: opens a short-lived connection,
+ * verifies the daemon, sends one request and returns its result, relaying a
+ * daemon-side error envelope as the CLI's own. See `callDaemon` below.
+ */
+
 import { randomUUID } from "node:crypto";
 import * as net from "node:net";
 import * as path from "node:path";
@@ -32,6 +38,13 @@ import type {
   ElicitationResponseFrame,
 } from "./protocol.js";
 
+/**
+ * Default client-side deadline for one daemon request: the
+ * `DaemonClientOptions.timeoutMs` default for both {@link callDaemon} and the
+ * long-lived `stream` op in `stream-client.ts`.
+ */
+export const DEFAULT_DAEMON_TIMEOUT_MS = 60_000;
+
 export type DaemonClientOptions = {
   socketPath?: string;
   /**
@@ -45,7 +58,8 @@ export type DaemonClientOptions = {
   /** Per-request timeout in ms. */
   /**
    * Client-side deadline for the whole request; `0` disables it. Defaults to
-   * 60s, which suits short control ops (ping, status, list). Callers of ops
+   * {@link DEFAULT_DAEMON_TIMEOUT_MS} (60s), which suits short control ops
+   * (ping, status, list). Callers of ops
    * whose duration is governed by configured MCP timeouts the daemon already
    * enforces (`connect` honouring `--connect-timeout`, `rpc` honouring the
    * request timeout — either may validly run past 60s or be unlimited) must
@@ -162,6 +176,35 @@ export function relayedEnvelope(
 }
 
 /**
+ * The caller-side error for a daemon's `ok: false` response — the shared
+ * tail of {@link callDaemon} and `streamDaemon` (#3203). Daemon error text can
+ * embed server-supplied strings, so the message is sanitized before it
+ * reaches a terminal via the shared error handler.
+ */
+export function relayedDaemonError(error: DaemonErrorBody): CliExitCodeError {
+  return new CliExitCodeError(
+    error.exitCode ?? EXIT_CODES.USAGE,
+    sanitizeText(error.message),
+    relayedEnvelope(error),
+  );
+}
+
+/**
+ * The error for a socket that could not reach the daemon at all (nothing
+ * listening, permission refused) — shared by both clients (#3203).
+ */
+export function daemonUnreachableError(
+  socketPath: string,
+  err: Error,
+): CliExitCodeError {
+  return new CliExitCodeError(
+    EXIT_CODES.UNREACHABLE,
+    `Cannot reach connection daemon at ${socketPath}: ${err.message}`,
+    { code: "daemon_unreachable" },
+  );
+}
+
+/**
  * Short-lived NDJSON client for one request/response against the daemon.
  */
 export async function callDaemon<T = unknown>(
@@ -170,7 +213,7 @@ export async function callDaemon<T = unknown>(
   options: DaemonClientOptions = {},
 ): Promise<T> {
   const socketPath = options.socketPath ?? getDaemonSocketPath();
-  const timeoutMs = options.timeoutMs ?? 60_000;
+  const timeoutMs = options.timeoutMs ?? DEFAULT_DAEMON_TIMEOUT_MS;
   const id = randomUUID();
   const { token, tokenPath } = resolveDaemonToken(options);
   const request: DaemonRequest = { id, op, params, token };
@@ -297,28 +340,14 @@ export async function callDaemon<T = unknown>(
         return;
       }
       if (!response.ok) {
-        fail(
-          new CliExitCodeError(
-            response.error.exitCode ?? EXIT_CODES.USAGE,
-            // Daemon error text can embed server-supplied strings; sanitize
-            // before it reaches a terminal via the shared error handler.
-            sanitizeText(response.error.message),
-            relayedEnvelope(response.error),
-          ),
-        );
+        fail(relayedDaemonError(response.error));
         return;
       }
       succeed(response.result as T);
     }
 
     socket.on("error", (err) => {
-      fail(
-        new CliExitCodeError(
-          EXIT_CODES.UNREACHABLE,
-          `Cannot reach connection daemon at ${socketPath}: ${err.message}`,
-          { code: "daemon_unreachable" },
-        ),
-      );
+      fail(daemonUnreachableError(socketPath, err));
     });
 
     // Clean FIN with no response must not sit until timeoutMs (mirrors

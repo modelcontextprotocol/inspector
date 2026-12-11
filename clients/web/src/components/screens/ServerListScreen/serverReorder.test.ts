@@ -27,7 +27,7 @@ const endEvent = (activeId: string, overId: string | null): DragEndEvent =>
   ({
     active: ref(activeId),
     over: overId === null ? null : ref(overId),
-  }) as unknown as DragEndEvent;
+  }) as DragEndEvent;
 
 describe("makeServerDragEndHandler", () => {
   it("calls onReorder with the reordered ids when the card moved", () => {

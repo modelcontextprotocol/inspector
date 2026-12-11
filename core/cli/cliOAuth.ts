@@ -1,3 +1,10 @@
+/**
+ * Connect-time and mid-request OAuth recovery for the one-shot CLI and mcpdo:
+ * gates whether interactive OAuth is allowed, prompts for step-up, runs the
+ * loopback flow, then reconnects and retries the request once. Shared so both
+ * binaries recover from an auth challenge identically.
+ */
+
 import type { AuthChallenge } from "../auth/challenge.js";
 import {
   AuthRecoveryRequiredError,
@@ -292,6 +299,84 @@ export async function handleCliAuthRecoveryRequired(
   });
 }
 
+/**
+ * The auth-error recovery {@link connectInspectorWithOAuth} and
+ * {@link withCliAuthRecoveryRetry} share (#3203). Rethrows `err` unless it is
+ * an auth error on an OAuth-capable server. Otherwise resolves `"stored"`
+ * when, under `--stored-auth-only`, the stored tokens already satisfy the
+ * challenge (nothing was reconnected), or `"interactive"` once interactive
+ * OAuth has completed and the client is connected again. Under
+ * `--stored-auth-only` with nothing usable stored it refuses instead.
+ */
+async function recoverFromCliAuthError(
+  err: unknown,
+  inspectorClient: CliOAuthClient,
+  serverConfig: MCPServerConfig,
+  redirectUrlProvider: MutableRedirectUrlProvider,
+  callbackUrlConfig: RunnerOAuthCallbackConfig,
+  serverSettings: InspectorServerSettings | undefined,
+  options: CliOAuthConnectOptions | undefined,
+): Promise<"stored" | "interactive"> {
+  if (!isOAuthCapableServerConfig(serverConfig)) {
+    throw err;
+  }
+
+  if (err instanceof AuthRecoveryRequiredError) {
+    // Satisfied-check lives in handleCliAuthRecoveryRequired for the
+    // interactive path; under --stored-auth-only give the store one chance
+    // here then bail — avoid calling handle (which would re-check) on the
+    // failure path.
+    if (options?.storedAuthOnly) {
+      if (
+        await inspectorClient.checkAuthChallengeSatisfied(err.authChallenge)
+      ) {
+        return "stored";
+      }
+      authRequiredFailure(
+        err.message ||
+          "Authentication required and --stored-auth-only is set; refusing interactive OAuth.",
+      );
+    }
+    await handleCliAuthRecoveryRequired(
+      inspectorClient,
+      err,
+      redirectUrlProvider,
+      callbackUrlConfig,
+      serverSettings,
+      options,
+    );
+    // Belt-and-braces: this branch never disconnects today, so connect() is
+    // usually a no-op (already connected). Fresh tokens are picked up from
+    // storage per request; keep the call if handle later gains a disconnect.
+    await inspectorClient.connect();
+    return "interactive";
+  }
+
+  if (isUnauthorizedError(err)) {
+    if (options?.storedAuthOnly) {
+      authRequiredFailure(
+        err instanceof Error
+          ? err.message
+          : "Authentication required and --stored-auth-only is set; refusing interactive OAuth.",
+      );
+    }
+    assertInteractiveOAuthAllowed(options);
+    await inspectorClient.disconnect().catch(() => {});
+    await runCliInteractiveOAuth(
+      inspectorClient,
+      redirectUrlProvider,
+      callbackUrlConfig,
+      { autoOpenControl: options?.autoOpenControl, quiet: options?.quiet },
+    );
+    // Load-bearing: disconnect() above closed the session.
+    // connect() is a no-op when already connected.
+    await inspectorClient.connect();
+    return "interactive";
+  }
+
+  throw err;
+}
+
 export async function connectInspectorWithOAuth(
   inspectorClient: CliOAuthClient,
   serverConfig: MCPServerConfig,
@@ -303,61 +388,17 @@ export async function connectInspectorWithOAuth(
   try {
     await inspectorClient.connect();
   } catch (err) {
-    if (!isOAuthCapableServerConfig(serverConfig)) {
-      throw err;
-    }
-
-    if (err instanceof AuthRecoveryRequiredError) {
-      // Under --stored-auth-only, give the store one chance then bail — avoid
-      // calling handle (which would re-check) on the failure path.
-      if (options?.storedAuthOnly) {
-        if (
-          await inspectorClient.checkAuthChallengeSatisfied(err.authChallenge)
-        ) {
-          await inspectorClient.connect();
-          return;
-        }
-        authRequiredFailure(
-          err.message ||
-            "Authentication required and --stored-auth-only is set; refusing interactive OAuth.",
-        );
-      }
-      await handleCliAuthRecoveryRequired(
-        inspectorClient,
-        err,
-        redirectUrlProvider,
-        callbackUrlConfig,
-        serverSettings,
-        options,
-      );
-      // Belt-and-braces: this branch never disconnects today, so connect() is
-      // usually a no-op (already connected). Fresh tokens are picked up from
-      // storage per request; keep the call if handle later gains a disconnect.
-      await inspectorClient.connect();
-      return;
-    }
-
-    if (isUnauthorizedError(err)) {
-      if (options?.storedAuthOnly) {
-        authRequiredFailure(
-          err instanceof Error
-            ? err.message
-            : "Authentication required and --stored-auth-only is set; refusing interactive OAuth.",
-        );
-      }
-      assertInteractiveOAuthAllowed(options);
-      await inspectorClient.disconnect().catch(() => {});
-      await runCliInteractiveOAuth(
-        inspectorClient,
-        redirectUrlProvider,
-        callbackUrlConfig,
-        { autoOpenControl: options?.autoOpenControl, quiet: options?.quiet },
-      );
-      await inspectorClient.connect();
-      return;
-    }
-
-    throw err;
+    const recovery = await recoverFromCliAuthError(
+      err,
+      inspectorClient,
+      serverConfig,
+      redirectUrlProvider,
+      callbackUrlConfig,
+      serverSettings,
+      options,
+    );
+    // The interactive path has already reconnected.
+    if (recovery === "stored") await inspectorClient.connect();
   }
 }
 
@@ -380,66 +421,18 @@ export async function withCliAuthRecoveryRetry<T>(
   try {
     return await fn();
   } catch (err) {
-    if (!isOAuthCapableServerConfig(serverConfig)) {
-      throw err;
+    const recovery = await recoverFromCliAuthError(
+      err,
+      inspectorClient,
+      serverConfig,
+      redirectUrlProvider,
+      callbackUrlConfig,
+      serverSettings,
+      options,
+    );
+    if (recovery === "interactive" && !options?.quiet) {
+      process.stderr.write("Authorization complete. Retrying…\n");
     }
-
-    if (err instanceof AuthRecoveryRequiredError) {
-      // Satisfied-check lives in handleCliAuthRecoveryRequired for the
-      // interactive path; under --stored-auth-only check once here then bail.
-      if (options?.storedAuthOnly) {
-        if (
-          await inspectorClient.checkAuthChallengeSatisfied(err.authChallenge)
-        ) {
-          return await fn();
-        }
-        authRequiredFailure(
-          err.message ||
-            "Authentication required and --stored-auth-only is set; refusing interactive OAuth.",
-        );
-      }
-      await handleCliAuthRecoveryRequired(
-        inspectorClient,
-        err,
-        redirectUrlProvider,
-        callbackUrlConfig,
-        serverSettings,
-        options,
-      );
-      // Belt-and-braces: this branch never disconnects today, so connect() is
-      // usually a no-op (already connected). See connectInspectorWithOAuth.
-      await inspectorClient.connect();
-      if (!options?.quiet) {
-        process.stderr.write("Authorization complete. Retrying…\n");
-      }
-      return await fn();
-    }
-
-    if (isUnauthorizedError(err)) {
-      if (options?.storedAuthOnly) {
-        authRequiredFailure(
-          err instanceof Error
-            ? err.message
-            : "Authentication required and --stored-auth-only is set; refusing interactive OAuth.",
-        );
-      }
-      assertInteractiveOAuthAllowed(options);
-      await inspectorClient.disconnect().catch(() => {});
-      await runCliInteractiveOAuth(
-        inspectorClient,
-        redirectUrlProvider,
-        callbackUrlConfig,
-        { autoOpenControl: options?.autoOpenControl, quiet: options?.quiet },
-      );
-      // Load-bearing: disconnect() above closed the session.
-      // connect() is a no-op when already connected.
-      await inspectorClient.connect();
-      if (!options?.quiet) {
-        process.stderr.write("Authorization complete. Retrying…\n");
-      }
-      return await fn();
-    }
-
-    throw err;
+    return await fn();
   }
 }

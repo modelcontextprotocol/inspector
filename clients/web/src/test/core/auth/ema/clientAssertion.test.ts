@@ -1,19 +1,52 @@
 /**
  * Tests for `core/auth/ema/clientAssertion.ts` (#2989): parsing a configured
  * private key (PKCS#8 PEM or private JWK), inferring its JWS algorithm, and
- * building the RFC 7523 client assertion. Keys are generated per run with Web
+ * the SDK `addClientAuthentication` hook that adds the RFC 7523 client
+ * assertion to a token request. Keys are generated per run with Web
  * Crypto, and each assertion is verified against the matching public key, so
  * nothing here trusts the signing path it is testing.
  */
 import { describe, expect, it } from "vitest";
 import {
-  CLIENT_ASSERTION_TYPE_JWT_BEARER,
-  createClientAssertion,
   parseClientPrivateKey,
+  privateKeyJwtClientAuthentication,
 } from "@inspector/core/auth/ema/clientAssertion.js";
 
 const CLIENT_ID = "resource-client";
 const TOKEN_ENDPOINT = new URL("https://as.example.test/oauth2/token");
+const CLIENT_ASSERTION_TYPE_JWT_BEARER =
+  "urn:ietf:params:oauth:client-assertion-type:jwt-bearer";
+
+/** Run the hook the way the SDK's token path does, and read back the form. */
+async function createClientAssertion(params: {
+  privateKey: string;
+  clientId: string;
+  tokenEndpoint: URL;
+}): Promise<{
+  client_id: string | null;
+  client_assertion_type: string | null;
+  client_assertion: string;
+  authorization: string | null;
+}> {
+  const addClientAuthentication = await privateKeyJwtClientAuthentication({
+    privateKey: params.privateKey,
+    clientId: params.clientId,
+  });
+  const headers = new Headers();
+  const form = new URLSearchParams();
+  await addClientAuthentication(headers, form, params.tokenEndpoint, {
+    issuer: "https://as.example.test",
+    authorization_endpoint: "https://as.example.test/authorize",
+    token_endpoint: params.tokenEndpoint.href,
+    response_types_supported: ["code"],
+  });
+  return {
+    client_id: form.get("client_id"),
+    client_assertion_type: form.get("client_assertion_type"),
+    client_assertion: form.get("client_assertion") ?? "",
+    authorization: headers.get("authorization"),
+  };
+}
 
 type KeyKind = {
   name: string;
@@ -127,7 +160,7 @@ function expectRfc7523Claims(payload: Record<string, unknown>): void {
   expect(payload.exp as number).toBeGreaterThan(payload.iat as number);
 }
 
-describe("createClientAssertion", () => {
+describe("privateKeyJwtClientAuthentication", () => {
   for (const kind of KINDS) {
     it(`signs with a PKCS#8 ${kind.name} PEM as ${kind.alg}`, async () => {
       const pair = await generate(kind);
@@ -142,6 +175,9 @@ describe("createClientAssertion", () => {
       expect(result.client_assertion_type).toBe(
         CLIENT_ASSERTION_TYPE_JWT_BEARER,
       );
+      // The SDK adds no client identification when the hook is supplied.
+      expect(result.client_id).toBe(CLIENT_ID);
+      expect(result.authorization).toBeNull();
       const { header, payload } = await verifyAssertion(
         result.client_assertion,
         pair.publicKey,
@@ -216,6 +252,32 @@ describe("createClientAssertion", () => {
       },
     );
     expect(header.alg).toBe("PS256");
+  });
+
+  it("signs a fresh assertion on each call, so a retry never repeats a jti", async () => {
+    const pair = await generate(KINDS[0]!);
+    const pem = await toPem(pair.privateKey, "pkcs8", "PRIVATE KEY");
+    const first = await createClientAssertion({
+      privateKey: pem,
+      clientId: CLIENT_ID,
+      tokenEndpoint: TOKEN_ENDPOINT,
+    });
+    const second = await createClientAssertion({
+      privateKey: pem,
+      clientId: CLIENT_ID,
+      tokenEndpoint: TOKEN_ENDPOINT,
+    });
+    const jti = (assertion: string) => decodeJson(assertion.split(".")[1]!).jti;
+    expect(jti(second.client_assertion)).not.toBe(jti(first.client_assertion));
+  });
+
+  it("rejects an unusable key when the hook is built, before any request", async () => {
+    await expect(
+      privateKeyJwtClientAuthentication({
+        privateKey: "-----BEGIN PUBLIC KEY-----\nAA\n-----END PUBLIC KEY-----",
+        clientId: CLIENT_ID,
+      }),
+    ).rejects.toThrow(/has no private part/);
   });
 
   it("wraps a key that parses but cannot sign, without echoing it", async () => {

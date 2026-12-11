@@ -1,3 +1,9 @@
+/**
+ * Connect-timeout defaults, limits and wording shared by the one-shot CLI and
+ * mcpdo, so both bound an unreachable server the same way and word the
+ * `--connect-timeout` error and remedy identically.
+ */
+
 import {
   DEFAULT_MAX_FETCH_REQUESTS,
   DEFAULT_TASK_TTL_MS,

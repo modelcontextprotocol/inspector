@@ -26,9 +26,14 @@ describe("ThemePaper variants", () => {
     });
   }
 
-  it('applies the paper-code class only to the "code" variant', () => {
-    const { getByText } = renderWithMantine(<Paper variant="code">c</Paper>);
-    // classNames returns { root: "paper-code" } for the code variant.
-    expect(getByText("c").className).toContain("paper-code");
+  it('applies the inspector-pulse class only to the "pulse" variant', () => {
+    const { getByText } = renderWithMantine(
+      <>
+        <Paper variant="pulse">p</Paper>
+        <Paper variant="code">c</Paper>
+      </>,
+    );
+    expect(getByText("p").className).toContain("inspector-pulse");
+    expect(getByText("c").className).not.toContain("inspector-pulse");
   });
 });

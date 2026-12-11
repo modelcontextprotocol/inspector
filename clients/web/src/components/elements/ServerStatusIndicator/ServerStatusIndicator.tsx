@@ -1,3 +1,9 @@
+/**
+ * Colored dot and label for a server's connection status, with a distinct
+ * "Failed" state for a failed connect (#1682). The label collapses to a tooltip
+ * on narrower viewports so the header row does not crowd.
+ */
+
 import { Group, Paper, Text } from "@mantine/core";
 import { useMediaQuery } from "@mantine/hooks";
 import type { ConnectionStatus } from "@inspector/core/mcp/types.js";
@@ -74,9 +80,7 @@ export function ServerStatusIndicator({
     <Group gap="xs">
       <Dot
         bg={color}
-        className={
-          !failed && status === "connecting" ? "inspector-pulse" : undefined
-        }
+        variant={!failed && status === "connecting" ? "pulse" : undefined}
         title={showLabel ? undefined : label}
       />
       {showLabel && <Text size="sm">{label}</Text>}

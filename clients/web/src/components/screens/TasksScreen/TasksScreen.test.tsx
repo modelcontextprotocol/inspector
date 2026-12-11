@@ -82,4 +82,28 @@ describe("TasksScreen", () => {
       expect.objectContaining({ statusFilter: undefined }),
     );
   });
+
+  it("emits the sidebar's status choice through onUiChange (#3236)", async () => {
+    const user = userEvent.setup();
+    const onUiChange = vi.fn();
+    renderWithMantine(
+      <TasksScreen {...baseProps} onUiChange={onUiChange} embedded />,
+    );
+    await user.click(screen.getByRole("button", { name: "Filter tasks" }));
+    await user.click(await screen.findByRole("option", { name: "failed" }));
+    expect(onUiChange).toHaveBeenCalledWith(
+      expect.objectContaining({ statusFilter: "failed" }),
+    );
+  });
+
+  it("refreshes from the sidebar's overflow menu (#3236)", async () => {
+    const user = userEvent.setup();
+    const onRefresh = vi.fn();
+    renderWithMantine(
+      <TasksScreen {...baseProps} onRefresh={onRefresh} embedded />,
+    );
+    await user.click(screen.getByRole("button", { name: "More actions" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Refresh" }));
+    expect(onRefresh).toHaveBeenCalledTimes(1);
+  });
 });

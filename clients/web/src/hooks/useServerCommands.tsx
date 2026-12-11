@@ -1,3 +1,10 @@
+/**
+ * The server commands the web client issues (tool calls, prompts, resources,
+ * completions, cancellation, log level, list refresh and paging) and the
+ * result panels they write to. See the comments on `ResultPanels` and
+ * `useServerCommands` below.
+ */
+
 import { useCallback, useRef, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import { Text } from "@mantine/core";
@@ -52,6 +59,7 @@ import {
   type NewToolRun,
   type ToolRunHistory,
 } from "../utils/toolRunHistory";
+import { TOAST_AUTOCLOSE_BRIEF_MS } from "../utils/toasts/toastDurations";
 
 /**
  * The three in-flight result panels, plus the two ways something other than a
@@ -502,7 +510,7 @@ export function useServerCommands({
             title: "Tool call cancelled",
             message: "A cancellation request was sent to the server.",
             color: "gray",
-            autoClose: 3000,
+            autoClose: TOAST_AUTOCLOSE_BRIEF_MS,
           });
           return;
         }
@@ -801,6 +809,7 @@ export function useServerCommands({
       // doesn't re-cancel the now-terminating task (which would surface a
       // spurious "Failed to cancel task" toast).
       activeToolCallTaskIdRef.current = undefined;
+      // void: a click handler cannot await; onCancelTask owns its failures.
       void onCancelTask(taskId);
       return;
     }

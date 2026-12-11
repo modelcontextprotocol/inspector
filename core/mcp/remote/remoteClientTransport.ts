@@ -38,8 +38,22 @@ import type {
   RemoteSendResponse,
 } from "./types.js";
 import { oauthTokensToRemoteAuthState } from "./types.js";
+import type { CompleteDpopKey } from "../../auth/dpop.js";
+
+/** A provider that can hand its DPoP key to the backend (#2981). */
+function hasDpopKeyForRemote(provider: unknown): provider is {
+  dpopKeyForRemote(): Promise<CompleteDpopKey | undefined>;
+} {
+  return (
+    typeof provider === "object" &&
+    provider !== null &&
+    "dpopKeyForRemote" in provider &&
+    typeof provider.dpopKeyForRemote === "function"
+  );
+}
 import { progressTokenOf, waitForProgressToken } from "./progressToken.js";
 import type { TabEventChannel } from "./tabEventChannel.js";
+import { REMOTE_AUTH_HEADER } from "./constants.js";
 import {
   cancelledRequestIdOf,
   isUnboundedStreamRequest,
@@ -430,7 +444,7 @@ export class RemoteClientTransport implements Transport {
       "Content-Type": "application/json",
     };
     if (this.options.authToken) {
-      h["x-mcp-remote-auth"] = `Bearer ${this.options.authToken}`;
+      h[REMOTE_AUTH_HEADER] = `Bearer ${this.options.authToken}`;
     }
     return h;
   }
@@ -481,7 +495,9 @@ export class RemoteClientTransport implements Transport {
     if (this.options.authProvider) {
       const tokens = await this.options.authProvider.tokens();
       if (tokens) {
-        authState = oauthTokensToRemoteAuthState(tokens);
+        authState = await this.withDpopKey(
+          oauthTokensToRemoteAuthState(tokens),
+        );
       }
     }
 
@@ -555,7 +571,7 @@ export class RemoteClientTransport implements Transport {
       `${this.baseUrl}/api/mcp/events?sessionId=${encodeURIComponent(this._sessionId!)}`,
       {
         headers: this.options.authToken
-          ? { "x-mcp-remote-auth": `Bearer ${this.options.authToken}` }
+          ? { [REMOTE_AUTH_HEADER]: `Bearer ${this.options.authToken}` }
           : {},
         signal: this.eventStreamAbort.signal,
       },
@@ -778,7 +794,19 @@ export class RemoteClientTransport implements Transport {
     if (!tokens) {
       throw new Error("No OAuth tokens available");
     }
-    return oauthTokensToRemoteAuthState(tokens);
+    return this.withDpopKey(oauthTokensToRemoteAuthState(tokens));
+  }
+
+  /**
+   * Attach the provider's DPoP key (#2981) to an auth state bound for the
+   * backend, which presents the tokens and so has to sign their proofs. Only
+   * the Inspector's own provider has one to give, and only with DPoP on.
+   */
+  private async withDpopKey(state: RemoteAuthState): Promise<RemoteAuthState> {
+    const provider: unknown = this.options.authProvider;
+    if (!hasDpopKeyForRemote(provider)) return state;
+    const dpopKey = await provider.dpopKeyForRemote();
+    return dpopKey ? { ...state, dpopKey } : state;
   }
 
   private get sseResponseTimeoutMs(): number {

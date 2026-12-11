@@ -1,3 +1,9 @@
+/**
+ * Note explaining how a pending sampling/elicitation request reached the
+ * Inspector and how its answer will be delivered. See the comment on
+ * `MrtrOriginNote` below.
+ */
+
 import { Badge, Group, Text } from "@mantine/core";
 import type { PendingRequestOrigin } from "@inspector/core/mcp/types.js";
 

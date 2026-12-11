@@ -670,7 +670,7 @@ export function expandTemplateExpression(
  * `x?one=1&two=2` and matches. Producing that shape is the server's choice to
  * declare, not ours to infer.
  */
-export function expandParts(
+function expandParts(
   parts: TemplatePart[],
   values: Record<string, string>,
 ): string {

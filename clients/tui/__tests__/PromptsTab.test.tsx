@@ -1,8 +1,8 @@
-import React from "react";
 import { describe, it, expect, vi } from "vitest";
 import { render } from "./helpers/renderTui";
 import type { InspectorClient } from "@inspector/core/mcp/index.js";
 import type { Prompt } from "@modelcontextprotocol/client";
+import { partialMock } from "@inspector/core/__tests__/partialMock.js";
 
 // MUST mock ink-scroll-view: the real ScrollView renders a placeholder minimap
 // in the non-TTY test env and never mounts its children. This passthrough
@@ -27,12 +27,11 @@ const DOWN = `${ESC}[B`;
 const PAGE_UP = `${ESC}[5~`;
 const PAGE_DOWN = `${ESC}[6~`;
 
-const makePrompt = (over: Partial<Prompt> = {}): Prompt =>
-  ({
-    name: "alpha",
-    description: "First prompt",
-    ...over,
-  }) as unknown as Prompt;
+const makePrompt = (over: Partial<Prompt> = {}): Prompt => ({
+  name: "alpha",
+  description: "First prompt",
+  ...over,
+});
 
 // p0: full prompt with multi-line description + three argument variants
 //     (description present / `type` fallback / "string" fallback)
@@ -154,9 +153,9 @@ describe("PromptsTab", () => {
 
   it("calls onFetchPrompt when Enter is pressed on a prompt with arguments", async () => {
     const onFetchPrompt = vi.fn();
-    const inspectorClient = {
+    const inspectorClient = partialMock<InspectorClient>({
       getPrompt: vi.fn(),
-    } as unknown as InspectorClient;
+    });
     const { stdin } = render(
       <PromptsTab
         prompts={prompts}
@@ -177,7 +176,7 @@ describe("PromptsTab", () => {
     const onViewDetails = vi.fn();
     const result = { messages: [] };
     const getPrompt = vi.fn().mockResolvedValue({ result });
-    const inspectorClient = { getPrompt } as unknown as InspectorClient;
+    const inspectorClient = partialMock<InspectorClient>({ getPrompt });
     const noArgPrompt = makePrompt({ name: "solo", arguments: undefined });
     const { stdin } = render(
       <PromptsTab
@@ -201,7 +200,7 @@ describe("PromptsTab", () => {
 
   it("renders the Error message when getPrompt rejects with an Error", async () => {
     const getPrompt = vi.fn().mockRejectedValue(new Error("boom failure"));
-    const inspectorClient = { getPrompt } as unknown as InspectorClient;
+    const inspectorClient = partialMock<InspectorClient>({ getPrompt });
     const noArgPrompt = makePrompt({ name: "solo", arguments: undefined });
     const { lastFrame, stdin } = render(
       <PromptsTab
@@ -221,7 +220,7 @@ describe("PromptsTab", () => {
 
   it("falls back to a generic Error message when getPrompt rejects with a non-Error", async () => {
     const getPrompt = vi.fn().mockRejectedValue("oops");
-    const inspectorClient = { getPrompt } as unknown as InspectorClient;
+    const inspectorClient = partialMock<InspectorClient>({ getPrompt });
     const noArgPrompt = makePrompt({ name: "solo", arguments: undefined });
     const { lastFrame, stdin } = render(
       <PromptsTab
@@ -270,9 +269,9 @@ describe("PromptsTab", () => {
 
   it("does not fire input handlers when a modal is open", async () => {
     const onFetchPrompt = vi.fn();
-    const inspectorClient = {
+    const inspectorClient = partialMock<InspectorClient>({
       getPrompt: vi.fn(),
-    } as unknown as InspectorClient;
+    });
     const { stdin } = render(
       <PromptsTab
         prompts={prompts}

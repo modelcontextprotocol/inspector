@@ -1,12 +1,21 @@
+import { useState } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import type { MessageEntry } from "../../../../../../core/mcp/types.js";
 import { fn } from "storybook/test";
-import { ProtocolListPanel } from "./ProtocolListPanel.js";
+import {
+  ProtocolListPanel,
+  type ProtocolListPanelProps,
+} from "./ProtocolListPanel.js";
+import type { SortDirection } from "../../elements/SortToggle/SortToggle";
 import {
   expectNoHorizontalOverflow,
   expectScrollbarGutterIdleHidden,
 } from "../../../test/scrollAreaStoryAssertions";
 import { narrowSidebarDecorator } from "../../../test/narrowSidebarDecorator";
+import {
+  expectEmbeddedHeaderControls,
+  expectEmbeddedHeaderTitleOnly,
+} from "../../../test/embeddedHeaderStoryAssertions";
 import { expectRowsMountNearViewport } from "../../../test/lazyRowStoryAssertions";
 
 const meta: Meta<typeof ProtocolListPanel> = {
@@ -14,6 +23,7 @@ const meta: Meta<typeof ProtocolListPanel> = {
   component: ProtocolListPanel,
   args: {
     searchText: "",
+    visibleDirections: { client: true, server: true },
     pinnedIds: new Set<string>(),
     onClearAll: fn(),
     onExport: fn(),
@@ -245,6 +255,7 @@ const longTargetEntries: MessageEntry[] = [
 ];
 
 export const EmbeddedLongTarget: Story = {
+  render: (args) => <EmbeddedDemo {...args} />,
   args: { entries: longTargetEntries, embedded: true },
   decorators: [narrowSidebarDecorator],
   play: async ({ canvasElement }) => {
@@ -255,6 +266,7 @@ export const EmbeddedLongTarget: Story = {
 // Same entries expanded, so the request/response JSON — which repeats the URI —
 // is held to the same rule as the header.
 export const EmbeddedLongTargetExpanded: Story = {
+  render: (args) => <EmbeddedDemo {...args} />,
   args: { entries: longTargetEntries, embedded: true, compact: false },
   decorators: [narrowSidebarDecorator],
   play: async ({ canvasElement }) => {
@@ -292,10 +304,76 @@ const longLog = Array.from({ length: LONG_LOG_LENGTH }, (_, index) =>
 );
 
 export const EmbeddedLongLog: Story = {
+  render: (args) => <EmbeddedDemo {...args} />,
   args: { entries: longLog, embedded: true },
   decorators: [narrowSidebarDecorator],
   play: async ({ canvasElement }) => {
     // Newest first, so the first call is the last row.
     await expectRowsMountNearViewport(canvasElement, "echo-0");
+  },
+};
+
+// The sidebar panel with live state, so the compact direction filter, the
+// overflow menu and expand/collapse all act on the list (#3167).
+function EmbeddedDemo(props: ProtocolListPanelProps) {
+  const [visibleDirections, setVisibleDirections] = useState({
+    client: true,
+    server: true,
+  });
+  const [sortDirection, setSortDirection] =
+    useState<SortDirection>("newest-first");
+  const [compact, setCompact] = useState(props.compact);
+  const [methodFilter, setMethodFilter] = useState(props.methodFilter);
+  const [shown, setShown] = useState(props.entries);
+  return (
+    <ProtocolListPanel
+      {...props}
+      entries={shown}
+      embedded
+      visibleDirections={visibleDirections}
+      sortDirection={sortDirection}
+      onSortChange={setSortDirection}
+      compact={compact}
+      onToggleCompact={() => setCompact((c) => !c)}
+      onClearAll={() => {
+        setShown([]);
+        setMethodFilter(undefined);
+      }}
+      methodFilter={methodFilter}
+      onMethodFilterChange={setMethodFilter}
+      onToggleDirection={(direction, visible) =>
+        setVisibleDirections((prev) => ({ ...prev, [direction]: visible }))
+      }
+      onToggleAllDirections={() =>
+        setVisibleDirections((prev) =>
+          prev.client && prev.server
+            ? { client: false, server: false }
+            : { client: true, server: true },
+        )
+      }
+    />
+  );
+}
+
+export const Embedded: Story = {
+  args: { entries: sampleEntries, protocolEra: "legacy" },
+  render: (args) => <EmbeddedDemo {...args} />,
+  decorators: [narrowSidebarDecorator],
+  play: async ({ canvasElement }) => {
+    await expectEmbeddedHeaderControls(canvasElement, {
+      filterLabel: "Filter messages",
+      withToggle: true,
+    });
+  },
+};
+
+// The sidebar panel with nothing captured yet: nothing to filter, sort, clear,
+// export or expand, so the header is the title alone (#3238).
+export const EmbeddedEmpty: Story = {
+  render: (args) => <EmbeddedDemo {...args} />,
+  args: { entries: [] },
+  decorators: [narrowSidebarDecorator],
+  play: async ({ canvasElement }) => {
+    await expectEmbeddedHeaderTitleOnly(canvasElement, "Messages");
   },
 };

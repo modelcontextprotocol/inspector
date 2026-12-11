@@ -5,6 +5,7 @@ import {
   renderRawResult,
   renderResultForFile,
   renderedByteLength,
+  resultPayloads,
 } from "@inspector/core/mcp/resultFile";
 
 const PNG_BYTES = [0x89, 0x50, 0x4e, 0x47];
@@ -116,5 +117,28 @@ describe("renderedByteLength", () => {
   it("counts UTF-8 bytes for strings and length for bytes", () => {
     expect(renderedByteLength("é")).toBe(2);
     expect(renderedByteLength(new Uint8Array(3))).toBe(3);
+  });
+});
+
+describe("resultPayloads", () => {
+  it("reads `contents` for resources/read and `content` otherwise, in order", () => {
+    const result = {
+      content: [{ type: "text", text: "a" }],
+      contents: [
+        { uri: "x", blob: PNG_B64 },
+        { uri: "y", text: "b" },
+      ],
+    };
+    expect(resultPayloads(result, "resources/read")).toEqual([
+      { binary: PNG_B64 },
+      { text: "b" },
+    ]);
+    expect(resultPayloads(result, "tools/call")).toEqual([{ text: "a" }]);
+  });
+
+  it("is empty for a non-object result or a missing list", () => {
+    expect(resultPayloads(null, "tools/call")).toEqual([]);
+    expect(resultPayloads([], "tools/call")).toEqual([]);
+    expect(resultPayloads({ content: "nope" }, "tools/call")).toEqual([]);
   });
 });

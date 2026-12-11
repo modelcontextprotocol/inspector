@@ -89,7 +89,7 @@ function renderLoopErrors(spy: { mock: { calls: unknown[][] } }): unknown[][] {
 describe("useServers", () => {
   let h: Harness;
   // Passes through to the real console.error: the spy only records calls, so
-  // unrelated output (the act(...) warnings tracked in #2507) is unchanged.
+  // any unrelated console.error output still reaches the console unchanged.
   let consoleError: ReturnType<typeof vi.spyOn>;
 
   beforeEach(() => {
@@ -1259,7 +1259,7 @@ describe("useServers", () => {
         return h.fetchFn(url, init);
       });
     const original = globalThis.fetch;
-    globalThis.fetch = globalFetch as unknown as typeof fetch;
+    globalThis.fetch = globalFetch as typeof fetch;
     try {
       const { result } = renderHook(() =>
         useServers({ baseUrl: "http://test.local" }),

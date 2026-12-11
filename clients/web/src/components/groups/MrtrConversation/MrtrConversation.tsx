@@ -1,3 +1,10 @@
+/**
+ * Groups the JSON-RPC rounds of one MRTR (multi-round-trip request) operation
+ * into a single expandable entry in the Protocol list. See the comment after
+ * `MrtrConversationProps` below for how MRTR spreads one operation across
+ * several ids.
+ */
+
 import { useState } from "react";
 import type { Tool } from "@modelcontextprotocol/client";
 import {

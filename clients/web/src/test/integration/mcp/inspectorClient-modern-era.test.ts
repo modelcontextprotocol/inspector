@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect, afterEach, vi } from "vitest";
 import { InspectorClient } from "@inspector/core/mcp/inspectorClient.js";
 import { createTransportNode } from "@inspector/core/mcp/node/transport.js";
 import { ToolCallCancelledError } from "@inspector/core/mcp/toolCallCancelledError.js";
@@ -557,6 +557,7 @@ describe("modern-era negotiation (2026-07-28)", () => {
     const running = new Promise<void>((resolve) => {
       firstTick = resolve;
     });
+    let handlerStarted = false;
 
     const started = createTestServerHttp({
       ...resolved,
@@ -565,6 +566,7 @@ describe("modern-era negotiation (2026-07-28)", () => {
           ? {
               ...preset,
               handler: async (params, context, extra) => {
+                handlerStarted = true;
                 extra?.signal?.addEventListener("abort", () => firstTick(), {
                   once: true,
                 });
@@ -589,8 +591,8 @@ describe("modern-era negotiation (2026-07-28)", () => {
       .callTool(tool!, { seconds: 30 })
       .catch((err: unknown) => err);
 
-    // Let it get past its first tick, then cancel.
-    await new Promise((resolve) => setTimeout(resolve, 1500));
+    // Cancel once the handler is running, so the abort lands mid-work.
+    await vi.waitFor(() => expect(handlerStarted).toBe(true));
     expect(connected.cancelToolCall()).toBe(true);
     await expect(settled).resolves.toBeInstanceOf(ToolCallCancelledError);
     await running;

@@ -1,3 +1,9 @@
+/**
+ * Editor for a JSON object whose values may be any JSON, such as `_meta`
+ * (#1910). See the comment on `JsonObjectInput` below for why the draft text,
+ * not the parent's value, drives what is displayed.
+ */
+
 import { useState } from "react";
 import type { StrictJsonObject } from "@inspector/core/json/jsonUtils.js";
 import { useValueChange } from "../../../hooks/useValueChange";

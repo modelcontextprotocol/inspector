@@ -30,8 +30,8 @@ import { EVENTS_SUBSCRIBE_METHOD } from "./constants.js";
 
 export const WEBHOOK_SECRET_PREFIX = "whsec_";
 /** The spec's bounds on the decoded secret, in bytes. */
-export const MIN_WEBHOOK_SECRET_BYTES = 24;
-export const MAX_WEBHOOK_SECRET_BYTES = 64;
+const MIN_WEBHOOK_SECRET_BYTES = 24;
+const MAX_WEBHOOK_SECRET_BYTES = 64;
 /** What {@link generateWebhookSecret} draws when not told otherwise. */
 export const DEFAULT_WEBHOOK_SECRET_BYTES = 32;
 

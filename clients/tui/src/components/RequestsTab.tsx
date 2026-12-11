@@ -1,7 +1,14 @@
+/**
+ * The TUI's Network tab: the HTTP requests the client made for the current
+ * server as a selectable list beside a details pane of headers and bodies,
+ * with `+` opening the full-screen DetailsModal.
+ */
+
 import React, { useEffect, useRef } from "react";
 import { Box, useInput, type Key } from "ink";
 import { Text } from "./Text.js";
 import { ScrollView, type ScrollViewRef } from "ink-scroll-view";
+import { scrollByKey } from "../utils/scrollKeys.js";
 import type { FetchRequestEntry } from "@inspector/core/mcp/index.js";
 import { useSelectableList } from "../hooks/useSelectableList.js";
 import { BodyLines } from "./BodyLines.js";
@@ -60,19 +67,7 @@ export function RequestsTab({
           return;
         }
 
-        if (key.upArrow) {
-          scrollViewRef.current?.scrollBy(-1);
-        } else if (key.downArrow) {
-          scrollViewRef.current?.scrollBy(1);
-        } else if (key.pageUp) {
-          const viewportHeight =
-            scrollViewRef.current?.getViewportHeight() || 1;
-          scrollViewRef.current?.scrollBy(-viewportHeight);
-        } else if (key.pageDown) {
-          const viewportHeight =
-            scrollViewRef.current?.getViewportHeight() || 1;
-          scrollViewRef.current?.scrollBy(viewportHeight);
-        }
+        scrollByKey(scrollViewRef.current, key);
       }
     },
     { isActive: !modalOpen && focusedPane !== undefined },

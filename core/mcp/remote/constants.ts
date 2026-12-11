@@ -14,6 +14,14 @@ export const API_SERVER_ENV_VARS = {
 } as const;
 
 /**
+ * The request header that carries the API token to the web backend, as
+ * `x-mcp-remote-auth: Bearer <token>`. Every `/api/*` route requires it unless
+ * auth is disabled (`DANGEROUSLY_OMIT_AUTH`). HTTP header names are
+ * case-insensitive; this is the lowercase spelling every caller sends.
+ */
+export const REMOTE_AUTH_HEADER = "x-mcp-remote-auth";
+
+/**
  * Name of the global property the web backend injects into `index.html` so the
  * browser can recover the API token without depending on the
  * `?MCP_INSPECTOR_API_TOKEN=…` query string surviving navigation (or a manual

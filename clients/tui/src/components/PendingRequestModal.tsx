@@ -39,7 +39,10 @@ import {
 } from "../utils/pendingRequests.js";
 import { errorMessage } from "../utils/errorText.js";
 import { openUrl } from "../utils/openUrl.js";
-import { escapeFormDisplay } from "../utils/terminalText.js";
+import {
+  escapeFormDisplay,
+  restoreFormDefaults,
+} from "../utils/terminalText.js";
 
 interface PendingRequestModalProps {
   pendingSamples: readonly SamplingCreateMessage[];
@@ -237,6 +240,13 @@ function SamplingRequest({
     }
   });
 
+  const handleSubmit = (values: object) => {
+    if (prompt.submitBlocked()) return;
+    settle(() =>
+      sample.respond(samplingResultFromForm(values as Record<string, unknown>)),
+    );
+  };
+
   const summaryHeight = Math.max(3, Math.floor((height - 8) * 0.4));
   return (
     <ModalFrame
@@ -264,17 +274,7 @@ function SamplingRequest({
         <DismissPrompt choices="Reject this sampling request? r: reject   any other key: back" />
       )}
       <Box flexGrow={1} width="100%">
-        <Form
-          form={SAMPLING_RESPONSE_FORM}
-          onSubmit={(values: object) => {
-            if (prompt.submitBlocked()) return;
-            settle(() =>
-              sample.respond(
-                samplingResultFromForm(values as Record<string, unknown>),
-              ),
-            );
-          }}
-        />
+        <Form form={SAMPLING_RESPONSE_FORM} onSubmit={handleSubmit} />
       </Box>
     </ModalFrame>
   );
@@ -325,9 +325,12 @@ function ElicitationFormRequest({
   // re-render never hands ink-form a fresh structure mid-edit.
   // Escaped for display: ink-form draws with Ink's own `<Text>`, not the
   // TUI's escaping one, and every string here is the server's.
-  const [form] = useState(() =>
-    escapeFormDisplay(elicitationForm(params.requestedSchema)),
-  );
+  // The raw structure is kept beside it so an untouched default is submitted
+  // as the server sent it, not as it was escaped (#3135).
+  const [{ rawForm, form }] = useState(() => {
+    const built = elicitationForm(params.requestedSchema);
+    return { rawForm: built, form: escapeFormDisplay(built) };
+  });
 
   const settle = (result: ElicitResult) =>
     settleWith(() => settleElicitation(elicitation, result, inspectorClient));
@@ -402,7 +405,13 @@ function ElicitationFormRequest({
           form={form}
           customManagers={FORM_FIELD_MANAGERS}
           onSubmit={(values: object) =>
-            handleSubmit(values as Record<string, unknown>)
+            handleSubmit(
+              restoreFormDefaults(
+                rawForm,
+                form,
+                values as Record<string, unknown>,
+              ),
+            )
           }
         />
       </Box>

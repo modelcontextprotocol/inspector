@@ -12,6 +12,8 @@
  * wire input from an arbitrary MCP server).
  */
 
+import { isRecord } from "@inspector/core/json/isRecord.js";
+
 export type Choice = { value: string; label: string };
 
 type FieldExtra =
@@ -45,10 +47,6 @@ export type FormField = {
   title: string;
   description?: string;
 } & FieldExtra;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function parseChoicesFromEnum(value: unknown): Choice[] | undefined {
   if (

@@ -1,3 +1,8 @@
+/**
+ * Modal listing every MCP session the web backend holds, with terminate
+ * actions. See the comment on `ActiveSessionsModalProps` below.
+ */
+
 import {
   ActionIcon,
   Alert,

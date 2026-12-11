@@ -1,5 +1,11 @@
 #!/usr/bin/env node
 
+/**
+ * Bin entry point for the one-shot CLI: runs `runCli` when executed directly,
+ * and re-exports it (with `handleError`) for the launcher, which imports this
+ * module in-process rather than spawning it.
+ */
+
 import { resolve } from "path";
 import { fileURLToPath } from "url";
 import { runCli, validLogLevels } from "./cli.js";

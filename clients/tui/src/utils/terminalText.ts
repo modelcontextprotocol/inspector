@@ -15,6 +15,7 @@
  * `\r\n` line ending into `\n` the way Ink itself does.
  */
 import type { FormField, FormStructure } from "ink-form";
+import { MULTISELECT_FIELD_TYPE } from "./multiSelectField.js";
 
 // eslint-disable-next-line no-control-regex -- matching control characters is the point
 const CONTROLS = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g;
@@ -76,8 +77,9 @@ function displayLabel(label: unknown, fallback: unknown): string {
  * carries is escaped — label, description, placeholder, option labels, and
  * the default whatever its shape (a string on a number field, an enum default
  * outside the options, an array) — because ink-form draws a default it cannot
- * match as the raw value. Two strings are kept: the field `name` and each
- * option's `value`. They are what a submit sends back, and ink-form never
+ * match as the raw value. A default that does match an option is kept, like
+ * the option's value ({@link choiceDefault}). Two strings are kept: the field
+ * `name` and each option's `value`. They are what a submit sends back, and ink-form never
  * draws them, because every field and every option is given a non-empty
  * string label here ({@link displayLabel}), so its `??` fallbacks to the name
  * or the value are never reached.
@@ -99,8 +101,47 @@ function escapeField(field: FormField): FormField {
           }
         : escapeDeep(option),
     );
+    if (field.initialValue !== undefined) {
+      escaped.initialValue = choiceDefault(
+        field.initialValue,
+        optionValues(options),
+        field.type === MULTISELECT_FIELD_TYPE,
+      ) as FormField["initialValue"];
+    }
   }
   return escaped;
+}
+
+/** The `value` of every labelled option (the shape {@link escapeField} keeps). */
+function optionValues(options: readonly unknown[]): unknown[] {
+  return options
+    .filter((option) => isPlainRecord(option) && "value" in option)
+    .map((option) => (option as { value: unknown }).value);
+}
+
+/**
+ * A choice field's default as it may be handed to ink-form (#3135). A default
+ * that is one of the field's option values stays raw, like the option value
+ * itself: ink-form's select draws a matching value through its option's label
+ * (always an escaped, non-empty string here), and so does the multi-select
+ * (`selectionLabel`), so the raw value is never drawn — and an escaped copy
+ * would no longer match the option it names. Only a multi-select's default is
+ * taken element by element: ink-form's single select compares its whole value
+ * against each option and draws an unmatched one (an array included) as is.
+ * Anything that matches no option is drawn as is, so it is escaped.
+ */
+function choiceDefault(
+  value: unknown,
+  values: readonly unknown[],
+  multi: boolean,
+): unknown {
+  if (multi && Array.isArray(value)) {
+    return value.map((item: unknown) =>
+      values.includes(item) ? item : escapeDeep(item),
+    );
+  }
+  if (!multi && values.includes(value)) return value;
+  return escapeDeep(value);
 }
 
 /**
@@ -114,7 +155,8 @@ function escapeField(field: FormField): FormField {
  * `PendingRequestModal`, whose schema is the server's outright.
  *
  * ink-form draws with Ink's own `<Text>`, not the TUI's escaping one, so its
- * structure is escaped here instead.
+ * structure is escaped here instead. The defaults it seeds are escaped too,
+ * so every submit goes through {@link restoreFormDefaults}.
  */
 export function escapeFormDisplay(form: FormStructure): FormStructure {
   return {
@@ -124,4 +166,62 @@ export function escapeFormDisplay(form: FormStructure): FormStructure {
       fields: section.fields.map(escapeField),
     })),
   };
+}
+
+/** Structural equality over the plain data a form value holds. */
+function sameData(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (Array.isArray(a) && Array.isArray(b)) {
+    return a.length === b.length && a.every((item, i) => sameData(item, b[i]));
+  }
+  if (isPlainRecord(a) && isPlainRecord(b)) {
+    const keys = Object.keys(a);
+    return (
+      keys.length === Object.keys(b).length &&
+      keys.every((key) => Object.hasOwn(b, key) && sameData(a[key], b[key]))
+    );
+  }
+  return false;
+}
+
+/**
+ * The values a form built with {@link escapeFormDisplay} submits, with every
+ * default given back as the server sent it (#3135).
+ *
+ * ink-form draws the current value with Ink's own `<Text>`, so it has to be
+ * seeded from the escaped defaults in `displayForm`, not the raw ones in
+ * `form`. A field still holding its escaped default — left untouched, or
+ * opened and saved unchanged — is therefore submitted as the raw default:
+ * otherwise a `"a\r\nb"` default would be sent as `"a\nb"` and a control
+ * character as a literal `\uXXXX`. A value the user typed that reads exactly
+ * like the escaped default is indistinguishable from it, and is treated the
+ * same way.
+ *
+ * `displayForm` must be `escapeFormDisplay(form)`: fields are paired by
+ * position, which that function preserves.
+ */
+export function restoreFormDefaults(
+  form: FormStructure,
+  displayForm: FormStructure,
+  values: Record<string, unknown>,
+): Record<string, unknown> {
+  const defaults = new Map<string, { raw: unknown; shown: unknown }>();
+  form.sections.forEach((section, s) =>
+    section.fields.forEach((field, f) => {
+      const shown = displayForm.sections[s]?.fields[f]?.initialValue;
+      if (
+        field.initialValue !== undefined &&
+        !sameData(field.initialValue, shown)
+      ) {
+        defaults.set(field.name, { raw: field.initialValue, shown });
+      }
+    }),
+  );
+  // `Object.fromEntries`, so a field named `__proto__` stays an own value.
+  return Object.fromEntries(
+    Object.entries(values).map(([name, value]) => {
+      const entry = defaults.get(name);
+      return [name, entry && sameData(value, entry.shown) ? entry.raw : value];
+    }),
+  );
 }

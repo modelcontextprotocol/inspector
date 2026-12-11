@@ -19,7 +19,7 @@ export const computeScopeUnion = sdkComputeScopeUnion;
 export const isStrictScopeSuperset = sdkIsStrictScopeSuperset;
 
 /** The scope token whose presence makes the SDK force `prompt=consent`. */
-export const OFFLINE_ACCESS_SCOPE = "offline_access";
+const OFFLINE_ACCESS_SCOPE = "offline_access";
 
 /**
  * The scope to *request* when the `refresh_token` grant has been declined

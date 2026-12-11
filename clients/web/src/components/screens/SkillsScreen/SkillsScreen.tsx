@@ -1,3 +1,8 @@
+/**
+ * The Skills tab (SEP-2640): a conformance view of the skills a server exposes,
+ * with on-demand digest verification. See the comment on `SkillsScreen` below.
+ */
+
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Accordion,
@@ -6,7 +11,6 @@ import {
   Button,
   Card,
   Code,
-  Flex,
   Group,
   NavLink,
   Paper,
@@ -57,6 +61,7 @@ import {
 } from "../../../utils/inferMimeFromUri";
 import { tryDecodeBase64ToUtf8 } from "../../elements/ContentViewer/contentViewerUtils";
 import { errorMessage } from "../../../utils/errorFormat";
+import { TopAlignedScreenLayout } from "../screenLayout";
 
 /**
  * How many skill files are read at once by "Verify all". A conforming manifest
@@ -249,14 +254,6 @@ export interface SkillsUiState {
   selectedSkillUri?: string;
   search: string;
 }
-
-const ScreenLayout = Flex.withProps({
-  variant: "screen",
-  h: "calc(100dvh - var(--app-shell-header-height, 0px) - var(--app-shell-footer-height, 0px))",
-  gap: "md",
-  p: "xl",
-  align: "flex-start",
-});
 
 const Sidebar = Stack.withProps({
   w: 340,
@@ -1048,6 +1045,7 @@ export function SkillsScreen({
     // The concurrency cap is per invocation, so without the button being
     // disabled below, a second click would start a second pool of four and a
     // third would make it twelve — the flood the cap exists to prevent.
+    // void: a click handler cannot await; each verifyRow records its own failure.
     void Promise.all(Array.from({ length: workers }, () => worker())).finally(
       // Clears only ITS OWN invocation: matched on the token as well as the
       // key, so an earlier batch settling cannot free a button a later one is
@@ -1061,6 +1059,17 @@ export function SkillsScreen({
         }),
     );
   }, [manifest, manifestKey, openConformance, verifyRow, isSelfResource]);
+
+  // One row's Verify button: open the section on the gesture, then verify.
+  const verifyRowFromClick = (
+    index: number,
+    resource: SkillResource,
+    key: string,
+  ) => {
+    openConformance();
+    // void: verifyRow owns its failures (see the button).
+    void verifyRow(index, resource, key, isSelfResource(resource));
+  };
 
   /**
    * Put one of the skill's files in the viewer. Driven both by the effect that
@@ -1089,6 +1098,7 @@ export function SkillsScreen({
       // being fetched while the read is still running, rather than continuing
       // to announce the previous one for as long as the read takes.
       writePreview({ uri });
+      // void: a click handler cannot await; the chain ends in its own catch.
       void onReadSkillFile(uri)
         .then((contents) => {
           writePreview({ uri, contents });
@@ -1186,9 +1196,10 @@ export function SkillsScreen({
    * The skill's root directory: its entry URI with `/SKILL.md` removed.
    *
    * Computed from the NORMALIZED URI, like every containment decision in
-   * `core/mcp/skills.ts`, so a `..` segment cannot produce a root the resolved
-   * path does not carry. `undefined` for a malformed entry URI — there is no
-   * root to browse, and `malformed-uri` already reports that in Conformance.
+   * `core/extension/skills/conformance.ts`, so a `..` segment cannot produce a
+   * root the resolved path does not carry. `undefined` for a malformed entry
+   * URI — there is no root to browse, and `malformed-uri` already reports that
+   * in Conformance.
    */
   const skillRoot = useMemo(() => {
     if (!selected) return undefined;
@@ -1297,6 +1308,7 @@ export function SkillsScreen({
     // Claimed before the request goes out — see `showSkillMd` for why settling
     // is too late.
     writeFetched({});
+    // void: a click handler cannot await; the chain ends in its own catch.
     void onGetSkill(selected.uri)
       .then((entry) => {
         // The fetched entry is checked ON ITS OWN before being compared. A
@@ -1503,6 +1515,8 @@ export function SkillsScreen({
     [isDynamic, onReadResourceDirectory, previewParts, skillRoot],
   );
   const allSectionsOpen = sectionIds.every((id) => openSections.includes(id));
+  const toggleAllSections = () =>
+    setOpenSections(allSectionsOpen ? [] : [...ALL_SECTIONS]);
 
   // Files whose bytes disagree with what the manifest advertised. A *runtime*
   // count, unlike the static findings beside it: it only exists once a
@@ -1628,7 +1642,7 @@ export function SkillsScreen({
   return (
     // `data-*` readiness contract for the headless tab smoke (#2148); see
     // clients/web/README.md#core-tab-automation-contract.
-    <ScreenLayout
+    <TopAlignedScreenLayout
       data-testid="skills-screen"
       data-skill-count={skills.length}
       data-skill-page-count={pageCount}
@@ -1742,9 +1756,7 @@ export function SkillsScreen({
                   compact={!allSectionsOpen}
                   // Expands to the COMPLETE section set, not the visible one —
                   // see `sectionIds` for what writing the visible set dropped.
-                  onToggle={() =>
-                    setOpenSections(allSectionsOpen ? [] : [...ALL_SECTIONS])
-                  }
+                  onToggle={toggleAllSections}
                 />
               </InlineRow>
             </SectionControlsRow>
@@ -2132,15 +2144,13 @@ export function SkillsScreen({
                                     // section is opened HERE, on the gesture,
                                     // not inside `verifyRow` — see
                                     // `openConformance`.
-                                    onClick={() => {
-                                      openConformance();
-                                      void verifyRow(
+                                    onClick={() =>
+                                      verifyRowFromClick(
                                         index,
                                         resource,
                                         manifestKey,
-                                        isSelfResource(resource),
-                                      );
-                                    }}
+                                      )
+                                    }
                                   >
                                     Verify
                                   </RowVerifyButton>
@@ -2218,7 +2228,8 @@ export function SkillsScreen({
                           disagree, because the per-row chip alone does not say
                           why it matters — and "the skill changed and needs
                           re-approval" is what SEP-2640 asks a host to present
-                          here, rather than a read error. */}
+                          here, rather than a read error. The native `<strong>`
+                          is inline emphasis inside the sentence, not layout. */}
                       {unlistedChildren.length > 0 && (
                         <UnlistedChildrenAlert data-testid="skill-directory-unlisted">
                           The server is serving {unlistedChildren.length} file
@@ -2256,9 +2267,9 @@ export function SkillsScreen({
                                 // walk could then continue outside it entirely
                                 // (Copilot). Containment is decided on the
                                 // NORMALIZED URI, like every containment check
-                                // in `core/mcp/skills.ts`, so a `..` segment
-                                // cannot walk out while still matching as a
-                                // prefix.
+                                // in `core/extension/skills/conformance.ts`,
+                                // so a `..` segment cannot walk out while
+                                // still matching as a prefix.
                                 const childUri = normalizeSkillUri(child.uri);
                                 const inRoot =
                                   childUri !== undefined &&
@@ -2285,6 +2296,19 @@ export function SkillsScreen({
                                 const listed = manifestIdentities.has(
                                   skillUriIdentity(child.uri),
                                 );
+                                // Takes the NORMALIZED URI, which is what
+                                // `directChild` and `inRoot` were decided on.
+                                // Descending by the raw one instead meant "Up"
+                                // did its path arithmetic on an identity
+                                // nothing had validated — from
+                                // `skill://r/a/../templates` the first Up
+                                // produced `skill://r/a/..` and the second
+                                // walked into `skill://r/a` (Copilot). A file
+                                // still opens in the viewer by its own URI.
+                                const openChild = (normalizedUri: string) =>
+                                  isDir
+                                    ? readDirectory(normalizedUri, manifestKey)
+                                    : showResource(child.uri, manifestKey);
                                 return (
                                   // Index-keyed for the same reason the
                                   // manifest rows are: a server repeating a URI
@@ -2317,29 +2341,7 @@ export function SkillsScreen({
                                               ? `Open directory ${child.uri}`
                                               : `View ${child.uri}`
                                           }
-                                          onClick={() =>
-                                            isDir
-                                              ? // ⚠️ The NORMALIZED URI, which
-                                                // is what `directChild` and
-                                                // `inRoot` were decided on.
-                                                // Storing the raw one instead
-                                                // meant "Up" did its path
-                                                // arithmetic on an identity
-                                                // nothing had validated — from
-                                                // `skill://r/a/../templates`
-                                                // the first Up produced
-                                                // `skill://r/a/..` and the
-                                                // second walked into
-                                                // `skill://r/a` (Copilot).
-                                                readDirectory(
-                                                  childUri,
-                                                  manifestKey,
-                                                )
-                                              : showResource(
-                                                  child.uri,
-                                                  manifestKey,
-                                                )
-                                          }
+                                          onClick={() => openChild(childUri)}
                                         >
                                           {isDir
                                             ? `${child.name}/`
@@ -2503,6 +2505,6 @@ export function SkillsScreen({
           </DetailColumn>
         )}
       </DetailCard>
-    </ScreenLayout>
+    </TopAlignedScreenLayout>
   );
 }

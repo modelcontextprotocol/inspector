@@ -21,6 +21,9 @@ import { setOwnEntry, getOwnEntry } from "../storage/own-entry.js";
 import { OAuthTokensSchema } from "@modelcontextprotocol/core";
 import type { IdpSessionState } from "./storage.js";
 import type { ServerOAuthState } from "./store.js";
+import { isStoredDpopKey } from "./dpop.js";
+import { REMOTE_AUTH_HEADER } from "../mcp/remote/constants.js";
+import { isRecord } from "../json/isRecord.js";
 
 export const OAUTH_PERSIST_STORAGE_KEY = "mcp-inspector-oauth";
 
@@ -125,10 +128,6 @@ export function parseOAuthPersistSections(
     sections.idpSessions = value.idpSessions;
   }
   return sections;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /** A `servers`/`idpSessions` map: a record whose entry values are records. */
@@ -242,6 +241,12 @@ function snapshotHasValidSecretPayloads(
   for (const entry of Object.values(snapshot.servers)) {
     const record = entry as Record<string, unknown>;
     if (!isValidTokens(record.tokens)) return false;
+    // #2981: the Node split stores a DPoP key's private half and the join
+    // serves it back only in this shape, so anything else would be accepted
+    // and then read as "no key".
+    if (record.dpopKey !== undefined && !isStoredDpopKey(record.dpopKey)) {
+      return false;
+    }
     if (isRecord(record.byIssuer)) {
       for (const slot of Object.values(record.byIssuer)) {
         if (isRecord(slot) && !isValidTokens(slot.tokens)) return false;
@@ -413,7 +418,7 @@ export function createRemoteOAuthPersistBackend(
     async read() {
       const headers: Record<string, string> = {};
       if (options.authToken) {
-        headers["x-mcp-remote-auth"] = `Bearer ${options.authToken}`;
+        headers[REMOTE_AUTH_HEADER] = `Bearer ${options.authToken}`;
       }
 
       const res = await fetchFn(storeUrl, {
@@ -439,7 +444,7 @@ export function createRemoteOAuthPersistBackend(
         "Content-Type": "application/json",
       };
       if (options.authToken) {
-        headers["x-mcp-remote-auth"] = `Bearer ${options.authToken}`;
+        headers[REMOTE_AUTH_HEADER] = `Bearer ${options.authToken}`;
       }
 
       // The server holds the shared store, so the merge happens there: the
@@ -464,7 +469,7 @@ export function createRemoteOAuthPersistBackend(
     async remove() {
       const headers: Record<string, string> = {};
       if (options.authToken) {
-        headers["x-mcp-remote-auth"] = `Bearer ${options.authToken}`;
+        headers[REMOTE_AUTH_HEADER] = `Bearer ${options.authToken}`;
       }
 
       const res = await fetchFn(storeUrl, {

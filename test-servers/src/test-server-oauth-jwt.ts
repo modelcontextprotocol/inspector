@@ -51,9 +51,26 @@ export function extractScopesFromJwtPayload(
   return [];
 }
 
+/**
+ * The RFC 9449 §6.1 key binding a sender-constrained JWT carries: the SHA-256
+ * thumbprint in `cnf.jkt`, or `undefined` for a token bound to no key.
+ */
+export function extractJktFromJwtPayload(
+  payload: Record<string, unknown>,
+): string | undefined {
+  const cnf = payload.cnf;
+  if (typeof cnf !== "object" || cnf === null || Array.isArray(cnf)) {
+    return undefined;
+  }
+  const jkt = (cnf as Record<string, unknown>).jkt;
+  return typeof jkt === "string" ? jkt : undefined;
+}
+
 export interface ValidatedAccessToken {
   valid: boolean;
   scopes: string[];
+  /** The token's `cnf.jkt` when it is DPoP-bound (#3227). */
+  jkt?: string;
 }
 
 export class ExternalAccessTokenValidator {
@@ -140,9 +157,12 @@ export class ExternalAccessTokenValidator {
         }
       }
 
+      const claims = payload as Record<string, unknown>;
+      const jkt = extractJktFromJwtPayload(claims);
       return {
         valid: true,
-        scopes: extractScopesFromJwtPayload(payload as Record<string, unknown>),
+        scopes: extractScopesFromJwtPayload(claims),
+        ...(jkt !== undefined && { jkt }),
       };
     } catch {
       return { valid: false, scopes: [] };

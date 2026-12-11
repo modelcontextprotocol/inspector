@@ -1,3 +1,11 @@
+/**
+ * Host normalization for URLs and bind addresses: IPv6 bracketing, IPv4-mapped
+ * unmapping, and loopback / all-interfaces checks. Node-only because it uses
+ * `node:net`. Centralized so the web origin allow-list, banners and deep links
+ * format a bound host the same way; see the comment on `formatHostForUrl`
+ * below.
+ */
+
 import { isIPv6 } from "node:net";
 
 /** Strip a single surrounding `[...]` pair from a bracketed IPv6 literal; other hosts pass through. */

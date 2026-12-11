@@ -71,7 +71,7 @@ describe("mergeTaskIntoList", () => {
     const task = {
       taskId: "t",
       status: "working",
-    } as unknown as TaskWithOptionalCreatedAt;
+    } as TaskWithOptionalCreatedAt;
     const result = mergeTaskIntoList([], "t", task);
     expect(result[0]!.createdAt).toBe("");
   });

@@ -1,3 +1,9 @@
+/**
+ * One active resource subscription in the Resources sidebar: a compact label
+ * from the URI's last path segment (the full URI in a tooltip), when it last
+ * updated, and an Unsubscribe action.
+ */
+
 import { Button, Group, Stack, Text, Tooltip } from "@mantine/core";
 import type { InspectorResourceSubscription } from "../../../../../../core/mcp/types.js";
 

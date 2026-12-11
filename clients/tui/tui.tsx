@@ -1,5 +1,13 @@
 #!/usr/bin/env node
 
+/**
+ * `runTui`: the TUI's Commander option table and start-up — parse the flags,
+ * load the server catalog through the shared loader, and render the Ink app.
+ * `index.ts` is the bin wrapper that calls it; this file sits outside the
+ * coverage `include` (`src/**`), so `__tests__/tui-entry-flags.test.ts` pins
+ * the flag forwarding.
+ */
+
 import { Command } from "commander";
 import { render } from "ink";
 import {

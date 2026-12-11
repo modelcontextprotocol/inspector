@@ -24,7 +24,8 @@ describe("useEventSubscriptions / useEventLog (#3029)", () => {
     state = new EventSubscriptionsState(client);
   });
 
-  afterEach(() => state.destroy());
+  // destroy() dispatches to the hooks still mounted, so it is a React update.
+  afterEach(() => act(() => state.destroy()));
 
   it("returns stable empty lists when there is no store", () => {
     const subs = renderHook(() => useEventSubscriptions(null));

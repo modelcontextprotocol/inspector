@@ -1,3 +1,8 @@
+/**
+ * Warning listing the list entries the client dropped as malformed (#1909). See
+ * the comment on `MalformedItemsWarning` below.
+ */
+
 import { Alert, Code, List, ScrollArea, Text } from "@mantine/core";
 import type { MalformedListItem } from "@inspector/core/mcp";
 

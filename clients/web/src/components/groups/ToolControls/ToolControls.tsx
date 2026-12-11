@@ -1,3 +1,10 @@
+/**
+ * Sidebar for the Tools screen: the server's tools with search, the
+ * list-changed indicator, pagination, load-error and malformed-entry warnings,
+ * and the tools excluded for invalid `x-mcp-header` annotations. Selection is
+ * by row key rather than tool name, since a `tools/list` may repeat a name.
+ */
+
 import {
   Divider,
   Group,
@@ -29,6 +36,7 @@ import {
   toolRowKey,
 } from "../../../utils/toolUtils";
 import { formatCountedLabel, listCountOf } from "../../../utils/listCount";
+import { selectIfChanged } from "../../../utils/listSelection";
 
 export interface ToolControlsProps {
   tools: Tool[];
@@ -216,9 +224,7 @@ export function ToolControls({
               key={key}
               tool={tool}
               selected={key === selectedKey}
-              onClick={() => {
-                if (key !== selectedKey) onSelectTool(key);
-              }}
+              onClick={() => selectIfChanged(key, selectedKey, onSelectTool)}
             />
           ))}
           {filteredExcluded.length > 0 && (

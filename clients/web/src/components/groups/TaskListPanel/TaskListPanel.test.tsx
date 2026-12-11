@@ -80,9 +80,7 @@ describe("TaskListPanel", () => {
     expect(screen.queryByText(/^Completed/)).not.toBeInTheDocument();
   });
 
-  it("ignores the status filter when embedded (only the search box is exposed there)", () => {
-    // A stale status filter from the full-size screen must not silently hide
-    // tasks in the embedded column, which has no control to see or clear it.
+  it("applies the status filter when embedded, where its control now shows (#3236)", () => {
     renderWithMantine(
       <TaskListPanel
         {...baseProps}
@@ -91,21 +89,20 @@ describe("TaskListPanel", () => {
         embedded
       />,
     );
-    expect(screen.getByText("Active (2)")).toBeInTheDocument();
-    expect(screen.getByText("Completed (2)")).toBeInTheDocument();
+    expect(screen.getByText("Active (1)")).toBeInTheDocument();
+    expect(screen.queryByText(/^Completed/)).not.toBeInTheDocument();
   });
 
-  it("still applies the search text when embedded", () => {
+  it("applies the search text together with the status filter when embedded", () => {
     renderWithMantine(
       <TaskListPanel
         {...baseProps}
         tasks={sampleTasks}
-        statusFilter="working"
+        statusFilter="failed"
         searchText="Connection"
         embedded
       />,
     );
-    // Status filter ignored, but the text filter narrows to the failed task.
     expect(screen.getByText("Completed (1)")).toBeInTheDocument();
     expect(screen.queryByText(/^Active/)).not.toBeInTheDocument();
   });
@@ -210,5 +207,165 @@ describe("TaskListPanel", () => {
     expect(
       screen.getAllByRole("button", { name: "Expand" }).length,
     ).toBeGreaterThan(0);
+  });
+
+  describe("embedded in the monitoring sidebar (#3236)", () => {
+    async function openFilter() {
+      const user = userEvent.setup();
+      await user.click(screen.getByRole("button", { name: "Filter tasks" }));
+      return user;
+    }
+
+    async function openMenu() {
+      const user = userEvent.setup();
+      await user.click(screen.getByRole("button", { name: "More actions" }));
+      await screen.findByRole("menu");
+      return user;
+    }
+
+    it("shows the compact filter and overflow menu instead of the inline Clear", () => {
+      renderWithMantine(
+        <TaskListPanel {...baseProps} tasks={sampleTasks} embedded />,
+      );
+      expect(
+        screen.getByRole("button", { name: "Filter tasks" }),
+      ).toHaveTextContent("All");
+      expect(
+        screen.getByRole("button", { name: "More actions" }),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Clear" })).toBeNull();
+      expect(
+        screen.getByRole("button", { name: /Collapse all|Expand all/ }),
+      ).toBeInTheDocument();
+    });
+
+    // #3238: with no tasks there is nothing to filter, refresh, clear or
+    // expand, so the header is the title alone.
+    it("shows the title alone with no tasks", () => {
+      renderWithMantine(<TaskListPanel {...baseProps} tasks={[]} embedded />);
+      expect(screen.getByText("Tasks")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Filter tasks" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "More actions" })).toBeNull();
+    });
+
+    it("summarizes the chosen status on the filter trigger", () => {
+      renderWithMantine(
+        <TaskListPanel
+          {...baseProps}
+          tasks={sampleTasks}
+          statusFilter="input_required"
+          embedded
+        />,
+      );
+      expect(
+        screen.getByRole("button", { name: "Filter tasks" }),
+      ).toHaveTextContent("input required");
+    });
+
+    it("emits the chosen status through onStatusFilterChange", async () => {
+      const onStatusFilterChange = vi.fn();
+      renderWithMantine(
+        <TaskListPanel
+          {...baseProps}
+          tasks={sampleTasks}
+          embedded
+          onStatusFilterChange={onStatusFilterChange}
+        />,
+      );
+      const user = await openFilter();
+      await user.click(
+        await screen.findByRole("option", { name: "input required" }),
+      );
+      expect(onStatusFilterChange).toHaveBeenCalledWith("input_required");
+    });
+
+    it("clears the status through Deselect", async () => {
+      const onStatusFilterChange = vi.fn();
+      renderWithMantine(
+        <TaskListPanel
+          {...baseProps}
+          tasks={sampleTasks}
+          statusFilter="working"
+          embedded
+          onStatusFilterChange={onStatusFilterChange}
+        />,
+      );
+      const user = await openFilter();
+      await user.click(await screen.findByRole("option", { name: "Deselect" }));
+      expect(onStatusFilterChange).toHaveBeenCalledWith(undefined);
+    });
+
+    it("keeps the filter reachable when it hides every task", () => {
+      renderWithMantine(
+        <TaskListPanel
+          {...baseProps}
+          tasks={sampleTasks}
+          statusFilter="cancelled"
+          embedded
+        />,
+      );
+      expect(screen.getByText("No tasks")).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "Filter tasks" }),
+      ).toBeInTheDocument();
+      // Nothing to expand or collapse.
+      expect(
+        screen.queryByRole("button", { name: /Collapse all|Expand all/ }),
+      ).toBeNull();
+    });
+
+    it("refreshes and clears completed tasks from the overflow menu", async () => {
+      const onRefresh = vi.fn();
+      const onClearCompleted = vi.fn();
+      renderWithMantine(
+        <TaskListPanel
+          {...baseProps}
+          tasks={sampleTasks}
+          embedded
+          onRefresh={onRefresh}
+          onClearCompleted={onClearCompleted}
+        />,
+      );
+      let user = await openMenu();
+      // Tasks have no sort order and nothing to export.
+      expect(screen.queryByRole("menuitem", { name: /First/ })).toBeNull();
+      expect(screen.queryByRole("menuitem", { name: "Export" })).toBeNull();
+      await user.click(screen.getByRole("menuitem", { name: "Refresh" }));
+      expect(onRefresh).toHaveBeenCalledTimes(1);
+      user = await openMenu();
+      await user.click(
+        screen.getByRole("menuitem", { name: "Clear Completed" }),
+      );
+      expect(onClearCompleted).toHaveBeenCalledTimes(1);
+    });
+
+    it("offers Clear Completed while a filter hides the completed tasks", async () => {
+      renderWithMantine(
+        <TaskListPanel
+          {...baseProps}
+          tasks={sampleTasks}
+          statusFilter="working"
+          embedded
+        />,
+      );
+      await openMenu();
+      expect(
+        screen.getByRole("menuitem", { name: "Clear Completed" }),
+      ).toBeEnabled();
+    });
+
+    it("disables Clear Completed when no task has finished", async () => {
+      renderWithMantine(
+        <TaskListPanel
+          {...baseProps}
+          tasks={[sampleTasks[0], sampleTasks[1]]}
+          embedded
+        />,
+      );
+      await openMenu();
+      expect(
+        screen.getByRole("menuitem", { name: "Clear Completed" }),
+      ).toBeDisabled();
+    });
   });
 });

@@ -1,10 +1,17 @@
+/**
+ * Recognizes a modern-era `subscriptions/listen` the server closed without ever
+ * acknowledging, and words that failure, so it is reported once rather than
+ * retried. See the comment below the imports for why it is deterministic
+ * (#2097, #2063).
+ */
+
 import {
-  ProtocolError,
   SdkError,
   SdkErrorCode,
   type SubscriptionFilter,
 } from "@modelcontextprotocol/client";
 import { EVENTS_LIST_CHANGED_FILTER_KEY } from "../extension/events/constants.js";
+import { prefixedFailure } from "./prefixedFailure.js";
 
 /**
  * Recognizing the "server closed the subscription without ever acknowledging
@@ -82,25 +89,15 @@ export function subscriptionFailureMessage(error: unknown): string {
 
 /**
  * The error a failed subscribe/unsubscribe throws: `<prefix>: <reason>`, with
- * the original as `cause`.
- *
- * A server's JSON-RPC rejection (the SDK's `ProtocolError`) stays a
- * `ProtocolError` — same `code` and `data`, rebuilt through `fromError` so a
- * branded subclass survives — because the CLI's `classifyError` reads one only
- * at the **top level** and reports it as `server_error` (#3095). A plain
- * wrapper hid it there, so a refused subscription exited 1, the usage code.
- * Every other failure (a closed stream, a local fault) keeps the plain
- * wrapper, which is also what keeps a buried `ConnectionClosed` from reading
- * as a server process exit.
+ * the original as `cause`. A server's JSON-RPC rejection stays a
+ * `ProtocolError` so the CLI classifies it as `server_error` (#3095); see
+ * `prefixedFailure`, which this delegates to.
  */
 export function subscriptionFailure(prefix: string, error: unknown): Error {
-  const message = `${prefix}: ${subscriptionFailureMessage(error)}`;
-  if (ProtocolError.isInstance(error)) {
-    const rejection = ProtocolError.fromError(error.code, message, error.data);
-    rejection.cause = error;
-    return rejection;
-  }
-  return new Error(message, { cause: error });
+  return prefixedFailure(
+    `${prefix}: ${subscriptionFailureMessage(error)}`,
+    error,
+  );
 }
 
 /**

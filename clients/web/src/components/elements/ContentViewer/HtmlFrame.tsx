@@ -1,3 +1,9 @@
+/**
+ * Sandboxed iframe preview for an HTML resource. Server-supplied HTML is
+ * untrusted, so it is isolated in layers; see the comment above
+ * `HtmlFrameProps`.
+ */
+
 import { Box } from "@mantine/core";
 import { useMemo } from "react";
 import { wrapHtmlWithCsp } from "./contentViewerUtils";

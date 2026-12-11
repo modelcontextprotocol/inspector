@@ -1,3 +1,9 @@
+/**
+ * NDJSON framing for the daemon's IPC protocol: one JSON document per line,
+ * with a light shape check on incoming requests. Kept apart from server and
+ * client so both ends encode the wire format identically.
+ */
+
 import type { DaemonRequest, DaemonResponse } from "./protocol.js";
 
 /**

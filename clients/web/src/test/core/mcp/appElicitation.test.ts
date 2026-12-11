@@ -274,7 +274,7 @@ describe("appElicitation negotiation (#1854)", () => {
     it("does not reject a result over a schema the validator cannot compile", () => {
       const badSchema = formParams({
         requestedSchema: { type: "object", properties: { a: { type: 9 } } },
-      } as unknown as Partial<ElicitRequest["params"]>);
+      } as Partial<ElicitRequest["params"]>);
       expect(
         validateAppElicitResult(provider, badSchema, {
           action: "accept",

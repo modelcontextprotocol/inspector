@@ -4,6 +4,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { runCli } from "./helpers/cli-runner.js";
 import {
+  createArgsPrompt,
   createTestServerHttp,
   createTestServerInfo,
   getTestMcpServerCommand,
@@ -92,7 +93,7 @@ describe("CLI failure classes (#3070)", () => {
     ]);
     expect(result.exitCode).toBe(1);
     const { error } = envelopeOf(result.stderr);
-    expect(error.code).toBe("error");
+    expect(error.code).toBe("usage");
     expect(error.message).toMatch(/Unsupported server URL scheme: ftp:/);
   });
 });
@@ -151,4 +152,60 @@ describe("subscribe rejection reaches the envelope (#3095)", () => {
       }
     });
   }
+});
+
+describe("completion rejection reaches the envelope (#3155)", () => {
+  // mcpdo's prompts/complete reaches the server through
+  // InspectorClient.getCompletions, which used to wrap a server's rejection in
+  // a plain Error: the CLI then exited 1 as a generic `error` with no
+  // jsonRpcCode. This drives the same call against a real server whose
+  // completion handler refuses, and classifies it the way both CLIs do.
+  it("classifies a -32602 reply to completion/complete as server_error, exit 5", async () => {
+    const server = createTestServerHttp({
+      serverInfo: createTestServerInfo("completion-refusal", "1.0.0"),
+      prompts: [
+        createArgsPrompt({
+          city: () => {
+            throw new ProtocolError(-32602, "bad completion arg", {
+              field: "city",
+            });
+          },
+        }),
+      ],
+    });
+    await server.start();
+    const client = new InspectorClient(
+      { type: "streamable-http", url: server.url },
+      {
+        environment: { transport: createTransportNode },
+        versionNegotiation: eraToVersionNegotiation("legacy"),
+      },
+    );
+    try {
+      await client.connect();
+      const rejection = await client
+        .getCompletions(
+          { type: "ref/prompt", name: "args_prompt" },
+          "city",
+          "a",
+        )
+        .then(
+          () => undefined,
+          (error: unknown) => error,
+        );
+      const { exitCode, envelope } = classifyError(rejection);
+      expect(exitCode).toBe(EXIT_CODES.TOOL_ERROR);
+      expect(envelope).toMatchObject({
+        code: "server_error",
+        jsonRpcCode: -32602,
+        jsonRpcData: { field: "city" },
+      });
+      expect(envelope.message).toMatch(
+        /^Failed to get completions: .*bad completion arg/,
+      );
+    } finally {
+      await client.disconnect().catch(() => {});
+      await server.stop();
+    }
+  });
 });

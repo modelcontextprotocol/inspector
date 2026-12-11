@@ -1,3 +1,10 @@
+/**
+ * State and submit for the registry `server.json` import. It keeps
+ * `ServerImportJsonModal` a thin display component, while the reusable parsing
+ * and selection stay in `core/mcp/import`. See the comment on
+ * `useServerJsonImport` below.
+ */
+
 import { useEffect, useMemo, useState } from "react";
 import {
   parseServerJson,
