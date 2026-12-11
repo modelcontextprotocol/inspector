@@ -1156,6 +1156,91 @@ describe("revokeStoredOAuthTokens (plan + execute)", () => {
       );
     });
 
+    // A matching document with no endpoint must not shadow the other slot's
+    // usable endpoint for a different grant: B is still revoked, and A (whose
+    // own document advertised nothing) is reported rather than dropped.
+    it("prefers a matching document that advertises a revocation endpoint", async () => {
+      const ISSUER_B = "https://as-b.example.com";
+      const REVOKE_B = "https://as-b.example.com/revoke";
+      stubSnapshot(storage, {
+        byIssuer: {
+          [ISSUER]: { tokens: { access_token: "a", token_type: "Bearer" } },
+          [ISSUER_B]: { tokens: { access_token: "b", token_type: "Bearer" } },
+        },
+        discoveryMetadata: metadata({ revocation_endpoint: undefined }),
+        discoveryAuthorizationServerUrl: ISSUER,
+        serverMetadata: metadata({
+          issuer: ISSUER_B,
+          revocation_endpoint: REVOKE_B,
+        }),
+      });
+      const fetchFn = vi.fn<typeof fetch>(
+        async () => new Response(null, { status: 200 }),
+      );
+
+      const outcome = await revokeStoredOAuthTokens({
+        serverUrl: SERVER_URL,
+        storage,
+        fetchFn,
+      });
+
+      expect(fetchFn).toHaveBeenCalledTimes(1);
+      expect(fetchFn.mock.calls[0]![0]).toBe(REVOKE_B);
+      expect(body(fetchFn.mock.calls[0]![1]!).get("token")).toBe("b");
+      expect(outcome).toMatchObject({ status: "failed" });
+      expect(outcome.status === "failed" ? outcome.detail : "").toContain(
+        `grant bound to ${ISSUER}`,
+      );
+    });
+
+    // "No endpoint" is the quiet status quo only for grants the document
+    // describes. A grant from another issuer is not covered by it and has to
+    // be reported as unrevoked.
+    it("reports a grant the endpoint-less document does not describe", async () => {
+      const ISSUER_B = "https://as-b.example.com";
+      stubSnapshot(storage, {
+        byIssuer: {
+          [ISSUER_B]: { tokens: { access_token: "b", token_type: "Bearer" } },
+        },
+        legacyTokens: { access_token: "legacy", token_type: "Bearer" },
+        discoveryMetadata: metadata({ revocation_endpoint: undefined }),
+        discoveryAuthorizationServerUrl: ISSUER,
+      });
+      const fetchFn = vi.fn<typeof fetch>();
+
+      const plan = await clearAndPlanRevocation({
+        serverUrl: SERVER_URL,
+        storage,
+      });
+      const outcome = await executeOAuthRevocation(plan, { fetchFn });
+
+      expect(fetchFn).not.toHaveBeenCalled();
+      expect(outcome).toMatchObject({ status: "failed" });
+      expect(
+        plan.failures.map((f) => f.status === "failed" && f.detail),
+      ).toEqual([
+        expect.stringContaining(`grant bound to ${ISSUER_B}`),
+        expect.stringContaining("predates issuer binding"),
+      ]);
+    });
+
+    // The grant the endpoint-less document does describe keeps the quiet skip:
+    // its authorization server simply does not support revocation.
+    it("still skips quietly for a grant the endpoint-less document describes", async () => {
+      await storage.saveTokens(
+        SERVER_URL,
+        { access_token: "a", token_type: "Bearer" },
+        { issuer: ISSUER },
+      );
+      await saveDiscovered({ revocation_endpoint: undefined });
+      const fetchFn = vi.fn<typeof fetch>();
+
+      await expect(
+        revokeStoredOAuthTokens({ serverUrl: SERVER_URL, storage, fetchFn }),
+      ).resolves.toEqual({ status: "skipped", reason: "no_endpoint" });
+      expect(fetchFn).not.toHaveBeenCalled();
+    });
+
     // RFC 8414 §3.3, as the OAuth flow applies it under strict validation: a
     // cached document whose issuer does not match the authorization-server URL
     // it was recorded against is not trusted with a token.

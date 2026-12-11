@@ -458,10 +458,19 @@ export async function clearAndPlanRevocation(
       );
     }
     if (!metadata.revocation_endpoint) {
+      // "No endpoint" is only the status quo for grants this document actually
+      // describes. A grant minted by another authorization server (or by an
+      // unknown one) is not covered by it, so it is reported as unrevoked
+      // rather than folded into a silent skip.
+      const uncovered = grants
+        .map((grant) => unmatchedGrantFailure(grant, metadata.issuer))
+        .filter(
+          (outcome): outcome is TokenRevocationOutcome => outcome !== undefined,
+        );
       return emptyPlan(
         serverUrl,
         { status: "skipped", reason: "no_endpoint" },
-        failures,
+        [...failures, ...uncovered],
       );
     }
 
@@ -495,8 +504,9 @@ export async function clearAndPlanRevocation(
  * Choosing between them never widens who receives a token: the plan carries one
  * endpoint and its `issuer`, and {@link runPlan} still refuses any grant whose
  * issuer is not exactly that one. The order only decides which grants *can*
- * match, so a candidate whose issuer minted one of the grants wins; otherwise
- * the discovery-state document does, since it is the one the SDK keeps current.
+ * match, so a candidate whose issuer minted one of the grants wins (one that
+ * advertises a revocation endpoint first); otherwise the discovery-state
+ * document does, since it is the one the SDK keeps current.
  */
 function selectRevocationMetadata(
   snapshot: RevocationSnapshot,
@@ -506,12 +516,19 @@ function selectRevocationMetadata(
     trustedDiscoveryMetadata(snapshot),
     parseServerMetadata(snapshot.serverMetadata),
   ].filter((candidate): candidate is CachedMetadata => candidate !== undefined);
+  const matchesAGrant = (candidate: CachedMetadata): boolean =>
+    candidate.issuer !== undefined &&
+    grants.some((grant) => grant.issuer === candidate.issuer);
+  // A matching document that can actually revoke beats one that cannot: a
+  // matching document with no endpoint would otherwise shadow the other
+  // slot's usable endpoint for a different grant.
   return (
     candidates.find(
       (candidate) =>
-        candidate.issuer !== undefined &&
-        grants.some((grant) => grant.issuer === candidate.issuer),
-    ) ?? candidates[0]
+        matchesAGrant(candidate) && candidate.revocation_endpoint !== undefined,
+    ) ??
+    candidates.find(matchesAGrant) ??
+    candidates[0]
   );
 }
 
@@ -781,6 +798,50 @@ export function aggregateOutcomes(
   );
 }
 
+/**
+ * Why `grant` may not be sent to the endpoint described by metadata for
+ * `metadataIssuer`, or `undefined` when it may.
+ *
+ * Shared by the request loop and by the "no endpoint" branch of planning, so a
+ * grant the chosen document does not describe is reported the same way whether
+ * or not that document could have revoked anything.
+ */
+function unmatchedGrantFailure(
+  grant: StoredGrant,
+  metadataIssuer: string | undefined,
+): TokenRevocationOutcome | undefined {
+  if (grant.issuer === undefined) {
+    // An unkeyed (pre-SEP-2352) grant records no authorization server at all,
+    // and "unknown" is not "whatever the cache currently holds": server-level
+    // metadata is a single slot that a later discovery overwrites, while the
+    // legacy token survives until the first issuer-stamped save. So the
+    // endpoint on hand may belong to an authorization server that never
+    // minted this token, and sending it there would disclose a bearer
+    // credential to a stranger.
+    //
+    // Refusing costs such an entry its revocation — which is exactly the
+    // behavior it had before this feature existed, so nothing regresses — and
+    // it earns revocation back the moment it is re-authorized, since that
+    // save is issuer-stamped. Not sending is the only answer that cannot be
+    // wrong.
+    return {
+      status: "failed",
+      detail:
+        "the stored grant is not bound to an authorization server (it predates issuer binding), so it could not be matched to this revocation endpoint and was cleared without revocation — re-authorize to make future clears revocable",
+    };
+  }
+  if (metadataIssuer !== grant.issuer) {
+    return {
+      status: "failed",
+      detail:
+        metadataIssuer === undefined
+          ? `the cached authorization-server metadata names no issuer, so the grant bound to ${grant.issuer} could not be matched to this revocation endpoint and was cleared without revocation`
+          : `the cached authorization-server metadata is for ${metadataIssuer}, so the grant bound to ${grant.issuer} was cleared without revocation`,
+    };
+  }
+  return undefined;
+}
+
 /** Send one plan's requests against a single shared deadline. */
 async function runPlan(
   plan: OAuthRevocationPlan,
@@ -815,35 +876,9 @@ async function runPlan(
     // metadata document carrying no `issuer` is a mismatch rather than a free
     // pass: absence establishes nothing. The same reasoning rules out the
     // unkeyed legacy grant just below — see there.
-    if (grant.issuer === undefined) {
-      // An unkeyed (pre-SEP-2352) grant records no authorization server at all,
-      // and "unknown" is not "whatever the cache currently holds": server-level
-      // metadata is a single slot that a later discovery overwrites, while the
-      // legacy token survives until the first issuer-stamped save. So the
-      // endpoint on hand may belong to an authorization server that never
-      // minted this token, and sending it there would disclose a bearer
-      // credential to a stranger.
-      //
-      // Refusing costs such an entry its revocation — which is exactly the
-      // behavior it had before this feature existed, so nothing regresses — and
-      // it earns revocation back the moment it is re-authorized, since that
-      // save is issuer-stamped. Not sending is the only answer that cannot be
-      // wrong.
-      outcomes.push({
-        status: "failed",
-        detail:
-          "the stored grant is not bound to an authorization server (it predates issuer binding), so it could not be matched to this revocation endpoint and was cleared without revocation — re-authorize to make future clears revocable",
-      });
-      continue;
-    }
-    if (plan.metadataIssuer !== grant.issuer) {
-      outcomes.push({
-        status: "failed",
-        detail:
-          plan.metadataIssuer === undefined
-            ? `the cached authorization-server metadata names no issuer, so the grant bound to ${grant.issuer} could not be matched to this revocation endpoint and was cleared without revocation`
-            : `the cached authorization-server metadata is for ${plan.metadataIssuer}, so the grant bound to ${grant.issuer} was cleared without revocation`,
-      });
+    const mismatch = unmatchedGrantFailure(grant, plan.metadataIssuer);
+    if (mismatch) {
+      outcomes.push(mismatch);
       continue;
     }
 
