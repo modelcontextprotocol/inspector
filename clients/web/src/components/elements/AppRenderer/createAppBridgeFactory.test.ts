@@ -13,12 +13,24 @@ import type { Client } from "@modelcontextprotocol/client";
 // --- ext-apps mock -------------------------------------------------------
 const bridgeInstances: MockBridge[] = [];
 
+type CallToolHandler = (
+  params: { name: string; arguments?: Record<string, unknown> },
+  extra: { mcpReq: { signal: AbortSignal } },
+) => Promise<unknown>;
+
+/**
+ * When set, the mock bridge's `connect` installs this as `oncalltool`, the way
+ * the real `AppBridge.connect()` installs its forward-to-server handler.
+ */
+let connectInstallsCallTool: CallToolHandler | undefined;
+
 interface MockBridge {
   ctorArgs: unknown[];
   listeners: Record<string, ((p: unknown) => void)[]>;
   addEventListener: ReturnType<typeof vi.fn>;
   sendSandboxResourceReady: ReturnType<typeof vi.fn>;
   connect: ReturnType<typeof vi.fn>;
+  oncalltool?: CallToolHandler;
   onopenlink?: (params: { url: string }) => Promise<{ isError?: boolean }>;
   ondownloadfile?: (params: {
     contents: (
@@ -37,7 +49,10 @@ vi.mock("@modelcontextprotocol/ext-apps/app-bridge", () => {
       (this.listeners[event] ??= []).push(handler);
     });
     sendSandboxResourceReady = vi.fn().mockResolvedValue(undefined);
-    connect = vi.fn().mockResolvedValue(undefined);
+    oncalltool?: CallToolHandler;
+    connect = vi.fn(async () => {
+      if (connectInstallsCallTool) this.oncalltool = connectInstallsCallTool;
+    });
     onopenlink?: (params: { url: string }) => Promise<{ isError?: boolean }>;
     emit = (event: string, payload?: unknown) => {
       (this.listeners[event] ?? []).forEach((h) => h(payload));
@@ -122,6 +137,62 @@ async function flush(): Promise<void> {
 describe("createAppBridgeFactory", () => {
   beforeEach(() => {
     bridgeInstances.length = 0;
+    connectInstallsCallTool = undefined;
+  });
+
+  describe("app tools/call visibility", () => {
+    const visibleTool: Tool = {
+      name: "visible",
+      inputSchema: { type: "object" },
+      _meta: { ui: { visibility: ["app"] } },
+    };
+    const modelOnlyTool: Tool = {
+      name: "model_only",
+      inputSchema: { type: "object" },
+      _meta: { ui: { visibility: ["model"] } },
+    };
+
+    async function buildGatedBridge(): Promise<{
+      bridge: MockBridge;
+      forward: ReturnType<typeof vi.fn<CallToolHandler>>;
+      listTools: ReturnType<typeof vi.fn>;
+    }> {
+      const forward = vi.fn<CallToolHandler>().mockResolvedValue({
+        content: [],
+      });
+      connectInstallsCallTool = forward;
+      const listTools = vi
+        .fn()
+        .mockResolvedValue({ tools: [visibleTool, modelOnlyTool] });
+      // The factory only reaches `listTools` on the client (through the
+      // visibility lookup); the rest of the SDK surface is never touched here.
+      const client = { listTools } as unknown as Client;
+      const factory = createAppBridgeFactory({
+        getClient: () => client,
+        readResource: vi.fn(),
+      });
+      await factory(makeIframe(), { kind: "tool", tool });
+      return { bridge: bridgeInstances[0], forward, listTools };
+    }
+
+    const extra = () => ({ mcpReq: { signal: new AbortController().signal } });
+
+    it("refuses a model-only tool without the call reaching the client", async () => {
+      const { bridge, forward, listTools } = await buildGatedBridge();
+      await expect(
+        bridge.oncalltool!({ name: "model_only" }, extra()),
+      ).rejects.toThrow(/not available to this app/);
+      expect(listTools).toHaveBeenCalledTimes(1);
+      expect(forward).not.toHaveBeenCalled();
+    });
+
+    it("forwards a call to an app-visible tool", async () => {
+      const { bridge, forward } = await buildGatedBridge();
+      await expect(
+        bridge.oncalltool!({ name: "visible" }, extra()),
+      ).resolves.toEqual({ content: [] });
+      expect(forward).toHaveBeenCalledTimes(1);
+    });
   });
 
   it("throws when no client is connected", async () => {
