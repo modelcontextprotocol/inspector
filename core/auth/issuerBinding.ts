@@ -26,6 +26,10 @@
  * the callback leg; …"); a genuine mismatch always carries an absolute
  * `http(s)` issuer URL there. We accept either signal — the sentinel phrase or
  * "not a URL" — so a reworded SDK sentence still classifies correctly.
+ *
+ * It also holds the RFC 8414 §3.3 issuer comparison that decides whether a
+ * cached metadata document may be trusted for the authorization server it was
+ * recorded against.
  */
 
 import { AuthorizationServerMismatchError } from "@modelcontextprotocol/client";
@@ -164,4 +168,24 @@ function classifyAuthorizationServerMismatch(
     recordedIssuer: err.recordedIssuer,
     currentIssuer: err.currentIssuer,
   };
+}
+
+/**
+ * The SDK's RFC 8414 §3.3 comparison, exactly as
+ * `discoverAuthorizationServerMetadata` applies it: string equality, with the
+ * one allowance that a URL ending in `/` matches an issuer without it. Kept
+ * identical on purpose — anything looser would accept a document the SDK
+ * rejects, and anything stricter would withhold metadata the SDK itself
+ * validated and cached. Shared by `BaseOAuthClientProvider.discoveryState()`
+ * and revocation planning, which both gate cached metadata on it.
+ */
+export function issuerMatchesAuthorizationServerUrl(
+  issuer: string,
+  authorizationServerUrl: string,
+): boolean {
+  return (
+    issuer === authorizationServerUrl ||
+    (authorizationServerUrl.endsWith("/") &&
+      issuer === authorizationServerUrl.slice(0, -1))
+  );
 }
