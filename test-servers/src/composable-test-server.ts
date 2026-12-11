@@ -864,7 +864,9 @@ export interface ServerConfig {
      * token request that carries a valid proof (`token_type: DPoP`), and
      * require the `DPoP` scheme plus a matching proof for those tokens. A
      * request without a proof still gets Bearer tokens. See
-     * `test-server-dpop.ts`.
+     * `test-server-dpop.ts`. In `protected-resource` mode there is no token
+     * endpoint here: the external AS binds a token through its `cnf.jkt`
+     * claim, and this server checks the proof against it (#3227).
      */
     dpop?: boolean;
 

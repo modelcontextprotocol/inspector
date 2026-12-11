@@ -12,6 +12,10 @@ import {
 } from "node:http";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import {
+  DPOP_TEST_NONCE,
+  verifyDpopProof,
+} from "@modelcontextprotocol/inspector-test-server";
+import {
   GRANT_TYPE_JWT_BEARER,
   GRANT_TYPE_TOKEN_EXCHANGE,
   TOKEN_TYPE_ID_JAG,
@@ -294,16 +298,80 @@ export interface MockResourceAsOptions {
   keys: EmaMockKeyMaterial;
   /** Resource identifier echoed in access-token `aud` when set. */
   resourceAudience?: string;
+  /**
+   * Speak DPoP on the leg-3 token endpoint (RFC 9449, #3227): verify a
+   * request's `DPoP` proof with the test server's verifier and bind the
+   * minted JWT to the proof key through `cnf.jkt` (`token_type: DPoP`). A
+   * request without a proof still gets a Bearer token.
+   */
+  dpop?: {
+    /** Demand {@link DPOP_TEST_NONCE}: a proof without it gets `use_dpop_nonce`. */
+    requireNonce?: boolean;
+  };
+}
+
+/** What the leg-3 token endpoint saw of DPoP, for tests to assert on. */
+export interface MockResourceAsDpopStats {
+  /** Proofs verified and bound into a token. */
+  acceptedProofs: number;
+  /** `use_dpop_nonce` answers sent. */
+  nonceChallenges: number;
+  /** Token requests that carried no `DPoP` header. */
+  unsignedRequests: number;
+}
+
+export interface MockResourceAsServer extends StoppableMockServer {
+  getDpopStats: () => MockResourceAsDpopStats;
+}
+
+/**
+ * Verify a leg-3 request's DPoP proof (#3227). Returns the proof key's
+ * thumbprint, `null` for a request without a proof, or `undefined` once it
+ * has answered the request with an error.
+ */
+function leg3DpopKey(
+  req: IncomingMessage,
+  res: ServerResponse,
+  htu: string,
+  requireNonce: boolean,
+  stats: MockResourceAsDpopStats,
+): string | null | undefined {
+  const header = req.headers.dpop;
+  if (typeof header !== "string") {
+    stats.unsignedRequests += 1;
+    return null;
+  }
+  const proof = verifyDpopProof(header, {
+    method: req.method ?? "POST",
+    url: htu,
+    requireNonce,
+  });
+  if (proof.ok === false) {
+    // RFC 9449 §8: the token endpoint asks for a nonce with a 400.
+    if (proof.error === "use_dpop_nonce") {
+      stats.nonceChallenges += 1;
+      res.setHeader("DPoP-Nonce", DPOP_TEST_NONCE);
+    }
+    sendJson(res, 400, { error: proof.error });
+    return undefined;
+  }
+  stats.acceptedProofs += 1;
+  return proof.jkt;
 }
 
 /** Mock resource authorization server — AS discovery, JWKS, JWT bearer grant (leg 3). */
 export async function startMockResourceAsServer(
   options: MockResourceAsOptions,
-): Promise<StoppableMockServer> {
-  const { keys, resourceAudience } = options;
+): Promise<MockResourceAsServer> {
+  const { keys, resourceAudience, dpop } = options;
   const jwk = await exportJWK(keys.publicKey);
+  const stats: MockResourceAsDpopStats = {
+    acceptedProofs: 0,
+    nonceChallenges: 0,
+    unsignedRequests: 0,
+  };
 
-  return startHttpServer((baseUrl) => async (req, res) => {
+  const server = await startHttpServer((baseUrl) => async (req, res) => {
     const url = new URL(req.url ?? "/", baseUrl);
     const issuer = baseUrl;
 
@@ -345,11 +413,23 @@ export async function startMockResourceAsServer(
         sendJson(res, 400, { error: "invalid_request" });
         return;
       }
+      const jkt = dpop
+        ? leg3DpopKey(
+            req,
+            res,
+            `${baseUrl}${url.pathname}`,
+            dpop.requireNonce === true,
+            stats,
+          )
+        : null;
+      if (jkt === undefined) return;
 
       const exp = Math.floor(Date.now() / 1000) + 3600;
       const accessToken = await new SignJWT({
         scope: body.get("scope") ?? "mcp",
         ...(resourceAudience ? { aud: resourceAudience } : {}),
+        // RFC 9449 §6.1: a JWT access token names its key by thumbprint.
+        ...(jkt !== null && { cnf: { jkt } }),
       })
         .setProtectedHeader({ alg: "RS256", kid: keys.kid })
         .setIssuer(issuer)
@@ -358,7 +438,7 @@ export async function startMockResourceAsServer(
 
       sendJson(res, 200, {
         access_token: accessToken,
-        token_type: "Bearer",
+        token_type: jkt !== null ? "DPoP" : "Bearer",
         expires_in: 3600,
         scope: body.get("scope") ?? "mcp",
       });
@@ -367,6 +447,7 @@ export async function startMockResourceAsServer(
 
     sendJson(res, 404, { error: "not_found" });
   });
+  return { ...server, getDpopStats: () => ({ ...stats }) };
 }
 
 /** Non-expired ID Token JWT for seeding IdP session in storage (leg 1 shortcut). */

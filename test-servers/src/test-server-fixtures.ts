@@ -3283,6 +3283,13 @@ export function createExternalResourceOAuthTestServerConfig(options: {
   accessTokenIssuers?: string[];
   jwksUri?: string;
   resourceAudience?: string;
+  /**
+   * Accept DPoP-bound tokens the external AS binds through `cnf.jkt`
+   * (RFC 9449 §6.1, #3227), under the `DPoP` scheme with a matching proof.
+   */
+  dpop?: boolean;
+  /** With `dpop`, require the server nonce on every resource proof. */
+  dpopRequireNonce?: boolean;
 }): Partial<ServerConfig> {
   return {
     oauth: {
@@ -3295,6 +3302,8 @@ export function createExternalResourceOAuthTestServerConfig(options: {
       accessTokenIssuers: options.accessTokenIssuers,
       jwksUri: options.jwksUri,
       resourceAudience: options.resourceAudience,
+      ...(options.dpop && { dpop: true }),
+      ...(options.dpopRequireNonce && { dpopRequireNonce: true }),
     },
   };
 }
