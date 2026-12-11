@@ -4,7 +4,7 @@
  * module.
  */
 
-import type { LoggingLevel } from "@modelcontextprotocol/client";
+import type { LoggingLevel, TaskStatus } from "@modelcontextprotocol/client";
 import type {
   FetchRequestCategory,
   MessageOrigin,
@@ -12,8 +12,8 @@ import type {
 
 // The options each monitor screen filters by, with their display colors. Shared
 // by the full-size controls (LogControls, NetworkControls,
-// MessageDirectionFilter) and the sidebar panels' compact filter (#3167), so the
-// two can't drift. Its own module so the component files export only components
+// MessageDirectionFilter, TaskControls) and the sidebar panels' compact filter
+// (#3167, #3236), so the two can't drift. Its own module so the component files export only components
 // (react-refresh constraint).
 
 export const LOG_LEVELS: LoggingLevel[] = [
@@ -61,3 +61,25 @@ export const MESSAGE_DIRECTIONS: {
   { origin: "client", label: "client → server", color: "green" },
   { origin: "server", label: "server → client", color: "violet" },
 ];
+
+// The task statuses, in the full-size Tasks filter's order (#3236).
+export const TASK_STATUSES: TaskStatus[] = [
+  "working",
+  "input_required",
+  "completed",
+  "failed",
+  "cancelled",
+];
+
+// Each status's label and color in the sidebar's compact filter. Mirrors the
+// TaskStatusBadge, so a status reads the same in the filter and on the card.
+export const TASK_STATUS_STYLES: Record<
+  TaskStatus,
+  { label: string; color: string }
+> = {
+  working: { label: "working", color: "blue" },
+  input_required: { label: "input required", color: "yellow" },
+  completed: { label: "completed", color: "green" },
+  failed: { label: "failed", color: "red" },
+  cancelled: { label: "cancelled", color: "gray" },
+};

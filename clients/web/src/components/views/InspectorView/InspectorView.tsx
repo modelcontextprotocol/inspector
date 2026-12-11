@@ -1154,6 +1154,10 @@ export function InspectorView({
       <TasksScreen
         {...tasksScreenProps}
         ui={{ ...tasksUi, search: monitorSearch }}
+        // See LoggingScreen below: keep the full-size screen's own search.
+        onUiChange={(next) =>
+          onTasksUiChange({ ...next, search: tasksUi.search })
+        }
         embedded
       />
     ),

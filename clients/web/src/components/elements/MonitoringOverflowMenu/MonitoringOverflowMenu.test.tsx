@@ -62,4 +62,25 @@ describe("MonitoringOverflowMenu", () => {
       screen.getByRole("menuitem", { name: "Newest First" }),
     ).not.toHaveAttribute("aria-current");
   });
+
+  it("shows only the actions a panel provides (#3236)", async () => {
+    const onRefresh = vi.fn();
+    const onClear = vi.fn();
+    renderWithMantine(
+      <MonitoringOverflowMenu
+        onRefresh={onRefresh}
+        onClear={onClear}
+        clearLabel="Clear Completed"
+        canClear
+      />,
+    );
+    let user = await openMenu();
+    expect(screen.queryByText("Sort")).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: "Export" })).toBeNull();
+    await user.click(screen.getByRole("menuitem", { name: "Refresh" }));
+    expect(onRefresh).toHaveBeenCalledTimes(1);
+    user = await openMenu();
+    await user.click(screen.getByRole("menuitem", { name: "Clear Completed" }));
+    expect(onClear).toHaveBeenCalledTimes(1);
+  });
 });
