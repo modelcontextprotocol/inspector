@@ -42,7 +42,7 @@ export const ThemeBadge = Badge.extend({
       return {
         root: {
           backgroundColor: `light-dark(var(--mantine-color-${c}-light), var(--mantine-color-${c}-filled))`,
-          color: `light-dark(var(--mantine-color-${c}-light-color), var(--mantine-color-white))`,
+          color: `light-dark(var(--mantine-color-${c}-light-color), var(--inspector-text-inverse))`,
         },
       };
     }

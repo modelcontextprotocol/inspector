@@ -571,6 +571,7 @@ function App({
       }
     }
     if (Object.keys(newClients).length > 0) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- publishes subsystems this effect built; see the note above the effect (#3148)
       setInspectorClients((prev) => ({ ...prev, ...newClients }));
       setManagedToolsStates((prev) => ({ ...prev, ...newManagers }));
       setManagedResourcesStates((prev) => ({
@@ -1823,6 +1824,7 @@ function App({
       return;
     }
 
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- resets the per-tab count baseline; see the note above the effect (#3148)
     setTabCounts({
       resources: managedResources.length || 0,
       prompts: managedPrompts.length || 0,

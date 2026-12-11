@@ -116,6 +116,29 @@ in near the top of the tree. Element components live in
 `clients/web/src/components/elements/`, theme variants in
 `clients/web/src/theme/`, each Mantine component's variants in its own file.
 
+## Shared building blocks — check here before copying a neighbour
+
+A new tab, screen or modal usually starts as a copy of the nearest existing
+one, which is how the TUI scroll-key chain came to be in 14 components and the
+`isRecord` guard in 16 modules (#3145). Before copying, look for the piece
+already shared:
+
+| Need | Use |
+| --- | --- |
+| "Is this a non-null, non-array object?" | `core/json/isRecord.ts` (a private copy fails `verify:source-conventions`) |
+| Re-sync local state when a prop changes | `core/react/useValueChange.ts` (web re-exports it from `src/hooks/`) |
+| Subscribe to a `core/` state store | `core/react/useStoreSnapshot.ts` |
+| The `x-mcp-remote-auth` header name and the other remote-API names | `core/mcp/remote/constants.ts` |
+| Report a failed request under an `InspectorClient` prefix without hiding a server's `ProtocolError` | `core/mcp/prefixedFailure.ts` |
+| TUI ↑/↓/PgUp/PgDn over an `ink-scroll-view` | `clients/tui/src/utils/scrollKeys.ts` (`scrollByKey`) |
+| TUI terminal size that tracks resizes | `clients/tui/src/hooks/useTerminalDimensions.ts` |
+| TUI list selection, filtering, copy keys | `clients/tui/src/hooks/{useSelectableList,useListFilter,useCopyKeys}.ts` |
+| A web screen's outer layout | `clients/web/src/components/screens/screenLayout.ts` |
+| A web toast's `autoClose` duration | the tiers in `clients/web/src/utils/toasts/toastDurations.ts` |
+
+When you write a helper that a second consumer could plausibly want, add it
+here.
+
 ## Where to put a new file
 
 | It is… | It goes in |

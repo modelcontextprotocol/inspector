@@ -6,8 +6,6 @@
 ## Table of Contents
   * [Protocol Features](#protocol-features)
   * [OAuth Handling](#oauth-handling)
-  * [Transport Types](#transport-types)
-  * [Connection Type](#connection-type)
   * [Logging Level Control](#logging-level-control)
   * [Copy Server configuration](#copy-server-configuration)
   * [Custom Auth-related properties](#custom-auth-related-properties)

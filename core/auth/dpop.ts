@@ -22,6 +22,7 @@ import {
   generateDpopKeyPair,
   type DpopKeyPair,
 } from "@modelcontextprotocol/client";
+import { isRecord } from "../json/isRecord.js";
 
 /** The only algorithm the Inspector mints today — the SDK's default. */
 export const DPOP_KEY_ALG = "ES256" as const;
@@ -49,10 +50,6 @@ export interface StoredDpopKey {
 
 /** A {@link StoredDpopKey} with its private half present. */
 export type CompleteDpopKey = StoredDpopKey & { privateJwk: JsonWebKey };
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 /** An EC P-256 JWK; `withPrivate` also requires the private scalar `d`. */
 export function isEs256Jwk(value: unknown, withPrivate: boolean): boolean {
