@@ -14,17 +14,28 @@ import {
   type MonitoringOverflowMenuProps,
 } from "../../elements/MonitoringOverflowMenu/MonitoringOverflowMenu";
 
-export interface EmbeddedPanelHeaderProps {
+interface EmbeddedPanelHeaderBaseProps {
   /** The panel's heading (and any badge beside it). */
   heading: ReactNode;
-  /** Accessible name for the compact filter's trigger. */
-  filterLabel: string;
-  filterGroups: CompactFilterGroup[];
   /** Sort, Clear and Export for the overflow menu. */
   menu: MonitoringOverflowMenuProps;
   /** The panel's expand/collapse toggle, when it has one to show. */
   listToggle?: ReactNode;
 }
+
+// The compact filter is optional as a pair: a panel with nothing to filter
+// beyond the sidebar's shared search (Console, #3237) passes neither, and the
+// row below the title is then left out unless a list toggle needs it.
+type EmbeddedPanelHeaderFilterProps =
+  | {
+      /** Accessible name for the compact filter's trigger. */
+      filterLabel: string;
+      filterGroups: CompactFilterGroup[];
+    }
+  | { filterLabel?: undefined; filterGroups?: undefined };
+
+type EmbeddedPanelHeaderProps = EmbeddedPanelHeaderBaseProps &
+  EmbeddedPanelHeaderFilterProps;
 
 const HeaderStack = Stack.withProps({
   gap: "xs",
@@ -46,7 +57,8 @@ const ControlsRow = Group.withProps({
  * (#3167). The full-size header's Sort, Clear and Export buttons don't fit the
  * narrow column alongside a filter, so they move to an overflow menu at the
  * title row's right, and the row below holds the compact filter with the
- * expand/collapse toggle kept beside it.
+ * expand/collapse toggle kept beside it. A panel with no filter and no toggle
+ * gets the title row alone.
  */
 export function EmbeddedPanelHeader({
   heading,
@@ -61,10 +73,14 @@ export function EmbeddedPanelHeader({
         {heading}
         <MonitoringOverflowMenu {...menu} />
       </TitleRow>
-      <ControlsRow>
-        <CompactFilter aria-label={filterLabel} groups={filterGroups} />
-        {listToggle}
-      </ControlsRow>
+      {filterGroups || listToggle ? (
+        <ControlsRow>
+          {filterGroups ? (
+            <CompactFilter aria-label={filterLabel} groups={filterGroups} />
+          ) : null}
+          {listToggle}
+        </ControlsRow>
+      ) : null}
     </HeaderStack>
   );
 }

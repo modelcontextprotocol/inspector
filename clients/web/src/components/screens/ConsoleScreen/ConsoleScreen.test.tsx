@@ -107,4 +107,54 @@ describe("ConsoleScreen", () => {
     // Entries still render.
     expect(screen.getByText("first line")).toBeInTheDocument();
   });
+
+  describe("embedded (#3237)", () => {
+    it("moves sort, Clear and Export into the overflow menu", () => {
+      renderWithMantine(<ConsoleScreen {...makeProps({ embedded: true })} />);
+      expect(screen.getByText("Server Console")).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "More actions" }),
+      ).toBeInTheDocument();
+      expect(screen.queryByLabelText("Console sort direction")).toBeNull();
+      expect(screen.queryByRole("button", { name: "Clear" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Export" })).toBeNull();
+    });
+
+    it("forwards the menu's sort, Clear and Export", async () => {
+      const user = userEvent.setup();
+      const onSortChange = vi.fn();
+      const onClear = vi.fn();
+      const onExport = vi.fn();
+      renderWithMantine(
+        <ConsoleScreen
+          {...makeProps({ embedded: true, onSortChange, onClear, onExport })}
+        />,
+      );
+      await user.click(screen.getByRole("button", { name: "More actions" }));
+      const newest = await screen.findByRole("menuitem", {
+        name: "Newest First",
+      });
+      expect(newest).toHaveAttribute("aria-current", "true");
+      await user.click(screen.getByRole("menuitem", { name: "Oldest First" }));
+      expect(onSortChange).toHaveBeenCalledWith("oldest-first");
+      await user.click(screen.getByRole("button", { name: "More actions" }));
+      await user.click(await screen.findByRole("menuitem", { name: "Clear" }));
+      expect(onClear).toHaveBeenCalledOnce();
+      await user.click(screen.getByRole("button", { name: "More actions" }));
+      await user.click(await screen.findByRole("menuitem", { name: "Export" }));
+      expect(onExport).toHaveBeenCalledOnce();
+    });
+
+    it("disables the menu's Clear and Export with no entries", async () => {
+      const user = userEvent.setup();
+      renderWithMantine(
+        <ConsoleScreen {...makeProps({ embedded: true, entries: [] })} />,
+      );
+      await user.click(screen.getByRole("button", { name: "More actions" }));
+      expect(
+        await screen.findByRole("menuitem", { name: "Clear" }),
+      ).toBeDisabled();
+      expect(screen.getByRole("menuitem", { name: "Export" })).toBeDisabled();
+    });
+  });
 });

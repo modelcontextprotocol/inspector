@@ -4,6 +4,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, within } from "storybook/test";
 import type { StderrLogEntry } from "../../../../../../core/mcp/types.js";
 import { ConsoleScreen } from "./ConsoleScreen";
+import type { SortDirection } from "../../elements/SortToggle/SortToggle";
 import { EMPTY_CONSOLE_UI } from "../screenUiState";
 import { expectNoHorizontalOverflow } from "../../../test/scrollAreaStoryAssertions";
 import { narrowSidebarDecorator } from "../../../test/narrowSidebarDecorator";
@@ -105,5 +106,58 @@ export const EmbeddedLongContent: Story = {
   decorators: [narrowSidebarDecorator],
   play: async ({ canvasElement }) => {
     await expectNoHorizontalOverflow(canvasElement);
+  },
+};
+
+// The sidebar panel with live state, so the overflow menu's sort and Clear act
+// on the list (#3237).
+function EmbeddedDemo(args: ComponentProps<typeof ConsoleScreen>) {
+  const [sortDirection, setSortDirection] =
+    useState<SortDirection>("newest-first");
+  const [shown, setShown] = useState(args.entries);
+  return (
+    <StatefulConsoleScreen
+      {...args}
+      embedded
+      entries={shown}
+      sortDirection={sortDirection}
+      onSortChange={setSortDirection}
+      onClear={() => setShown([])}
+    />
+  );
+}
+
+// Sort, Clear and Export sit in the title row's overflow menu; Console has no
+// compact filter, so the title row is the whole header.
+export const Embedded: Story = {
+  args: { entries: sampleEntries },
+  render: (args) => <EmbeddedDemo {...args} />,
+  decorators: [narrowSidebarDecorator],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: "More actions" }));
+    // The menu renders in a portal outside the story's canvas.
+    const body = within(canvasElement.ownerDocument.body);
+    await expect(
+      await body.findByRole("menuitem", { name: "Clear" }),
+    ).toBeEnabled();
+    await expect(body.getByRole("menuitem", { name: "Export" })).toBeEnabled();
+  },
+};
+
+// The sidebar panel with nothing captured yet: the menu's Clear and Export are
+// disabled.
+export const EmbeddedEmpty: Story = {
+  args: { entries: [] },
+  render: (args) => <EmbeddedDemo {...args} />,
+  decorators: [narrowSidebarDecorator],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: "More actions" }));
+    const body = within(canvasElement.ownerDocument.body);
+    await expect(
+      await body.findByRole("menuitem", { name: "Clear" }),
+    ).toBeDisabled();
+    await expect(body.getByRole("menuitem", { name: "Export" })).toBeDisabled();
   },
 };

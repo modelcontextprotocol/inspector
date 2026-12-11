@@ -57,4 +57,30 @@ describe("EmbeddedPanelHeader", () => {
     );
     expect(screen.queryByRole("button", { name: "Expand all" })).toBeNull();
   });
+
+  it("renders the title row alone with no filter and no list toggle", () => {
+    renderWithMantine(
+      <EmbeddedPanelHeader heading={<span>Server Console</span>} menu={menu} />,
+    );
+    expect(screen.getByText("Server Console")).toBeInTheDocument();
+    // The overflow menu is the only control: no filter trigger, no toggle.
+    expect(screen.getAllByRole("button")).toHaveLength(1);
+    expect(
+      screen.getByRole("button", { name: "More actions" }),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps the list toggle when there is no filter", () => {
+    renderWithMantine(
+      <EmbeddedPanelHeader
+        heading={<span>Server Console</span>}
+        menu={menu}
+        listToggle={<Button>Expand all</Button>}
+      />,
+    );
+    expect(screen.getAllByRole("button")).toHaveLength(2);
+    expect(
+      screen.getByRole("button", { name: "Expand all" }),
+    ).toBeInTheDocument();
+  });
 });
