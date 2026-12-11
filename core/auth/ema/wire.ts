@@ -124,11 +124,35 @@ export function observeRedirects(
     const response = await fetchFn(input, init);
     last =
       response.status >= 300 && response.status < 400
-        ? (response.headers.get("location") ?? "(no location)")
+        ? redirectTargetForMessage(
+            response.headers.get("location"),
+            input instanceof Request ? input.url : String(input),
+          )
         : undefined;
     return response;
   };
   return { fetchFn: observing, lastRedirect: () => last };
+}
+
+/**
+ * Where a redirect points, safe to put in an error message: resolved against
+ * the request URL, and reduced to origin and path. A Location can carry
+ * credentials in its query, fragment or userinfo, and a relative or
+ * protocol-relative one (`//host/path?…`) is not recognized as a URL by the
+ * redactors that scrub error text downstream, so the message never holds the
+ * raw header value.
+ */
+export function redirectTargetForMessage(
+  location: string | null,
+  requestUrl: string,
+): string {
+  if (location === null) return "(no location)";
+  try {
+    const target = new URL(location, requestUrl);
+    return `${target.origin}${target.pathname}`;
+  } catch {
+    return "(an unparseable location)";
+  }
 }
 
 /**

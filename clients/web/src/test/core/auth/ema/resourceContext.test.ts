@@ -166,6 +166,34 @@ describe("issuerMatchesExpected", () => {
       issuerMatchesExpected("https://as.test", "https://other-as.test"),
     ).toBe(false);
   });
+
+  it("matches the SDK: one trailing slash dropped from one side, never both", () => {
+    // The SDK accepts the first two and refuses the last two; so must the pin.
+    expect(
+      issuerMatchesExpected(
+        "https://as.test/tenant/",
+        "https://as.test/tenant//",
+      ),
+    ).toBe(true);
+    expect(
+      issuerMatchesExpected(
+        "https://as.test/tenant//",
+        "https://as.test/tenant/",
+      ),
+    ).toBe(true);
+    expect(
+      issuerMatchesExpected(
+        "https://as.test/tenant//",
+        "https://as.test/tenant",
+      ),
+    ).toBe(false);
+    expect(
+      issuerMatchesExpected(
+        "https://as.test/tenant",
+        "https://as.test/tenant//",
+      ),
+    ).toBe(false);
+  });
 });
 
 describe("skipsIssuerMetadataValidation", () => {

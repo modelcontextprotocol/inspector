@@ -103,8 +103,14 @@ export function issuerMatchesExpected(
   expected: string,
   actual: string,
 ): boolean {
-  const strip = (value: string) => value.replace(/\/$/, "");
-  return strip(expected) === strip(actual);
+  // The SDK's own SEP-2352 comparison (`issuersMatch`), so this check and the
+  // SDK's issuer binding never disagree: equal, or equal once a single
+  // trailing slash is dropped from one side — never from both.
+  return (
+    expected === actual ||
+    (expected.endsWith("/") && expected.slice(0, -1) === actual) ||
+    (actual.endsWith("/") && actual.slice(0, -1) === expected)
+  );
 }
 
 /**

@@ -8,6 +8,7 @@ import {
 import {
   exchangeIdJag,
   observeRedirects,
+  redirectTargetForMessage,
   redeemIdJagForAccessToken,
   wrapTokenRequestError,
 } from "@inspector/core/auth/ema/wire.js";
@@ -911,6 +912,55 @@ describe("ema wire", () => {
     });
   });
 
+  describe("redirectTargetForMessage", () => {
+    it.each([
+      [null, "(no location)"],
+      ["/v2/token?code=abc#frag", "https://as.test/v2/token"],
+      ["//other.test/token?client_secret=s3cret", "https://other.test/token"],
+      ["https://u:p@other.test/t?x=1", "https://other.test/t"],
+      ["http://[", "(an unparseable location)"],
+    ])("reduces %s to %s", (location, expected) => {
+      expect(
+        redirectTargetForMessage(location, "https://as.test/token?q=1"),
+      ).toBe(expected);
+    });
+
+    it("keeps a protocol-relative Location's query out of the leg-3 error", async () => {
+      const fetchFn = vi.fn<typeof fetch>(
+        async () =>
+          new Response(null, {
+            status: 302,
+            headers: {
+              Location: "//other-origin.test/token?client_secret=s3cret#x",
+            },
+          }),
+      );
+      const err = await redeemIdJagForAccessToken({
+        resourceAsUrl: new URL(AS_ISSUER),
+        resourceAsMetadata: asMetadata(),
+        idJag: ID_JAG,
+        resourceClientId: EMA_MOCK_RESOURCE_CLIENT_ID,
+        fetchFn,
+      }).catch((e: unknown) => e);
+
+      const message = (err as Error).message;
+      expect(message).toContain(
+        "redirected to https://other-origin.test/token, which was not followed",
+      );
+      expect(message).not.toContain("s3cret");
+      expect(message).not.toContain("//other-origin.test/token?");
+    });
+
+    it("resolves against a Request input's URL", async () => {
+      const observed = observeRedirects(
+        async () =>
+          new Response(null, { status: 302, headers: { Location: "/r?s=1" } }),
+      );
+      await observed.fetchFn(new Request("https://req.test/token"));
+      expect(observed.lastRedirect()).toBe("https://req.test/r");
+    });
+  });
+
   describe("observeRedirects", () => {
     it("records the location of a redirect and clears it on the next response", async () => {
       const responses = [
@@ -922,7 +972,8 @@ describe("ema wire", () => {
       await observed.fetchFn("https://a.test");
       expect(observed.lastRedirect()).toBe("(no location)");
       await observed.fetchFn("https://a.test");
-      expect(observed.lastRedirect()).toBe("/x");
+      // Resolved against the request URL, so it reads as a full URL.
+      expect(observed.lastRedirect()).toBe("https://a.test/x");
       await observed.fetchFn("https://a.test");
       expect(observed.lastRedirect()).toBeUndefined();
     });
