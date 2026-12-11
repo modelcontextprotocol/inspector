@@ -549,6 +549,7 @@ export class OAuthStorageBase implements OAuthStorage {
       legacyClientInformation: state.clientInformation,
       preregisteredClientInformation: state.preregisteredClientInformation,
       serverMetadata: state.serverMetadata,
+      discoveryMetadata: state.discoveryState?.authorizationServerMetadata,
     };
     this.memory.getState().clearServerState(serverUrl);
     await this.persist({ servers: [serverUrl] });

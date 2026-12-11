@@ -57,8 +57,20 @@ export interface RevocationSnapshot {
   legacyClientInformation?: unknown;
   /** The static/preconfigured registration, if any. */
   preregisteredClientInformation?: unknown;
-  /** Cached authorization-server metadata, if discovery ever ran. */
+  /**
+   * The top-level cached authorization-server metadata slot
+   * (`saveServerMetadata`). The SDK's OAuth flow does not write it; see
+   * {@link RevocationSnapshot.discoveryMetadata} for the one it does write.
+   */
   serverMetadata?: unknown;
+  /**
+   * The authorization-server metadata the SDK persisted with its discovery
+   * state (`saveDiscoveryState` → `authorizationServerMetadata`). This is
+   * where the standard OAuth flow leaves the document describing the
+   * authorization server that minted the stored grant, so revocation has to
+   * read it — reading only `serverMetadata` left nothing to revoke against.
+   */
+  discoveryMetadata?: unknown;
 }
 
 export interface OAuthStorage {

@@ -73,9 +73,7 @@ export type TokenRevocationSkipReason =
   /** The authorization server advertises no `revocation_endpoint`. */
   | "no_endpoint"
   /** Nothing is stored for this server, so there is no grant to revoke. */
-  | "no_tokens"
-  /** Authorization-server metadata could not be resolved at all. */
-  | "no_metadata";
+  | "no_tokens";
 
 /**
  * What happened on the revocation leg. Never an exception: see the module
@@ -409,7 +407,8 @@ function emptyPlan(
  *
  * Every grant is covered, not just the active issuer's: see
  * {@link collectGrants}. The metadata comes from the cache the OAuth flow
- * already populated rather than from a fresh discovery round-trip — the tokens
+ * already populated (see {@link selectRevocationMetadata}) rather than from a
+ * fresh discovery round-trip — the tokens
  * being revoked were minted by that same authorization server, so its cached
  * document is the one that describes them, and re-discovering would add two
  * network legs to a teardown for no new information.
@@ -441,11 +440,19 @@ export async function clearAndPlanRevocation(
       );
     }
 
-    const metadata = parseServerMetadata(snapshot.serverMetadata);
+    const metadata = selectRevocationMetadata(snapshot, grants);
     if (!metadata) {
+      // Not a skip: there IS a grant, and it is being cleared locally while
+      // still live at its authorization server. Reported as a failure so every
+      // client surfaces it the way it surfaces any other unrevoked grant,
+      // rather than letting the clear read as a clean revocation.
       return emptyPlan(
         serverUrl,
-        { status: "skipped", reason: "no_metadata" },
+        {
+          status: "failed",
+          detail:
+            "no authorization-server metadata was stored for this server, so its revocation endpoint is unknown and the grant was cleared without revocation",
+        },
         failures,
       );
     }
@@ -476,7 +483,39 @@ export async function clearAndPlanRevocation(
 }
 
 /**
- * The cached authorization-server metadata from a snapshot.
+ * The authorization-server metadata to plan revocation against.
+ *
+ * Two slots can hold it. The SDK's OAuth flow persists the document with its
+ * discovery state (`discoveryMetadata`), and that is the only one the standard
+ * flow writes; the top-level `serverMetadata` slot is a separate cache. Reading
+ * only the latter meant a server authorized the ordinary way had no metadata
+ * here at all, and every clear silently skipped revocation.
+ *
+ * Choosing between them never widens who receives a token: the plan carries one
+ * endpoint and its `issuer`, and {@link runPlan} still refuses any grant whose
+ * issuer is not exactly that one. The order only decides which grants *can*
+ * match, so a candidate whose issuer minted one of the grants wins; otherwise
+ * the discovery-state document does, since it is the one the SDK keeps current.
+ */
+function selectRevocationMetadata(
+  snapshot: RevocationSnapshot,
+  grants: StoredGrant[],
+): CachedMetadata | undefined {
+  const candidates = [
+    parseServerMetadata(snapshot.discoveryMetadata),
+    parseServerMetadata(snapshot.serverMetadata),
+  ].filter((candidate): candidate is CachedMetadata => candidate !== undefined);
+  return (
+    candidates.find(
+      (candidate) =>
+        candidate.issuer !== undefined &&
+        grants.some((grant) => grant.issuer === candidate.issuer),
+    ) ?? candidates[0]
+  );
+}
+
+/**
+ * One cached authorization-server metadata document from a snapshot.
  *
  * Read structurally rather than schema-parsed: this is a document the SDK's own
  * discovery wrote and the store round-trips as-is, and only two fields are
