@@ -29,15 +29,7 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { serve, type ServerType } from "@hono/node-server";
-import crypto from "node:crypto";
-import {
-  decodeJwt,
-  exportJWK,
-  generateKeyPair,
-  importJWK,
-  SignJWT,
-  type JWK,
-} from "jose";
+import { decodeJwt, generateKeyPair, SignJWT } from "jose";
 import { InspectorClient } from "@inspector/core/mcp/inspectorClient.js";
 import { createTransportNode } from "@inspector/core/mcp/node/transport.js";
 import { createRemoteTransport } from "@inspector/core/mcp/remote/createRemoteTransport.js";
@@ -50,6 +42,11 @@ import {
   NodeOAuthStorage,
 } from "@inspector/core/auth/node/index.js";
 import { flushStoreFileWrites } from "@inspector/core/storage/store-io.js";
+import {
+  createStoredDpopKey,
+  dpopSessionFromStoredKey,
+  type CompleteDpopKey,
+} from "@inspector/core/auth/dpop.js";
 import type { OAuthStorage } from "@inspector/core/auth/storage.js";
 import type { InspectorClientOptions } from "@inspector/core/mcp/inspectorClient.js";
 import type {
@@ -140,36 +137,17 @@ function postPing(
   });
 }
 
-/** A DPoP proof (RFC 9449 §4.2) for a POST to `url` presenting `accessToken`. */
+/**
+ * A DPoP proof (RFC 9449 §4.2) for a POST to `url` presenting `accessToken`,
+ * signed by `key` through the SDK's own proof builder.
+ */
 async function buildProof(
-  privateJwk: JWK,
-  publicJwk: JWK,
+  key: CompleteDpopKey,
   url: string,
   accessToken: string,
 ): Promise<string> {
-  const { kty, crv, x, y } = publicJwk;
-  return new SignJWT({
-    htm: "POST",
-    htu: url,
-    jti: crypto.randomUUID(),
-    ath: crypto.createHash("sha256").update(accessToken).digest("base64url"),
-  })
-    .setProtectedHeader({
-      typ: "dpop+jwt",
-      alg: "ES256",
-      jwk: { kty, crv, x, y },
-    })
-    .setIssuedAt()
-    .sign(await importJWK(privateJwk, "ES256"));
-}
-
-/** A fresh P-256 key pair as JWKs, unrelated to any key the client holds. */
-async function freshEs256Jwks(): Promise<{ privateJwk: JWK; publicJwk: JWK }> {
-  const pair = await generateKeyPair("ES256", { extractable: true });
-  return {
-    privateJwk: await exportJWK(pair.privateKey),
-    publicJwk: await exportJWK(pair.publicKey),
-  };
+  const session = await dpopSessionFromStoredKey(key);
+  return session.buildProof({ htm: "POST", htu: url, accessToken });
 }
 
 interface Topology {
@@ -402,26 +380,22 @@ describe("InspectorClient EMA + DPoP E2E (#3227)", () => {
     const [nodeTopology] = topologies;
     const { storage, mcpUrl } = await connectEmaWithDpop(nodeTopology!, false);
     const token = (await client!.getOAuthTokens())!.access_token;
-    const stored = (await storage.getDpopKey(mcpUrl))!;
-    const ownKey = {
-      privateJwk: { ...stored.privateJwk } as JWK,
-      publicJwk: { ...stored.publicJwk } as JWK,
-    };
+    const ownKey = (await storage.getDpopKey(mcpUrl))!;
 
     // Control: the client's own key, signing a correct proof, is accepted.
     const accepted = await postPing(
       mcpUrl,
       `DPoP ${token}`,
-      await buildProof(ownKey.privateJwk, ownKey.publicJwk, mcpUrl, token),
+      await buildProof(ownKey, mcpUrl, token),
     );
     expect(accepted.status).not.toBe(401);
 
     // A valid proof, but from a key the token is not bound to.
-    const other = await freshEs256Jwks();
+    const other = await createStoredDpopKey();
     const wrongKey = await postPing(
       mcpUrl,
       `DPoP ${token}`,
-      await buildProof(other.privateJwk, other.publicJwk, mcpUrl, token),
+      await buildProof(other, mcpUrl, token),
     );
     expect(wrongKey.status).toBe(401);
     expect(wrongKey.headers.get("www-authenticate")).toMatch(
@@ -437,7 +411,7 @@ describe("InspectorClient EMA + DPoP E2E (#3227)", () => {
     const forgedRes = await postPing(
       mcpUrl,
       `DPoP ${forged}`,
-      await buildProof(ownKey.privateJwk, ownKey.publicJwk, mcpUrl, forged),
+      await buildProof(ownKey, mcpUrl, forged),
     );
     expect(forgedRes.status).toBe(401);
     expect(forgedRes.headers.get("www-authenticate")).toMatch(
@@ -459,12 +433,7 @@ describe("InspectorClient EMA + DPoP E2E (#3227)", () => {
       method: "POST",
       headers: {
         Authorization: `DPoP ${token}`,
-        DPoP: await buildProof(
-          { ...stored.privateJwk } as JWK,
-          { ...stored.publicJwk } as JWK,
-          mcpUrl,
-          token,
-        ),
+        DPoP: await buildProof(stored, mcpUrl, token),
         "Content-Type": "application/json",
         Accept: "application/json, text/event-stream",
       },
