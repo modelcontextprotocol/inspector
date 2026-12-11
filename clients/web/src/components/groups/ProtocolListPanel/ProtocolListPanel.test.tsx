@@ -613,6 +613,20 @@ describe("ProtocolListPanel", () => {
       expect(screen.queryByText("send_message")).toBeNull();
     });
 
+    it("puts expand/collapse in the title row and the menu beside the filter (#3238)", () => {
+      renderWithMantine(
+        <ProtocolListPanel {...baseProps} entries={directed} embedded />,
+      );
+      expect(
+        screen.getByRole("button", { name: "Expand all" }).parentElement,
+      ).toHaveTextContent("Messages");
+      expect(
+        screen.getByRole("button", { name: "More actions" }).parentElement,
+      ).toBe(
+        screen.getByRole("button", { name: "Filter messages" }).parentElement,
+      );
+    });
+
     it("applies the method filter", () => {
       renderWithMantine(
         <ProtocolListPanel

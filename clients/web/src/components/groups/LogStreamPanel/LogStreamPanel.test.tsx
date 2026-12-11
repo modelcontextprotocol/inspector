@@ -203,8 +203,14 @@ describe("LogStreamPanel", () => {
       );
       expect(screen.queryByText("Failed to read")).toBeNull();
       expect(screen.getByText("Loading config")).toBeInTheDocument();
-      // No header buttons: they live in the overflow menu.
+      // No header buttons: they live in the overflow menu, beside the filter
+      // (#3238).
       expect(screen.queryByRole("button", { name: "Clear" })).toBeNull();
+      expect(
+        screen.getByRole("button", { name: "More actions" }).parentElement,
+      ).toBe(
+        screen.getByRole("button", { name: "Filter log levels" }).parentElement,
+      );
       await user.click(screen.getByRole("button", { name: "More actions" }));
       await user.click(
         await screen.findByRole("menuitem", { name: "Oldest First" }),

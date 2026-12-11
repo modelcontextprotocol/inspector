@@ -245,7 +245,7 @@ describe("NetworkStreamPanel", () => {
       category: "auth",
     };
 
-    it("applies the category filter and keeps expand/collapse beside it", () => {
+    it("applies the category filter, with expand/collapse in the title row and the menu beside the filter (#3238)", () => {
       renderWithMantine(
         <NetworkStreamPanel
           {...baseProps}
@@ -256,8 +256,14 @@ describe("NetworkStreamPanel", () => {
       );
       expect(screen.getByText("Requests (1)")).toBeInTheDocument();
       expect(
-        screen.getByRole("button", { name: "Expand all" }),
-      ).toBeInTheDocument();
+        screen.getByRole("button", { name: "Expand all" }).parentElement,
+      ).toHaveTextContent("Requests (1)");
+      expect(
+        screen.getByRole("button", { name: "More actions" }).parentElement,
+      ).toBe(
+        screen.getByRole("button", { name: "Filter request categories" })
+          .parentElement,
+      );
       expect(screen.queryByRole("button", { name: "Export" })).toBeNull();
     });
 

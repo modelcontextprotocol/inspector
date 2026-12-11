@@ -83,13 +83,14 @@ function SortSection({
 }
 
 /**
- * The three-dot overflow menu at the top right of a monitoring panel when it is
- * shown in the sidebar (#3167). It holds the panel's sort order, Clear and
- * Export, which the full-size screens show as header buttons; moving them here
- * frees the header row below the title for the compact filter. Expand/collapse
- * stays on that row because it is used too often to bury in a menu. Sort and
- * Export are optional and Refresh is opt-in, so a panel with a different set of
- * actions (Tasks: Refresh and Clear Completed, #3236) shows only its own.
+ * The three-dot overflow menu of a monitoring panel when it is shown in the
+ * sidebar (#3167). It holds the panel's sort order, Clear and Export, which the
+ * full-size screens show as header buttons, and sits at the right of the row
+ * below the title, opposite the compact filter (the title row's right for a
+ * panel with no filter). Expand/collapse is used too often to bury in a menu,
+ * so it takes the title row's right instead (#3238). Sort and Export are
+ * optional and Refresh is opt-in, so a panel with a different set of actions
+ * (Tasks: Refresh and Clear Completed, #3236) shows only its own.
  */
 export function MonitoringOverflowMenu({
   sortDirection,
