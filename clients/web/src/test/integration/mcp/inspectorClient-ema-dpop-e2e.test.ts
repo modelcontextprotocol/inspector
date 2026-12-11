@@ -29,7 +29,15 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { serve, type ServerType } from "@hono/node-server";
-import { decodeJwt } from "jose";
+import crypto from "node:crypto";
+import {
+  decodeJwt,
+  exportJWK,
+  generateKeyPair,
+  importJWK,
+  SignJWT,
+  type JWK,
+} from "jose";
 import { InspectorClient } from "@inspector/core/mcp/inspectorClient.js";
 import { createTransportNode } from "@inspector/core/mcp/node/transport.js";
 import { createRemoteTransport } from "@inspector/core/mcp/remote/createRemoteTransport.js";
@@ -112,6 +120,56 @@ async function startRemoteBackend(storageDir: string): Promise<{
     );
     server.on("error", reject);
   });
+}
+
+/** POST a JSON-RPC ping to the MCP server with the given credentials. */
+function postPing(
+  mcpUrl: string,
+  authorization: string,
+  proof?: string,
+): Promise<Response> {
+  return fetch(mcpUrl, {
+    method: "POST",
+    headers: {
+      Authorization: authorization,
+      "Content-Type": "application/json",
+      Accept: "application/json, text/event-stream",
+      ...(proof !== undefined && { DPoP: proof }),
+    },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }),
+  });
+}
+
+/** A DPoP proof (RFC 9449 §4.2) for a POST to `url` presenting `accessToken`. */
+async function buildProof(
+  privateJwk: JWK,
+  publicJwk: JWK,
+  url: string,
+  accessToken: string,
+): Promise<string> {
+  const { kty, crv, x, y } = publicJwk;
+  return new SignJWT({
+    htm: "POST",
+    htu: url,
+    jti: crypto.randomUUID(),
+    ath: crypto.createHash("sha256").update(accessToken).digest("base64url"),
+  })
+    .setProtectedHeader({
+      typ: "dpop+jwt",
+      alg: "ES256",
+      jwk: { kty, crv, x, y },
+    })
+    .setIssuedAt()
+    .sign(await importJWK(privateJwk, "ES256"));
+}
+
+/** A fresh P-256 key pair as JWKs, unrelated to any key the client holds. */
+async function freshEs256Jwks(): Promise<{ privateJwk: JWK; publicJwk: JWK }> {
+  const pair = await generateKeyPair("ES256", { extractable: true });
+  return {
+    privateJwk: await exportJWK(pair.privateKey),
+    publicJwk: await exportJWK(pair.publicKey),
+  };
 }
 
 interface Topology {
@@ -320,19 +378,61 @@ describe("InspectorClient EMA + DPoP E2E (#3227)", () => {
       `Bearer ${tokens!.access_token}`,
       `DPoP ${tokens!.access_token}`,
     ]) {
-      const res = await fetch(mcpUrl, {
-        method: "POST",
-        headers: {
-          Authorization: authorization,
-          "Content-Type": "application/json",
-          Accept: "application/json, text/event-stream",
-        },
-        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }),
-      });
+      const res = await postPing(mcpUrl, authorization);
       expect(res.status).toBe(401);
       expect(res.headers.get("www-authenticate")).toMatch(
         /^DPoP error="(invalid_token|invalid_dpop_proof)"/,
       );
     }
+  });
+
+  // The fixture half of the suite's guarantee: the server must check the JWT
+  // and its `cnf.jkt` binding, not merely that some well-formed proof came
+  // along (Copilot, PR #3228).
+  it("refuses a proof from another key, and a bound JWT the AS did not sign", async () => {
+    const [nodeTopology] = topologies;
+    const { storage, mcpUrl } = await connectEmaWithDpop(nodeTopology!, false);
+    const token = (await client!.getOAuthTokens())!.access_token;
+    const stored = (await storage.getDpopKey(mcpUrl))!;
+    const ownKey = {
+      privateJwk: { ...stored.privateJwk } as JWK,
+      publicJwk: { ...stored.publicJwk } as JWK,
+    };
+
+    // Control: the client's own key, signing a correct proof, is accepted.
+    const accepted = await postPing(
+      mcpUrl,
+      `DPoP ${token}`,
+      await buildProof(ownKey.privateJwk, ownKey.publicJwk, mcpUrl, token),
+    );
+    expect(accepted.status).not.toBe(401);
+
+    // A valid proof, but from a key the token is not bound to.
+    const other = await freshEs256Jwks();
+    const wrongKey = await postPing(
+      mcpUrl,
+      `DPoP ${token}`,
+      await buildProof(other.privateJwk, other.publicJwk, mcpUrl, token),
+    );
+    expect(wrongKey.status).toBe(401);
+    expect(wrongKey.headers.get("www-authenticate")).toMatch(
+      /^DPoP error="invalid_token"/,
+    );
+
+    // A JWT carrying the same claims and binding, signed by a key that is not
+    // the resource AS's, with a valid proof from the bound key.
+    const { privateKey: forgerKey } = await generateKeyPair("RS256");
+    const forged = await new SignJWT({ ...decodeJwt(token) })
+      .setProtectedHeader({ alg: "RS256", kid: "ema-mock-key" })
+      .sign(forgerKey);
+    const forgedRes = await postPing(
+      mcpUrl,
+      `DPoP ${forged}`,
+      await buildProof(ownKey.privateJwk, ownKey.publicJwk, mcpUrl, forged),
+    );
+    expect(forgedRes.status).toBe(401);
+    expect(forgedRes.headers.get("www-authenticate")).toMatch(
+      /^DPoP error="invalid_token"/,
+    );
   });
 });
