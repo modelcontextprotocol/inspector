@@ -6,6 +6,7 @@
  */
 
 import { Code, Flex, Image, Stack } from "@mantine/core";
+import { useMemo } from "react";
 import type { ReactNode } from "react";
 import type {
   BlobResourceContents,
@@ -291,7 +292,17 @@ function PlainTextContent({
   //
   // The formatted text comes back from the same call that decided, so the
   // payload is parsed once rather than once to test and again to render.
-  const asJson = wrap ? formatJsonDocument(text) : null;
+  //
+  // Both formatting calls are memoized on the text, so a re-render with the
+  // same content does not parse and reindent it again.
+  const asJson = useMemo(
+    () => (wrap ? formatJsonDocument(text) : null),
+    [wrap, text],
+  );
+  const displayText = useMemo(
+    () => (asJson === null && looksLikeJson(text) ? formatJson(text) : text),
+    [asJson, text],
+  );
   if (asJson !== null) {
     return (
       <JsonContent
@@ -303,7 +314,6 @@ function PlainTextContent({
       />
     );
   }
-  const displayText = looksLikeJson(text) ? formatJson(text) : text;
   return (
     <CopyableWrapper copyable={copyable} copyValue={text}>
       <CodeBlock
@@ -318,6 +328,52 @@ function PlainTextContent({
         {displayText}
       </CodeBlock>
     </CopyableWrapper>
+  );
+}
+
+/**
+ * A *declared* `application/json` payload. It renders as JSON even when it does
+ * not parse — the server said what it sent — so this cannot go through
+ * `formatJsonDocument`, which reports unparseable text as not-JSON.
+ * `formatJson` returns the original on failure. Memoized on the text so a
+ * re-render with the same payload does not parse and reindent it again.
+ */
+function DeclaredJsonContent({
+  text,
+  copyable,
+  label,
+  maxLines,
+}: {
+  text: string;
+  copyable: boolean;
+  label: string;
+  maxLines: number;
+}) {
+  const formatted = useMemo(() => formatJson(text), [text]);
+  return (
+    <JsonContent
+      text={text}
+      formatted={formatted}
+      copyable={copyable}
+      label={label}
+      maxLines={maxLines}
+    />
+  );
+}
+
+/**
+ * Syntax-highlighted XML, indented by `formatXml`. The formatting is memoized
+ * on the text so a re-render with the same resource does not redo it.
+ */
+function XmlContent({ text, copyable }: { text: string; copyable: boolean }) {
+  const code = useMemo(() => formatXml(text), [text]);
+  return (
+    <HighlightedContent
+      code={code}
+      language="xml"
+      copyValue={text}
+      copyable={copyable}
+    />
   );
 }
 
@@ -352,13 +408,8 @@ function TextualContent({
       // line is exactly what that prop is documented not to be used for, so
       // that caller keeps the plain renderer.
       return wrap ? (
-        <JsonContent
+        <DeclaredJsonContent
           text={text}
-          // A *declared* `application/json` renders as JSON even when it does
-          // not parse — the server said what it sent — so this cannot go
-          // through `formatJsonDocument`, which reports unparseable text as
-          // not-JSON. `formatJson` returns the original on failure.
-          formatted={formatJson(text)}
           copyable={copyable}
           label={jsonLabel}
           maxLines={jsonMaxLines}
@@ -373,14 +424,7 @@ function TextualContent({
         />
       );
     case "xml":
-      return (
-        <HighlightedContent
-          code={formatXml(text)}
-          language="xml"
-          copyValue={text}
-          copyable={copyable}
-        />
-      );
+      return <XmlContent text={text} copyable={copyable} />;
     case "css":
       return (
         <HighlightedContent
