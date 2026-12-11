@@ -222,7 +222,11 @@ const ArgumentsHeader = Title.withProps({
   size: "h5",
 });
 
+// `mt` is the same `sm` gap the Resource Links box keeps under its heading.
+// It sits on the expanded content rather than under the header row, so the
+// collapsed box stays as compact as before (#3238).
 const ArgumentsScroll = ScrollArea.Autosize.withProps({
+  mt: "sm",
   mah: 200,
   type: "auto",
   scrollbars: "y",
