@@ -14,6 +14,7 @@ import type {
   OAuthClientRegistrationKind,
 } from "./storage.js";
 import type { OAuthPersistSnapshot } from "./oauth-persist.js";
+import type { StoredDpopKey } from "./dpop.js";
 import { getOwnEntry } from "../storage/own-entry.js";
 
 /**
@@ -77,6 +78,15 @@ export interface ServerOAuthState {
   discoveryState?: OAuthDiscoveryState;
   /** Set when resource tokens were minted via EMA (legs 2–3). */
   enterpriseManaged?: boolean;
+  /**
+   * The DPoP proof key (RFC 9449, #2981) the server's tokens are bound to.
+   * Per server rather than per issuer: the SDK asks the provider for its
+   * session before it knows which authorization server will answer. Cleared
+   * with the tokens — a bound token is useless without it, and it is useless
+   * without one. On Node its `privateJwk` lives in the secret store, never in
+   * `oauth.json` (see `oauth-secrets.ts`).
+   */
+  dpopKey?: StoredDpopKey;
 
   /** @deprecated Legacy unkeyed fallback — see {@link ServerOAuthState}. */
   clientInformation?: StoredOAuthClientInformation;

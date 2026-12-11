@@ -1,3 +1,8 @@
+/**
+ * React hook over the paged store of tasks the Inspector created as requestor:
+ * the loaded tasks, the next cursor, page loading, and clearing.
+ */
+
 import { useCallback } from "react";
 import type { InspectorClientProtocol } from "../mcp/inspectorClientProtocol.js";
 import type {

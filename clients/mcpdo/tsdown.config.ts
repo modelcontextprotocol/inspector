@@ -1,3 +1,10 @@
+/**
+ * tsdown bundle config for clients/mcpdo: two entries (the `mcpdo` bin and the
+ * `mcpdod` daemon) with `@inspector/core` inlined and every root-declared npm
+ * package left external. See the comment on EXTERNALS below for why the list
+ * has to be explicit.
+ */
+
 import { defineConfig } from "tsdown";
 import path from "node:path";
 import { fileURLToPath } from "node:url";

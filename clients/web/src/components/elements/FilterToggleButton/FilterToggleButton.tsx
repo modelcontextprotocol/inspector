@@ -1,3 +1,9 @@
+/**
+ * Full-width filter toggle shared by the Logging, Protocol and Network
+ * controls. See the comment on `FilterToggleButton` below for why hover is a
+ * border.
+ */
+
 import { Text, UnstyledButton } from "@mantine/core";
 import { accessibleTextColor } from "../accessibleTextColor";
 

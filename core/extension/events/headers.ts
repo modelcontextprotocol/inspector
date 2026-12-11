@@ -36,6 +36,7 @@ import {
 import { MODERN_PROTOCOL_VERSION } from "../../mcp/types.js";
 import { EVENTS_NAMED_METHODS } from "./constants.js";
 import type { EventType } from "./schemas.js";
+import { isRecord } from "../../json/isRecord.js";
 
 /** An event type left out of `events/list` for invalid annotations. */
 export interface ExcludedEventType {
@@ -129,8 +130,4 @@ function eventsRequestName(init: RequestInit | undefined): string | undefined {
     return undefined;
   }
   return typeof params?.name === "string" ? params.name : undefined;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }

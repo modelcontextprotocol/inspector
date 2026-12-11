@@ -1,3 +1,8 @@
+/**
+ * Line diff between two runs of one tool. See the comment on `ToolRunDiff`
+ * below.
+ */
+
 import { useMemo } from "react";
 import { Alert, Group, ScrollArea, Stack, Text } from "@mantine/core";
 import type { ToolRun } from "../../../utils/toolRunHistory";

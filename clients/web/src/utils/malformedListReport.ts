@@ -1,3 +1,9 @@
+/**
+ * Decides which malformed-list-entry reports the UI may show for the current
+ * pagination mode. Pure, so it is `utils`. See the comment on the exported
+ * function below.
+ */
+
 import type { MalformedListItem } from "@inspector/core/mcp";
 
 /**

@@ -1,3 +1,13 @@
+/**
+ * Root component of the web client: the composition root that wires the
+ * server catalog, the connection lifecycle, OAuth recovery, the per-session
+ * stores and the server commands into the shell and its screens.
+ * Most behavior lives in the `src/hooks/use*` modules it composes, lifted out
+ * here one cluster at a time; what remains is the wiring between them. It is a
+ * documented exception to the web coverage whitelist (see the `include` array
+ * in `vite.config.ts`), since gating it is a decomposition effort of its own.
+ */
+
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Box } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
@@ -94,6 +104,7 @@ import {
 } from "./components/groups/ServerConfigModal/ServerConfigModal";
 import { ServerSettingsModal } from "./components/groups/ServerSettingsModal/ServerSettingsModal";
 import { ClientSettingsModal } from "./components/groups/ClientSettingsModal/ClientSettingsModal";
+import type { ClientSettingsSection } from "./components/groups/ClientSettingsForm/ClientSettingsForm";
 import {
   canPersistClientSettingsDraft,
   clientConfigToFormValues,
@@ -241,6 +252,12 @@ function App() {
     string | undefined
   >(undefined);
   const [clientSettingsOpen, setClientSettingsOpen] = useState(false);
+  // The section Client Settings opens at: the Events tab's "Set a public
+  // address…" opens it at the webhook receiver (#3137); the header's gear
+  // opens it at the default.
+  const [clientSettingsSection, setClientSettingsSection] = useState<
+    ClientSettingsSection | undefined
+  >(undefined);
   // The signing secret the next Events webhook subscribe sends (#3031). Held
   // here, not in the Events tab's lifted UI state, because that state is
   // snapshotted to sessionStorage across an OAuth redirect; generated from the
@@ -761,20 +778,19 @@ function App() {
         return;
       }
       headersReconnectToastRef.current = id;
+      const reconnectFromToast = () => {
+        notifications.hide(id);
+        onReconnectRef
+          .current(serverId)
+          .catch(reportDispatchFailure("Failed to reconnect"));
+      };
       notifications.show({
         id,
         title: "Reconnect to apply header changes",
         color: "yellow",
         autoClose: false,
         message: (
-          <HeadersReconnectToastMessage
-            onReconnect={() => {
-              notifications.hide(id);
-              onReconnectRef
-                .current(serverId)
-                .catch(reportDispatchFailure("Failed to reconnect"));
-            }}
-          />
+          <HeadersReconnectToastMessage onReconnect={reconnectFromToast} />
         ),
       });
     },
@@ -803,6 +819,10 @@ function App() {
         "fetchRequestBodyDropped"
       >,
     ) => {
+      const openNetworkLogSettings = () => {
+        notifications.hide(bodyDroppedToastId(activeServerId));
+        setSettingsModalTargetId(activeServerId);
+      };
       notifications.show({
         id: bodyDroppedToastId(activeServerId),
         title: "Network log: response body dropped",
@@ -814,10 +834,7 @@ function App() {
         message: (
           <FetchBodyDroppedToastMessage
             maxFetchRequests={event.detail.maxFetchRequests}
-            onAdjust={() => {
-              notifications.hide(bodyDroppedToastId(activeServerId));
-              setSettingsModalTargetId(activeServerId);
-            }}
+            onAdjust={openNetworkLogSettings}
           />
         ),
       });
@@ -1096,6 +1113,8 @@ function App() {
       // buffers it until the view's `initialized` event, releasing input before
       // result.
       await Promise.resolve();
+      // void: the handle sends now or buffers until the view is ready, without
+      // awaiting delivery, so it never rejects.
       void appRendererRef.current?.sendToolInput(args);
       try {
         // skipOutputValidation: the result is forwarded verbatim to the running
@@ -1111,6 +1130,8 @@ function App() {
           { skipOutputValidation: true },
         );
         if (invocation.success && invocation.result) {
+          // void: the handle sends now or buffers until the view is ready, without
+          // awaiting delivery, so it never rejects.
           void appRendererRef.current?.sendToolResult(invocation.result);
         }
         // Leniency above keeps the app rendering, but surface the schema
@@ -1168,6 +1189,7 @@ function App() {
   );
 
   const onCloseApp = useCallback(() => {
+    // void: a callback cannot await; teardown() owns its failures (disposeBridge).
     void appRendererRef.current?.teardown();
   }, [appRendererRef]);
 
@@ -1860,15 +1882,21 @@ function App() {
 
   const onSamplingRespond = useCallback(
     (result: CreateMessageResult) => {
-      void pendingSamples[0]?.respond(result);
+      // A modal callback cannot await; respond() rejects only on a double
+      // settle, which is reported rather than left unhandled (#3190).
+      pendingSamples[0]
+        ?.respond(result)
+        .catch(reportDispatchFailure("Failed to send the sampling response"));
     },
     [pendingSamples],
   );
 
   const onSamplingReject = useCallback(() => {
-    void pendingSamples[0]?.reject(
-      new Error("Sampling request rejected by user."),
-    );
+    // A modal callback cannot await; reject() rejects only on a double
+    // settle, which is reported rather than left unhandled (#3190).
+    pendingSamples[0]
+      ?.reject(new Error("Sampling request rejected by user."))
+      .catch(reportDispatchFailure("Failed to reject the sampling request"));
   }, [pendingSamples]);
 
   const onElicitationRespond = useCallback(
@@ -1886,10 +1914,20 @@ function App() {
         pending.taskId &&
         inspectorClient
       ) {
-        void inspectorClient.cancelRequestorTask(pending.taskId);
+        // A modal callback cannot await; a failed `tasks/cancel` is reported
+        // rather than left unhandled (#3190).
+        inspectorClient
+          .cancelRequestorTask(pending.taskId)
+          .catch(reportDispatchFailure("Failed to cancel task"));
         return;
       }
-      void pending.respond(result);
+      // A modal callback cannot await; respond() rejects only on a double
+      // settle, which is reported rather than left unhandled (#3190).
+      pending
+        .respond(result)
+        .catch(
+          reportDispatchFailure("Failed to send the elicitation response"),
+        );
     },
     [pendingElicitations, inspectorClient],
   );
@@ -1911,6 +1949,11 @@ function App() {
     setHighlightedServerIds([]);
     setImportConfigOpen(true);
   }, []);
+
+  const onImportConfigClose = useCallback(() => {
+    setImportConfigOpen(false);
+    refreshInitialConfig();
+  }, [refreshInitialConfig]);
 
   const onServerImportJson = useCallback(() => {
     setHighlightedServerIds([]);
@@ -1951,7 +1994,14 @@ function App() {
     [reorderServers],
   );
 
-  const openClientSettings = useCallback(() => setClientSettingsOpen(true), []);
+  const openClientSettings = useCallback(() => {
+    setClientSettingsSection(undefined);
+    setClientSettingsOpen(true);
+  }, []);
+  const openWebhookReceiverSettings = useCallback(() => {
+    setClientSettingsSection("webhook");
+    setClientSettingsOpen(true);
+  }, []);
   // #2831: every backend session across tabs, so a leaked one can be ended.
   const activeSessions = useActiveSessions(browserActiveSessionsApi);
   // A tab the browser's connection cap has starved cannot do anything, and
@@ -2260,6 +2310,7 @@ function App() {
       eventSubscriptionsState?.refreshWebhook(id);
     },
     webhookReceiverUrl,
+    onSetWebhookReceiverAddress: openWebhookReceiverSettings,
   };
 
   const tasksPanelProps: TasksPanelProps = {
@@ -2375,10 +2426,7 @@ function App() {
         // the batch boundary: the modal must be dismissed before the settings
         // footer that reads this descriptor can be reached, and closing also
         // covers a partially-failed batch (#1950 review r26).
-        onClose={() => {
-          setImportConfigOpen(false);
-          refreshInitialConfig();
-        }}
+        onClose={onImportConfigClose}
         onFetchSource={importSource}
         onAddServer={addServerHighlighted}
         onUpdateServer={updateServer}
@@ -2426,6 +2474,7 @@ function App() {
           clientSettingsOpen ? "client-settings-open" : "client-settings-closed"
         }
         opened={clientSettingsOpen}
+        initialSection={clientSettingsSection}
         settings={clientSettingsModalValue}
         onClose={onClientSettingsModalClose}
         onSettingsChange={onClientSettingsChange}

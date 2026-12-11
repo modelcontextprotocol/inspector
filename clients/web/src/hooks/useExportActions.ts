@@ -1,3 +1,10 @@
+/**
+ * Clear / Export / Replay handlers for the Logs, Protocol, Network and Console
+ * views, lifted out of `App.tsx`. Store parameters are narrowed to the one
+ * method each handler touches so tests can pass typed doubles. See the comment
+ * on `useExportActions` below.
+ */
+
 import { useCallback } from "react";
 import { notifications } from "@mantine/notifications";
 import type { InspectorClient } from "@inspector/core/mcp/index.js";

@@ -1,21 +1,15 @@
+/**
+ * A pending `elicitation/create` request held by InspectorClient until the user
+ * answers it, plus the plain data interface the state and screen layers read.
+ * The class owns the promise the server's request is waiting on, so the UI only
+ * has to call respond or cancel.
+ */
+
 import type { ElicitRequest, ElicitResult } from "@modelcontextprotocol/client";
 import { RELATED_TASK_META_KEY } from "@modelcontextprotocol/client";
 import type { PendingRequestOrigin } from "./types.js";
 
 export type { ElicitRequest, ElicitResult };
-
-/**
- * Data shape of a pending elicitation request tracked by the InspectorClient.
- * v2's state/screen layer consumes this interface; the runtime class below
- * (ElicitationCreateMessage) implements it.
- */
-export interface InspectorPendingElicitation {
-  id: string;
-  timestamp: Date;
-  request: ElicitRequest;
-  taskId?: string;
-  origin: PendingRequestOrigin;
-}
 
 /**
  * Represents a pending elicitation request from the server
@@ -96,6 +90,7 @@ export class ElicitationCreateMessage {
    */
   completeIfPending(): void {
     if (this.resolvePromise) {
+      // void: synchronous caller; the guard above keeps respond() from throwing.
       void this.respond({ action: "accept" });
     }
   }

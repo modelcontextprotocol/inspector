@@ -3,12 +3,14 @@
  *
  * A resource authorization server can require the client redeeming an ID-JAG
  * to prove possession of a registered key rather than present a secret. This
- * module turns the per-server "Resource AS Client Private Key" into the two
- * form parameters RFC 7523 §2.2 defines — `client_assertion_type` and a
- * `client_assertion` signed with that key, `iss` = `sub` = the client id.
+ * module turns the per-server "Resource AS Client Private Key" into the
+ * SDK's `addClientAuthentication` hook, which adds the two form parameters
+ * RFC 7523 §2.2 defines — `client_assertion_type` and a `client_assertion`
+ * signed with that key, `iss` = `sub` = the client id. The SDK's token path
+ * (`fetchToken`) makes the request; signing is the SDK's
+ * `createPrivateKeyJwtAuth`.
  *
- * Signing is the SDK's `createPrivateKeyJwtAuth`, so `core/` takes no new
- * dependency. What is left here is the part the helper does not do:
+ * What is left here is what the SDK does not do:
  *
  * - **Accepting the key in the shapes people actually hold.** A PKCS#8 PEM or a
  *   private JWK. A PEM is normalized to a JWK through Web Crypto (available in
@@ -20,9 +22,11 @@
  *   otherwise it follows from the key type and curve. For a PEM, ES256, ES384,
  *   ES512, RS256 and EdDSA are tried in that order and the first import that
  *   succeeds decides.
- * - **`aud` is passed explicitly as the token endpoint.** The helper would
- *   default it to the AS metadata `issuer`; RFC 7523 §3 allows either, but the
- *   token endpoint URL is the value every server accepts.
+ * - **`client_id` in the body, and `aud` = the token endpoint.** When a
+ *   provider supplies `addClientAuthentication` the SDK adds no client
+ *   identification of its own, and the helper would default `aud` to the AS
+ *   metadata `issuer`; RFC 7523 §3 allows either, but the token endpoint URL
+ *   is the value every server accepts.
  * - **Errors that say what to do and never echo the key.** A SEC1 / PKCS#1
  *   PEM is rejected with the `openssl pkcs8` command that converts it, and a
  *   public key or public JWK as having no private part. No message here, and
@@ -34,16 +38,7 @@
  * needs an option in the SDK helper.
  */
 import { createPrivateKeyJwtAuth } from "@modelcontextprotocol/client";
-
-/** RFC 7523 §2.2 `client_assertion_type` for a JWT bearer client assertion. */
-export const CLIENT_ASSERTION_TYPE_JWT_BEARER =
-  "urn:ietf:params:oauth:client-assertion-type:jwt-bearer";
-
-/** The two form parameters a `private_key_jwt` token request carries. */
-export interface ClientAssertionParams {
-  client_assertion_type: typeof CLIENT_ASSERTION_TYPE_JWT_BEARER;
-  client_assertion: string;
-}
+import type { AddClientAuthentication } from "@modelcontextprotocol/client";
 
 /** A private key ready to sign with: a private JWK and its JWS algorithm. */
 export interface ParsedClientPrivateKey {
@@ -218,41 +213,39 @@ export async function parseClientPrivateKey(
 }
 
 /**
- * Build the RFC 7523 client assertion for a token request: signed with
- * `privateKey`, `iss` = `sub` = `clientId`, `aud` = `tokenEndpoint`.
+ * Client authentication for a `private_key_jwt` token request, in the shape
+ * the SDK's token path takes (`OAuthClientProvider.addClientAuthentication`).
+ *
+ * The key is parsed here, once, so an unusable key fails before any request
+ * is made. Each call then sets `client_id` (the SDK adds no client
+ * authentication of its own when this hook is supplied) and a freshly signed
+ * assertion — `iss` = `sub` = `clientId`, `aud` = the token endpoint the SDK
+ * is about to call — so a retried request never repeats a `jti`.
  */
-export async function createClientAssertion(params: {
+export async function privateKeyJwtClientAuthentication(params: {
   privateKey: string;
   clientId: string;
-  tokenEndpoint: URL;
-}): Promise<ClientAssertionParams> {
+}): Promise<AddClientAuthentication> {
   const { jwk, alg } = await parseClientPrivateKey(params.privateKey);
-  const addClientAuth = createPrivateKeyJwtAuth({
-    issuer: params.clientId,
-    subject: params.clientId,
-    privateKey: jwk,
-    alg,
-    audience: params.tokenEndpoint.href,
-  });
-  const form = new URLSearchParams();
-  try {
-    await addClientAuth(new Headers(), form, params.tokenEndpoint);
-  } catch (err) {
-    // A key that parses but cannot sign (a malformed JWK member, say). The
-    // underlying message names the failure, not the key, and is kept as cause.
-    const message = err instanceof Error ? err.message : String(err);
-    throw new Error(`${ERROR_PREFIX}: cannot sign the assertion: ${message}`, {
-      cause: err,
+  return async (headers, form, tokenEndpoint, metadata) => {
+    const sign = createPrivateKeyJwtAuth({
+      issuer: params.clientId,
+      subject: params.clientId,
+      privateKey: jwk,
+      alg,
+      audience: String(tokenEndpoint),
     });
-  }
-  const assertion = form.get("client_assertion");
-  /* v8 ignore next 3 -- defensive: the SDK helper always sets the assertion
-     when it resolves; this guards against a future SDK change. */
-  if (!assertion) {
-    throw keyError("the SDK did not produce a client assertion");
-  }
-  return {
-    client_assertion_type: CLIENT_ASSERTION_TYPE_JWT_BEARER,
-    client_assertion: assertion,
+    form.set("client_id", params.clientId);
+    try {
+      await sign(headers, form, tokenEndpoint, metadata);
+    } catch (err) {
+      // A key that parses but cannot sign (a malformed JWK member, say). The
+      // underlying message names the failure, not the key, and is kept as cause.
+      const message = err instanceof Error ? err.message : String(err);
+      throw new Error(
+        `${ERROR_PREFIX}: cannot sign the assertion: ${message}`,
+        { cause: err },
+      );
+    }
   };
 }

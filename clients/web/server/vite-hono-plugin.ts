@@ -9,19 +9,13 @@
 
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Plugin } from "vite";
-// Direct leaf import — the `core/mcp/remote/node/index.ts` barrel re-exports
-// from `../constants.js`, which would otherwise drag the broader
-// `core/mcp/remote/index.ts` barrel (including `createRemoteLogger`, with its
-// `pino/browser.js` import) into Vite's config-time module graph and produce
-// spurious "could not resolve" warnings during build.
-import { createRemoteApp } from "../../../core/mcp/remote/node/server.ts";
+// Direct leaf imports — going through the `core/mcp/remote/index.ts` barrel
+// would drag `createRemoteLogger` (with its `pino/browser.js` import) into
+// Vite's config-time module graph and produce spurious "could not resolve"
+// warnings during build.
 import { WEBHOOK_RECEIVER_PATH } from "../../../core/mcp/remote/constants.ts";
 import { MAX_WEBHOOK_BODY_BYTES } from "../../../core/mcp/remote/node/webhookReceiver.ts";
-import { createSandboxController } from "./sandbox-controller.js";
-import {
-  createAppOriginController,
-  appDocumentEmbedders,
-} from "./app-origin-controller.js";
+import { startBackendServices } from "./backend-services.js";
 import { injectAuthToken } from "./inject-auth-token.js";
 import { handleNodeHealthRequest } from "./health.js";
 import {
@@ -31,12 +25,7 @@ import {
 } from "./node-request-bridge.js";
 import { webScheme } from "./tls.js";
 import type { WebServerConfig } from "./web-server-config.js";
-import { getSecretStorageInfo } from "../../../core/auth/node/secret-store-selection.ts";
-import {
-  webServerConfigToInitialPayload,
-  printServerBanner,
-  openBrowser,
-} from "./web-server-config.js";
+import { printServerBanner, openBrowser } from "./web-server-config.js";
 
 export function honoMiddlewarePlugin(config: WebServerConfig): Plugin {
   // Resolved once `configureServer` runs (createRemoteApp generates a token
@@ -74,55 +63,17 @@ export function honoMiddlewarePlugin(config: WebServerConfig): Plugin {
         return;
       }
 
-      const sandboxController = createSandboxController({
-        port: config.sandboxPort,
-        host: config.sandboxHost,
-        allowedOrigins: config.allowedOrigins,
-        publicUrl: config.sandboxPublicUrl,
-        allowedHosts: config.allowedHosts,
-      });
-      await sandboxController.start();
-      // The dedicated origin apps declaring `_meta.ui.domain` are served from
-      // (#2056). Started after the sandbox because its `frame-ancestors` names
-      // the sandbox proxy's origin — the proxy is what embeds the app frame.
-      const appOriginController = createAppOriginController({
-        port: config.appOriginPort,
-        host: config.sandboxHost,
-        publicOrigin: config.appOriginPublicOrigin,
-        embedderOrigins: appDocumentEmbedders(
-          sandboxController.getUrl(),
-          config.allowedOrigins,
-        ),
-      });
-      await appOriginController.start();
-      // Resolved before the API is built so `/api/config` and the banner
-      // report the same store (the selection itself is cached process-wide).
-      const secretStorage = await getSecretStorageInfo();
-
+      // `createRemoteApp` generates the token when none is configured.
+      const backend = await startBackendServices(
+        config,
+        config.dangerouslyOmitAuth ? undefined : config.authToken,
+      );
+      const { secretStorage, sandboxUrl } = backend;
       const {
         app: honoApp,
         authToken: resolvedToken,
-        close: closeApi,
         webhookReceiverApp,
-      } = createRemoteApp({
-        authToken: config.dangerouslyOmitAuth ? undefined : config.authToken,
-        dangerouslyOmitAuth: config.dangerouslyOmitAuth,
-        storageDir: config.storageDir,
-        mcpConfigPath: config.mcpConfigPath,
-        writable: config.writable,
-        initialServers: config.initialServers ?? undefined,
-        allowedOrigins: config.allowedOrigins,
-        sandboxUrl: sandboxController.getUrl() ?? undefined,
-        publishAppDocument: (doc) => appOriginController.publish(doc),
-        logger: config.logger,
-        initialConfig: webServerConfigToInitialPayload(config, secretStorage),
-        // The startup value above is what the banner printed; the route
-        // re-resolves per request, because the first write under a newly-set
-        // passphrase encrypts a pre-existing plaintext file and a captured
-        // descriptor would keep reporting the old state until a restart.
-        secretStorageResolver: getSecretStorageInfo,
-        webhookReceiverUrl: config.webhookReceiverUrl,
-      });
+      } = backend.remote;
 
       // Expose the resolved token to `transformIndexHtml`. Left empty when
       // auth is dangerously omitted so the page carries no token global.
@@ -132,13 +83,9 @@ export function honoMiddlewarePlugin(config: WebServerConfig): Plugin {
       // Vite server's close so dev-server restarts release both resources.
       const originalClose = server.close.bind(server);
       server.close = async () => {
-        await closeApi();
-        await sandboxController.close();
-        await appOriginController.close();
+        await backend.close();
         return originalClose();
       };
-
-      const sandboxUrl = sandboxController.getUrl();
 
       const logBanner = () => {
         const address = server.httpServer?.address();
@@ -332,6 +279,8 @@ export function honoMiddlewarePlugin(config: WebServerConfig): Plugin {
                 }
               }
             };
+            // void: the pump runs in the background so the handler can return; pump()
+            // handles its own stream read/write errors.
             void pump();
           } else {
             res.end();

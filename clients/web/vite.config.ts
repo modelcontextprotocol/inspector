@@ -208,7 +208,7 @@ export default defineConfig(({ command }) => {
         reporter: ["text", "html", "json-summary"],
         // Whitelist of gated directories. Deliberate top-level-file omissions
         // (every src *directory* below is gated):
-        //   • `src/App.tsx` — a ~3.2k-line composition root at ~42% branch
+        //   • `src/App.tsx` — a ~2.5k-line composition root at ~42% branch
         //     coverage; gating it is a dedicated testing/decomposition effort,
         //     not a whitelist tweak.
         //   • `src/main.tsx` / `src/index.ts` — the browser and bin bootstraps
@@ -267,9 +267,8 @@ export default defineConfig(({ command }) => {
           // .d.ts files are declaration-only.
           path.join(repoRoot, "**/*.d.ts"),
           // inspectorClientEventTarget.ts is types + a single empty-body class
-          // (extends TypedEventTarget). v8/istanbul records 0 statements for it
-          // today. TODO(#1243): drop this exclusion once the class gains real
-          // behavior as the v1.5 InspectorClient port progresses.
+          // (extends TypedEventTarget). v8/istanbul records 0 statements for it,
+          // so drop this exclusion if the class ever gains real behavior.
           path.join(repoRoot, "core/mcp/inspectorClientEventTarget.ts"),
           path.join(repoRoot, "core/mcp/__tests__/**"),
           // test-servers/ is test infrastructure (composable MCP servers and

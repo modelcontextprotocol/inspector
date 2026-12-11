@@ -1,3 +1,8 @@
+/**
+ * Read-during-render view of whether this tab is starved of backend
+ * connections, as measured by the tab event channel.
+ */
+
 import { useCallback, useSyncExternalStore } from "react";
 import type { TabEventChannel } from "@inspector/core/mcp/remote/index.js";
 

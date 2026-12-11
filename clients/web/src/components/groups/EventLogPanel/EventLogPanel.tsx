@@ -1,3 +1,8 @@
+/**
+ * The Events occurrence log, with payloads rendered as inert text. See the
+ * comment on `EventLogPanel` below.
+ */
+
 import {
   Badge,
   Button,

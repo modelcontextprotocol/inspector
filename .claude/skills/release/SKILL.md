@@ -450,7 +450,8 @@ fix does **not** need forward-porting to reach users on
 
 None of the v2 machinery above applies: no milestone-merge PR, no
 `release:notes` script, no `package` job. The release ledger is lighter: v1 has
-no milestone to sweep, so its ledger records the version-field checks, the
+no milestone to sweep, so its ledger records the `npm audit` report and the
+call made on each finding (v1-0), the version-field checks, the
 standalone-package check below, and the driven fix (1.0.6 and 1.0.7 each
 published one, linked from the release notes and the v1 release issue). v1 is a four-package npm workspace
 (root, `client/`, `server/`, `cli/`) with its own, older workflow on `v1/main`.
@@ -458,14 +459,64 @@ This procedure was reconstructed for 1.0.3 (#2753) from the earlier releases and
 that workflow, and the first attempt got the tag and the Latest flag wrong —
 both are called out below.
 
+### v1-0. Audit `v1/main` before anything else
+
+v1 gets the same report-only audit as v2's PR 1, and it comes **first**: a
+finding it forces is a fix PR that has to merge before the bump (v1-2), so
+learning about it after v1-1 means reopening work already done. v1 is one npm
+workspace with one lockfile, so a single run at the root covers all four
+packages:
+
+```sh
+git fetch origin v1/main
+A=$(mktemp -d "${TMPDIR:-/tmp}/v1audit.XXXXXX")       # or any clean v1/main checkout
+git worktree add --detach "$A" origin/v1/main
+cd "$A"
+npm ci                                   # install exactly what the lockfile pins
+npm audit --audit-level=high             # REPORT ONLY
+npm audit --audit-level=high --omit=dev  # the subset a published install can contain
+cd - && git worktree remove "$A"         # once the report is copied into the ledger
+```
+
+The rules are v2's, unchanged:
+
+- ⚠️ **Never `npm audit fix`, with or without `--force`** — it resolves an
+  advisory with no upward escape by silently downgrading (see step 1 above for
+  the #2058 case).
+- **Fix deliberately**: a direct bump or an `overrides` entry, each its own PR
+  against `v1/main`, cut from `origin/v1/main`, linked to its own `v1` issue on
+  board #11, merged **before** the bump (v1-2).
+
+What differs is the bar, because until its end of life (2027-01-01) v1 takes
+**security fixes only**: a finding needs a **reachability call**, not just a
+fix.
+
+- **Reachable from a shipped package** — a dependency a published install
+  pulls in, on a code path one of the four packages actually runs: fix it before
+  the release.
+- **Not reachable** — dev-only, or present in a published install but never on
+  a shipped code path: record **why** in the ledger and leave it. `--omit=dev`
+  narrows the list but does not decide it; a production dependency can still be
+  unreachable. The precedents are #2074 (`ip-address` fixed as reachable;
+  `hono`, `@hono/node-server`, `fast-uri` and `brace-expansion` recorded as
+  present but unreachable) and #2938 (`open` inside an advisory range, not
+  reachable on v1).
+
+Record the report and the call on each high or critical finding in the v1
+release ledger. ⚠️ This step is the only vulnerability signal v1 has: Dependabot
+alerts are computed from the default branch (`main`, v2), so nothing on
+`v1/main` ever raises one. On 1.0.8, `npm ci` printed 34 vulnerabilities
+(5 critical) that no step looked at (#3139).
+
 ### v1-1. Bump the version on `v1/main`
 
 The bump is an ordinary PR against **`v1/main`**, cut from `origin/v1/main`
 (the two lines have unrelated histories), labeled `v1` + `chore`, linked to a
 `v1` release issue on board **#11**. That issue takes **no milestone** — every
 milestone is a v2 bucket — and board #11 has no Priority field.
-List v1-6 (deprecate) in that issue's checklist, so the release issue is not
-closed until the new version carries the v1 notice.
+List v1-0 (audit) and v1-6 (deprecate) in that issue's checklist, so the
+audit cannot be skipped silently and the release issue is not closed until the
+new version carries the v1 notice.
 
 Edit the versions **by hand**. Don't use `npm run update-version`: its trailing
 bare `npm install` re-resolves the whole tree, turning a version bump into an
@@ -668,10 +719,10 @@ it — it must match what every earlier v1 version already carries:
 npm view @modelcontextprotocol/inspector@<PREVIOUS> deprecated
 ```
 
-Today that is, verbatim:
+Today that is, verbatim (set in #3160 for the 2027-01-01 end of life):
 
 ```text
-v1 is deprecated. Upgrade to v2: npm i @modelcontextprotocol/inspector@latest. v1 gets security fixes only, published under the v1-latest tag.
+v1 is deprecated and reaches end of life on 2027-01-01, after which it gets no fixes of any kind, including security. Until then it gets security fixes only, under the v1-latest tag. Upgrade to v2: npm i @modelcontextprotocol/inspector@latest
 ```
 
 Then deprecate the **exact** version, in all **four** packages. Each command
@@ -679,10 +730,10 @@ carries the message inline, so any one of them can run on its own — a shell
 variable would be empty in a fresh `!` invocation and lift the notice instead:
 
 ```sh
-npm deprecate @modelcontextprotocol/inspector@X.Y.Z 'v1 is deprecated. Upgrade to v2: npm i @modelcontextprotocol/inspector@latest. v1 gets security fixes only, published under the v1-latest tag.' --otp=<code>
-npm deprecate @modelcontextprotocol/inspector-cli@X.Y.Z 'v1 is deprecated. Upgrade to v2: npm i @modelcontextprotocol/inspector@latest. v1 gets security fixes only, published under the v1-latest tag.' --otp=<code>
-npm deprecate @modelcontextprotocol/inspector-client@X.Y.Z 'v1 is deprecated. Upgrade to v2: npm i @modelcontextprotocol/inspector@latest. v1 gets security fixes only, published under the v1-latest tag.' --otp=<code>
-npm deprecate @modelcontextprotocol/inspector-server@X.Y.Z 'v1 is deprecated. Upgrade to v2: npm i @modelcontextprotocol/inspector@latest. v1 gets security fixes only, published under the v1-latest tag.' --otp=<code>
+npm deprecate @modelcontextprotocol/inspector@X.Y.Z 'v1 is deprecated and reaches end of life on 2027-01-01, after which it gets no fixes of any kind, including security. Until then it gets security fixes only, under the v1-latest tag. Upgrade to v2: npm i @modelcontextprotocol/inspector@latest' --otp=<code>
+npm deprecate @modelcontextprotocol/inspector-cli@X.Y.Z 'v1 is deprecated and reaches end of life on 2027-01-01, after which it gets no fixes of any kind, including security. Until then it gets security fixes only, under the v1-latest tag. Upgrade to v2: npm i @modelcontextprotocol/inspector@latest' --otp=<code>
+npm deprecate @modelcontextprotocol/inspector-client@X.Y.Z 'v1 is deprecated and reaches end of life on 2027-01-01, after which it gets no fixes of any kind, including security. Until then it gets security fixes only, under the v1-latest tag. Upgrade to v2: npm i @modelcontextprotocol/inspector@latest' --otp=<code>
+npm deprecate @modelcontextprotocol/inspector-server@X.Y.Z 'v1 is deprecated and reaches end of life on 2027-01-01, after which it gets no fixes of any kind, including security. Until then it gets security fixes only, under the v1-latest tag. Upgrade to v2: npm i @modelcontextprotocol/inspector@latest' --otp=<code>
 ```
 
 - ⚠️ **Never a range.** `<2.0.0` also matches `2.0.0-rc.1`/`-rc.2`/`-rc.3` —

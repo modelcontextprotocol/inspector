@@ -1,3 +1,8 @@
+/**
+ * The header button that opens and closes the monitoring sidebar (#1661). See
+ * the comment on `MonitoringToggle` below.
+ */
+
 import { ActionIcon, Tooltip } from "@mantine/core";
 import {
   TbLayoutSidebarRightExpand,

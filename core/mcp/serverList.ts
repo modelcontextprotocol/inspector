@@ -68,9 +68,7 @@ const VALID_ELICIT_CAPABILITIES: ReadonlySet<ElicitCapabilityMode> = new Set([
  * can carry any string, and an unknown value should read back as the default
  * rather than propagate to `createSessionClient`.
  */
-export function isElicitCapability(
-  value: unknown,
-): value is ElicitCapabilityMode {
+function isElicitCapability(value: unknown): value is ElicitCapabilityMode {
   return (
     typeof value === "string" &&
     VALID_ELICIT_CAPABILITIES.has(value as ElicitCapabilityMode)
@@ -479,7 +477,7 @@ export function oauthAuthorizationParamsFromSettings(
  * that happens where the override is applied, so a typo drops one field with a
  * warning instead of anything louder.
  */
-export function cleanEndpointOverride(
+function cleanEndpointOverride(
   value: string | undefined,
   field: "authorizationUrl" | "tokenUrl",
 ): string | undefined {
@@ -514,6 +512,94 @@ export function oauthEndpointOverridesFromSettings(
   return {
     ...(authorizationUrl && { authorizationUrl }),
     ...(tokenUrl && { tokenUrl }),
+  };
+}
+
+/**
+ * A server's persisted OAuth settings as the `InspectorClientOptions.oauth`
+ * shape, or `undefined` when none of them is set. Shared by the web
+ * (`useConnectionLifecycle`) and Node (`buildRunnerClientAuthOptions`) paths,
+ * which each carried the same block (#3203); each then layers its own
+ * client-metadata URL (and, for the runners, CLI flag overrides) on top.
+ */
+export function oauthOptionsFromSettings(
+  savedSettings: InspectorServerSettings | undefined,
+):
+  | {
+      clientId?: string;
+      clientSecret?: string;
+      clientPrivateKey?: string;
+      expectedIssuer?: string;
+      scope?: string;
+      authorizationParams?: Record<string, string>;
+      authorizationUrl?: string;
+      tokenUrl?: string;
+      enterpriseManaged?: true;
+      requestRefreshToken?: false;
+      scopeOnRefresh?: true;
+      skipIssuerMetadataValidation?: true;
+      dpop?: true;
+    }
+  | undefined {
+  if (!savedSettings) return undefined;
+  const serverAuthorizationParams =
+    oauthAuthorizationParamsFromSettings(savedSettings);
+  const serverEndpointOverrides =
+    oauthEndpointOverridesFromSettings(savedSettings);
+  if (
+    !(
+      savedSettings.oauthClientId ||
+      savedSettings.oauthClientSecret ||
+      savedSettings.oauthScopes ||
+      serverAuthorizationParams ||
+      serverEndpointOverrides ||
+      savedSettings.enterpriseManaged ||
+      savedSettings.oauthRequestRefreshToken === false ||
+      savedSettings.oauthScopeOnRefresh === true ||
+      savedSettings.oauthSkipIssuerMetadataValidation === true ||
+      savedSettings.oauthDpop === true
+    )
+  ) {
+    return undefined;
+  }
+  return {
+    ...(savedSettings.oauthClientId && {
+      clientId: savedSettings.oauthClientId,
+    }),
+    ...(savedSettings.oauthClientSecret && {
+      clientSecret: savedSettings.oauthClientSecret,
+    }),
+    // #2989: used only at EMA leg 3, so it never decides on its own whether an
+    // OAuth config exists — `enterpriseManaged` does.
+    ...(savedSettings.oauthClientPrivateKey && {
+      clientPrivateKey: savedSettings.oauthClientPrivateKey,
+    }),
+    // Likewise EMA-only: it pins where those credentials may go.
+    ...(savedSettings.oauthExpectedIssuer?.trim() && {
+      expectedIssuer: savedSettings.oauthExpectedIssuer.trim(),
+    }),
+    ...(savedSettings.oauthScopes && { scope: savedSettings.oauthScopes }),
+    ...(serverAuthorizationParams && {
+      authorizationParams: serverAuthorizationParams,
+    }),
+    ...serverEndpointOverrides,
+    ...(savedSettings.enterpriseManaged && { enterpriseManaged: true }),
+    // #2068: only the explicit opt-out is forwarded; omitting the key leaves
+    // the provider's default (declare `refresh_token`) in place.
+    ...(savedSettings.oauthRequestRefreshToken === false && {
+      requestRefreshToken: false,
+    }),
+    // #2805: only the opt-in is forwarded; omitting the key leaves the SDK's
+    // default refresh request (no `scope`) in place.
+    ...(savedSettings.oauthScopeOnRefresh === true && { scopeOnRefresh: true }),
+    // #2983: only the opt-in is forwarded; omitting the key leaves the SDK's
+    // RFC 8414 §3.3 issuer check on.
+    ...(savedSettings.oauthSkipIssuerMetadataValidation === true && {
+      skipIssuerMetadataValidation: true,
+    }),
+    // #2981: only the opt-in is forwarded; omitting the key leaves the token
+    // request and every resource request without DPoP.
+    ...(savedSettings.oauthDpop === true && { dpop: true }),
   };
 }
 
@@ -653,6 +739,8 @@ export function storedFieldsToInspectorSettings(
     settings.oauthClientSecret = stored.oauth.clientSecret;
   if (stored.oauth?.clientPrivateKey)
     settings.oauthClientPrivateKey = stored.oauth.clientPrivateKey;
+  if (stored.oauth?.expectedIssuer)
+    settings.oauthExpectedIssuer = stored.oauth.expectedIssuer;
   if (stored.oauth?.scopes) settings.oauthScopes = stored.oauth.scopes;
   // Optional record with no default; carried through only when the file has a
   // non-empty object, so an absent/empty field reads back as unset and the
@@ -701,6 +789,10 @@ export function storedFieldsToInspectorSettings(
   // `true` — a hand-edited string included — reads back as the default. (#2983)
   if (stored.oauth?.skipIssuerMetadataValidation === true) {
     settings.oauthSkipIssuerMetadataValidation = true;
+  }
+  // Default off: only an explicit `true` is carried through. (#2981)
+  if (stored.oauth?.dpop === true) {
+    settings.oauthDpop = true;
   }
   // Same inverted default as the flag above: revocation is on unless the entry
   // explicitly opted out. (#2144)
@@ -856,6 +948,8 @@ export function inspectorSettingsToStoredFields(
     oauthFields.clientSecret = settings.oauthClientSecret;
   if (settings.oauthClientPrivateKey)
     oauthFields.clientPrivateKey = settings.oauthClientPrivateKey;
+  if (settings.oauthExpectedIssuer?.trim())
+    oauthFields.expectedIssuer = settings.oauthExpectedIssuer.trim();
   if (settings.oauthScopes) oauthFields.scopes = settings.oauthScopes;
   // Blank-key rows (a row the user added but never filled in) are dropped, so
   // an all-blank list writes nothing — matching the read side's omit-on-empty.
@@ -892,6 +986,10 @@ export function inspectorSettingsToStoredFields(
   // Same rule: off is the default, so only `true` is written. (#2983)
   if (settings.oauthSkipIssuerMetadataValidation === true) {
     oauthFields.skipIssuerMetadataValidation = true;
+  }
+  // Off is the default, so only `true` is written. (#2981)
+  if (settings.oauthDpop === true) {
+    oauthFields.dpop = true;
   }
   // Same omit-the-default rule as the flag above. (#2144)
   if (settings.oauthRevokeOnClear === false) {

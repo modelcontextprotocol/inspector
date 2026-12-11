@@ -28,7 +28,7 @@ function jsonResponse(body: unknown, ok = true): Response {
     ok,
     status: ok ? 200 : 401,
     json: async () => body,
-  } as unknown as Response;
+  } as Response;
 }
 
 describe("useInitialConfig", () => {
@@ -190,7 +190,7 @@ describe("useInitialConfig", () => {
       }),
     );
     const original = globalThis.fetch;
-    globalThis.fetch = globalFetch as unknown as typeof fetch;
+    globalThis.fetch = globalFetch as typeof fetch;
     try {
       const { result } = renderHook(() =>
         useInitialConfig({ baseUrl: "http://test.local" }),
@@ -252,7 +252,7 @@ describe("useInitialConfig", () => {
         new Promise((r) => {
           resolveJson = r;
         }),
-    } as unknown as Response;
+    } as Response;
     const fetchFn = vi.fn().mockResolvedValue(res);
 
     const { result, unmount } = renderHook(() =>

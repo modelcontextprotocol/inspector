@@ -2396,7 +2396,7 @@ describe("SkillsScreen directory browsing (#2248)", () => {
     renderWithMantine(
       <ControlledSkillsScreen
         onReadResourceDirectory={
-          onReadResourceDirectory as unknown as SkillsScreenProps["onReadResourceDirectory"]
+          onReadResourceDirectory as SkillsScreenProps["onReadResourceDirectory"]
         }
       />,
     );

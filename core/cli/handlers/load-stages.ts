@@ -1,3 +1,9 @@
+/**
+ * Plans the stages of a stepped or ramped `--load` run from its flags;
+ * `load-test.ts` runs them. See the comment below the imports.
+ */
+
+import { UsageError } from "../exit-codes.js";
 import type { LoadThresholds } from "./load-thresholds.js";
 
 /**
@@ -49,7 +55,7 @@ export function loadStepsParser(value: string): number[] {
     levels.length === 0 ||
     levels.some((n) => !Number.isFinite(n) || n <= 0)
   ) {
-    throw new Error(
+    throw new UsageError(
       "--load-steps must be a comma-separated list of positive numbers, e.g. 10,25,50.",
     );
   }
@@ -66,7 +72,7 @@ export function loadRampParser(value: string): LoadRamp {
     parts.length !== 3 ||
     ![from, to, durationSec].every((n) => Number.isFinite(n) && n! > 0)
   ) {
-    throw new Error(
+    throw new UsageError(
       "--load-ramp must be <from>:<to>:<seconds>, three positive numbers, e.g. 10:100:60.",
     );
   }
@@ -76,7 +82,7 @@ export function loadRampParser(value: string): LoadRamp {
 /** Commander-style parser for `--load-step-by`. */
 export function loadStepByParser(value: string): LoadStepBy {
   if (value !== "concurrency" && value !== "rate") {
-    throw new Error("--load-step-by must be concurrency or rate.");
+    throw new UsageError("--load-step-by must be concurrency or rate.");
   }
   return value;
 }
@@ -132,29 +138,29 @@ export function resolveLoadStages(flags: {
       ["--load-stop-on-breach", flags.stopOnBreach],
     ] as const) {
       if (value !== undefined) {
-        throw new Error(`${flag} requires --load-steps or --load-ramp.`);
+        throw new UsageError(`${flag} requires --load-steps or --load-ramp.`);
       }
     }
     return undefined;
   }
   if (steps !== undefined && ramp !== undefined) {
-    throw new Error("--load-steps cannot be combined with --load-ramp.");
+    throw new UsageError("--load-steps cannot be combined with --load-ramp.");
   }
   const shape = steps !== undefined ? "--load-steps" : "--load-ramp";
   if (flags.durationSec !== undefined || flags.requests !== undefined) {
-    throw new Error(
+    throw new UsageError(
       `${shape} cannot be combined with --load-duration or --load-requests; each stage runs for --load-step-duration.`,
     );
   }
   const by = flags.stepBy ?? "concurrency";
   // The stages set this level; a flag setting it too would be overridden.
   if (by === "concurrency" && flags.concurrency !== undefined) {
-    throw new Error(
+    throw new UsageError(
       `${shape} sets the concurrency of each stage, so it cannot be combined with --load-concurrency; use --load-step-by rate to step the rate over a fixed pool.`,
     );
   }
   if (by === "rate" && flags.rate !== undefined) {
-    throw new Error(
+    throw new UsageError(
       `${shape} with --load-step-by rate sets the rate of each stage, so it cannot be combined with --load-rate.`,
     );
   }
@@ -163,12 +169,12 @@ export function resolveLoadStages(flags: {
     steps !== undefined &&
     steps.some((n) => !Number.isInteger(n))
   ) {
-    throw new Error(
+    throw new UsageError(
       "--load-steps must be whole numbers when stepping concurrency.",
     );
   }
   if (flags.stopOnBreach === true && flags.thresholds === undefined) {
-    throw new Error(
+    throw new UsageError(
       "--load-stop-on-breach requires a threshold (--load-max-error-rate, --load-max-p50, --load-max-p95, --load-max-p99 or --load-min-throughput).",
     );
   }

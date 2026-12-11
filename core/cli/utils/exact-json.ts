@@ -29,6 +29,8 @@
  * logs. Callers prefix it with the flag or pair the value came from.
  */
 
+import { UsageError } from "../exit-codes.js";
+
 const INTEGER_LITERAL = /^-?(?:0|[1-9]\d*)$/;
 
 /** Thrown by {@link parseJsonExact} for an integer a double cannot hold. */
@@ -116,7 +118,7 @@ export function parseJsonOrString(text: string, label: string): unknown {
   } catch (e) {
     if (e instanceof SyntaxError) return text;
     if (e instanceof ImpreciseJsonIntegerError) {
-      throw new Error(`Invalid ${label}: ${e.message}`, { cause: e });
+      throw new UsageError(`Invalid ${label}: ${e.message}`, { cause: e });
     }
     throw e;
   }

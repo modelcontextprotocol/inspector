@@ -1,3 +1,8 @@
+/**
+ * Error panel for a thrown `tools/call` rejection. See the comment on
+ * `ToolCallErrorPanel` below for how it differs from `ToolResultPanel`.
+ */
+
 import {
   Alert,
   CloseButton,

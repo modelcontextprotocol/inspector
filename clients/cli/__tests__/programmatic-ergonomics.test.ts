@@ -1,5 +1,8 @@
 import { describe, it, expect } from "vitest";
 import * as net from "node:net";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   createEchoTool,
   createTestServerHttp,
@@ -280,6 +283,75 @@ describe("CLI --relogin flag conflicts", () => {
       "initialize",
     ]);
     expectCliFailure(result);
+  });
+});
+
+describe("--dpop (#3193)", () => {
+  it.each([
+    [["--use-stored-auth"], "--use-stored-auth"],
+    [["--wait-for-auth", "5"], "--wait-for-auth"],
+  ])(
+    "rejects --dpop with %j, which present a plain Bearer header",
+    async (flags, named) => {
+      const result = await runCli([
+        "--dpop",
+        ...flags,
+        "--server-url",
+        "https://example.com/mcp",
+        "--method",
+        "tools/list",
+      ]);
+      expectCliFailure(result);
+      expect(result.stderr).toContain(
+        `--dpop cannot be combined with ${named}`,
+      );
+      expect(result.stderr).toContain("--stored-auth-only --dpop");
+    },
+  );
+
+  it("turns on oauth.dpop for the resolved server", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "cli-dpop-"));
+    try {
+      const config = join(dir, "mcp.json");
+      writeFileSync(
+        config,
+        JSON.stringify({
+          mcpServers: {
+            web: { type: "streamable-http", url: "https://example.com/mcp" },
+          },
+        }),
+      );
+      const show = (extra: string[]) =>
+        runCli([
+          "--config",
+          config,
+          "--method",
+          "servers/show",
+          "--server",
+          "web",
+          "--format",
+          "json",
+          ...extra,
+        ]);
+      const without = await show([]);
+      expectCliSuccess(without);
+      expect(
+        (JSON.parse(without.stdout) as { result: { settings?: unknown } })
+          .result.settings,
+      ).toBeUndefined();
+
+      const withFlag = await show(["--dpop"]);
+      expectCliSuccess(withFlag);
+      expect(
+        (
+          JSON.parse(withFlag.stdout) as {
+            result: { settings?: { oauthDpop?: boolean } };
+          }
+        ).result.settings?.oauthDpop,
+      ).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

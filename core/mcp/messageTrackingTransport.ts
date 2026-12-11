@@ -1,3 +1,10 @@
+/**
+ * Transport wrapper that reports every JSON-RPC request, response and
+ * notification crossing the wire to InspectorClient's message log, without
+ * changing what is sent. See the comment on `MessageTrackingCallbacks` below
+ * for how a request that never reached the wire is rolled back (#2318).
+ */
+
 import type {
   Transport,
   TransportSendOptions,

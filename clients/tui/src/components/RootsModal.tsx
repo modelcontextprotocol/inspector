@@ -12,7 +12,7 @@
  * save takes. The change is for this session only: the TUI does not write
  * `mcp.json`, so the configured roots return on the next launch.
  */
-import React, { useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Box, useInput, type Key } from "ink";
 import { Text } from "./Text.js";
 import type { FormStructure } from "ink-form";
@@ -22,7 +22,7 @@ import type { InspectorClient } from "@inspector/core/mcp/index.js";
 import { useSelectableList } from "../hooks/useSelectableList.js";
 import { errorMessage } from "../utils/errorText.js";
 
-export const ADD_ROOT_FORM: FormStructure = {
+const ADD_ROOT_FORM: FormStructure = {
   title: "Add Root",
   sections: [
     {
@@ -147,6 +147,7 @@ export function RootsModal({
           setError("Connect to the server to change its roots");
           return;
         }
+        // void: an Ink key handler cannot await; save() owns its failures.
         void save(roots.filter((_, i) => i !== selectedIndex));
       }
     },

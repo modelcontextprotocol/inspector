@@ -1,4 +1,3 @@
-import React from "react";
 import { describe, it, expect, vi } from "vitest";
 import { Form, type FormStructure } from "ink-form";
 import { render } from "./helpers/renderTui";

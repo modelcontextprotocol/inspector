@@ -1,3 +1,9 @@
+/**
+ * React hook for the EMA IdP login state shown in Client Settings: reads it for
+ * the configured issuer, refreshes it, and clears it on logout. See the comment
+ * on `ReadResult` below for why each answer is stored with its issuer.
+ */
+
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { OAuthStorage } from "../auth/storage.js";
 import {

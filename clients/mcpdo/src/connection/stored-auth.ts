@@ -1,3 +1,9 @@
+/**
+ * mcpdo's view of the shared OAuth store: listing, showing and clearing stored
+ * server entries for the `auth/*` commands and `--relogin`. It re-implements
+ * `normalizeServerUrl` locally rather than importing the one-shot CLI.
+ */
+
 import {
   clearAllOAuthClientState,
   getStateFilePath,

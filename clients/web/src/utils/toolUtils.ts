@@ -1,3 +1,9 @@
+/**
+ * Display and form helpers for tools and other MCP entities: display labels,
+ * whether a tool declares input fields, and the tool sort re-exported from
+ * core. Pure, so it is `utils`.
+ */
+
 import type {
   ProtocolEra,
   ServerCapabilities,

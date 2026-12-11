@@ -193,6 +193,43 @@ describe("ServerSettingsModal", () => {
     );
   });
 
+  // #2981 — same shape: only the opt-in persists.
+  it("persists the DPoP opt-in, and clears it to undefined", async () => {
+    const user = userEvent.setup();
+    const onSettingsChange = vi.fn();
+    const { rerender } = renderWithMantine(
+      <ServerSettingsModal
+        opened
+        settings={initialSettings}
+        serverType="streamable-http"
+        isStdio={false}
+        onClose={vi.fn()}
+        onSettingsChange={onSettingsChange}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: /OAuth Settings/i }));
+    const label = "Use DPoP (sender-constrained tokens)";
+    await user.click(screen.getByLabelText(label));
+    expect(onSettingsChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ oauthDpop: true }),
+    );
+
+    rerender(
+      <ServerSettingsModal
+        opened
+        settings={{ ...initialSettings, oauthDpop: true }}
+        serverType="streamable-http"
+        isStdio={false}
+        onClose={vi.fn()}
+        onSettingsChange={onSettingsChange}
+      />,
+    );
+    await user.click(screen.getByLabelText(label));
+    expect(onSettingsChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ oauthDpop: undefined }),
+    );
+  });
+
   // #2983 — only the opt-in is written; unchecking clears the field.
   it("persists the issuer-check opt-out only when checked", async () => {
     const user = userEvent.setup();
@@ -680,6 +717,48 @@ describe("ServerSettingsModal", () => {
     await user.click(clearButtons[clearButtons.length - 1]);
     expect(onSettingsChange).toHaveBeenCalledWith(
       expect.objectContaining({ oauthTokenUrl: undefined }),
+    );
+  });
+
+  it("persists a typed EMA expected issuer, and clears it back to undefined", async () => {
+    const user = userEvent.setup();
+    const onSettingsChange = vi.fn();
+    const settings = { ...emptySettings, enterpriseManaged: true };
+    const { rerender } = renderWithMantine(
+      <ServerSettingsModal
+        opened
+        settings={settings}
+        serverType="streamable-http"
+        isStdio={false}
+        onClose={vi.fn()}
+        onSettingsChange={onSettingsChange}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "OAuth Settings" }));
+    await user.type(
+      screen.getByRole("textbox", { name: /Resource AS Expected Issuer/i }),
+      "h",
+    );
+    expect(onSettingsChange).toHaveBeenCalledWith(
+      expect.objectContaining({ oauthExpectedIssuer: "h" }),
+    );
+
+    onSettingsChange.mockClear();
+    rerender(
+      <ServerSettingsModal
+        opened
+        settings={{ ...settings, oauthExpectedIssuer: "https://as.test" }}
+        serverType="streamable-http"
+        isStdio={false}
+        onClose={vi.fn()}
+        onSettingsChange={onSettingsChange}
+      />,
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Clear Resource AS Expected Issuer" }),
+    );
+    expect(onSettingsChange).toHaveBeenCalledWith(
+      expect.objectContaining({ oauthExpectedIssuer: undefined }),
     );
   });
 

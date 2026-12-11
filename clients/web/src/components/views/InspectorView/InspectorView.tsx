@@ -1,3 +1,10 @@
+/**
+ * The web app's top-level layout: header and tab bar, the active screen
+ * (including the server list), the resizable monitoring sidebar, and the
+ * footer. App.tsx owns the session state and passes it in grouped by domain;
+ * see the comment on `InspectorViewProps` below.
+ */
+
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   AppShell,
@@ -8,7 +15,7 @@ import {
   VisuallyHidden,
   type MantineTransition,
 } from "@mantine/core";
-import { useLocalStorage } from "@mantine/hooks";
+import { useElementSize, useLocalStorage } from "@mantine/hooks";
 import type { Implementation, Tool } from "@modelcontextprotocol/client";
 import type { ServerEntry } from "@inspector/core/mcp/types.js";
 import { isTerminalStatus } from "@inspector/core/mcp/types.js";
@@ -53,6 +60,13 @@ import { MonitoringScreen } from "../../groups/MonitoringScreen/MonitoringScreen
 import { ResizeHandle } from "../../elements/ResizeHandle/ResizeHandle";
 import { getServerType } from "@inspector/core/mcp/config.js";
 import { INSPECTOR_SERVERS_TAB } from "../../../utils/inspectorTabs";
+import {
+  MONITOR_WIDTH_DEFAULT,
+  MONITOR_WIDTH_MIN,
+  MONITOR_WIDTH_STEP,
+  clampMonitorWidth,
+  monitorWidthMax,
+} from "../../../utils/monitorWidth";
 import {
   correlateFetchEntry,
   correlatedFetchStatusById,
@@ -206,17 +220,6 @@ function isMonitorTab(tab: string): tab is MonitorTab {
   );
 }
 
-// Monitoring sidebar width bounds (px). MIN keeps the stream readable; MAX stops
-// the column from crowding out the primary area.
-const MONITOR_WIDTH_MIN = 320;
-const MONITOR_WIDTH_MAX = 720;
-const MONITOR_WIDTH_DEFAULT = 420;
-const MONITOR_WIDTH_STEP = 16;
-
-function clampMonitorWidth(value: number): number {
-  return Math.min(MONITOR_WIDTH_MAX, Math.max(MONITOR_WIDTH_MIN, value));
-}
-
 // localStorage adapters for the monitoring-column preferences, matching the
 // human-readable / clamp-on-read shape of the sort + compact adapters above.
 const MONITOR_PINNED_DEFAULT = false;
@@ -286,6 +289,18 @@ const SplitRow = Flex.withProps({
 // overlapping the sidebar. `32` keeps it the same height as the previous badge
 // band (`spacing.xl`). The version sits at the left, the copyright at the right.
 const FOOTER_HEIGHT = 32;
+
+// padding: 0 — each screen fills `calc(100dvh - header)` and supplies its own
+// `xl` padding, so Main must contribute only the fixed-header offset. Mantine's
+// default `padding="md"` added an extra inset that pushed content past the
+// viewport and made the whole InspectorView scroll — the theme's Main-slot
+// height clamp + overflow:hidden keep that scroll on the inner ScrollArea
+// regions only. The compound regions are still `AppShell.Header` etc.
+const InspectorShell = AppShell.withProps({
+  header: { height: 60 },
+  footer: { height: FOOTER_HEIGHT },
+  padding: 0,
+});
 const FooterRow = Group.withProps({
   h: "100%",
   px: "xl",
@@ -601,7 +616,14 @@ export function InspectorView({
   // Transient width during a drag; committed to `monitorWidth` on release so
   // localStorage takes a single write per drag rather than one per pointer move.
   const [dragWidth, setDragWidth] = useState<number | null>(null);
-  const columnWidth = dragWidth ?? monitorWidth;
+  // The sidebar's upper bound follows the split row's measured width, so it
+  // can never leave the primary screen too narrow for its forms (#3233). The
+  // stored width is clamped at render rather than rewritten: a window that
+  // shrinks narrows the column, and widening it again restores the preference.
+  const { ref: splitRowRef, width: splitRowWidth } =
+    useElementSize<HTMLDivElement>();
+  const monitorMax = monitorWidthMax(splitRowWidth);
+  const columnWidth = clampMonitorWidth(dragWidth ?? monitorWidth, monitorMax);
 
   // Open the monitoring sidebar when a connection is established (#1616) OR when a
   // connect *attempt* fails (#1621). Gated on the *transition into* the target
@@ -961,9 +983,9 @@ export function InspectorView({
 
   // A single search shared across the column's tabs (kept as you move between
   // Logs/Protocol/Network so it filters each one), distinct from the full-size
-  // screens' own searches. The embedded panels apply only this text; their other
-  // filters (levels / categories / directions / method) have no control in the
-  // column and are bypassed there.
+  // screens' own searches. The other filters (levels / categories / directions /
+  // method) are shared with the full-size screens and set from each embedded
+  // panel's compact filter (#3167).
   const [monitorSearch, setMonitorSearch] = useState("");
 
   // "Reveal in Network": a fetch-entry id to scroll to + expand, set when the
@@ -1132,6 +1154,10 @@ export function InspectorView({
       <TasksScreen
         {...tasksScreenProps}
         ui={{ ...tasksUi, search: monitorSearch }}
+        // See LoggingScreen below: keep the full-size screen's own search.
+        onUiChange={(next) =>
+          onTasksUiChange({ ...next, search: tasksUi.search })
+        }
         embedded
       />
     ),
@@ -1139,6 +1165,11 @@ export function InspectorView({
       <LoggingScreen
         {...loggingScreenProps}
         ui={{ ...logsUi, filterText: monitorSearch }}
+        // A change from the column carries the column search in `filterText`;
+        // restore the full-size screen's own before it is stored (#3167).
+        onUiChange={(next) =>
+          onLogsUiChange({ ...next, filterText: logsUi.filterText })
+        }
         embedded
       />
     ),
@@ -1146,6 +1177,10 @@ export function InspectorView({
       <ProtocolScreen
         {...protocolScreenProps}
         ui={{ ...protocolUi, search: monitorSearch }}
+        // See LoggingScreen above: keep the full-size screen's own search.
+        onUiChange={(next) =>
+          onProtocolUiChange({ ...next, search: protocolUi.search })
+        }
         embedded
       />
     ),
@@ -1153,6 +1188,10 @@ export function InspectorView({
       <NetworkScreen
         {...networkScreenProps}
         ui={{ ...networkUi, filterText: monitorSearch }}
+        // See LoggingScreen above: keep the full-size screen's own search.
+        onUiChange={(next) =>
+          onNetworkUiChange({ ...next, filterText: networkUi.filterText })
+        }
         embedded
       />
     ),
@@ -1166,17 +1205,7 @@ export function InspectorView({
   };
 
   return (
-    // padding={0}: each screen fills `calc(100dvh - header)` and supplies its
-    // own `xl` padding, so Main must contribute only the fixed-header offset.
-    // Mantine's default `padding="md"` added an extra inset that pushed content
-    // past the viewport and made the whole InspectorView scroll — the theme's
-    // Main-slot height clamp + overflow:hidden keep that scroll on the inner
-    // ScrollArea regions only.
-    <AppShell
-      header={{ height: 60 }}
-      footer={{ height: FOOTER_HEIGHT }}
-      padding={0}
-    >
+    <InspectorShell>
       <AppShell.Header
         data-testid="connection-status"
         data-status={connectionStatus}
@@ -1221,7 +1250,7 @@ export function InspectorView({
         )}
       </AppShell.Header>
       <AppShell.Main>
-        <SplitRow>
+        <SplitRow ref={splitRowRef}>
           <ScreenStageContainer>
             <ScreenStage active={activeTab === SERVERS_TAB}>
               <ServerListScreen
@@ -1360,6 +1389,9 @@ export function InspectorView({
                   getWebhookSecret={eventsPanel.getWebhookSecret}
                   onRefreshWebhook={eventsPanel.onRefreshWebhook}
                   webhookReceiverUrl={eventsPanel.webhookReceiverUrl}
+                  onSetWebhookReceiverAddress={
+                    eventsPanel.onSetWebhookReceiverAddress
+                  }
                 />
               </ScreenStage>
             )}
@@ -1379,6 +1411,8 @@ export function InspectorView({
               <ConsoleScreen {...consoleScreenProps} />
             </ScreenStage>
           </ScreenStageContainer>
+          {/* Stays inline: Transition is a headless, non-`factory()` Mantine
+              component with no `.withProps` static. */}
           <Transition
             mounted={effectivePinned}
             transition={columnSlide}
@@ -1393,7 +1427,7 @@ export function InspectorView({
                 <ResizeHandle
                   value={columnWidth}
                   min={MONITOR_WIDTH_MIN}
-                  max={MONITOR_WIDTH_MAX}
+                  max={monitorMax}
                   step={MONITOR_WIDTH_STEP}
                   onChange={setDragWidth}
                   onCommit={commitMonitorWidth}
@@ -1420,6 +1454,6 @@ export function InspectorView({
           <CopyrightBadge />
         </FooterRow>
       </AppShell.Footer>
-    </AppShell>
+    </InspectorShell>
   );
 }

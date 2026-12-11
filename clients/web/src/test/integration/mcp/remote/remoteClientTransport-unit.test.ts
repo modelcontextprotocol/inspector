@@ -22,6 +22,7 @@ import {
   AuthRecoveryRequiredError,
   EMA_STEP_UP_PENDING_URL,
 } from "@inspector/core/auth/challenge.js";
+import { partialMock } from "@inspector/core/__tests__/partialMock.js";
 
 const CONFIG: MCPServerConfig = {
   type: "sse",
@@ -113,7 +114,7 @@ function mockFetch(plan: MockFetchPlan): typeof fetch {
       throw new Error(`unexpected fetch to ${url}`);
     },
   );
-  return fn as unknown as typeof fetch;
+  return fn as typeof fetch;
 }
 
 /** Push arbitrary RemoteEvent frames onto a controllable SSE stream. */
@@ -220,18 +221,20 @@ describe("RemoteClientTransport (focused branch coverage)", () => {
           return sseResponse([]);
         },
       );
-      const authProvider = {
+      const authProvider = partialMock<
+        NonNullable<RemoteTransportOptions["authProvider"]>
+      >({
         tokens: async () => ({
           access_token: "AT",
           token_type: "Bearer",
           expires_in: 3600,
           refresh_token: "RT",
         }),
-      } as unknown as NonNullable<RemoteTransportOptions["authProvider"]>;
+      });
       const t = new RemoteClientTransport(
         {
           baseUrl: "http://remote.test",
-          fetchFn: fetchFn as unknown as typeof fetch,
+          fetchFn: fetchFn as typeof fetch,
           authProvider,
         },
         CONFIG,
@@ -246,9 +249,11 @@ describe("RemoteClientTransport (focused branch coverage)", () => {
     });
 
     it("handles an authProvider that has no tokens", async () => {
-      const authProvider = {
+      const authProvider = partialMock<
+        NonNullable<RemoteTransportOptions["authProvider"]>
+      >({
         tokens: async () => undefined,
-      } as unknown as NonNullable<RemoteTransportOptions["authProvider"]>;
+      });
       const t = makeTransport({}, { authProvider });
       await t.start();
       await t.close();
@@ -792,7 +797,7 @@ describe("RemoteClientTransport (focused branch coverage)", () => {
       const t = new RemoteClientTransport(
         {
           baseUrl: "http://remote.test",
-          fetchFn: fetchFn as unknown as typeof fetch,
+          fetchFn: fetchFn as typeof fetch,
           sseResponseTimeoutMs: 2000,
         },
         CONFIG,
@@ -844,7 +849,7 @@ describe("RemoteClientTransport (focused branch coverage)", () => {
       const t = new RemoteClientTransport(
         {
           baseUrl: "http://remote.test",
-          fetchFn: fetchFn as unknown as typeof fetch,
+          fetchFn: fetchFn as typeof fetch,
           sseResponseTimeoutMs: 2000,
         },
         CONFIG,
@@ -943,7 +948,7 @@ describe("RemoteClientTransport (focused branch coverage)", () => {
       const t = new RemoteClientTransport(
         {
           baseUrl: "http://remote.test",
-          fetchFn: fetchFn as unknown as typeof fetch,
+          fetchFn: fetchFn as typeof fetch,
         },
         CONFIG,
       );
@@ -1521,9 +1526,11 @@ describe("RemoteClientTransport (focused branch coverage)", () => {
     });
 
     it("throws No OAuth tokens available when the configured authProvider has no tokens", async () => {
-      const authProvider = {
+      const authProvider = partialMock<
+        NonNullable<RemoteTransportOptions["authProvider"]>
+      >({
         tokens: async () => undefined,
-      } as unknown as NonNullable<RemoteTransportOptions["authProvider"]>;
+      });
       const t = makeTransport(
         { events: () => openEventsResponse() },
         { authProvider },
@@ -1578,9 +1585,11 @@ describe("RemoteClientTransport (focused branch coverage)", () => {
     });
 
     it("accepts an explicit authState argument without consulting authProvider", async () => {
-      const authProvider = {
+      const authProvider = partialMock<
+        NonNullable<RemoteTransportOptions["authProvider"]>
+      >({
         tokens: vi.fn(),
-      } as unknown as NonNullable<RemoteTransportOptions["authProvider"]>;
+      });
       const authStateCalls: unknown[] = [];
       const t = makeTransport(
         {

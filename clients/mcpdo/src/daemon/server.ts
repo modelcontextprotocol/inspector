@@ -1,3 +1,10 @@
+/**
+ * The mcpdo daemon process's IPC server (`DaemonServer`): binds the endpoint,
+ * authenticates each client, and serves the ops in protocol.ts against the
+ * ConnectionRegistry it owns. It reports its release on every `ping` so a client
+ * from a different release can refuse to talk to it after an upgrade.
+ */
+
 import * as fs from "node:fs";
 import * as net from "node:net";
 import {
@@ -93,6 +100,17 @@ const MCPDO_RUN_OPTIONS: RunMethodOptions = {
 };
 
 /**
+ * Terminates a `stop()` started by a caller that cannot await it (the idle
+ * timer, the `daemon/stop` microtask). The daemon's stderr is its log file
+ * (see `ensureDaemon`), so the failure lands where `mcpdo` quotes it from
+ * rather than becoming an unhandled rejection (#3190).
+ */
+function reportStopFailure(err: unknown): void {
+  const message = err instanceof Error ? err.message : String(err);
+  process.stderr.write(`mcpdo daemon: shutdown failed: ${message}\n`);
+}
+
+/**
  * Default channel used when a caller doesn't wire a real one (in-process
  * `handle`/`handleOutcome` test call sites that predate elicitation support).
  * Immediately cancels any elicitation, matching `elicit: false` behavior —
@@ -143,7 +161,8 @@ export type DaemonServerOptions = {
 };
 
 /**
- * Unix-socket NDJSON daemon that owns {@link ConnectionRegistry}.
+ * NDJSON daemon (Unix socket, or a named pipe on Windows) that owns
+ * {@link ConnectionRegistry}.
  */
 export class DaemonServer {
   readonly registry: ConnectionRegistry;
@@ -190,7 +209,7 @@ export class DaemonServer {
     this.parks = new ElicitationParkRegistry(options.elicitationTtlMs);
     this.onShutdown = options.onShutdown ?? null;
     this.registry.setIdleHandler(() => {
-      void this.stop("idle");
+      this.stop("idle").catch(reportStopFailure);
     });
   }
 
@@ -611,7 +630,9 @@ export class DaemonServer {
       }
       case "daemon/stop":
         queueMicrotask(() => {
-          void this.stop("stop");
+          // A microtask cannot await. doStop waits for in-flight ops and drains
+          // queued writes, so the stop reply still goes out.
+          this.stop("stop").catch(reportStopFailure);
         });
         return {
           response: { id: request.id, ok: true, result: { stopping: true } },

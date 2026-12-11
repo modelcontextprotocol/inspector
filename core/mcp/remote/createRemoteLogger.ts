@@ -12,6 +12,7 @@
 // @ts-expect-error - pino/browser.js exists but has no type declarations
 import pino from "pino/browser.js";
 import type { Logger, LogEvent } from "pino";
+import { REMOTE_AUTH_HEADER } from "./constants.js";
 
 export interface RemoteLoggerOptions {
   /** Base URL of the remote server (e.g. http://localhost:3000) */
@@ -47,7 +48,7 @@ export function createRemoteLogger(options: RemoteLoggerOptions): Logger {
             "Content-Type": "application/json",
           };
           if (options.authToken) {
-            headers["x-mcp-remote-auth"] = `Bearer ${options.authToken}`;
+            headers[REMOTE_AUTH_HEADER] = `Bearer ${options.authToken}`;
           }
 
           fetchFn(`${baseUrl}/api/log`, {

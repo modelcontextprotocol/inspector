@@ -107,4 +107,65 @@ describe("ConsoleScreen", () => {
     // Entries still render.
     expect(screen.getByText("first line")).toBeInTheDocument();
   });
+
+  describe("embedded (#3237)", () => {
+    it("moves sort, Clear and Export into the overflow menu", () => {
+      renderWithMantine(<ConsoleScreen {...makeProps({ embedded: true })} />);
+      expect(screen.getByText("Server Console")).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "More actions" }),
+      ).toBeInTheDocument();
+      expect(screen.queryByLabelText("Console sort direction")).toBeNull();
+      expect(screen.queryByRole("button", { name: "Clear" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Export" })).toBeNull();
+    });
+
+    it("forwards the menu's sort, Clear and Export", async () => {
+      const user = userEvent.setup();
+      const onSortChange = vi.fn();
+      const onClear = vi.fn();
+      const onExport = vi.fn();
+      renderWithMantine(
+        <ConsoleScreen
+          {...makeProps({ embedded: true, onSortChange, onClear, onExport })}
+        />,
+      );
+      await user.click(screen.getByRole("button", { name: "More actions" }));
+      const newest = await screen.findByRole("menuitem", {
+        name: "Newest First",
+      });
+      expect(newest).toHaveAttribute("aria-current", "true");
+      await user.click(screen.getByRole("menuitem", { name: "Oldest First" }));
+      expect(onSortChange).toHaveBeenCalledWith("oldest-first");
+      await user.click(screen.getByRole("button", { name: "More actions" }));
+      await user.click(await screen.findByRole("menuitem", { name: "Clear" }));
+      expect(onClear).toHaveBeenCalledOnce();
+      await user.click(screen.getByRole("button", { name: "More actions" }));
+      await user.click(await screen.findByRole("menuitem", { name: "Export" }));
+      expect(onExport).toHaveBeenCalledOnce();
+    });
+
+    // #3238: with nothing captured there is nothing to sort, clear or export.
+    it("shows the title alone with no entries", () => {
+      renderWithMantine(
+        <ConsoleScreen {...makeProps({ embedded: true, entries: [] })} />,
+      );
+      expect(screen.getByText("Server Console")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "More actions" })).toBeNull();
+    });
+
+    // The count is the total, not the search's matches: a search that hides
+    // every line still leaves Clear and Export something to act on.
+    it("keeps the menu when the search hides every entry", () => {
+      renderWithMantine(
+        <ConsoleScreen
+          {...makeProps({ embedded: true, ui: { filterText: "no-such-line" } })}
+        />,
+      );
+      expect(screen.queryByText("first line")).toBeNull();
+      expect(
+        screen.getByRole("button", { name: "More actions" }),
+      ).toBeInTheDocument();
+    });
+  });
 });

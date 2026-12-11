@@ -1,3 +1,11 @@
+/**
+ * Badge for one MCP annotation facet (audience, priority, or a tool behavior
+ * hint), with a distinct color per facet and priority bucketed into
+ * high/medium/low. Uses the shared filled + `autoContrast` treatment so the
+ * label meets WCAG AA in both color schemes; see the comment in
+ * `AnnotationBadge`.
+ */
+
 import { Badge } from "@mantine/core";
 import type { Role } from "@modelcontextprotocol/client";
 import { filledBadgeColor } from "../filledBadgeColor";

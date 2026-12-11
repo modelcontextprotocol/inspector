@@ -114,7 +114,7 @@ import {
   type TabSessionEvent,
 } from "../tabStream.js";
 import { createRemoteAuthProvider } from "./tokenAuthProvider.js";
-import { API_SERVER_ENV_VARS } from "../constants.js";
+import { API_SERVER_ENV_VARS, REMOTE_AUTH_HEADER } from "../constants.js";
 import {
   restoreSecretFields,
   secretStoreGetMany,
@@ -587,7 +587,7 @@ function createOriginMiddleware(allowedOrigins?: string[]) {
         c.header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS");
         c.header(
           "Access-Control-Allow-Headers",
-          "Content-Type, x-mcp-remote-auth",
+          `Content-Type, ${REMOTE_AUTH_HEADER}`,
         );
         c.header("Access-Control-Max-Age", "86400"); // 24 hours
         return c.body(null, 204);
@@ -630,13 +630,12 @@ function createOriginMiddleware(allowedOrigins?: string[]) {
  */
 function createAuthMiddleware(authToken: string) {
   return async (c: Context, next: Next) => {
-    const authHeader = c.req.header("x-mcp-remote-auth");
+    const authHeader = c.req.header(REMOTE_AUTH_HEADER);
     if (!authHeader || !authHeader.startsWith("Bearer ")) {
       return c.json(
         {
           error: "Unauthorized",
-          message:
-            "Authentication required. Use the x-mcp-remote-auth header with Bearer token.",
+          message: `Authentication required. Use the ${REMOTE_AUTH_HEADER} header with Bearer token.`,
         },
         401,
       );
@@ -654,8 +653,7 @@ function createAuthMiddleware(authToken: string) {
       return c.json(
         {
           error: "Unauthorized",
-          message:
-            "Authentication required. Use the x-mcp-remote-auth header with Bearer token.",
+          message: `Authentication required. Use the ${REMOTE_AUTH_HEADER} header with Bearer token.`,
         },
         401,
       );
@@ -666,8 +664,7 @@ function createAuthMiddleware(authToken: string) {
       return c.json(
         {
           error: "Unauthorized",
-          message:
-            "Authentication required. Use the x-mcp-remote-auth header with Bearer token.",
+          message: `Authentication required. Use the ${REMOTE_AUTH_HEADER} header with Bearer token.`,
         },
         401,
       );
@@ -960,6 +957,7 @@ export function createRemoteApp(
       awaitWriteFinish: { stabilityThreshold: 100, pollInterval: 50 },
     });
     mcpConfigWatcher.on("all", (event) => {
+      // void: a chokidar listener cannot await; the handler owns its failures.
       void handleWatcherEvent(event);
     });
     mcpConfigWatcher.on("error", handleWatcherError);
@@ -1596,6 +1594,8 @@ export function createRemoteApp(
       body?: string;
       /** Per-request deadline, set only by a bounded OAuth call (#2319). */
       timeoutMs?: number;
+      /** `"manual"`: return a redirect to the caller rather than follow it. */
+      redirect?: string;
     };
     try {
       body = (await c.req.json()) as typeof body;
@@ -1609,6 +1609,7 @@ export function createRemoteApp(
       headers = {},
       body: reqBody,
       timeoutMs: requestedTimeoutMs,
+      redirect,
     } = body;
     if (!url) {
       return c.json({ error: "Missing url" }, 400);
@@ -1689,11 +1690,17 @@ export function createRemoteApp(
       // redirects are followed there rather than by the fetch, and each
       // connection the guard opens is pinned to the addresses it checked.
       // What it can and cannot promise behind a proxy is its header.
+      //
+      // A caller that asked for `redirect: "manual"` gets the redirect back
+      // instead: the SDK applies its own same-origin policy to token requests,
+      // and following the hop here would hide the redirect from it. Any other
+      // value keeps the follow behavior above.
       const res = await guardedFetch(url, {
         method,
         headers: normalizeFetchHeaders(headers),
         body: reqBody,
         signal,
+        ...(redirect === "manual" && { redirect }),
       });
 
       const resHeaders: Record<string, string> = {};
@@ -2052,6 +2059,7 @@ export function createRemoteApp(
     clientId?: string;
     clientSecret?: string;
     clientPrivateKey?: string;
+    expectedIssuer?: string;
     scopes?: string;
     authorizationParams?: Record<string, string>;
     authorizationUrl?: string;
@@ -2060,6 +2068,7 @@ export function createRemoteApp(
     requestRefreshToken?: boolean;
     scopeOnRefresh?: boolean;
     skipIssuerMetadataValidation?: boolean;
+    dpop?: boolean;
     revokeOnClear?: boolean;
   } => {
     if (v === null || typeof v !== "object" || Array.isArray(v)) return false;
@@ -2068,6 +2077,7 @@ export function createRemoteApp(
       "clientId",
       "clientSecret",
       "clientPrivateKey",
+      "expectedIssuer",
       "scopes",
       // #1906 — shape only; the values are validated as absolute http(s) URLs
       // where they're applied (core/auth/endpointOverrides.ts), so a typo drops
@@ -2109,6 +2119,10 @@ export function createRemoteApp(
       o.skipIssuerMetadataValidation !== undefined &&
       typeof o.skipIssuerMetadataValidation !== "boolean"
     ) {
+      return false;
+    }
+    // #2981 — shape only; the read side keeps just an explicit `true`.
+    if (o.dpop !== undefined && typeof o.dpop !== "boolean") {
       return false;
     }
     // #2144 — shape only, same as the flag above: the read side keeps just an
@@ -2254,7 +2268,7 @@ export function createRemoteApp(
       if ("oauth" in valObj && !isOauthObject(valObj.oauth)) {
         logWarn(
           { route: "/api/servers", id, droppedKey: "oauth" },
-          "Dropping malformed `oauth` field — expected `{ clientId?, clientSecret?, clientPrivateKey?, scopes?, authorizationParams?, authorizationUrl?, tokenUrl?, enterpriseManaged?, onInsufficientScope?, requestRefreshToken?, scopeOnRefresh?, skipIssuerMetadataValidation?, revokeOnClear? }`.",
+          "Dropping malformed `oauth` field — expected `{ clientId?, clientSecret?, clientPrivateKey?, expectedIssuer?, scopes?, authorizationParams?, authorizationUrl?, tokenUrl?, enterpriseManaged?, onInsufficientScope?, requestRefreshToken?, scopeOnRefresh?, skipIssuerMetadataValidation?, dpop?, revokeOnClear? }`.",
         );
         delete valObj.oauth;
       }
@@ -2556,6 +2570,7 @@ export function createRemoteApp(
       "oauthClientId",
       "oauthClientSecret",
       "oauthClientPrivateKey",
+      "oauthExpectedIssuer",
       "oauthScopes",
       // #1906 — string-shaped on the wire; URL validity is checked where the
       // override is applied, not here.
@@ -2612,6 +2627,12 @@ export function createRemoteApp(
       return {
         ok: false,
         error: "settings.oauthSkipIssuerMetadataValidation must be a boolean",
+      };
+    }
+    if (obj.oauthDpop !== undefined && typeof obj.oauthDpop !== "boolean") {
+      return {
+        ok: false,
+        error: "settings.oauthDpop must be a boolean",
       };
     }
     if (
@@ -2746,6 +2767,12 @@ export function createRemoteApp(
     ) {
       value.oauthClientPrivateKey = obj.oauthClientPrivateKey;
     }
+    if (
+      typeof obj.oauthExpectedIssuer === "string" &&
+      obj.oauthExpectedIssuer.trim() !== ""
+    ) {
+      value.oauthExpectedIssuer = obj.oauthExpectedIssuer.trim();
+    }
     if (typeof obj.oauthScopes === "string" && obj.oauthScopes !== "") {
       value.oauthScopes = obj.oauthScopes;
     }
@@ -2782,6 +2809,10 @@ export function createRemoteApp(
     // #2983: off by default, so only the opt-in travels.
     if (obj.oauthSkipIssuerMetadataValidation === true) {
       value.oauthSkipIssuerMetadataValidation = true;
+    }
+    // #2981: off by default, so only the opt-in travels.
+    if (obj.oauthDpop === true) {
+      value.oauthDpop = true;
     }
     // #2144: same shape — the default is on, so only the opt-out travels.
     if (obj.oauthRevokeOnClear === false) {
@@ -3833,6 +3864,7 @@ export function createRemoteApp(
   app.get("/api/servers/events", async (c) => {
     return streamSSE(c, async (stream) => {
       const send = (data: string): void => {
+        // void: Hono's writeSSE swallows write errors, so this never rejects.
         void stream.writeSSE({ event: "change", data });
       };
       // An in-memory ad-hoc list never changes and has no file to watch, so we
@@ -3991,6 +4023,7 @@ export function createRemoteApp(
       tab.sessions.delete(sessionId);
       session.detachEventConsumer(consumer);
       const data: TabSessionEnd = { sessionId };
+      // void: never rejects; lastWrite and this write both end in a catch.
       void lastWrite.then(() =>
         tab.write(TAB_STREAM_EVENTS.sessionEnd, data).catch(() => {}),
       );

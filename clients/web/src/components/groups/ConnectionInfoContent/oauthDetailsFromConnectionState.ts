@@ -1,3 +1,9 @@
+/**
+ * Maps persisted OAuth connection state from `@inspector/core` into the
+ * `OAuthDetails` display props Connection Info renders, keeping the core shape
+ * out of the presentational component.
+ */
+
 import type { OAuthConnectionState } from "@inspector/core/auth/types.js";
 import type { OAuthDetails } from "./ConnectionInfoContent";
 

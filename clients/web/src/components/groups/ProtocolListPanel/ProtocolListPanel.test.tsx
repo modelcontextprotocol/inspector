@@ -590,4 +590,152 @@ describe("ProtocolListPanel", () => {
     expect(screen.queryByText("Pending")).not.toBeInTheDocument();
     expect(screen.getByText("OK")).toBeInTheDocument();
   });
+
+  describe("embedded in the monitoring sidebar (#3167)", () => {
+    const directed: MessageEntry[] = [
+      { ...sampleEntries[0], origin: "client" },
+      { ...sampleEntries[1], origin: "server" },
+      sampleEntries[2],
+    ];
+
+    // Entries are told apart by their targets: in the sidebar the filter's
+    // trigger also names a chosen method, so method text would match twice.
+    it("applies the direction filter", () => {
+      renderWithMantine(
+        <ProtocolListPanel
+          {...baseProps}
+          entries={directed}
+          visibleDirections={{ client: false, server: true }}
+          embedded
+        />,
+      );
+      expect(screen.getByText("file:///config.json")).toBeInTheDocument();
+      expect(screen.queryByText("send_message")).toBeNull();
+    });
+
+    it("puts expand/collapse in the title row and the menu opposite the filter (#3238)", () => {
+      renderWithMantine(
+        <ProtocolListPanel {...baseProps} entries={directed} embedded />,
+      );
+      const toggle = screen.getByRole("button", { name: "Expand all" });
+      const filterRow = screen.getByRole("button", {
+        name: "Filter messages",
+      }).parentElement;
+      expect(filterRow).not.toContainElement(toggle);
+      expect(
+        toggle.compareDocumentPosition(filterRow as Node) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+      expect(filterRow?.lastElementChild).toBe(
+        screen.getByRole("button", { name: "More actions" }),
+      );
+    });
+
+    // #3238: with nothing logged, the header is the title alone.
+    it("shows the title alone with no entries", () => {
+      renderWithMantine(
+        <ProtocolListPanel {...baseProps} entries={[]} embedded />,
+      );
+      expect(screen.getByText("Messages")).toBeInTheDocument();
+      expect(screen.queryAllByRole("button")).toHaveLength(0);
+    });
+
+    // The count is the total: a filter that hides every message keeps its
+    // controls, or it could not be undone.
+    it("keeps the filter and menu when the filter hides every message", () => {
+      renderWithMantine(
+        <ProtocolListPanel
+          {...baseProps}
+          entries={directed}
+          visibleDirections={{ client: false, server: false }}
+          embedded
+        />,
+      );
+      expect(
+        screen.getByRole("button", { name: "Filter messages" }),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "More actions" }),
+      ).toBeInTheDocument();
+    });
+
+    it("applies the method filter", () => {
+      renderWithMantine(
+        <ProtocolListPanel
+          {...baseProps}
+          entries={directed}
+          methodFilter="resources/read"
+          embedded
+        />,
+      );
+      expect(screen.getByText("file:///config.json")).toBeInTheDocument();
+      expect(screen.queryByText("send_message")).toBeNull();
+    });
+
+    it("offers the logged methods and forwards the compact filter's choices", async () => {
+      const user = userEvent.setup();
+      const onToggleDirection = vi.fn();
+      const onToggleAllDirections = vi.fn();
+      const onMethodFilterChange = vi.fn();
+      renderWithMantine(
+        <ProtocolListPanel
+          {...baseProps}
+          entries={directed}
+          methodFilter="tools/call"
+          embedded
+          onToggleDirection={onToggleDirection}
+          onToggleAllDirections={onToggleAllDirections}
+          onMethodFilterChange={onMethodFilterChange}
+        />,
+      );
+      const trigger = screen.getByRole("button", { name: "Filter messages" });
+      expect(trigger).toHaveTextContent("tools/call");
+      await user.click(trigger);
+      await user.click(
+        await screen.findByRole("option", { name: "server → client" }),
+      );
+      expect(onToggleDirection).toHaveBeenCalledWith("server", false);
+      await user.click(screen.getByRole("option", { name: "Deselect All" }));
+      expect(onToggleAllDirections).toHaveBeenCalledTimes(1);
+      await user.click(screen.getByRole("option", { name: "resources/read" }));
+      expect(onMethodFilterChange).toHaveBeenLastCalledWith("resources/read");
+      await user.click(screen.getByRole("option", { name: "Deselect" }));
+      expect(onMethodFilterChange).toHaveBeenLastCalledWith(undefined);
+    });
+
+    it("tolerates filter clicks with no handlers wired", async () => {
+      const user = userEvent.setup();
+      renderWithMantine(
+        <ProtocolListPanel {...baseProps} entries={directed} embedded />,
+      );
+      await user.click(screen.getByRole("button", { name: "Filter messages" }));
+      await user.click(
+        await screen.findByRole("option", { name: "client → server" }),
+      );
+      await user.click(screen.getByRole("option", { name: "Deselect All" }));
+      await user.click(screen.getByRole("option", { name: "tools/list" }));
+      expect(
+        screen.getByRole("button", { name: "Filter messages" }),
+      ).toHaveTextContent("All");
+    });
+
+    it("disables Clear when only pinned entries remain, but not Export", async () => {
+      const user = userEvent.setup();
+      const onClearAll = vi.fn();
+      renderWithMantine(
+        <ProtocolListPanel
+          {...baseProps}
+          entries={sampleEntries}
+          pinnedIds={new Set(sampleEntries.map((e) => e.id))}
+          onClearAll={onClearAll}
+          embedded
+        />,
+      );
+      await user.click(screen.getByRole("button", { name: "More actions" }));
+      expect(
+        await screen.findByRole("menuitem", { name: "Clear" }),
+      ).toBeDisabled();
+      expect(screen.getByRole("menuitem", { name: "Export" })).toBeEnabled();
+    });
+  });
 });

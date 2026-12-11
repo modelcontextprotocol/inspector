@@ -1,3 +1,10 @@
+/**
+ * User-facing OAuth copy and the predicates that pick it: step-up, re-auth,
+ * lost-state, issuer-mismatch and insecure-token-endpoint messages and titles.
+ * Kept in core as plain strings so the web, TUI and CLI word every OAuth
+ * situation identically.
+ */
+
 import type { AuthChallenge } from "./challenge.js";
 import type { IssuerBindingFailure } from "./issuerBinding.js";
 
@@ -300,14 +307,14 @@ export function issuerMismatchTitle(): string {
 const MAX_DISPLAYED_ISSUER_LENGTH = 120;
 
 /** Bound a remote-supplied URL for display, marking any truncation. */
-export function truncateUrlForDisplay(url: string): string {
+function truncateUrlForDisplay(url: string): string {
   return url.length > MAX_DISPLAYED_ISSUER_LENGTH
     ? `${url.slice(0, MAX_DISPLAYED_ISSUER_LENGTH)}…`
     : url;
 }
 
 /** Bound an issuer for display, marking any truncation. */
-export function truncateIssuerForDisplay(issuer: string): string {
+function truncateIssuerForDisplay(issuer: string): string {
   return truncateUrlForDisplay(issuer);
 }
 

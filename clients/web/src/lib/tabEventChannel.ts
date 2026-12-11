@@ -1,3 +1,9 @@
+/**
+ * The page's single `TabEventChannel`, the one held-open backend connection
+ * the tab's event streams share. It is `lib` because it instantiates core
+ * runtime, holds page-lifetime state and listens for tab visibility.
+ */
+
 import { TabEventChannel } from "@inspector/core/mcp/remote/index.js";
 import { getAuthToken } from "./authToken";
 import { onBrowserTabVisible } from "./browserTabVisibility";

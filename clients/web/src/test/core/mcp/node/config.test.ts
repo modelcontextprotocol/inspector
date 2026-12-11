@@ -896,7 +896,7 @@ describe("resolveServerConfigs — multi mode", () => {
   it("returns an empty array for an unknown mode", () => {
     const configs = resolveServerConfigs(
       { target: ["cmd"] },
-      "unknown" as unknown as "single",
+      "unknown" as "single",
     );
     expect(configs).toEqual([]);
   });

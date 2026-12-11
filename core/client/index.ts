@@ -1,30 +1,8 @@
-export type {
-  ClientConfig,
-  CimdConfig,
-  EnterpriseManagedAuthIdpConfig,
-} from "./types.js";
-export {
-  getActiveCimdClientMetadataUrl,
-  getActiveEnterpriseManagedAuthIdp,
-  isCimdEnabled,
-  isEnterpriseManagedAuthEnabled,
-} from "./types.js";
-export {
-  getClientConfigFilePath,
-  loadClientConfig,
-  parseClientConfig,
-  saveClientConfig,
-  serializeClientConfig,
-} from "./config.js";
-export {
-  loadClientConfigRemote,
-  saveClientConfigRemote,
-  type RemoteClientConfigOptions,
-} from "./remote.js";
-export {
-  buildRunnerClientAuthOptions,
-  isOAuthCapableServerConfig,
-  loadRunnerClientConfig,
-  type LoadRunnerClientConfigOptions,
-  type RunnerClientConfigOverrides,
-} from "./runner.js";
+/**
+ * Public entry point for core/client, the install-level client config
+ * (`client.json`): re-exports the config file path helper. Its types, load and
+ * save, and runner helpers are imported from their own modules, so #3214
+ * trimmed them from here.
+ */
+
+export { getClientConfigFilePath } from "./config.js";

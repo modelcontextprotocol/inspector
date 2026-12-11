@@ -1,3 +1,9 @@
+/**
+ * Per-screen selection, search and filter state, lifted above the screens so
+ * it survives their unmount on a tab switch. See the comment on
+ * `useTabUiState` below.
+ */
+
 import { useCallback, useMemo, useState } from "react";
 import type { ConsoleUiState } from "../components/screens/ConsoleScreen/ConsoleScreen";
 import {

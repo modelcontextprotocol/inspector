@@ -34,11 +34,7 @@ export type ElicitFormParams = Exclude<ElicitParams, { mode: "url" }>;
 type RequestedSchema = ElicitFormParams["requestedSchema"];
 
 /** The stop reasons the sampling form offers, in the order shown. */
-export const SAMPLING_STOP_REASONS = [
-  "endTurn",
-  "stopSequence",
-  "maxTokens",
-] as const;
+const SAMPLING_STOP_REASONS = ["endTurn", "stopSequence", "maxTokens"] as const;
 
 /** The model name pre-filled into a sampling response, as the web client does. */
 export const DEFAULT_SAMPLING_MODEL = "stub-model";

@@ -1,3 +1,9 @@
+/**
+ * A clock seeded from a snapshot and advanced on an interval, for rendering
+ * "N seconds ago" without calling `Date.now()` during render. See the comment
+ * on `useTickingClock` below.
+ */
+
 import { useEffect, useState } from "react";
 
 /**

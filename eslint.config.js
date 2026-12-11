@@ -1,3 +1,9 @@
+/**
+ * Root ESLint flat config: lints the first-party code no client's own
+ * `eslint .` reaches — `core/` and the root shared surface. See the comment
+ * below for the scope of each block and why `tsconfig.lint.json` exists.
+ */
+
 import js from "@eslint/js";
 import globals from "globals";
 import reactHooks from "eslint-plugin-react-hooks";

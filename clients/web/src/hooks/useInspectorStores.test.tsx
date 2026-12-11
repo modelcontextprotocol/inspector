@@ -265,7 +265,7 @@ describe("relistEvents (#3030)", () => {
   const clientWith = (paginatedLists: boolean) =>
     ({
       getServerSettings: () => ({ paginatedLists }),
-    }) as unknown as InspectorClient;
+    }) as InspectorClient;
 
   it("returns the full list and leaves the paged store alone in all-pages mode", async () => {
     const p = paged(() => Promise.resolve());
@@ -430,7 +430,7 @@ describe("useInspectorStores", () => {
       }
       // The double cast stands in for a full InspectorClient, which would drag
       // in a transport for a test that reads one getter.
-      const c = new ExcludingClient() as unknown as InspectorClient;
+      const c = new ExcludingClient() as InspectorClient;
       const h = harness(false, c);
       expect(h.api().excludedEventTypes).toBe(excluded);
     });

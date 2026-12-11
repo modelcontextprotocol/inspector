@@ -1,3 +1,9 @@
+/**
+ * App-wide Mantine theme for `Badge`: default size and weight, plus the
+ * `status` variant for request-status chips, tinted in light mode and filled in
+ * dark mode with contrast-safe colors.
+ */
+
 import { Badge } from "@mantine/core";
 
 export const ThemeBadge = Badge.extend({
@@ -20,18 +26,23 @@ export const ThemeBadge = Badge.extend({
       // them to a mid amber fill with black text in both schemes instead (the
       // same autoContrast reasoning as `filledBadgeColor`); black-on-amber-5
       // clears ~9:1.
+      //
+      // The fills below name a palette variable built from the caller's
+      // `color` rather than an `--inspector-*` token: they are parametric over
+      // every Mantine color a status chip can take, and a token per color would
+      // only re-alias Mantine's own scheme-aware variables. No literal is built.
       if (c === "orange" || c === "yellow") {
         return {
           root: {
             backgroundColor: `var(--mantine-color-${c}-5)`,
-            color: "var(--mantine-color-black)",
+            color: "var(--inspector-badge-amber-fg)",
           },
         };
       }
       return {
         root: {
           backgroundColor: `light-dark(var(--mantine-color-${c}-light), var(--mantine-color-${c}-filled))`,
-          color: `light-dark(var(--mantine-color-${c}-light-color), var(--mantine-color-white))`,
+          color: `light-dark(var(--mantine-color-${c}-light-color), var(--inspector-text-inverse))`,
         },
       };
     }

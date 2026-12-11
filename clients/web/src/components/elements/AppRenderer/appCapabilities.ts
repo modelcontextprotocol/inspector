@@ -1,3 +1,10 @@
+/**
+ * Records the capabilities an MCP App advertised in `ui/initialize`, because
+ * ext-apps 2.0.0 strips the `elicitation` key before the bridge stores it
+ * (#1854). A workaround to delete once ext-apps#733 ships; see the comment on
+ * `rawAppCapabilities` below.
+ */
+
 import { McpUiInitializeRequestSchema } from "@modelcontextprotocol/ext-apps/app-bridge";
 import type { AppBridge } from "@modelcontextprotocol/ext-apps/app-bridge";
 

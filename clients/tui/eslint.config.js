@@ -1,3 +1,9 @@
+/**
+ * ESLint flat config for clients/tui (Node + Ink/React). See the comments
+ * below for why only three react-hooks rules are enabled and why Ink's `Text`
+ * import is restricted.
+ */
+
 import js from "@eslint/js";
 import globals from "globals";
 import reactHooks from "eslint-plugin-react-hooks";
@@ -9,11 +15,14 @@ import { defineConfig, globalIgnores } from "eslint/config";
 //
 // react-hooks is registered for the two classic rules the Ink components were
 // written against (rules-of-hooks + exhaustive-deps, which the source already
-// references in inline disable directives). We deliberately do NOT pull in the
-// full react-hooks@7 "recommended" set: its newer error-level rules (e.g.
-// set-state-in-effect) flag long-standing, intentional patterns in the
+// references in inline disable directives), plus `set-state-in-effect`. We
+// deliberately do NOT pull in the full react-hooks@7 "recommended" set: its
+// other newer error-level rules flag long-standing, intentional patterns in the
 // component/hook surface that is itself the interim-excluded one tracked in
-// #1501. Enforcing them would require refactoring code out of scope here.
+// #1501. `set-state-in-effect` is the exception (#3153): the #3148 sweep found
+// all 15 of the repo's effect re-syncs here, where nothing caught the shape,
+// and fixed them with `useValueChange` (now in `core/react/`). The few effects
+// that genuinely publish external state carry a justified disable directive.
 export default defineConfig([
   globalIgnores(["build", "coverage"]),
   {
@@ -29,6 +38,7 @@ export default defineConfig([
       "react-hooks/rules-of-hooks": "error",
       // `error`, not `warn` — see the web config (#2085).
       "react-hooks/exhaustive-deps": "error",
+      "react-hooks/set-state-in-effect": "error",
     },
   },
   {

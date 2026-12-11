@@ -1,3 +1,10 @@
+/**
+ * Summary card for a `resource_link`: optional name, MIME badge, and the URI
+ * with a copy button and an optional trailing action. Its rows deliberately
+ * mirror ProtocolEntry's layout so links read like the other entries around
+ * them.
+ */
+
 import type { ReactNode } from "react";
 import { Badge, Group, Stack, Text } from "@mantine/core";
 import { CopyButton } from "../CopyButton/CopyButton";
@@ -69,11 +76,11 @@ const MimeBadge = Badge.withProps({
   // letting Badge's default uppercase transform mangle them.
   tt: "none",
   autoContrast: false,
-  // Light mode: the tinted blue-light chip (unchanged). Dark mode: a solid
-  // dark-blue fill with white text — matching the solid ProtocolEntry badges
-  // rather than a washed-out translucent tint.
-  bg: "light-dark(var(--mantine-color-blue-light), var(--mantine-color-blue-9))",
-  c: "light-dark(var(--mantine-color-blue-light-color), var(--mantine-color-white))",
+  // Light mode: the tinted blue-light chip. Dark mode: a solid dark-blue fill
+  // with white text — matching the solid ProtocolEntry badges rather than a
+  // washed-out translucent tint. Both schemes live on the App.css tokens.
+  bg: "var(--inspector-badge-mime-bg)",
+  c: "var(--inspector-badge-mime-fg)",
 });
 
 const NameText = Text.withProps({

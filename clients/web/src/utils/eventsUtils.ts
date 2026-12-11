@@ -114,8 +114,53 @@ export function buildSubscribeOptions(
 }
 
 /**
- * Why a callback URL cannot be subscribed with, or `undefined` when it can.
- * An empty field is not an error to show — just not yet subscribable — so it
+ * Whether a URL hostname names a loopback, private, link-local or unspecified
+ * address, or a `localhost` name — a host servers refuse as a webhook
+ * callback (the endpoint must be globally routable). The same ranges the
+ * `events-modern` fixture refuses, so the form says so before the server does
+ * (#3137). Literal hosts only: a public-looking name is not resolved here.
+ */
+export function isPrivateCallbackHost(hostname: string): boolean {
+  // A root-qualified name (`localhost.`) names the same host; WHATWG URL
+  // keeps the trailing dot, so it is dropped before comparing.
+  let host = hostname
+    .replace(/^\[|\]$/g, "")
+    .replace(/\.$/, "")
+    .toLowerCase();
+  // An IPv4-mapped IPv6 address (`::ffff:127.0.0.1`, which WHATWG URL
+  // serializes as `::ffff:7f00:1`) is checked as the IPv4 address it embeds.
+  const mapped = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(host);
+  if (mapped) {
+    const hi = parseInt(mapped[1], 16);
+    const lo = parseInt(mapped[2], 16);
+    host = `${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`;
+  }
+  if (
+    host === "localhost" ||
+    host.endsWith(".localhost") ||
+    host === "::1" ||
+    host === "::"
+  ) {
+    return true;
+  }
+  if (host.includes(":")) return /^(fc|fd|fe[89ab])/.test(host);
+  const v4 = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(host);
+  if (!v4) return false;
+  const a = Number(v4[1]);
+  const b = Number(v4[2]);
+  return (
+    a === 0 ||
+    a === 10 ||
+    a === 127 ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 168)
+  );
+}
+
+/**
+ * Why a callback URL cannot be subscribed with, or `undefined` when it can:
+ * it must parse, use `https://`, and name a public host. An empty field is not an error to show — just not yet subscribable — so it
  * is `undefined` here and refused by {@link isTuningValid}.
  */
 export function callbackUrlError(url: string | undefined): string | undefined {
@@ -127,9 +172,35 @@ export function callbackUrlError(url: string | undefined): string | undefined {
   } catch {
     return "Not a valid URL.";
   }
-  return parsed.protocol === "https:"
-    ? undefined
-    : "The callback URL must use https:// (the server rejects anything else).";
+  if (parsed.protocol !== "https:") {
+    return "The callback URL must use https:// (the server rejects anything else).";
+  }
+  return isPrivateCallbackHost(parsed.hostname)
+    ? "The callback URL's host must be public: servers refuse loopback and private addresses. Use your tunnel's public address."
+    : undefined;
+}
+
+/**
+ * Whether a receiver URL names a local (loopback or private) host — the bind
+ * address a tunnel forwards to — as opposed to a configured public address
+ * that is merely not usable yet (plain `http://`, say).
+ */
+export function isLocalReceiverUrl(url: string): boolean {
+  try {
+    return isPrivateCallbackHost(new URL(url).hostname);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether a URL can be subscribed with as a webhook callback as it stands —
+ * https with a public host. The Events form offers to fill the Inspector's
+ * own receiver URL only when this holds (#3137): a plain local launch reports
+ * its `http://127.0.0.1` bind address, which the form would then refuse.
+ */
+export function isUsableCallbackUrl(url: string | undefined): boolean {
+  return (url ?? "").trim() !== "" && callbackUrlError(url) === undefined;
 }
 
 /**
@@ -137,7 +208,7 @@ export function callbackUrlError(url: string | undefined): string | undefined {
  * or `heartbeatMs` (push) below 1 is refused, since neither a batch of zero
  * nor a zero interval is something a server can honor. A restored or typed 0
  * would otherwise reach the server and end the subscription on InvalidParams.
- * A webhook needs an `https://` callback URL.
+ * A webhook needs a usable callback URL ({@link isUsableCallbackUrl}).
  */
 export function isTuningValid(
   mode: EventSubscriptionMode | undefined,
@@ -145,12 +216,7 @@ export function isTuningValid(
 ): boolean {
   if (mode === "poll") return (tuning.maxEvents ?? 1) >= 1;
   if (mode === "push") return (tuning.heartbeatMs ?? 1) >= 1;
-  if (mode === "webhook") {
-    return (
-      (tuning.callbackUrl ?? "").trim() !== "" &&
-      callbackUrlError(tuning.callbackUrl) === undefined
-    );
-  }
+  if (mode === "webhook") return isUsableCallbackUrl(tuning.callbackUrl);
   return true;
 }
 
@@ -374,7 +440,7 @@ export function describeEventsError(error: EventsErrorInfo): string {
  * makes these the server's only report on the endpoint (never its raw
  * response), so the sentence says what to check.
  */
-export const WEBHOOK_FAILURE_MESSAGES: Readonly<Record<string, string>> = {
+const WEBHOOK_FAILURE_MESSAGES: Readonly<Record<string, string>> = {
   connection_refused:
     "the endpoint refused the connection; check that something is listening at that URL",
   timeout: "the endpoint did not answer in time",

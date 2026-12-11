@@ -22,24 +22,11 @@ import {
 
 export {
   definedValues,
-  encodeLiteral,
-  expandUriTemplate,
-  hasRequiredValues,
-  parseUriTemplate,
   requiredGroups,
-  templateError,
   templateVariables,
   tryExpandUriTemplate,
   unmetRequiredGroups,
-  valueLengthError,
 } from "@inspector/core/mcp/uriTemplate.js";
-export type {
-  TemplateExpansion,
-  TemplatePart,
-  TemplateVariable,
-  VarSpec,
-} from "@inspector/core/mcp/uriTemplate.js";
-
 /**
  * A partially-expanded template for display: an expression with at least one
  * value is expanded exactly as the wire would render it, and the rest are left

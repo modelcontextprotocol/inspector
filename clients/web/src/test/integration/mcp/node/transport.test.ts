@@ -441,14 +441,14 @@ describe("Transport", () => {
         settings: { ...baseSettings, oauthOnInsufficientScope: "throw" },
       });
       expect(
-        (asThrow.transport as unknown as { _onInsufficientScope?: string })
+        (asThrow.transport as { _onInsufficientScope?: string })
           ._onInsufficientScope,
       ).toBe("throw");
 
       // Unset → the SDK's default policy.
       const asDefault = createTransportNode(config, { settings: baseSettings });
       expect(
-        (asDefault.transport as unknown as { _onInsufficientScope?: string })
+        (asDefault.transport as { _onInsufficientScope?: string })
           ._onInsufficientScope,
       ).toBe("reauthorize");
     });
@@ -489,6 +489,19 @@ describe("Transport", () => {
         expect(
           skipOf(
             createTransportNode(config, { settings: baseSettings }).transport,
+          ),
+        ).toBeUndefined();
+        // An EMA expected issuer keeps the check on regardless.
+        expect(
+          skipOf(
+            createTransportNode(config, {
+              settings: {
+                ...baseSettings,
+                enterpriseManaged: true,
+                oauthExpectedIssuer: "https://as.pinned.test",
+                oauthSkipIssuerMetadataValidation: true,
+              },
+            }).transport,
           ),
         ).toBeUndefined();
       }
@@ -625,7 +638,7 @@ describe("Transport", () => {
       );
       const result = createTransportNode(
         { type: "streamable-http", url: "https://example.com/mcp" },
-        { fetchFn: fetchFn as unknown as typeof fetch },
+        { fetchFn: fetchFn as typeof fetch },
       );
       const client = new Client({ name: "t", version: "1" });
       await expect(client.connect(result.transport)).rejects.toThrow();

@@ -365,6 +365,68 @@ describe("loadServerEntries", () => {
     });
   });
 
+  it("turns on oauthDpop with --dpop over a disk entry, preserving the rest (#3193)", async () => {
+    const configPath = join(tempDir, "mcp.json");
+    writeFileSync(
+      configPath,
+      JSON.stringify({
+        mcpServers: {
+          web: {
+            type: "streamable-http",
+            url: "http://x/mcp",
+            requestTimeout: 9000,
+            oauth: { clientId: "disk-client" },
+          },
+        },
+      }),
+    );
+
+    const servers = await loadServerEntries({ configPath, dpop: true });
+    expect(servers.web?.settings).toMatchObject({
+      oauthDpop: true,
+      oauthClientId: "disk-client",
+      requestTimeout: 9000,
+    });
+  });
+
+  it("applies --dpop to an ad-hoc URL with no other settings (#3193)", async () => {
+    const servers = await loadServerEntries({
+      serverUrl: "http://x/mcp",
+      transport: "http",
+      dpop: true,
+    });
+    expect(servers.x?.settings).toMatchObject({
+      oauthDpop: true,
+      headers: [],
+      connectionTimeout: DEFAULT_CONNECTION_TIMEOUT_MS,
+    });
+  });
+
+  it("leaves a disk oauth.dpop alone when --dpop is absent or false (#3193)", async () => {
+    const configPath = join(tempDir, "mcp.json");
+    writeFileSync(
+      configPath,
+      JSON.stringify({
+        mcpServers: {
+          web: {
+            type: "streamable-http",
+            url: "http://x/mcp",
+            oauth: { dpop: true },
+          },
+        },
+      }),
+    );
+
+    const servers = await loadServerEntries({ configPath, dpop: false });
+    expect(servers.web?.settings?.oauthDpop).toBe(true);
+    const adHoc = await loadServerEntries({
+      serverUrl: "http://x/mcp",
+      transport: "http",
+      dpop: false,
+    });
+    expect(adHoc.x?.settings).toBeUndefined();
+  });
+
   it("gives an ad-hoc target with neither flag no settings (legacy default)", async () => {
     const servers = await loadServerEntries({ target: ["my-server"] });
     expect(servers["my-server"]?.settings).toBeUndefined();

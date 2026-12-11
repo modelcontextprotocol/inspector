@@ -308,14 +308,14 @@ export interface EventSubscriptionsStateOptions extends RunnerTiming {
   relist?: (metadata?: RequestMetadata) => Promise<EventType[]>;
 }
 
-export const DEFAULT_MAX_EVENT_LOG_ENTRIES = 1000;
+const DEFAULT_MAX_EVENT_LOG_ENTRIES = 1000;
 /**
  * Webhook deliveries held for a subscription id no live subscription carries
  * yet (#3064): a server may deliver before its `events/subscribe` answer has
  * reached the client. Replayed when a subscribe reports that id.
  */
 export const MAX_PENDING_WEBHOOK_DELIVERIES = 100;
-export const DEFAULT_EVENT_DEDUP_WINDOW = 10_000;
+const DEFAULT_EVENT_DEDUP_WINDOW = 10_000;
 
 /** The live, mutable half of a registry entry. */
 interface Entry {

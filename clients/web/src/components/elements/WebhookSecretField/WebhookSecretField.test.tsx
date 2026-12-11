@@ -29,4 +29,18 @@ describe("WebhookSecretField", () => {
     await userEvent.click(screen.getByRole("button", { name: "Regenerate" }));
     expect(onRegenerate).toHaveBeenCalledOnce();
   });
+
+  it("lets the masked value shrink so the copy control stays in a narrow row (#3136)", () => {
+    renderWithMantine(<WebhookSecretField secret={SECRET} />);
+    const masked = screen.getByText(MASKED_WEBHOOK_SECRET);
+    // Truncates with an ellipsis rather than widening its row…
+    expect(masked).toHaveStyle({
+      minWidth: "0px",
+      whiteSpace: "nowrap",
+      overflow: "hidden",
+      textOverflow: "ellipsis",
+    });
+    // …and the row itself may shrink below its content inside a parent row.
+    expect(masked.parentElement).toHaveStyle({ minWidth: "0px" });
+  });
 });

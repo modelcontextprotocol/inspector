@@ -1,3 +1,10 @@
+/**
+ * Client ID Metadata Document (SEP-991 / CIMD) pre-registration, run before SDK
+ * `auth()`. See the comment on `ensureCimdClientRegistration` below for why the
+ * pre-registration exists and why it needs the challenge's resource metadata
+ * URL.
+ */
+
 import { discoverOAuthProtectedResourceMetadata } from "@modelcontextprotocol/client";
 import { discoverAuthorizationServerMetadataForServer } from "./discovery.js";
 import type { BaseOAuthClientProvider } from "./providers.js";

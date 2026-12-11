@@ -1,7 +1,13 @@
+/**
+ * The dismissible banner that asks the user to re-authenticate a server whose
+ * authorization was lost, with a single action button. Copy comes from the
+ * caller; the title and action label have defaults here.
+ */
+
 import { Alert, Button, Group, Stack, Text } from "@mantine/core";
 
-export const DEFAULT_REAUTH_BANNER_TITLE = "Re-authentication required";
-export const DEFAULT_REAUTH_BANNER_ACTION_LABEL = "Re-authenticate";
+const DEFAULT_REAUTH_BANNER_TITLE = "Re-authentication required";
+const DEFAULT_REAUTH_BANNER_ACTION_LABEL = "Re-authenticate";
 
 export interface ReAuthBannerProps {
   message: string;

@@ -138,6 +138,9 @@ more).
   (not the URL) and closes the window where the live connection keeps working on
   in-memory tokens. `connect <name> --relogin` (`-r`) is the equivalent when you
   are reconnecting anyway.
+- For a server whose authorization server issues DPoP-bound (sender-constrained)
+  tokens, connect with `--dpop`. A catalog entry with `oauth.dpop: true` already
+  does this; the flag is the only way to set it for an ad-hoc target.
 - Enterprise-managed auth (EMA) works the same way. `mcpdo auth/ema-login`
   from a non-TTY shell exits 0 immediately with `pendingLogin: true` and an
   `authUrl`. Show that `authUrl` to the user as literal plain text as the last

@@ -1,3 +1,10 @@
+/**
+ * Detached OAuth completion helper that mcpdo's non-TTY `connect` spawns, plus
+ * the parent-side plumbing (params, NDJSON events, pending-auth markers) that
+ * talks to it. See the comment below the imports for why the flow runs in a
+ * detached process and why params travel over stdin.
+ */
+
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";

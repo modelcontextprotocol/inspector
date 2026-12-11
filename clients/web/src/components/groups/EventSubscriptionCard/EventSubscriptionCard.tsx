@@ -1,3 +1,8 @@
+/**
+ * Card for one Events subscription with its tallies and controls. See the
+ * comment on `EventSubscriptionCard` below.
+ */
+
 import { Button, Divider, Group, Paper, Stack, Text } from "@mantine/core";
 import type { EventSubscription } from "@inspector/core/mcp/state/eventSubscriptionsState.js";
 import { DeliveryModeBadge } from "../../elements/DeliveryModeBadge/DeliveryModeBadge";

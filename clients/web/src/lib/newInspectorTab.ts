@@ -1,3 +1,9 @@
+/**
+ * Builds the launch URL for, and opens, a fresh Inspector tab with its own
+ * backend session. It is `lib` because it reads the window location and auth
+ * token and opens a browser window.
+ */
+
 import { API_SERVER_ENV_VARS } from "@inspector/core/mcp/remote/constants.js";
 import { getAuthToken } from "./authToken";
 

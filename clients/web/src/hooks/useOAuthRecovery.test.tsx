@@ -10,6 +10,11 @@ import type {
 import type { AuthChallenge } from "@inspector/core/auth/challenge.js";
 import { AuthRecoveryRequiredError } from "@inspector/core/auth/challenge.js";
 import { EmaClientNotConfiguredError } from "@inspector/core/auth/ema/clientConfigError.js";
+import { BrowserOAuthStorage } from "@inspector/core/auth/browser/storage.js";
+import {
+  clearAndPlanRevocation,
+  executeOAuthRevocation,
+} from "@inspector/core/auth/revocation.js";
 import { InsecureTokenEndpointError } from "@modelcontextprotocol/client";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { renderWithMantine, act, waitFor } from "../test/renderWithMantine";
@@ -761,10 +766,12 @@ describe("useOAuthRecovery", () => {
   });
 
   describe("prepareOAuthRedirect", () => {
-    it("writes the resume snapshot and starts the authorization", () => {
+    it("writes the resume snapshot and starts the authorization", async () => {
       const client = fakeClient();
       const h = harness({ servers: [entry("a")], activeServerId: "a", client });
-      act(() =>
+      // Async act: the redirect settles a promise after returning, and that
+      // settlement updates state too.
+      await act(async () =>
         h.api().prepareOAuthRedirect({
           serverId: "a",
           authKind: "reauth",
@@ -786,7 +793,7 @@ describe("useOAuthRecovery", () => {
       );
     });
 
-    it("carries the step-up challenge and prefers an explicitly passed client", () => {
+    it("carries the step-up challenge and prefers an explicitly passed client", async () => {
       const active = fakeClient();
       const explicit = fakeClient();
       const h = harness({
@@ -795,7 +802,7 @@ describe("useOAuthRecovery", () => {
         client: active,
       });
       const stepUpChallenge = challenge("insufficient_scope");
-      act(() =>
+      await act(async () =>
         h.api().prepareOAuthRedirect({
           serverId: "a",
           authKind: "step_up",
@@ -2081,6 +2088,27 @@ describe("useOAuthRecovery", () => {
     it("warns that the grant may still be live after a failure", () => {
       const text = revocationSuffix({ status: "failed", detail: "boom" });
       expect(text).toContain("boom");
+      expect(text).toContain("may still be valid");
+    });
+
+    // A grant cleared with no metadata to revoke it against is still live at
+    // its authorization server; the toast must say so rather than read as a
+    // plain confirmation.
+    it("warns when a grant was cleared with no metadata to revoke it", async () => {
+      const storage = new BrowserOAuthStorage();
+      const serverUrl = "https://no-metadata.example/mcp";
+      await storage.saveTokens(
+        serverUrl,
+        { access_token: "a", token_type: "Bearer" },
+        { issuer: "https://as.example" },
+      );
+      const fetchFn = vi.fn<typeof fetch>();
+      const plan = await clearAndPlanRevocation({ serverUrl, storage });
+      const outcome = await executeOAuthRevocation(plan, { fetchFn });
+
+      const text = revocationSuffix(outcome);
+      expect(fetchFn).not.toHaveBeenCalled();
+      expect(text).toContain("no trusted authorization-server metadata");
       expect(text).toContain("may still be valid");
     });
 

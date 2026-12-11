@@ -1,3 +1,10 @@
+/**
+ * The daemon's registry of live MCP connections (`ConnectionRegistry`) and the
+ * helpers it uses to open, name and inspect them. It also arms the idle timer
+ * that shuts the daemon down once the last connection has gone, so a
+ * background daemon does not outlive its use.
+ */
+
 import { InspectorClient } from "@inspector/core/mcp/index.js";
 import type { InspectorClientEnvironment } from "@inspector/core/mcp/types.js";
 import {

@@ -1,3 +1,8 @@
+/**
+ * App-wide Mantine defaults for `ScrollArea` and `ScrollArea.Autosize`:
+ * auto-hiding scrollbars. See the comment on `ThemeScrollArea` below.
+ */
+
 import { ScrollArea } from "@mantine/core";
 
 /**

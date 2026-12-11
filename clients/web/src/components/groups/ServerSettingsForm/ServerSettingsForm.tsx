@@ -1,3 +1,12 @@
+/**
+ * The body of the per-server Settings dialog: accordion sections for connection
+ * options, advertised extensions, environment, headers, default `_meta`,
+ * timeouts, skills verification limits, OAuth and roots. Controlled by
+ * `ServerSettingsModal`; sections that do not apply to the transport or the
+ * negotiated era are hidden, and the extension switches resolve defaults the
+ * same way the client does so they show what will actually be advertised.
+ */
+
 import {
   Accordion,
   ActionIcon,
@@ -165,6 +174,9 @@ export interface ServerSettingsFormProps {
 // whitespace inside the PEM body.
 const RESOURCE_AS_PRIVATE_KEY_DESCRIPTION =
   "PKCS#8 PEM or private JWK registered for this client at the resource authorization server. When set, the token request authenticates with private_key_jwt (a client assertion signed with this key, aud = the token endpoint) and the client secret is not sent. Kept in the secret store, never in mcp.json.";
+
+const RESOURCE_AS_EXPECTED_ISSUER_DESCRIPTION =
+  "The issuer of the resource authorization server these client credentials were registered with. When set, a server that points at any other authorization server is refused before the credentials, your IdP ID Token or an ID-JAG are sent. Leave blank to trust the server's metadata.";
 
 const PROTOCOL_ERA_OPTIONS: { value: ServerProtocolEra; label: string }[] = [
   { value: "legacy", label: "Legacy (2025-11-25 handshake)" },
@@ -626,6 +638,7 @@ export function ServerSettingsForm({
       clientId: settings.oauthClientId ?? "",
       clientSecret: settings.oauthClientSecret ?? "",
       clientPrivateKey: settings.oauthClientPrivateKey ?? "",
+      expectedIssuer: settings.oauthExpectedIssuer ?? "",
       scopes: settings.oauthScopes ?? "",
       authorizationParams,
       authorizationUrl: settings.oauthAuthorizationUrl ?? "",
@@ -639,6 +652,8 @@ export function ServerSettingsForm({
       // Unset means the default, off — only an explicit opt-in is stored.
       skipIssuerMetadataValidation:
         settings.oauthSkipIssuerMetadataValidation ?? false,
+      // Unset means the default, off — only an explicit opt-in is stored.
+      dpop: settings.oauthDpop ?? false,
       // Unset means the default, on — only an explicit opt-out is stored.
       revokeOnClear: settings.oauthRevokeOnClear ?? true,
     };
@@ -708,6 +723,19 @@ export function ServerSettingsForm({
     });
   }
 
+  function handleDpopChange(event: ChangeEvent<HTMLInputElement>): void {
+    onOAuthChange({
+      ...currentOAuth(),
+      dpop: event.currentTarget.checked,
+    });
+  }
+
+  // #3194 — under EMA only leg 3 (the resource token request) is signed; the
+  // IdP sign-in and ID-JAG exchange are not, so say which part DPoP covers.
+  const dpopEmaNote = settings.enterpriseManaged
+    ? " With Enterprise-managed authorization on, the resource token request (the ID-JAG redemption) is signed; the IdP sign-in and ID-JAG exchange are not."
+    : "";
+
   function handleRevokeOnClearChange(
     event: ChangeEvent<HTMLInputElement>,
   ): void {
@@ -737,6 +765,28 @@ export function ServerSettingsForm({
     );
   }
 
+  function handleProtocolEraSelect(value: string | null): void {
+    // Select emits `string | null`; the null (cleared) case is
+    // unreachable here — the field is not clearable and the value
+    // always resolves to a known era.
+    /* v8 ignore next -- Select never emits an out-of-range value */
+    if (isProtocolEra(value)) onProtocolEraChange(value);
+  }
+
+  function handleModernLogLevelSelect(value: string | null): void {
+    // Select emits `string | null`; not clearable, so the value
+    // always resolves to a known option.
+    /* v8 ignore next -- Select never emits an out-of-range value */
+    if (isModernLogLevelValue(value)) onModernLogLevelChange(value);
+  }
+
+  function handleInsufficientScopeSelect(value: string | null): void {
+    onOAuthChange({
+      ...currentOAuth(),
+      onInsufficientScope: value === "throw" ? "throw" : "reauthorize",
+    });
+  }
+
   return (
     // Stays inline: Accordion is a compound, `multiple`-discriminated generic,
     // so `.withProps({ multiple: true, ... })` loses its JSX call signature
@@ -758,13 +808,7 @@ export function ServerSettingsForm({
               description="Which MCP protocol era to negotiate with this server (independent of the transport). Legacy uses the 2025-11-25 initialize handshake; Auto probes server/discover and falls back to legacy; Modern pins the 2026-07-28 sessionless protocol. Defaults to Legacy — debugging tools should not auto-probe."
               data={PROTOCOL_ERA_OPTIONS}
               value={settings.protocolEra ?? DEFAULT_PROTOCOL_ERA}
-              onChange={(value) => {
-                // Select emits `string | null`; the null (cleared) case is
-                // unreachable here — the field is not clearable and the value
-                // always resolves to a known era.
-                /* v8 ignore next -- Select never emits an out-of-range value */
-                if (isProtocolEra(value)) onProtocolEraChange(value);
-              }}
+              onChange={handleProtocolEraSelect}
               allowDeselect={false}
             />
             {showModernLogLevel && (
@@ -773,13 +817,7 @@ export function ServerSettingsForm({
                 description="Modern-era only. On 2026-07-28 servers there is no logging/setLevel — the client opts into logs per request by stamping this level in each request's _meta, and logs arrive on the originating request's stream. Off requests no logs. Defaults to Debug so a modern connection surfaces server logs out of the box. Legacy servers ignore this and use Set Active Level."
                 data={MODERN_LOG_LEVEL_OPTIONS}
                 value={settings.modernLogLevel ?? DEFAULT_MODERN_LOG_LEVEL}
-                onChange={(value) => {
-                  // Select emits `string | null`; not clearable, so the value
-                  // always resolves to a known option.
-                  /* v8 ignore next -- Select never emits an out-of-range value */
-                  if (isModernLogLevelValue(value))
-                    onModernLogLevelChange(value);
-                }}
+                onChange={handleModernLogLevelSelect}
                 allowDeselect={false}
               />
             )}
@@ -1105,6 +1143,34 @@ export function ServerSettingsForm({
                   }
                 />
               ) : null}
+              {/* Pins where the resource-AS credentials may go; EMA only. */}
+              {enterpriseManaged ? (
+                <ClearableTextInput
+                  label="Resource AS Expected Issuer"
+                  description={RESOURCE_AS_EXPECTED_ISSUER_DESCRIPTION}
+                  placeholder="https://auth.example.com"
+                  value={settings.oauthExpectedIssuer ?? ""}
+                  onChange={(e) =>
+                    onOAuthChange({
+                      ...currentOAuth(),
+                      expectedIssuer: e.currentTarget.value,
+                    })
+                  }
+                  rightSection={
+                    settings.oauthExpectedIssuer ? (
+                      <ClearButton
+                        aria-label="Clear Resource AS Expected Issuer"
+                        onClick={() =>
+                          onOAuthChange({
+                            ...currentOAuth(),
+                            expectedIssuer: "",
+                          })
+                        }
+                      />
+                    ) : null
+                  }
+                />
+              ) : null}
               <RedirectUriInput
                 label="Redirect URI"
                 description={redirectUriDescription}
@@ -1151,6 +1217,12 @@ export function ServerSettingsForm({
                 description="Weakens security: accepts authorization server metadata whose issuer does not match the URL it was fetched from, skipping the RFC 8414 check that guards against a document naming a different authorization server. Check it only for an authorization server you trust that is known to publish a non-matching issuer, such as Microsoft Entra ID's multi-tenant endpoints (/organizations/v2.0, /common/v2.0). Leave it unchecked otherwise. Applies on the next connect."
                 checked={settings.oauthSkipIssuerMetadataValidation ?? false}
                 onChange={handleSkipIssuerMetadataValidationChange}
+              />
+              <Checkbox
+                label="Use DPoP (sender-constrained tokens)"
+                description={`Signs the token request and every request to this server with a DPoP proof (RFC 9449), so an authorization server that supports DPoP binds the tokens to a key the Inspector holds and a stolen token is useless on its own. The key is stored with this server's tokens and cleared with them. Servers that issue ordinary Bearer tokens are unaffected. Applies on the next connect; clear the stored OAuth state after turning it off.${dpopEmaNote}`}
+                checked={settings.oauthDpop ?? false}
+                onChange={handleDpopChange}
               />
               <Checkbox
                 label="Revoke tokens on clear"
@@ -1262,13 +1334,7 @@ export function ServerSettingsForm({
                   { value: "throw", label: "Throw (surface the error)" },
                 ]}
                 value={settings.oauthOnInsufficientScope ?? "reauthorize"}
-                onChange={(value) =>
-                  onOAuthChange({
-                    ...currentOAuth(),
-                    onInsufficientScope:
-                      value === "throw" ? "throw" : "reauthorize",
-                  })
-                }
+                onChange={handleInsufficientScopeSelect}
                 allowDeselect={false}
               />
               {onClearStoredOAuth ? (

@@ -1,7 +1,15 @@
-import React, { useState, useEffect, useRef } from "react";
+/**
+ * The TUI's Prompts tab: a filterable prompt list beside a details pane. Enter
+ * fetches a prompt directly when it takes no arguments and otherwise asks App
+ * to open PromptTestModal; an auth-recovery error is handed back to App rather
+ * than shown as a plain failure.
+ */
+
+import { useState, useEffect, useRef } from "react";
 import { Box, useInput, type Key } from "ink";
 import { Text } from "./Text.js";
 import { ScrollView, type ScrollViewRef } from "ink-scroll-view";
+import { scrollByKey } from "../utils/scrollKeys.js";
 import type { InspectorClient } from "@inspector/core/mcp/index.js";
 import { AuthRecoveryRequiredError } from "@inspector/core/auth/challenge.js";
 import type {
@@ -130,19 +138,7 @@ export function PromptsTab({
         }
 
         // Scroll the details pane using ink-scroll-view
-        if (key.upArrow) {
-          scrollViewRef.current?.scrollBy(-1);
-        } else if (key.downArrow) {
-          scrollViewRef.current?.scrollBy(1);
-        } else if (key.pageUp) {
-          const viewportHeight =
-            scrollViewRef.current?.getViewportHeight() || 1;
-          scrollViewRef.current?.scrollBy(-viewportHeight);
-        } else if (key.pageDown) {
-          const viewportHeight =
-            scrollViewRef.current?.getViewportHeight() || 1;
-          scrollViewRef.current?.scrollBy(viewportHeight);
-        }
+        scrollByKey(scrollViewRef.current, key);
       }
     },
     {

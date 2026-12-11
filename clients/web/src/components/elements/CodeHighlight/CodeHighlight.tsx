@@ -1,3 +1,9 @@
+/**
+ * Lazily loaded syntax highlighting for text resources, with a plain code block
+ * while a grammar loads. See the comment above `CodeHighlightProps`, and the
+ * note in `LANGUAGE_LOADERS` on why JSON is not highlighted here.
+ */
+
 import { Code } from "@mantine/core";
 import { useEffect, useState } from "react";
 import type { ComponentType } from "react";
@@ -143,6 +149,7 @@ export function CodeHighlight({ language, code }: CodeHighlightProps) {
 
   useEffect(() => {
     let cancelled = false;
+    // void: an effect body cannot await; ensureLanguage never rejects.
     void ensureLanguage(language).then(() => {
       if (!cancelled) bumpTick((t) => t + 1);
     });
@@ -163,6 +170,8 @@ export function CodeHighlight({ language, code }: CodeHighlightProps) {
     <Prism
       language={resolved}
       style={style}
+      // Third-party API: `customStyle` is the only hook react-syntax-highlighter
+      // gives onto the `<pre>` it renders, which is not a Mantine component.
       customStyle={{ margin: 0 }}
       wrapLongLines
     >

@@ -1,3 +1,8 @@
+/**
+ * Neutral badge labelling a Protocol/Network entry's JSON-RPC method. See the
+ * comment on `MethodBadge` below.
+ */
+
 import { Badge } from "@mantine/core";
 
 export interface MethodBadgeProps {

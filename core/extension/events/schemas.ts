@@ -36,7 +36,7 @@ import {
 const RequestIdSchema = z.union([z.string(), z.number()]);
 
 /** Opaque subscription position; absent is the same as `null`. */
-export const EventCursorSchema = z.string().nullable().optional();
+const EventCursorSchema = z.string().nullable().optional();
 
 /** A JSON Schema object (`inputSchema`, `payloadSchema`). */
 const JsonSchemaObjectSchema = z.record(z.string(), z.unknown());
@@ -65,7 +65,6 @@ export const ListEventsResultSchema = z.looseObject({
   nextCursor: z.string().optional(),
   _meta: MetaSchema.optional(),
 });
-export type ListEventsResult = z.infer<typeof ListEventsResultSchema>;
 
 /** The modes in `delivery` this client knows, in the server's order. */
 export function knownDeliveryModes(eventType: EventType): EventDeliveryMode[] {
@@ -153,16 +152,6 @@ export const StreamEventsResultSchema = z.looseObject({
   _meta: MetaSchema.optional(),
 });
 export type StreamEventsResult = z.infer<typeof StreamEventsResultSchema>;
-
-/** The `lastError` categories a webhook delivery status may name. */
-export const WEBHOOK_ERROR_CATEGORIES = [
-  "connection_refused",
-  "timeout",
-  "tls_error",
-  "http_4xx",
-  "http_5xx",
-  "challenge_failed",
-] as const;
 
 export const DeliveryStatusSchema = z.looseObject({
   active: z.boolean(),

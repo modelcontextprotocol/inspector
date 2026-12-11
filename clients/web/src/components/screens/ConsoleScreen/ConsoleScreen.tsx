@@ -1,8 +1,13 @@
+/**
+ * The Console tab: a stdio server's stderr output with a text filter, also
+ * embedded in the monitoring sidebar. Search text is its only lifted UI state,
+ * held by App so it survives tab changes (#1417).
+ */
+
 import { useMemo } from "react";
 import {
   Button,
   Card,
-  Flex,
   Group,
   Paper,
   Stack,
@@ -16,8 +21,10 @@ import {
   SortToggle,
   type SortDirection,
 } from "../../elements/SortToggle/SortToggle";
+import { EmbeddedPanelHeader } from "../../groups/EmbeddedPanelHeader/EmbeddedPanelHeader";
 import { EmbeddableScrollArea } from "../../elements/EmbeddableScrollArea/EmbeddableScrollArea";
 import { useScrollMemory } from "../../../hooks/useScrollMemory";
+import { ScreenLayout } from "../screenLayout";
 
 // h2 under the page's visually hidden h1 (#2827), sized as the h4 it was so
 // the look is unchanged; sections below it are h3 (axe `heading-order`).
@@ -41,13 +48,6 @@ export interface ConsoleScreenProps {
 export interface ConsoleUiState {
   filterText: string;
 }
-
-const ScreenLayout = Flex.withProps({
-  variant: "screen",
-  h: "calc(100dvh - var(--app-shell-header-height, 0px) - var(--app-shell-footer-height, 0px))",
-  gap: "md",
-  p: "xl",
-});
 
 const Sidebar = Stack.withProps({
   w: 340,
@@ -132,6 +132,9 @@ export function ConsoleScreen({
   const { filterText } = ui;
   const viewportRef = useScrollMemory("console-stream");
 
+  const hasEntries = entries.length > 0;
+  const heading = <PanelHeading>Server Console</PanelHeading>;
+
   const filteredEntries = useMemo(() => {
     // `.filter()` returns a fresh array, so sorting in-place is safe.
     const sorted = entries
@@ -169,30 +172,49 @@ export function ConsoleScreen({
         </Sidebar>
       )}
       <PanelContainer>
-        <PanelHeaderRow>
-          <PanelHeading>Server Console</PanelHeading>
-          <Group>
-            <SortToggle
-              value={sortDirection}
-              onChange={onSortChange}
-              aria-label="Console sort direction"
-            />
-            <Button
-              variant="default"
-              onClick={onClear}
-              disabled={entries.length === 0}
-            >
-              Clear
-            </Button>
-            <Button
-              variant="default"
-              onClick={onExport}
-              disabled={entries.length === 0}
-            >
-              Export
-            </Button>
-          </Group>
-        </PanelHeaderRow>
+        {embedded ? (
+          // The sidebar column is too narrow for the three header controls, so
+          // they move to the overflow menu, as on Logs/Protocol/Network
+          // (#3237). Console filters only through the shared sidebar search, so
+          // the header has no compact filter row.
+          <EmbeddedPanelHeader
+            heading={heading}
+            hasItems={hasEntries}
+            menu={{
+              sortDirection,
+              onSortChange,
+              onClear,
+              onExport,
+              canClear: hasEntries,
+              canExport: hasEntries,
+            }}
+          />
+        ) : (
+          <PanelHeaderRow>
+            {heading}
+            <Group>
+              <SortToggle
+                value={sortDirection}
+                onChange={onSortChange}
+                aria-label="Console sort direction"
+              />
+              <Button
+                variant="default"
+                onClick={onClear}
+                disabled={!hasEntries}
+              >
+                Clear
+              </Button>
+              <Button
+                variant="default"
+                onClick={onExport}
+                disabled={!hasEntries}
+              >
+                Export
+              </Button>
+            </Group>
+          </PanelHeaderRow>
+        )}
         {filteredEntries.length > 0 ? (
           <EmbeddableScrollArea embedded={embedded} viewportRef={viewportRef}>
             <Stack gap="xs">

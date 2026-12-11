@@ -12,8 +12,8 @@ import { theme } from "../theme/theme";
 // `setProjectAnnotations` — so that file was removed.
 //
 // The project does have a `setupFiles` entry again (#2323), and it is a
-// different thing: `src/test/storybookSetup.ts` configures Testing Library's
-// `asyncUtilTimeout` and nothing else. It satisfies *neither* half of the
+// different thing: the repo-root `vitest.setup.shared.mts`, which carries the
+// shared no-retry assertion and nothing else. It satisfies *neither* half of the
 // condition above — it lives outside `.storybook/` and names no annotations —
 // so the automatic path is still the one in use, and this guard still asserts
 // that it worked.

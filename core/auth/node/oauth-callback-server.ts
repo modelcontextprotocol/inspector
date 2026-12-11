@@ -1,3 +1,11 @@
+/**
+ * Loopback HTTP listener that receives the OAuth redirect for the Node clients
+ * (CLI, TUI, mcpdo). Every response page is worded so it never claims sign-in
+ * finished when it has not: a wrong path, a mismatched `state` or a repeat
+ * callback each get their own page (#2843, #2847). See the comment on
+ * `OAuthCallbackServer` below.
+ */
+
 import { createServer, type Server } from "node:http";
 import { formatHostForUrl } from "../../node/hostUrl.js";
 import { parseOAuthCallbackParams } from "../utils.js";
@@ -351,6 +359,7 @@ export class OAuthCallbackServer {
         cb({ code: params.code, state, iss: params.iss })
           .then(() => {
             send(200, SUCCESS_HTML);
+            // void: stop() never rejects (it resolves on close).
             void this.stop();
           })
           .catch((err) => {
@@ -361,10 +370,12 @@ export class OAuthCallbackServer {
               source: "callback",
             });
             send(500, exchangeErrorHtml(msg));
+            // void: stop() never rejects (it resolves on close).
             void this.stop();
           });
       } else {
         send(200, SUCCESS_HTML);
+        // void: stop() never rejects (it resolves on close).
         void this.stop();
       }
       return;

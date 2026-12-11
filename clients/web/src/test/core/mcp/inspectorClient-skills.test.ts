@@ -192,7 +192,7 @@ describe("InspectorClient skills methods (#2234)", () => {
     const client = makeClient();
     const marked: [string, string][] = [];
     (
-      client as unknown as {
+      client as {
         markResponseRejected: (m: string, r: string) => void;
       }
     ).markResponseRejected = (method, reason) => {
@@ -216,7 +216,7 @@ describe("InspectorClient skills methods (#2234)", () => {
     const client = makeClient();
     const marked: string[] = [];
     (
-      client as unknown as {
+      client as {
         markResponseRejected: (m: string, r: string) => void;
       }
     ).markResponseRejected = (method) => {
@@ -393,7 +393,7 @@ describe("InspectorClient skills methods (#2234)", () => {
       const client = makeClient();
       const marked: string[] = [];
       (
-        client as unknown as {
+        client as {
           markResponseRejected: (m: string, r: string) => void;
         }
       ).markResponseRejected = (method) => {
@@ -419,7 +419,7 @@ describe("InspectorClient skills methods (#2234)", () => {
       const client = makeClient();
       const marked: string[] = [];
       (
-        client as unknown as {
+        client as {
           markResponseRejected: (m: string, r: string) => void;
         }
       ).markResponseRejected = (method) => {

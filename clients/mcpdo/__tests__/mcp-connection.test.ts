@@ -2,7 +2,11 @@ import { describe, it, expect, afterEach, beforeAll } from "vitest";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { runMcp } from "./helpers/mcp-runner.js";
+import {
+  DAEMON_COMMAND_MS,
+  DAEMON_TEST_MS,
+  runMcp,
+} from "./helpers/mcp-runner.js";
 import { runCli } from "../../cli/__tests__/helpers/cli-runner.js";
 import {
   createSampleTestConfig,
@@ -12,7 +16,7 @@ import { expectCliSuccess } from "../../cli/__tests__/helpers/assertions.js";
 import { resolveDaemonScriptPath } from "../src/daemon/ensure.js";
 import { removeDaemonDir, stopDaemonIn } from "./helpers/daemon-endpoint.js";
 
-describe("mcp connection CLI", () => {
+describe("mcp connection CLI", { timeout: DAEMON_TEST_MS }, () => {
   let configPath: string | undefined;
   let storageDir: string | undefined;
 
@@ -65,7 +69,7 @@ describe("mcp connection CLI", () => {
 
     const connected = await runMcp(
       ["connect", "test-stdio", "--config", configPath, "--format", "json"],
-      { env: e, timeout: 20000 },
+      { env: e, timeout: DAEMON_COMMAND_MS },
     );
     expectCliSuccess(connected);
     const connection = JSON.parse(connected.stdout) as {
@@ -134,13 +138,13 @@ describe("mcp connection CLI", () => {
 
     const connected = await runMcp(
       ["connect", "test-stdio", "--config", configPath, "--format", "json"],
-      { env: e, timeout: 20000 },
+      { env: e, timeout: DAEMON_COMMAND_MS },
     );
     expectCliSuccess(connected);
 
     const tools = await runMcp(["tools/list", "--format", "json"], {
       env: e,
-      timeout: 20000,
+      timeout: DAEMON_COMMAND_MS,
     });
     expectCliSuccess(tools);
     const toolsBody = JSON.parse(tools.stdout) as {
@@ -150,7 +154,7 @@ describe("mcp connection CLI", () => {
 
     const toolsText = await runMcp(["tools/list"], {
       env: e,
-      timeout: 20000,
+      timeout: DAEMON_COMMAND_MS,
     });
     expectCliSuccess(toolsText);
     expect(toolsText.stdout).toMatch(/Tools \(\d+\):/);
@@ -158,7 +162,7 @@ describe("mcp connection CLI", () => {
 
     const called = await runMcp(
       ["tools/call", "echo", "message:=connection", "--format", "json"],
-      { env: e, timeout: 20000 },
+      { env: e, timeout: DAEMON_COMMAND_MS },
     );
     expectCliSuccess(called);
 
@@ -170,19 +174,19 @@ describe("mcp connection CLI", () => {
         "--format",
         "json",
       ],
-      { env: e, timeout: 20000 },
+      { env: e, timeout: DAEMON_COMMAND_MS },
     );
     expectCliSuccess(calledJson);
 
     const resources = await runMcp(["resources/list", "--format", "json"], {
       env: e,
-      timeout: 20000,
+      timeout: DAEMON_COMMAND_MS,
     });
     expectCliSuccess(resources);
 
     const shown = await runMcp(
       ["@test-stdio", "connections/show", "--format", "json"],
-      { env: e, timeout: 20000 },
+      { env: e, timeout: DAEMON_COMMAND_MS },
     );
     expectCliSuccess(shown);
     const shownBody = JSON.parse(shown.stdout) as {
@@ -198,7 +202,7 @@ describe("mcp connection CLI", () => {
     // the opts.connection-absent fallback to the command's own argument.
     const shownByArg = await runMcp(
       ["connections/show", "test-stdio", "--format", "json"],
-      { env: e, timeout: 20000 },
+      { env: e, timeout: DAEMON_COMMAND_MS },
     );
     expectCliSuccess(shownByArg);
 

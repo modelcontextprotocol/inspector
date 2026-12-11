@@ -1,7 +1,15 @@
-import React, { useState, useEffect, useRef, useMemo } from "react";
+/**
+ * The TUI's Resources tab: resources and resource templates in one filterable
+ * list beside a details pane. Enter reads a resource in place, or asks App to
+ * open ResourceTestModal for a template; an auth-recovery error is handed back
+ * to App rather than shown as a plain failure.
+ */
+
+import { useState, useEffect, useRef, useMemo } from "react";
 import { Box, useInput, type Key } from "ink";
 import { Text } from "./Text.js";
 import { ScrollView, type ScrollViewRef } from "ink-scroll-view";
+import { scrollByKey } from "../utils/scrollKeys.js";
 import type { InspectorClient } from "@inspector/core/mcp/index.js";
 import { AuthRecoveryRequiredError } from "@inspector/core/auth/challenge.js";
 import type {
@@ -61,9 +69,17 @@ function resourceFilterFields(
     : [item.data.name, item.data.title, item.data.uriTemplate];
 }
 
+/**
+ * The absent-templates default, at module scope so it is the same array on
+ * every render: `allItems` is memoized on it and feeds `useSelectableList`'s
+ * `resetWhen`, which compares by identity (#3148). A `= []` default would be a
+ * fresh array per render and reset the selection on every one.
+ */
+const NO_RESOURCE_TEMPLATES: ResourceTemplate[] = [];
+
 export function ResourcesTab({
   resources,
-  resourceTemplates = [],
+  resourceTemplates = NO_RESOURCE_TEMPLATES,
   inspectorClient,
   width,
   height,
@@ -160,19 +176,7 @@ export function ResourcesTab({
         }
 
         // Scroll the details pane using ink-scroll-view
-        if (key.upArrow) {
-          scrollViewRef.current?.scrollBy(-1);
-        } else if (key.downArrow) {
-          scrollViewRef.current?.scrollBy(1);
-        } else if (key.pageUp) {
-          const viewportHeight =
-            scrollViewRef.current?.getViewportHeight() || 1;
-          scrollViewRef.current?.scrollBy(-viewportHeight);
-        } else if (key.pageDown) {
-          const viewportHeight =
-            scrollViewRef.current?.getViewportHeight() || 1;
-          scrollViewRef.current?.scrollBy(viewportHeight);
-        }
+        scrollByKey(scrollViewRef.current, key);
       }
     },
     {

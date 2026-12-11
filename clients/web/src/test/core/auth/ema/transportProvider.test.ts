@@ -68,6 +68,8 @@ interface FakeInner {
   saveDiscoveryState: ReturnType<typeof vi.fn>;
   discoveryState: ReturnType<typeof vi.fn>;
   scopeForRefresh: ReturnType<typeof vi.fn>;
+  dpop: ReturnType<typeof vi.fn>;
+  dpopKeyForRemote: ReturnType<typeof vi.fn>;
 }
 
 function createInner(): FakeInner {
@@ -88,6 +90,8 @@ function createInner(): FakeInner {
     saveDiscoveryState: vi.fn(),
     discoveryState: vi.fn(),
     scopeForRefresh: vi.fn(async () => "mcp tools:read"),
+    dpop: vi.fn(async () => undefined),
+    dpopKeyForRemote: vi.fn(async () => undefined),
   };
 }
 
@@ -150,6 +154,34 @@ describe("EmaTransportOAuthProvider", () => {
     );
   });
 
+  // The SDK reads client information before any token request it makes, so
+  // the expected-issuer pin refuses another authorization server there too.
+  describe("with an expected issuer", () => {
+    beforeEach(() => {
+      provider = new EmaTransportOAuthProvider(
+        // The suite's fake inner provider, bridged exactly as in the outer
+        // `beforeEach`: it implements only the members these tests reach.
+        inner as unknown as BaseOAuthClientProvider,
+        { ...emaConfig, resourceExpectedIssuer: "https://as.pinned.test" },
+      );
+    });
+
+    it("throws before reading the credentials for another issuer", () => {
+      expect(() =>
+        provider.clientInformation({ issuer: "https://other-as.test" }),
+      ).toThrow(
+        "The MCP server's authorization server is https://other-as.test, not the expected issuer https://as.pinned.test configured for this server; no credentials were sent",
+      );
+      expect(inner.clientInformation).not.toHaveBeenCalled();
+    });
+
+    it("delegates for the expected issuer, or when the SDK names none", async () => {
+      await provider.clientInformation({ issuer: "https://as.pinned.test/" });
+      await provider.clientInformation();
+      expect(inner.clientInformation).toHaveBeenCalledTimes(2);
+    });
+  });
+
   // Without these the SDK persists no discovery state for an EMA connection, so
   // it re-discovers every call, cannot run its callback-leg AS binding check,
   // and leaves the registration-kind resolver nothing to read back.
@@ -174,6 +206,17 @@ describe("EmaTransportOAuthProvider", () => {
 
   // #2805: the per-server setting lives on the inner provider, so the wrapper
   // must forward it or an EMA connection silently refreshes without `scope`.
+  // #3194: the transport presents a DPoP-bound EMA token with the inner
+  // provider's session, and the web backend gets its key.
+  it("delegates dpop() and dpopKeyForRemote() to the inner provider", async () => {
+    const session = { thumbprint: "tp" };
+    const key = { alg: "ES256", thumbprint: "tp" };
+    inner.dpop.mockResolvedValue(session);
+    inner.dpopKeyForRemote.mockResolvedValue(key);
+    expect(await provider.dpop()).toBe(session);
+    expect(await provider.dpopKeyForRemote()).toBe(key);
+  });
+
   it("delegates scopeForRefresh to the inner provider", async () => {
     const tokens = { access_token: "at", token_type: "Bearer" };
     expect(await provider.scopeForRefresh(tokens)).toBe("mcp tools:read");

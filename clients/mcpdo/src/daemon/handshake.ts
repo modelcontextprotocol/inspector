@@ -45,7 +45,7 @@ export function createDaemonHello(): DaemonHello {
  * Error for a peer that did not prove it holds the token. Says nothing the
  * peer sent: its text is untrusted, and the remedy does not depend on it.
  */
-export function daemonUnverifiedError(socketPath: string): CliExitCodeError {
+function daemonUnverifiedError(socketPath: string): CliExitCodeError {
   return new CliExitCodeError(
     EXIT_CODES.UNREACHABLE,
     `Could not verify the connection daemon at ${socketPath}: it did not prove it holds this user's daemon token, so nothing was sent to it. ` +

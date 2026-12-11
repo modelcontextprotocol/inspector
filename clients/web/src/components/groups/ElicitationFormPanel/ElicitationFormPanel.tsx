@@ -1,3 +1,11 @@
+/**
+ * Form-mode elicitation response panel: the server's message, a
+ * schema-generated form, and Accept / Decline / Cancel. Only the fields scroll,
+ * so the actions stay reachable in a modal with no other close affordance, and
+ * Submit is gated on fields whose text could not become a value as well as on
+ * missing required answers.
+ */
+
 import {
   Alert,
   Button,

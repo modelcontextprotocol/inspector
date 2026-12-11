@@ -1,3 +1,8 @@
+/**
+ * The shared empty `InspectorServerSettings`, hoisted to module scope so every
+ * caller gets the same object identity. A pure constant, so it is `utils`.
+ */
+
 import type { InspectorServerSettings } from "@inspector/core/mcp/types.js";
 import {
   DEFAULT_CONNECTION_TIMEOUT_MS,

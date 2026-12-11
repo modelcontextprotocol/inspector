@@ -1,3 +1,10 @@
+/**
+ * Single source of truth for the TUI's tabs: ids, labels, accelerator keys,
+ * which optional tabs a server shows, and how many rows the tab bar wraps to.
+ * Kept apart from Tabs.tsx because App needs the same answers to size its
+ * panes; the comments below record why each accelerator letter was chosen.
+ */
+
 export type TabType =
   | "info"
   | "auth"

@@ -1,3 +1,10 @@
+/**
+ * The persisted-session contract for InspectorClient: what state survives a
+ * page navigation (the Network log's fetch requests) and the storage interface
+ * a host implements to keep it. Exists because an OAuth redirect unloads the
+ * web page mid-session, and the log would otherwise be lost.
+ */
+
 import type { FetchRequestEntry } from "./types.js";
 
 /**

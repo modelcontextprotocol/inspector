@@ -12,6 +12,8 @@
  * verified delivery is routed and shown.
  */
 
+import { REMOTE_AUTH_HEADER } from "@inspector/core/mcp/remote/constants.js";
+
 export interface WebhookApiOptions {
   /** Base URL of the backend (typically `window.location.origin`). */
   baseUrl: string;
@@ -47,7 +49,7 @@ function request(
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
   };
-  if (opts.authToken) headers["x-mcp-remote-auth"] = `Bearer ${opts.authToken}`;
+  if (opts.authToken) headers[REMOTE_AUTH_HEADER] = `Bearer ${opts.authToken}`;
   return doFetch(`${opts.baseUrl.replace(/\/$/, "")}${path}`, {
     method: init.method,
     headers,

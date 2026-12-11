@@ -1,3 +1,10 @@
+/**
+ * The web client's connection lifecycle: building, connecting and
+ * disconnecting the `InspectorClient` for a server, plus the handshake
+ * telemetry that has to exist before it. See the comments on
+ * `useHandshakeTelemetry` and `useConnectionLifecycle` below.
+ */
+
 import {
   useCallback,
   useEffect,
@@ -21,8 +28,7 @@ import {
 import {
   applyStdioSettingsToConfig,
   cleanRoots,
-  oauthAuthorizationParamsFromSettings,
-  oauthEndpointOverridesFromSettings,
+  oauthOptionsFromSettings,
 } from "@inspector/core/mcp/serverList.js";
 import type { ClientConfig } from "@inspector/core/client/types.js";
 import {
@@ -56,6 +62,7 @@ import { authRecoveryRestoredMessage } from "../utils/oauthUx";
 import { deepLinkConfigEquals } from "../utils/deepLink";
 import type { DeepLink } from "../utils/deepLink";
 import { errorMessage } from "../utils/errorFormat";
+import { TOAST_AUTOCLOSE_SHORT_MS } from "../utils/toasts/toastDurations";
 
 /**
  * Client identity name the web client reports to servers. It matches core's
@@ -322,6 +329,7 @@ export function useConnectionLifecycle({
   useEffect(() => {
     return () => {
       if (inspectorClient) {
+        // void: an effect cleanup cannot await; disconnect() catches its close().
         void inspectorClient.disconnect();
       }
     };
@@ -447,62 +455,7 @@ export function useConnectionLifecycle({
       // Per-server default `_meta` is already a JSON object (#1910) — no
       // pair-array flattening left to do; `{}` means "no defaults".
       const defaultMetadata = savedSettings?.metadata;
-      const serverAuthorizationParams = savedSettings
-        ? oauthAuthorizationParamsFromSettings(savedSettings)
-        : undefined;
-      const serverEndpointOverrides = savedSettings
-        ? oauthEndpointOverridesFromSettings(savedSettings)
-        : undefined;
-      const oauthFromServer =
-        savedSettings &&
-        (savedSettings.oauthClientId ||
-          savedSettings.oauthClientSecret ||
-          savedSettings.oauthScopes ||
-          serverAuthorizationParams ||
-          serverEndpointOverrides ||
-          savedSettings.enterpriseManaged ||
-          savedSettings.oauthRequestRefreshToken === false ||
-          savedSettings.oauthScopeOnRefresh === true ||
-          savedSettings.oauthSkipIssuerMetadataValidation === true)
-          ? {
-              ...(savedSettings.oauthClientId && {
-                clientId: savedSettings.oauthClientId,
-              }),
-              ...(savedSettings.oauthClientSecret && {
-                clientSecret: savedSettings.oauthClientSecret,
-              }),
-              // #2989: used only at EMA leg 3, so it never decides on its own
-              // whether an OAuth config exists — `enterpriseManaged` does.
-              ...(savedSettings.oauthClientPrivateKey && {
-                clientPrivateKey: savedSettings.oauthClientPrivateKey,
-              }),
-              ...(savedSettings.oauthScopes && {
-                scope: savedSettings.oauthScopes,
-              }),
-              ...(serverAuthorizationParams && {
-                authorizationParams: serverAuthorizationParams,
-              }),
-              ...serverEndpointOverrides,
-              ...(savedSettings.enterpriseManaged && {
-                enterpriseManaged: true,
-              }),
-              // #2068: only the explicit opt-out is forwarded; omitting the key
-              // leaves the provider's default (declare `refresh_token`) in place.
-              ...(savedSettings.oauthRequestRefreshToken === false && {
-                requestRefreshToken: false,
-              }),
-              // #2805: only the opt-in is forwarded; omitting the key leaves the
-              // SDK's default refresh request (no `scope`) in place.
-              ...(savedSettings.oauthScopeOnRefresh === true && {
-                scopeOnRefresh: true,
-              }),
-              // #2983: only the opt-in is forwarded; omitting the key leaves the
-              // SDK's RFC 8414 §3.3 issuer check on.
-              ...(savedSettings.oauthSkipIssuerMetadataValidation === true && {
-                skipIssuerMetadataValidation: true,
-              }),
-            }
-          : undefined;
+      const oauthFromServer = oauthOptionsFromSettings(savedSettings);
       const oauth =
         oauthFromServer || activeCimdUrl
           ? {
@@ -828,7 +781,12 @@ export function useConnectionLifecycle({
 
         if (isUnauthorizedError(err)) {
           try {
-            const authUrl = await client.authenticate();
+            // `navigate: false` (#3130): `prepareOAuthRedirect` navigates, and
+            // only after it has written the resume snapshot. A snapshot written
+            // once the redirect is already under way can miss the callback page
+            // when the authorization server answers instantly (an IdP with a
+            // live SSO session), leaving the callback unmatched.
+            const authUrl = await client.authenticate({ navigate: false });
             if (authUrl === undefined) {
               connectStartRef.current = Date.now();
               await client.connect();
@@ -1108,6 +1066,7 @@ export function useConnectionLifecycle({
     // session never reached "connected", so connecting is always the right
     // toggle direction here.
     if (bannerKind === "lost_authorization_state") {
+      // void: a banner callback cannot await; this IIFE owns its failures.
       void (async () => {
         const server = sessionRef.current.servers.find(
           (s) => s.id === serverId,
@@ -1148,17 +1107,22 @@ export function useConnectionLifecycle({
       connectionStatus === "connected" &&
       inspectorClient
     ) {
+      // void: a banner callback cannot await; this IIFE owns its failures.
       void (async () => {
         const server = servers.find((s) => s.id === serverId);
         try {
-          const authUrl = await inspectorClient.authenticate();
+          // Capture only; `prepareOAuthRedirect` navigates after writing the
+          // resume snapshot (#3130, see the connect path above).
+          const authUrl = await inspectorClient.authenticate({
+            navigate: false,
+          });
           if (authUrl === undefined) {
             await inspectorClient.pushRemoteAuthState();
             notifications.show({
               title: "Authorization restored",
               message: authRecoveryRestoredMessage(),
               color: "green",
-              autoClose: 4000,
+              autoClose: TOAST_AUTOCLOSE_SHORT_MS,
             });
             return;
           }
@@ -1198,6 +1162,7 @@ export function useConnectionLifecycle({
       return;
     }
 
+    // void: a banner callback cannot await; retryConnect owns its failures.
     void retryConnect(serverId);
   }, [
     sessionRef,

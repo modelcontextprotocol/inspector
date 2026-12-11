@@ -61,8 +61,9 @@ function pathOf(uri: string): string {
  * Percent-decode a path for matching, one escape run at a time.
  *
  * A URI may percent-encode unreserved characters, so `reference%2Emd` names the
- * same file as `reference.md` — and `skillUriIdentity` in `core/mcp/skills.ts`
- * already treats those spellings as equivalent.
+ * same file as `reference.md` — and `skillUriIdentity` in
+ * `core/extension/skills/conformance.ts` already treats those spellings as
+ * equivalent.
  *
  * Decoding the path in one `decodeURIComponent` call was not enough. That
  * throws on a malformed escape (`%zz`) *and* on a syntactically valid octet

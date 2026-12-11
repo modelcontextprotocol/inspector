@@ -1,3 +1,8 @@
+/**
+ * The Inspector build-version label shown at the left of the footer row. See
+ * the comment on `VersionBadge` below.
+ */
+
 import { Text } from "@mantine/core";
 
 export interface VersionBadgeProps {

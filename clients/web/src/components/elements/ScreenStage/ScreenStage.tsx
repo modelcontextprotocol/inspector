@@ -1,9 +1,15 @@
+/**
+ * The shared `fade-up` stage that crossfades one screen out and the next in,
+ * keeping both mounted while they overlap. See the comment on `ScreenStage`
+ * below.
+ */
+
 import type { ReactNode } from "react";
 import { Flex, Transition } from "@mantine/core";
 
 /** Screen enter / exit durations for the shared `fade-up` stage transition. */
-export const SCREEN_ENTER_MS = 350;
-export const SCREEN_EXIT_MS = 250;
+const SCREEN_ENTER_MS = 350;
+const SCREEN_EXIT_MS = 250;
 
 // A single absolutely-positioned layer, so a Flex primitive (Box can't use
 // `.withProps()`). `direction: "column"` is load-bearing: the child screen must

@@ -5,6 +5,13 @@ import {
   formatJson,
   formatXml,
   getMimeKind,
+  isOneLinePair,
+  measureJsonReformat,
+  MAX_JSON_FORMAT_DEPTH,
+  MAX_JSON_FORMAT_GROWTH_ALLOWANCE,
+  MAX_JSON_FORMAT_GROWTH_FACTOR,
+  MAX_XML_FORMAT_LENGTH,
+  MAX_XML_INDENT_DEPTH,
   isSafeHref,
   isTextualKind,
   formatJsonDocument,
@@ -193,6 +200,183 @@ describe("formatXml", () => {
   it("never indents below zero on stray closing tags", () => {
     const out = formatXml("</a></b>");
     expect(out).toBe("</a>\n</b>");
+  });
+
+  it("formats an ordinary document exactly as before", () => {
+    const xml =
+      '<?xml version="1.0"?><!-- c --><feed xmlns="urn:x"><entry id="1">' +
+      '<title>A</title><link href="/a"/><author><name>N</name></author>' +
+      "</entry><entry-list></entry-list></feed>";
+    expect(formatXml(xml)).toBe(
+      [
+        '<?xml version="1.0"?>',
+        "<!-- c -->",
+        '<feed xmlns="urn:x">',
+        '  <entry id="1">',
+        "    <title>A</title>",
+        '    <link href="/a"/>',
+        "    <author>",
+        "      <name>N</name>",
+        "    </author>",
+        "  </entry>",
+        "  <entry-list>",
+        "  </entry-list>",
+        "</feed>",
+      ].join("\n"),
+    );
+  });
+
+  it("indents balanced nesting up to the cap and unwinds it symmetrically", () => {
+    const depth = MAX_XML_INDENT_DEPTH + 5;
+    const xml = "<a>".repeat(depth) + "</a>".repeat(depth);
+    const lines = formatXml(xml).split("\n");
+    const indents = lines.map((l) => l.length - l.trimStart().length);
+    expect(lines).toHaveLength(depth * 2);
+    expect(Math.max(...indents)).toBe(MAX_XML_INDENT_DEPTH * 2);
+    // Opening and closing tags at the same level line up, below and above the
+    // cap alike, so the closing half is the opening half reversed.
+    expect(indents.slice(depth)).toEqual(indents.slice(0, depth).reverse());
+    expect(indents.slice(0, 3)).toEqual([0, 2, 4]);
+  });
+
+  it("keeps output linear in the number of unclosed tags", () => {
+    const n = 20_000;
+    const xml = "<a>".repeat(n);
+    const out = formatXml(xml);
+    // Each 3-character tag gains a newline and at most the capped indent.
+    expect(out.length).toBeLessThanOrEqual(
+      n * (3 + 1 + 2 * MAX_XML_INDENT_DEPTH),
+    );
+    expect(out.length).toBeLessThan(xml.length * 25);
+  });
+
+  it("returns text over the size threshold unchanged", () => {
+    const xml = "<a>" + "<b>x</b>".repeat(MAX_XML_FORMAT_LENGTH / 8) + "</a>";
+    expect(xml.length).toBeGreaterThan(MAX_XML_FORMAT_LENGTH);
+    expect(formatXml(xml)).toBe(xml);
+  });
+
+  it("still formats text exactly at the size threshold", () => {
+    const xml = "<a>".padEnd(MAX_XML_FORMAT_LENGTH - 4, "x") + "</a>";
+    expect(xml.length).toBe(MAX_XML_FORMAT_LENGTH);
+    expect(formatXml(xml)).toBe(xml);
+    const nested = "<r>" + "<b/>".padEnd(MAX_XML_FORMAT_LENGTH - 7) + "</r>";
+    expect(formatXml(nested)).toBe("<r>\n  <b/>\n</r>");
+  });
+});
+
+describe("isOneLinePair", () => {
+  // Matches what the regex it replaced matched, except for the line
+  // terminators pinned below; these are the cases that pin it.
+  const regex = /^<([A-Za-z][\w-]*)\b[^>]*>.*<\/\1>$/;
+  const cases = [
+    "<a>x</a>",
+    "<a-b c='1'>y</a-b>",
+    "<a></a>",
+    "<a->x</a->",
+    "<a- x>y</a->",
+    "<a-x>y</a->",
+    "<ab>x</a>",
+    "<a>x</ab>",
+    "<a>",
+    "</a>",
+    "<a/>",
+    "a>x</a>",
+    "<a>x</a",
+    "<1>x</1>",
+    "<a>x</>",
+    "<a b>",
+    "<a></b></a>",
+  ];
+
+  it.each(cases)("agrees with the original pattern on %s", (line) => {
+    expect(isOneLinePair(line)).toBe(regex.test(line));
+  });
+
+  it.each(["<a>x\ry</a>", "<a>x\u2028y</a>", "<a>x\u2029y</a>"])(
+    "accepts a line terminator between the tags, unlike the pattern (%j)",
+    (line) => {
+      expect(regex.test(line)).toBe(false);
+      expect(isOneLinePair(line)).toBe(true);
+    },
+  );
+
+  it("decides a long line that passes every check", () => {
+    // Long enough that the replaced pattern would take minutes; the test
+    // timeout is the bound.
+    const name = "a-".repeat(100_000) + "a";
+    expect(isOneLinePair(`<${name}>x</${name}>`)).toBe(true);
+  });
+});
+
+describe("measureJsonReformat", () => {
+  it("reports the deepest array and object nesting", () => {
+    expect(measureJsonReformat('{"a":[{"b":[]}]}').maxDepth).toBe(4);
+    expect(measureJsonReformat("42").maxDepth).toBe(0);
+  });
+
+  it("ignores punctuation inside strings, including after escaped quotes", () => {
+    expect(measureJsonReformat('["[[{,:", "\\"[[{,:", "\\\\"]')).toEqual(
+      measureJsonReformat('["", "", ""]'),
+    );
+  });
+
+  it.each([
+    '{"a":1,"b":[1,2,{"c":"d"}],"e":{"f":[[]],"g":{}}}',
+    "[" + '{"id":1,"tags":["x","y"],"meta":{"k":null}},'.repeat(50) + "0]",
+    "[".repeat(40) + "0,1,2" + "]".repeat(40),
+  ])(
+    "never under-predicts the structural characters reindenting adds (%#)",
+    (text) => {
+      const added =
+        JSON.stringify(JSON.parse(text), null, 2).length - text.length;
+      expect(measureJsonReformat(text).growth).toBeGreaterThanOrEqual(added);
+    },
+  );
+});
+
+describe("formatJson size bounds", () => {
+  it("shows a payload nested past the depth limit as it arrived", () => {
+    const n = 5_000;
+    const text = "[".repeat(n) + "]".repeat(n);
+    expect(formatJson(text)).toBe(text);
+    expect(formatJsonDocument(text)).toBe(text);
+  });
+
+  it("still reindents a payload at the depth limit", () => {
+    const d = MAX_JSON_FORMAT_DEPTH;
+    const text = "[".repeat(d) + "]".repeat(d);
+    expect(formatJson(text)).not.toBe(text);
+    expect(formatJson(text).split("\n")).toHaveLength(2 * d - 1);
+  });
+
+  it("shows a payload that would grow past the cap as it arrived", () => {
+    const d = MAX_JSON_FORMAT_DEPTH - 1;
+    const text = "[".repeat(d) + "0,".repeat(50_000) + "0" + "]".repeat(d);
+    expect(measureJsonReformat(text).growth).toBeGreaterThan(
+      MAX_JSON_FORMAT_GROWTH_FACTOR * text.length +
+        MAX_JSON_FORMAT_GROWTH_ALLOWANCE,
+    );
+    expect(formatJson(text)).toBe(text);
+    expect(formatJsonDocument(text)).toBe(text);
+  });
+
+  it("keeps formatted output linear in the input", () => {
+    const d = MAX_JSON_FORMAT_DEPTH - 1;
+    for (const n of [1_000, 10_000, 100_000]) {
+      const text = "[".repeat(d) + "0,".repeat(n) + "0" + "]".repeat(d);
+      expect(formatJson(text).length).toBeLessThanOrEqual(
+        (MAX_JSON_FORMAT_GROWTH_FACTOR + 1) * text.length +
+          MAX_JSON_FORMAT_GROWTH_ALLOWANCE,
+      );
+    }
+  });
+
+  it("still reindents a large ordinary document", () => {
+    const text =
+      "[" + '{"id":1,"name":"n","tags":["a","b"]},'.repeat(20_000) + "0]";
+    expect(text.length).toBeGreaterThan(MAX_JSON_FORMAT_GROWTH_ALLOWANCE);
+    expect(formatJson(text)).toBe(JSON.stringify(JSON.parse(text), null, 2));
   });
 });
 

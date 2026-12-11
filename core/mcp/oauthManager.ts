@@ -24,6 +24,7 @@ import type { ClientConfig } from "../client/types.js";
 import { EmaClientNotConfiguredError } from "../auth/ema/clientConfigError.js";
 import {
   completeEmaIdpAuthorizationAndMint,
+  emaDpopBinding,
   refreshEmaResourceTokens,
   startEmaIdpAuthorization,
   trySilentEmaAuth,
@@ -39,6 +40,7 @@ import {
 import { ensureCimdClientRegistration } from "../auth/cimd.js";
 import type { OAuthConnectionState } from "../auth/types.js";
 import { EmaTransportOAuthProvider } from "../auth/ema/transportProvider.js";
+import { skipsIssuerMetadataValidation } from "../auth/ema/resourceContext.js";
 import type {
   AuthChallenge,
   AuthChallengeOutcome,
@@ -65,6 +67,16 @@ import type {
 
 export type OAuthManagerConfig = NonNullable<InspectorClientOptions["oauth"]> &
   NonNullable<InspectorClientEnvironment["oauth"]>;
+
+/** Options for {@link OAuthManager.authenticate}. */
+export interface AuthenticateOptions {
+  /**
+   * Hand the browser to the authorization server before returning (default
+   * `true`). Pass `false` to only capture the URL and navigate later through
+   * {@link OAuthManager.beginInteractiveAuthorization} (#3130).
+   */
+  navigate?: boolean;
+}
 
 export interface OAuthManagerParams {
   getServerUrl: () => string;
@@ -111,6 +123,8 @@ export class OAuthManager {
     clientSecret?: string;
     /** EMA leg 3 `private_key_jwt` key (#2989). */
     clientPrivateKey?: string;
+    /** EMA: the resource authorization server's expected `issuer`. */
+    expectedIssuer?: string;
     clientMetadataUrl?: string;
     scope?: string;
     enterpriseManaged?: boolean;
@@ -123,6 +137,8 @@ export class OAuthManager {
     scopeOnRefresh?: boolean;
     /** Skip the RFC 8414 §3.3 issuer check on AS metadata (#2983). */
     skipIssuerMetadataValidation?: boolean;
+    /** Sender-constrain tokens with DPoP (#2981). */
+    dpop?: boolean;
   }): void {
     this.oauthConfig = {
       ...this.oauthConfig,
@@ -143,9 +159,19 @@ export class OAuthManager {
   private issuerMetadataValidationOptions(): {
     skipIssuerMetadataValidation?: true;
   } {
-    return this.oauthConfig.skipIssuerMetadataValidation === true
+    return this.skipsIssuerMetadataValidation()
       ? { skipIssuerMetadataValidation: true }
       : {};
+  }
+
+  /** The opt-out, unless an EMA expected issuer overrides it. */
+  private skipsIssuerMetadataValidation(): boolean {
+    return skipsIssuerMetadataValidation({
+      skipIssuerMetadataValidation:
+        this.oauthConfig.skipIssuerMetadataValidation,
+      enterpriseManaged: this.oauthConfig.enterpriseManaged,
+      expectedIssuer: this.oauthConfig.expectedIssuer,
+    });
   }
 
   /**
@@ -217,13 +243,18 @@ export class OAuthManager {
       scopeOnRefresh: this.oauthConfig.scopeOnRefresh,
       // #2983: per-server opt-out of the issuer metadata check. The provider
       // needs it to stop serving cached metadata the check would now reject.
-      skipIssuerMetadataValidation:
-        this.oauthConfig.skipIssuerMetadataValidation === true,
+      skipIssuerMetadataValidation: this.skipsIssuerMetadataValidation(),
       // #2068: lets the provider tell an `offline_access` the user asked for
       // from one inherited from a previous grant's persisted scope.
       configuredScope: this.oauthConfig.scope,
       // #2726: in-flight PKCE verifiers keyed by flow, not by server URL.
       flowStore: this.oauthConfig.flowStore,
+      // #2981: per-server opt-in to DPoP. Pure config off mcp.json; the key
+      // it signs with lives in OAuth storage beside the tokens. Under EMA too
+      // (#3194): leg 3 signs its token request with the same key
+      // (`EmaFlowConfig.dpop`), and the EMA transport provider presents the
+      // bound token through this provider's session.
+      dpop: this.oauthConfig.dpop === true,
     });
 
     provider.setEventTarget(this.params.getEventTarget());
@@ -276,11 +307,17 @@ export class OAuthManager {
       resourceClientId: this.oauthConfig.clientId,
       resourceClientSecret: this.oauthConfig.clientSecret,
       resourceClientPrivateKey: this.oauthConfig.clientPrivateKey,
+      resourceExpectedIssuer: this.oauthConfig.expectedIssuer,
       scope:
         computeScopeUnion(this.oauthConfig.scope, storedScope) ||
         this.oauthConfig.scope,
       redirectUrl: this.oauthConfig.redirectUrlProvider.getRedirectUrl(),
       storage: this.oauthConfig.storage,
+      // #3194: leg 3 signs with the server's stored DPoP key, resolved (and
+      // minted on first use) by the same provider code the SDK path uses.
+      ...(this.oauthConfig.dpop === true && {
+        dpop: async () => emaDpopBinding(await this.createOAuthProvider()),
+      }),
       fetchFn: this.params.effectiveAuthFetch,
     };
   }
@@ -294,7 +331,9 @@ export class OAuthManager {
     return false;
   }
 
-  private async authenticateEnterpriseManaged(): Promise<URL | undefined> {
+  private async authenticateEnterpriseManaged(
+    navigate: boolean,
+  ): Promise<URL | undefined> {
     const config = await this.getEmaFlowConfig();
     const silent = await trySilentEmaAuth(config);
     if (silent.status === "success") {
@@ -313,7 +352,9 @@ export class OAuthManager {
       }
     }
 
-    this.requireNavigation().navigateToAuthorization(authorizationUrl);
+    if (navigate) {
+      this.requireNavigation().navigateToAuthorization(authorizationUrl);
+    }
     await this.recordAuthorizationCodeFlowState(authorizationUrl);
     return authorizationUrl;
   }
@@ -332,9 +373,26 @@ export class OAuthManager {
     this.observedResourceMetadataUrl = challengeResourceMetadataUrl(challenge);
   }
 
-  async authenticate(): Promise<URL | undefined> {
+  /**
+   * Start an interactive authorization and return its authorize URL, or
+   * `undefined` when a silent EMA mint made one unnecessary.
+   *
+   * `navigate: false` captures the URL without handing the browser over, for a
+   * caller that has state to persist first and then navigates itself through
+   * {@link beginInteractiveAuthorization} (#3130). The web client is that
+   * caller: it writes its OAuth resume snapshot to `sessionStorage` between the
+   * two, and a write made after navigation has started is not guaranteed to
+   * reach the callback page — an IdP that answers `/authorize` with an
+   * immediate 302 (a live SSO session) lands the callback before it does, and
+   * the callback then cannot tell which server started the flow. Navigating
+   * here as well also sent the browser to the authorization server twice.
+   */
+  async authenticate(
+    options: AuthenticateOptions = {},
+  ): Promise<URL | undefined> {
+    const navigate = options.navigate !== false;
     if (this.isEnterpriseManaged()) {
-      return this.authenticateEnterpriseManaged();
+      return this.authenticateEnterpriseManaged(navigate);
     }
 
     const provider = await this.createOAuthProvider();
@@ -358,13 +416,19 @@ export class OAuthManager {
     // Read once: the getter filters (#2068), so this is what was actually
     // requested and what the callback leg has to persist.
     const requestedScope = provider.scope;
-    const result = await mcpAuth(provider, {
-      serverUrl,
-      scope: requestedScope,
-      fetchFn: this.params.effectiveAuthFetch,
-      resourceMetadataUrl,
-      ...this.issuerMetadataValidationOptions(),
-    });
+    provider.setSuppressAuthorizationNavigation(!navigate);
+    let result: Awaited<ReturnType<typeof mcpAuth>>;
+    try {
+      result = await mcpAuth(provider, {
+        serverUrl,
+        scope: requestedScope,
+        fetchFn: this.params.effectiveAuthFetch,
+        resourceMetadataUrl,
+        ...this.issuerMetadataValidationOptions(),
+      });
+    } finally {
+      provider.setSuppressAuthorizationNavigation(false);
+    }
 
     if (result === "AUTHORIZED") {
       throw new Error(
@@ -1153,10 +1217,13 @@ export class OAuthManager {
   > {
     const provider = await this.createOAuthProvider();
     if (this.isEnterpriseManaged()) {
-      return new EmaTransportOAuthProvider(
-        provider,
-        await this.getEmaFlowConfig(),
-      );
+      const emaConfig = await this.getEmaFlowConfig();
+      return new EmaTransportOAuthProvider(provider, {
+        ...emaConfig,
+        // #3194: the transport's refreshes sign with the session it presents
+        // proofs from, rather than building a fresh one per refresh.
+        ...(emaConfig.dpop && { dpop: () => emaDpopBinding(provider) }),
+      });
     }
     return provider;
   }

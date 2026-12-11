@@ -1,3 +1,10 @@
+/**
+ * tsdown bundle config for clients/cli. It inlines `@inspector/core` source and
+ * leaves every npm package external; the EXTERNALS list must name each
+ * root-declared package `core/` imports, because tsdown only auto-externalizes
+ * what this client's own manifest declares. Each entry's reason is below.
+ */
+
 import { defineConfig } from "tsdown";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -46,8 +53,9 @@ const EXTERNALS = [
   "open",
   "zod",
   // Newly on `core/`'s runtime import graph as of #2248:
-  // `core/mcp/skillFile.ts` parses a served SKILL.md's YAML frontmatter to
-  // check it against the entry the listing advertised (SEP-2640). Already a
+  // `core/extension/skills/skillFile.ts` parses a served SKILL.md's YAML
+  // frontmatter to check it against the entry the listing advertised
+  // (SEP-2640). Already a
   // root `dependency` — it was reached from `test-servers/src` — so this
   // adds no package, but a root-declared dependency `core/` imports must be
   // named in all four `external` lists or the bundler inlines it here.

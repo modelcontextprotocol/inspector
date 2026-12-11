@@ -1,3 +1,9 @@
+/**
+ * React hook over the managed (full-list) resources store: the resources, the
+ * last fetch error, list-changed and loaded flags, and refresh. Read through
+ * `useStoreSnapshot` so a server switch lands in the same frame.
+ */
+
 import { useCallback } from "react";
 import type { InspectorClientProtocol } from "../mcp/inspectorClientProtocol.js";
 import type { ManagedResourcesState } from "../mcp/state/managedResourcesState.js";

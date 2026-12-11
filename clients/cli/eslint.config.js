@@ -1,3 +1,9 @@
+/**
+ * ESLint flat config for clients/cli. Plain Node TypeScript, so it is the web
+ * config minus the React/Storybook plugins, plus a type-aware block that both
+ * of the client's tsconfig projects feed so `no-floating-promises` can run.
+ */
+
 import js from "@eslint/js";
 import globals from "globals";
 import tseslint from "typescript-eslint";

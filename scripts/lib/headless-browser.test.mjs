@@ -30,7 +30,10 @@ import {
   SUPPORTED_BROWSERS,
   attachPageDiagnostics,
   loadBrowser,
+  logBenignConsole,
   resolveBrowserName,
+  resolveSmokeBrowser,
+  withPageDiagnostics,
 } from "./headless-browser.mjs";
 
 describe("resolveBrowserName", () => {
@@ -280,5 +283,57 @@ describe("attachPageDiagnostics", () => {
     const diagnostics = attachPageDiagnostics(fakePage());
     assert.deepEqual(diagnostics.fatal(), []);
     assert.deepEqual(diagnostics.benignConsole(), []);
+  });
+});
+
+describe("smoke run helpers (#3203)", () => {
+  it("withPageDiagnostics appends notes only when there are any", () => {
+    assert.equal(withPageDiagnostics(new Error("boom"), []), "boom");
+    assert.equal(
+      withPageDiagnostics("plain", ["a", "console: b"]),
+      "plain — page diagnostics: a; console: b",
+    );
+  });
+
+  it("logBenignConsole prints a note for non-fatal console errors only", () => {
+    const lines = [];
+    const log = (line) => lines.push(line);
+    logBenignConsole("smoke [x]", { benignConsole: () => [] }, log);
+    assert.deepEqual(lines, []);
+    logBenignConsole("smoke [x]", { benignConsole: () => ["404", "w"] }, log);
+    assert.deepEqual(lines, [
+      "smoke [x] note — 2 non-fatal console error(s): 404; w",
+    ]);
+  });
+
+  it("resolveSmokeBrowser returns the resolved engine", () => {
+    assert.equal(
+      resolveSmokeBrowser("smoke:web:x", () => "webkit"),
+      "webkit",
+    );
+  });
+
+  it("resolveSmokeBrowser names the smoke and exits 1 when resolution fails", () => {
+    const errors = [];
+    const exits = [];
+    resolveSmokeBrowser(
+      "smoke:web:x",
+      () => {
+        throw new Error("bad engine");
+      },
+      { error: (line) => errors.push(line), exit: (code) => exits.push(code) },
+    );
+    assert.deepEqual(errors, ["smoke:web:x FAILED — bad engine"]);
+    assert.deepEqual(exits, [1]);
+  });
+
+  it("resolveSmokeBrowser defaults to the SMOKE_BROWSER resolution", () => {
+    const saved = process.env[BROWSER_ENV_VAR];
+    delete process.env[BROWSER_ENV_VAR];
+    try {
+      assert.equal(resolveSmokeBrowser("smoke:web:x"), DEFAULT_BROWSER);
+    } finally {
+      if (saved !== undefined) process.env[BROWSER_ENV_VAR] = saved;
+    }
   });
 });

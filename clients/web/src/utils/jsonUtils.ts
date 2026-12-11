@@ -1,3 +1,10 @@
+/**
+ * JSON value and form-schema types plus the pure helpers the schema-driven
+ * forms build on: narrowing protocol schemas to `InspectorFormSchema`,
+ * seeding defaults, and reading and updating values by path. Pure input to
+ * output, so it is `utils`.
+ */
+
 import {
   admitsNull,
   normalizeNullableUnion,
@@ -9,6 +16,7 @@ import {
   resolveRootUnion,
   selectBranchIndex,
 } from "@inspector/core/json/rootUnion.js";
+import { isRecord } from "@inspector/core/json/isRecord.js";
 
 export type JsonValue =
   | string
@@ -236,7 +244,7 @@ export function seedSchemaValues(
   for (const [name, value] of Object.entries(suppliedValues)) {
     const fieldSchema = normalizeNullableUnion(properties[name] ?? {});
     const mergedValue =
-      isPlainObject(value) &&
+      isRecord(value) &&
       fieldSchema.type === "object" &&
       declaresAnyFields(fieldSchema)
         ? seedSchemaValues(
@@ -254,11 +262,6 @@ export function seedSchemaValues(
     });
   }
   return merged;
-}
-
-/** Whether a value is a plain object a nested schema could describe. */
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /**

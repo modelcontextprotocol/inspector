@@ -1,4 +1,11 @@
-export const LAUNCHER_MODE_FLAGS = new Set(["--web", "--cli", "--tui"]);
+/**
+ * Splits the `mcp-inspector` launcher's argv into the client mode (`--web`,
+ * `--cli` or `--tui`, defaulting to web) and the argv forwarded to that client.
+ * Kept apart from `index.ts` so the prefix-only rule is unit-testable without
+ * starting a client; see the comment on `parseLauncherArgv` below.
+ */
+
+const LAUNCHER_MODE_FLAGS = new Set(["--web", "--cli", "--tui"]);
 
 export type LauncherMode = "web" | "cli" | "tui";
 

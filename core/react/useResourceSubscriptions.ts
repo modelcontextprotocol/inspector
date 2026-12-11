@@ -1,3 +1,9 @@
+/**
+ * React hook over the resource subscriptions store: the subscribed resources
+ * and the modern-era `subscriptions/listen` stream state the Resources screen
+ * renders (#1630).
+ */
+
 import type { ResourceSubscriptionsState } from "../mcp/state/resourceSubscriptionsState.js";
 import type {
   InspectorResourceSubscription,

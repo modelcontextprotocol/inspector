@@ -1,3 +1,8 @@
+/**
+ * Body of the output-schema-mismatch warning toast, linking to a details modal
+ * because the raw validation error is too long for a toast.
+ */
+
 import { Stack, Text } from "@mantine/core";
 import { ToastLinkButton } from "./ToastPrimitives";
 

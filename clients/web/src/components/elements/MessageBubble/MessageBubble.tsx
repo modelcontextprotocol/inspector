@@ -1,3 +1,10 @@
+/**
+ * One prompt or sampling message rendered as a bordered bubble: a role header
+ * plus its content blocks through ContentViewer. Non-visual block types are
+ * dropped and text renders as markdown; see the comments below for both
+ * choices.
+ */
+
 import { Group, Paper, Stack, Text } from "@mantine/core";
 import type {
   ContentBlock,

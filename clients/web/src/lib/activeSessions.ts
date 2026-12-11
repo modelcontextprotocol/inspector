@@ -18,6 +18,7 @@ import type {
 } from "@inspector/core/mcp/remote/index.js";
 import { toRecord } from "@inspector/core/json/jsonUtils.js";
 import { getAuthToken } from "./authToken";
+import { REMOTE_AUTH_HEADER } from "@inspector/core/mcp/remote/constants.js";
 
 export interface ActiveSessionsApiOptions {
   /** Base URL of the backend (typically `window.location.origin`). */
@@ -40,7 +41,7 @@ function request(
 ): Promise<Response> {
   const doFetch = opts.fetchFn ?? globalThis.fetch;
   const headers: Record<string, string> = {};
-  if (opts.authToken) headers["x-mcp-remote-auth"] = `Bearer ${opts.authToken}`;
+  if (opts.authToken) headers[REMOTE_AUTH_HEADER] = `Bearer ${opts.authToken}`;
   return doFetch(`${opts.baseUrl.replace(/\/$/, "")}${path}`, {
     ...init,
     headers,

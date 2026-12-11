@@ -1,3 +1,9 @@
+/**
+ * Shows the messages a `prompts/get` returned for the selected prompt, with a
+ * Copy All action. Optionally dismissable; the host screen decides what
+ * replaces it.
+ */
+
 import {
   Button,
   CloseButton,

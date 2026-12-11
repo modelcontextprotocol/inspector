@@ -1,8 +1,8 @@
-import React from "react";
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { render } from "./helpers/renderTui";
 import type { InspectorClient } from "@inspector/core/mcp/index.js";
 import { AuthRecoveryRequiredError } from "@inspector/core/auth/challenge.js";
+import { partialMock } from "@inspector/core/__tests__/partialMock.js";
 
 // ScrollView passthrough so the results JSX actually mounts (and is covered).
 vi.mock("ink-scroll-view", () => import("./helpers/inkScrollViewMock.js"));
@@ -41,8 +41,13 @@ const makeTemplate = (over: Partial<Template> = {}): Template => ({
   ...over,
 });
 
-const fakeClient = (readResourceFromTemplate: unknown): InspectorClient =>
-  ({ readResourceFromTemplate }) as unknown as InspectorClient;
+const fakeClient = (
+  readResourceFromTemplate: ReturnType<typeof vi.fn>,
+): InspectorClient =>
+  partialMock<InspectorClient>({
+    readResourceFromTemplate:
+      readResourceFromTemplate as InspectorClient["readResourceFromTemplate"],
+  });
 
 const setSubmitValue = (value: Record<string, unknown>) => {
   (globalThis as Record<string, unknown>).__INK_FORM_SUBMIT_VALUE__ = value;

@@ -1,3 +1,8 @@
+/**
+ * Draggable, keyboard-operable divider that resizes the panel to its right. See
+ * the comment on `ResizeHandle` below for why it uses pointer capture.
+ */
+
 import {
   useEffect,
   useRef,
@@ -8,12 +13,13 @@ import { Flex } from "@mantine/core";
 
 // Childless interactive separator: a single positioned layer, so a Flex
 // primitive (Box can't use `.withProps()`). The dynamic aria-value*/aria-label
-// and pointer/key handlers are passed at the call site.
+// and pointer/key handlers are passed at the call site. Its look is the
+// `resizeHandle` Flex theme variant.
 const ResizeSeparator = Flex.withProps({
   role: "separator",
   "aria-orientation": "vertical",
   tabIndex: 0,
-  className: "resize-handle",
+  variant: "resizeHandle",
 });
 
 export interface ResizeHandleProps {

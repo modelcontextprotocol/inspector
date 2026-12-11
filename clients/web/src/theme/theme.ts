@@ -1,3 +1,11 @@
+/**
+ * The web client's Mantine theme: the accessible color palettes, typography,
+ * shape defaults, and the per-component `Theme<Name>` extensions from the
+ * barrel. The palette tuples are the single source of literal hex; every
+ * `--inspector-*` token in App.css derives from them (bar the scrollbar
+ * thumb's translucent black/white, which App.css explains).
+ */
+
 import { createTheme, type MantineColorsTuple } from "@mantine/core";
 import {
   ThemeAccordion,
@@ -31,6 +39,9 @@ import {
 // (darkest) per the Mantine convention. These tuples are the single source of
 // literal hex — every `--inspector-*` token in App.css references
 // `--mantine-color-*`, so improving the tuples cascades through the whole UI.
+// They are the one place the "no raw hex" rule (AGENTS.md) cannot reach:
+// Mantine derives each color's variables from these values, so they have to be
+// real colors rather than `var()` references.
 const inspector: MantineColorsTuple = [
   "#eef3ff",
   "#dce6ff",

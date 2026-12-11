@@ -112,7 +112,7 @@ describe("Events core layer over a real transport (#3028)", () => {
 
   async function stats(c: InspectorClient): Promise<Stats> {
     const result = await control(c, EVENTS_CONTROL_TOOL_NAMES.stats);
-    return result?.structuredContent as unknown as Stats;
+    return result?.structuredContent as Stats;
   }
 
   async function eventType(

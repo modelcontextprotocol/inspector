@@ -1,3 +1,10 @@
+/**
+ * Inspector-local view of the EMA IdP session: whether a cached OIDC login
+ * exists for an issuer, and clearing it. The clear is network-free; see the
+ * comment on `clearEmaIdpSession` below for why it returns an end-session URL
+ * instead of logging the browser out itself.
+ */
+
 import type { OAuthStorage } from "../storage.js";
 import { isJwtExpired } from "./jwt.js";
 import { idpOAuthStorageKey, normalizeIdpIssuer } from "./storage.js";

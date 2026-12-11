@@ -1,3 +1,10 @@
+/**
+ * A pending `sampling/createMessage` request held by InspectorClient until the
+ * user answers it, plus the plain data interface the state and screen layers
+ * read. Mirrors elicitationCreateMessage.ts: the class owns the promise the
+ * server's request is waiting on, so the UI only has to respond or reject.
+ */
+
 import type {
   CreateMessageRequest,
   CreateMessageResult,
@@ -6,19 +13,6 @@ import { RELATED_TASK_META_KEY } from "@modelcontextprotocol/client";
 import type { PendingRequestOrigin } from "./types.js";
 
 export type { CreateMessageRequest, CreateMessageResult };
-
-/**
- * Data shape of a pending sampling request tracked by the InspectorClient.
- * v2's state/screen layer consumes this interface; the runtime class below
- * (SamplingCreateMessage) implements it.
- */
-export interface InspectorPendingSampling {
-  id: string;
-  timestamp: Date;
-  request: CreateMessageRequest;
-  taskId?: string;
-  origin: PendingRequestOrigin;
-}
 
 /**
  * Represents a pending sampling request from the server

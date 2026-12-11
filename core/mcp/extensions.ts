@@ -1,3 +1,10 @@
+/**
+ * The MCP extensions InspectorClient can advertise at `initialize` (Apps,
+ * tasks, skills, events, EMA) and the builder that assembles the client's
+ * `extensions` capability from them. See the comments on the extension keys
+ * below for why some are hardcoded and when each is advertised.
+ */
+
 import type { ClientCapabilities } from "@modelcontextprotocol/client";
 import { RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/app-bridge";
 import { TASKS_EXTENSION_KEY } from "../extension/tasks/constants.js";

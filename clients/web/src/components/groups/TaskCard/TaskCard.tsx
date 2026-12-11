@@ -1,3 +1,11 @@
+/**
+ * One task on the Tasks screen: its status, ID, timestamps, TTL and progress,
+ * with a Cancel Task control and an expandable view of the full task object.
+ * The list-level expand/collapse toggle overrides any per-card state, and a
+ * compact variant moves the long ID onto its own line for the narrow monitoring
+ * sidebar.
+ */
+
 import { useState } from "react";
 import {
   Button,

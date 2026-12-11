@@ -1,3 +1,8 @@
+/**
+ * Light/dark toggle handler for the view header, based on the computed color
+ * scheme so the toggle flips correctly under "auto".
+ */
+
 import { useCallback } from "react";
 import { useComputedColorScheme, useMantineColorScheme } from "@mantine/core";
 

@@ -100,6 +100,25 @@ describe("createAuthChallengeInterceptFetch", () => {
     expect(res.status).toBe(403);
     expect(await res.text()).toBe("forbidden");
   });
+
+  it("passes a DPoP use_dpop_nonce 401 through for the SDK to retry (#2981)", async () => {
+    const baseFetch = vi.fn(
+      async () =>
+        new Response(null, {
+          status: 401,
+          headers: {
+            "WWW-Authenticate": 'DPoP error="use_dpop_nonce"',
+            "DPoP-Nonce": "n1",
+          },
+        }),
+    );
+    const fetchFn = createAuthChallengeInterceptFetch(baseFetch);
+
+    const res = await fetchFn("https://example.com/mcp");
+
+    expect(res.status).toBe(401);
+    expect(res.headers.get("DPoP-Nonce")).toBe("n1");
+  });
 });
 
 describe("createAuthChallengeObserverFetch", () => {

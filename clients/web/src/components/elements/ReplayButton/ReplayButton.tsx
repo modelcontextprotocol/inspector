@@ -1,3 +1,8 @@
+/**
+ * Icon button that re-sends a history request verbatim. See the comment on
+ * `ReplayButton` below.
+ */
+
 import { ActionIcon, Tooltip } from "@mantine/core";
 import { MdReplay } from "react-icons/md";
 

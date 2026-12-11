@@ -11,6 +11,7 @@ import {
   afterEach,
   beforeAll,
   afterAll,
+  vi,
 } from "vitest";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -1062,10 +1063,12 @@ describe("Remote transport e2e", () => {
       await new Promise<void>((resolve) => {
         fileLogger.flush(() => resolve());
       });
-      await new Promise((r) => setTimeout(r, 300));
+      // The POSTs land asynchronously: wait for the line the test needs.
+      await vi.waitFor(() =>
+        expect(readFileSync(logPath, "utf-8")).toContain("transport fetch"),
+      );
 
       const logContent = readFileSync(logPath, "utf-8");
-      expect(logContent).toContain("transport fetch");
       expect(logContent).toContain("InspectorClient");
       expect(logContent).toContain("component");
       expect(logContent).toContain("category");
@@ -1964,10 +1967,10 @@ describe("Remote transport e2e", () => {
           }),
         });
         expect(res.status).toBe(200);
-        // Flush + read back to confirm the bindings were forwarded
-        await new Promise<void>((r) => setTimeout(r, 100));
-        const contents = readFileSync(logFile, "utf-8");
-        expect(contents).toContain('"source":"test"');
+        // Read back, once the line lands, to confirm the bindings were forwarded
+        await vi.waitFor(() =>
+          expect(readFileSync(logFile, "utf-8")).toContain('"source":"test"'),
+        );
       } finally {
         rmSync(tmp, { recursive: true, force: true });
       }
@@ -2002,9 +2005,12 @@ describe("Remote transport e2e", () => {
           }),
         });
         expect(res.status).toBe(200);
-        await new Promise<void>((r) => setTimeout(r, 100));
+        await vi.waitFor(() =>
+          expect(readFileSync(logFile, "utf-8")).toContain(
+            '"msg":"hello world"',
+          ),
+        );
         const contents = readFileSync(logFile, "utf-8");
-        expect(contents).toContain('"msg":"hello world"');
         expect(contents).toContain('"tag":"string-first"');
       } finally {
         rmSync(tmp, { recursive: true, force: true });

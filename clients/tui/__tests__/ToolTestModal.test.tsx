@@ -1,4 +1,3 @@
-import React from "react";
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -6,6 +5,7 @@ import { join } from "node:path";
 import { render } from "./helpers/renderTui";
 import type { InspectorClient } from "@inspector/core/mcp/index.js";
 import type { Tool } from "@modelcontextprotocol/client";
+import { partialMock } from "@inspector/core/__tests__/partialMock.js";
 
 // ScrollView passthrough so the results JSX actually mounts (and is covered).
 vi.mock("ink-scroll-view", () => import("./helpers/inkScrollViewMock.js"));
@@ -32,16 +32,17 @@ const DOWN = `${ESC}[B`;
 const PAGE_UP = `${ESC}[5~`;
 const PAGE_DOWN = `${ESC}[6~`;
 
-const makeTool = (over: Partial<Tool> = {}): Tool =>
-  ({
-    name: "alpha",
-    description: "First tool",
-    inputSchema: { type: "object", properties: {} },
-    ...over,
-  }) as unknown as Tool;
+const makeTool = (over: Partial<Tool> = {}): Tool => ({
+  name: "alpha",
+  description: "First tool",
+  inputSchema: { type: "object", properties: {} },
+  ...over,
+});
 
-const fakeClient = (callTool: unknown): InspectorClient =>
-  ({ callTool }) as unknown as InspectorClient;
+const fakeClient = (callTool: ReturnType<typeof vi.fn>): InspectorClient =>
+  partialMock<InspectorClient>({
+    callTool: callTool as InspectorClient["callTool"],
+  });
 
 // Set the value the Form double submits on Enter; cleared after each test.
 const setSubmitValue = (value: Record<string, unknown>) => {

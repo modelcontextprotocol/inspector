@@ -1,3 +1,10 @@
+/**
+ * Renders a tool call's `CallToolResult`: its content blocks in order (runs of
+ * `resource_link` blocks grouped into one box), the structured output, and the
+ * arguments it was sent with. A dismissable panel that sits beside the input
+ * form; the scroll arrangement below avoids nested scrollbars on long results.
+ */
+
 import { useState } from "react";
 import {
   Alert,
@@ -215,7 +222,11 @@ const ArgumentsHeader = Title.withProps({
   size: "h5",
 });
 
+// `mt` is the same `sm` gap the Resource Links box keeps under its heading.
+// It sits on the expanded content rather than under the header row, so the
+// collapsed box stays as compact as before (#3238).
 const ArgumentsScroll = ScrollArea.Autosize.withProps({
+  mt: "sm",
   mah: 200,
   type: "auto",
   scrollbars: "y",

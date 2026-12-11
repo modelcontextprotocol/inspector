@@ -18,7 +18,6 @@
  *   discoverable from the pane itself rather than only from documentation;
  * - otherwise nothing.
  */
-import React from "react";
 import { Box } from "ink";
 import { Text } from "./Text.js";
 

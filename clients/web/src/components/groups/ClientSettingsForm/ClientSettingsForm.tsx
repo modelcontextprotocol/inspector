@@ -1,3 +1,12 @@
+/**
+ * The body of the Client Settings dialog: accordion sections for install-level
+ * client configuration (enterprise-managed authorization, CIMD, the OAuth
+ * redirect URI and the Events webhook receiver). Controlled by its parent;
+ * validation lives in `clientSettingsValues.ts` so the persist gate and the
+ * inline errors apply the same rules, and inline errors are deferred until blur
+ * so a field does not nag mid-typing.
+ */
+
 import { useState } from "react";
 import {
   Accordion,
@@ -123,6 +132,10 @@ function registrationRejectionSummary(error: OAuthRegistrationError): string {
     : "The authorization server rejected client registration.";
 }
 
+/**
+ * The body of the Client Settings modal. No story of its own: the
+ * `ClientSettingsModal` stories render it with the modal's state around it.
+ */
 export function ClientSettingsForm({
   settings,
   expandedSections,

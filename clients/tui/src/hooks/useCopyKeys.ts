@@ -1,3 +1,9 @@
+/**
+ * The TUI's shared copy/save keys (OSC 52 clipboard or a temp file). See the
+ * comment on `useCopyKeys` below for how callers wire it into their own input
+ * handlers.
+ */
+
 import { useCallback, useState } from "react";
 import { useStdout } from "ink";
 import { copyViaOsc52, writeCopyFile } from "../utils/clipboard.js";

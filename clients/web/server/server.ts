@@ -14,20 +14,13 @@ import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { Hono } from "hono";
 import type { Context } from "hono";
-import { createRemoteApp } from "../../../core/mcp/remote/node/server.ts";
 import { WEBHOOK_RECEIVER_PATH } from "../../../core/mcp/remote/constants.ts";
-import { createSandboxController } from "./sandbox-controller.js";
-import {
-  createAppOriginController,
-  appDocumentEmbedders,
-} from "./app-origin-controller.js";
+import { startBackendServices } from "./backend-services.js";
 import { injectAuthToken } from "./inject-auth-token.js";
 import { HEALTH_PATH, healthResponse } from "./health.js";
 import { hostAllowListMiddleware } from "./host-allow-list.js";
 import type { WebServerConfig } from "./web-server-config.js";
-import { getSecretStorageInfo } from "../../../core/auth/node/secret-store-selection.ts";
 import {
-  webServerConfigToInitialPayload,
   printServerBanner,
   openBrowser,
   portInUseMessage,
@@ -55,62 +48,18 @@ const __dirname = dirname(__filename);
 export async function startHonoServer(
   config: WebServerConfig,
 ): Promise<WebServerHandle> {
-  const sandboxController = createSandboxController({
-    port: config.sandboxPort,
-    host: config.sandboxHost,
-    allowedOrigins: config.allowedOrigins,
-    publicUrl: config.sandboxPublicUrl,
-    allowedHosts: config.allowedHosts,
-  });
-  await sandboxController.start();
-  // The dedicated origin apps declaring `_meta.ui.domain` are served from
-  // (#2056). Started after the sandbox because its `frame-ancestors` names the
-  // sandbox proxy's origin — the proxy is what embeds the app frame.
-  const appOriginController = createAppOriginController({
-    port: config.appOriginPort,
-    host: config.sandboxHost,
-    publicOrigin: config.appOriginPublicOrigin,
-    embedderOrigins: appDocumentEmbedders(
-      sandboxController.getUrl(),
-      config.allowedOrigins,
-    ),
-  });
-  await appOriginController.start();
-
   const resolvedAuthToken =
     config.authToken ||
     (config.dangerouslyOmitAuth ? "" : randomBytes(32).toString("hex"));
 
   const rootPath = config.staticRoot ?? __dirname;
-  // Resolve the secret store before the API is built so the descriptor the
-  // browser reads (`/api/config`) and the one the banner prints come from the
-  // same resolution — the selection is cached, so this is also the only place
-  // the keychain probe actually runs.
-  const secretStorage = await getSecretStorageInfo();
 
-  const {
-    app: apiApp,
-    close: closeApi,
-    webhookReceiverApp,
-  } = createRemoteApp({
-    authToken: config.dangerouslyOmitAuth ? undefined : resolvedAuthToken,
-    dangerouslyOmitAuth: config.dangerouslyOmitAuth,
-    storageDir: config.storageDir,
-    mcpConfigPath: config.mcpConfigPath,
-    writable: config.writable,
-    initialServers: config.initialServers ?? undefined,
-    allowedOrigins: config.allowedOrigins,
-    sandboxUrl: sandboxController.getUrl() ?? undefined,
-    publishAppDocument: (doc) => appOriginController.publish(doc),
-    logger: config.logger,
-    initialConfig: webServerConfigToInitialPayload(config, secretStorage),
-    // The startup value above is what the banner printed; the route
-    // re-resolves per request, because the first write under a newly-set
-    // passphrase encrypts a pre-existing plaintext file and a captured
-    // descriptor would keep reporting the old state until a restart.
-    secretStorageResolver: getSecretStorageInfo,
-    webhookReceiverUrl: config.webhookReceiverUrl,
-  });
+  const backend = await startBackendServices(
+    config,
+    config.dangerouslyOmitAuth ? undefined : resolvedAuthToken,
+  );
+  const { secretStorage } = backend;
+  const { app: apiApp, webhookReceiverApp } = backend.remote;
 
   const app = new Hono();
   // Unauthenticated liveness/readiness probe (#2438). Outside `/api/*`, so the
@@ -202,12 +151,11 @@ export async function startHonoServer(
         : {}),
     },
     (info) => {
-      const sandboxUrl = sandboxController.getUrl();
       const url = printServerBanner(
         config,
         info.port,
         resolvedAuthToken,
-        sandboxUrl ?? undefined,
+        backend.sandboxUrl ?? undefined,
         secretStorage,
       );
       if (config.autoOpen) {
@@ -229,9 +177,7 @@ export async function startHonoServer(
 
   return {
     async close(): Promise<void> {
-      await closeApi();
-      await sandboxController.close();
-      await appOriginController.close();
+      await backend.close();
       if ("closeAllConnections" in httpServer) {
         httpServer.closeAllConnections();
       }

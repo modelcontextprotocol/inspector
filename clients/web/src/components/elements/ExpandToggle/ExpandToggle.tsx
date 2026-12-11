@@ -1,3 +1,8 @@
+/**
+ * Icon toggle that expands or collapses one Protocol, Network or Task entry.
+ * See the comment on `ExpandToggle` below.
+ */
+
 import { ActionIcon, Tooltip } from "@mantine/core";
 import { RiCollapseVerticalLine, RiExpandVerticalLine } from "react-icons/ri";
 

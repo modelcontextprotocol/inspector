@@ -27,6 +27,7 @@ import {
   clearOAuthTestData,
   getDCRRequests,
   invalidateAccessToken,
+  getAcceptedDpopProofs,
 } from "@modelcontextprotocol/inspector-test-server";
 import { discoverAuthorizationServerMetadata } from "@modelcontextprotocol/client";
 import { flushStoreFileWrites } from "@inspector/core/storage/store-io.js";
@@ -41,6 +42,7 @@ import {
   clearAllOAuthClientState,
   NodeOAuthStorage,
 } from "@inspector/core/auth/node/index.js";
+import { resetNodeOAuthStorageCache } from "@inspector/core/auth/node/storage-node.js";
 import type { InspectorClientOptions } from "@inspector/core/mcp/inspectorClient.js";
 import type { MCPServerConfig } from "@inspector/core/mcp/types.js";
 
@@ -1131,6 +1133,114 @@ describe("InspectorClient OAuth E2E", () => {
       );
     },
   );
+
+  // #2981: DPoP end to end against a server that binds tokens to the proof
+  // key and demands its nonce at both the token endpoint and the resource, so
+  // the SDK's `use_dpop_nonce` retry runs on both legs.
+  describe.each(transports)("DPoP ($name)", (transport) => {
+    async function startDpopServer(): Promise<string> {
+      server = new TestServerHttp({
+        ...getDefaultServerConfig(),
+        serverType: transport.serverType,
+        ...createOAuthTestServerConfig({
+          requireAuth: true,
+          supportRefreshTokens: true,
+          dpop: true,
+          dpopRequireNonce: true,
+          staticClients: [
+            {
+              clientId: "test-dpop",
+              clientSecret: "test-secret-dpop",
+              redirectUris: [testRedirectUrl],
+            },
+          ],
+        }),
+      });
+      const port = await server.start();
+      const serverUrl = `http://localhost:${port}`;
+      await waitForOAuthWellKnown(serverUrl);
+      return serverUrl;
+    }
+
+    function dpopClient(serverUrl: string, dpop: boolean): InspectorClient {
+      const oauthConfig = createTestOAuthConfig({
+        mode: "static",
+        clientId: "test-dpop",
+        clientSecret: "test-secret-dpop",
+        redirectUrl: testRedirectUrl,
+      });
+      return new InspectorClient(
+        {
+          type: transport.clientType,
+          url: `${serverUrl}${transport.endpoint}`,
+        } as MCPServerConfig,
+        {
+          environment: {
+            transport: createTransportNode,
+            oauth: {
+              storage: oauthConfig.storage,
+              navigation: oauthConfig.navigation,
+              redirectUrlProvider: oauthConfig.redirectUrlProvider,
+            },
+          },
+          oauth: {
+            clientId: oauthConfig.clientId,
+            clientSecret: oauthConfig.clientSecret,
+            scope: "mcp",
+            ...(dpop && { dpop: true }),
+          },
+        },
+      );
+    }
+
+    async function authorize(): Promise<void> {
+      const authUrl = await client.authenticate();
+      if (!authUrl) throw new Error("Expected authorization URL");
+      const { code, iss } = await completeOAuthAuthorization(authUrl);
+      await client.completeOAuthFlow(code, iss);
+    }
+
+    it("binds the tokens to a persisted key and presents them with proofs", async () => {
+      const serverUrl = await startDpopServer();
+      client = dpopClient(serverUrl, true);
+      await authorize();
+      await client.connect();
+      await client.listTools();
+
+      const tokens = await client.getOAuthTokens();
+      expect(tokens?.token_type).toBe("DPoP");
+      const accepted = getAcceptedDpopProofs();
+      expect(accepted.token).toBe(1);
+      expect(accepted.resource).toBeGreaterThan(0);
+
+      // A new process: the access token is gone, so the refresh token — bound
+      // to the same key — has to be presented with a proof from the key the
+      // state file kept.
+      invalidateAccessToken(tokens!.access_token);
+      await client.disconnect();
+      // Drop the path's shared in-memory store, so the replacement client
+      // reads the tokens and the key back from the state file and the
+      // secret store rather than reusing this process's copy.
+      resetNodeOAuthStorageCache(oauthTestStatePath);
+      client = dpopClient(serverUrl, true);
+      await client.connect();
+      expect(client.getStatus()).toBe("connected");
+      await client.listTools();
+      expect(getAcceptedDpopProofs().token).toBe(2);
+      expect((await client.getOAuthTokens())?.token_type).toBe("DPoP");
+    });
+
+    it("stays on Bearer tokens when the switch is off", async () => {
+      const serverUrl = await startDpopServer();
+      client = dpopClient(serverUrl, false);
+      await authorize();
+      await client.connect();
+      await client.listTools();
+
+      expect((await client.getOAuthTokens())?.token_type).toBe("Bearer");
+      expect(getAcceptedDpopProofs()).toEqual({ token: 0, resource: 0 });
+    });
+  });
 
   describe.each(transports)("Token Management ($name)", (transport) => {
     it("should store and retrieve OAuth tokens", async () => {

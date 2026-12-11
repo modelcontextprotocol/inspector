@@ -1,3 +1,12 @@
+/**
+ * Modal for editing a logged request's params as JSON and replaying it. It
+ * refuses a draft that would not be sent exactly as shown (unrepresentable
+ * numbers, keys replay cannot carry, arguments the schema would coerce),
+ * because an inspector must never show one value and send another. See the
+ * comment on `EditReplayForm` below for why the draft lives in an inner
+ * component.
+ */
+
 import { useState } from "react";
 import type { Tool } from "@modelcontextprotocol/client";
 import { Alert, Button, Group, Modal, Stack, Text } from "@mantine/core";
@@ -169,6 +178,13 @@ function EditReplayForm({
   );
   const parsed = parseParamsDraft(method, draft, tools);
 
+  const handleSend = () => {
+    /* v8 ignore next -- Send is disabled while the draft is invalid */
+    if (!parsed.ok) return;
+    onSend(parsed.value);
+    onClose();
+  };
+
   return (
     <Stack gap="sm">
       <MethodText>{method}</MethodText>
@@ -199,12 +215,7 @@ function EditReplayForm({
           // gate — so invalid text disables Send rather than quietly sending
           // the last value that parsed. Same reasoning as `SchemaJsonField`.
           disabled={!parsed.ok}
-          onClick={() => {
-            /* v8 ignore next -- Send is disabled while the draft is invalid */
-            if (!parsed.ok) return;
-            onSend(parsed.value);
-            onClose();
-          }}
+          onClick={handleSend}
         >
           Send
         </Button>

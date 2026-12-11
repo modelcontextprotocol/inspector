@@ -25,7 +25,7 @@ const arrayContentRequest: CreateMessageRequestParams = {
         // Note: SamplingMessage content is a single block, but the component
         // also handles arrays defensively. Cast to satisfy types in tests.
         { type: "text", text: "from array" },
-      ] as unknown as CreateMessageRequestParams["messages"][number]["content"],
+      ] as CreateMessageRequestParams["messages"][number]["content"],
     },
   ],
   maxTokens: 1024,

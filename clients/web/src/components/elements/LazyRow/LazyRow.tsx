@@ -1,3 +1,9 @@
+/**
+ * List row that mounts only while near its scroll region's viewport (#2932),
+ * keeping the monitoring sidebar's long Protocol and Network lists cheap to
+ * render. See the comment on `LazyRow` below.
+ */
+
 import {
   useCallback,
   useContext,
@@ -88,6 +94,10 @@ function isFocusLeaving(event: FocusEvent<HTMLDivElement>): boolean {
  *
  * Outside a scroll region that provides a registry (see
  * `useLazyMountRegistry`), the row mounts immediately and stays mounted.
+ *
+ * No story of its own: it draws nothing but its child or a blank stand-in, so
+ * the list stories that use it (`NetworkStreamPanel`, `ProtocolListPanel`) are
+ * where its behavior shows.
  */
 export function LazyRow({
   children,

@@ -1,3 +1,9 @@
+/**
+ * One selectable row in the Resources sidebar, shared by resources and resource
+ * templates: shows the title, falling back to the name. Presentational;
+ * selection and the click handler come from the parent list.
+ */
+
 import { Text, UnstyledButton } from "@mantine/core";
 import type {
   Resource,

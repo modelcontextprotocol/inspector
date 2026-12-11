@@ -1,7 +1,15 @@
+/**
+ * App-wide Mantine theme for `Accordion`: the `disclosure` variant, whose
+ * pinned-header flex layout and chevron transition are flat styles here, while
+ * its open-section selectors, chevron rotation and hover outline come from
+ * auto-assigned App.css classes, so call sites never pass `className`.
+ */
+
 import { Accordion } from "@mantine/core";
 
 export const ThemeAccordion = Accordion.extend({
-  // The `disclosure` variant drives three behaviours via App.css (see #1462):
+  // The `disclosure` variant drives three behaviours (see #1462), each through
+  // an auto-assigned App.css class:
   //   - `disclosure-chevron` on the chevron slot rotates a right-pointing arrow
   //     90° (right → down) on open, instead of Mantine's default 180° flip.
   //   - `disclosure-sections` on the root makes the accordion a full-height
@@ -39,10 +47,29 @@ export const ThemeAccordion = Accordion.extend({
   // instead, a 512-row manifest keeps its full height and pushes the viewer off
   // the bottom of the pane. `SECTION_FLEX` in `SkillsScreen.tsx` records both
   // failures — this variant only works in combination with it.
+  //
+  // Of both variants' styling, the flat properties live in `styles` below;
+  // App.css keeps only what a theme cannot express — the open item's and
+  // panel's nested selectors, the `[data-rotate]` chevron turn, and the
+  // `filter-toggle` hover.
   styles: (_theme, props) => {
+    // Both variants: the root is a full-height flex column, each section header
+    // keeps its own height, and the chevron's turn is animated again — the
+    // accordions set `transitionDuration={0}` (to stop the panel height
+    // animation fighting the flex layout), which also zeroes the
+    // `--accordion-transition-duration` the chevron would use. The 200ms
+    // restates Mantine's default accordion duration; keep it in sync if
+    // accordion timing is ever themed.
+    const disclosure = {
+      root: { display: "flex", flexDirection: "column" as const, minHeight: 0 },
+      control: { flex: "0 0 auto" },
+      chevron: { transition: "transform 200ms ease" },
+    };
+    if (props.variant === "disclosure") return disclosure;
     if (props.variant === "skillSections") {
       return {
-        root: { overflowY: "auto", minHeight: 0 },
+        ...disclosure,
+        root: { ...disclosure.root, overflowY: "auto" as const },
         // Every section gets the same breathing room under its header that its
         // banners get between each other — without it a panel's first item sits
         // flush against the control and reads as part of the header rather than

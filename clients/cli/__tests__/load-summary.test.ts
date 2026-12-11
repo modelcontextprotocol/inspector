@@ -732,7 +732,15 @@ describe("withLoadInterrupt (#2834)", () => {
   });
 });
 
-describe("--load summary fixes (CLI)", () => {
+/**
+ * The two runs below are real load runs, cut short by a signal or a dying
+ * server. The CLI's own bound is what should report a hang, so the test budget
+ * sits strictly above it (AGENTS.md, test-gate timeouts).
+ */
+const LOAD_RUN_MS = 20_000;
+const LOAD_RUN_TEST_MS = LOAD_RUN_MS + 10_000;
+
+describe("--load summary fixes (CLI)", { timeout: LOAD_RUN_TEST_MS }, () => {
   const { command, args } = getTestMcpServerCommand();
 
   it("prints the partial summary on Ctrl+C and exits 130 (#2834)", async () => {
@@ -757,7 +765,7 @@ describe("--load summary fixes (CLI)", () => {
         "--format",
         "json",
       ],
-      { timeout: 20_000 },
+      { timeout: LOAD_RUN_MS },
     );
     // Fired once the run is under way, so some calls have completed.
     await vi.waitFor(
@@ -936,7 +944,7 @@ describe("--load summary fixes (CLI)", () => {
           "--format",
           "json",
         ),
-        { timeout: 20_000 },
+        { timeout: LOAD_RUN_MS },
       );
       await vi.waitFor(() => expect(n).toBeGreaterThan(4), {
         timeout: 10_000,

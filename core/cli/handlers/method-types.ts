@@ -1,3 +1,10 @@
+/**
+ * Shared types for running one MCP method from the one-shot CLI and mcpdo: the
+ * method arguments, the outcome shapes, and the lists of which methods each
+ * binary accepts. Types and constants only, so both front ends and the handlers
+ * agree on one contract without importing each other.
+ */
+
 import type { JsonValue } from "../../mcp/index.js";
 import type { RequestMetadata } from "../../mcp/types.js";
 import type { AppInfo } from "../../mcp/apps.js";
@@ -189,8 +196,6 @@ export const CONNECTION_RPC_METHODS = [
   "events/poll",
   "events/stream",
 ] as const;
-
-export type ConnectionRpcMethod = (typeof CONNECTION_RPC_METHODS)[number];
 
 /**
  * Methods accepted by `mcp-inspector --cli` (plus catalog-only

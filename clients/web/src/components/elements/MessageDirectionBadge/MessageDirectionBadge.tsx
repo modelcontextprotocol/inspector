@@ -1,3 +1,8 @@
+/**
+ * Badge showing whether a Protocol/Network entry went client → server or server
+ * → client. See the comment on `MessageDirectionBadge` below.
+ */
+
 import { Badge } from "@mantine/core";
 
 export interface MessageDirectionBadgeProps {

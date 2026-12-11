@@ -1,3 +1,10 @@
+/**
+ * Front-end side of a connection method: sends it to the daemon as an `rpc`
+ * or `stream` call and writes the outcome, including `--load` grading and
+ * `@connection` argv handling. The method itself executes in the daemon; this
+ * file only routes the request and renders what comes back.
+ */
+
 import { callDaemon, ensureDaemon, streamDaemon } from "../daemon/index.js";
 import type { RpcParams, RpcResult } from "../daemon/protocol.js";
 import type {

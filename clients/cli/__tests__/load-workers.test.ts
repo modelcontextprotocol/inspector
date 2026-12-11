@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { EventEmitter } from "node:events";
@@ -605,7 +605,8 @@ describe("runLoadWorkers", () => {
       });
       w.say({ type: "result", ...results[i]! });
     });
-    await new Promise((r) => setTimeout(r, 20));
+    // The relay ticks every 5ms: let it emit before the workers exit.
+    await vi.waitFor(() => expect(emitted.length).toBeGreaterThan(0));
     workers.forEach((w) => w.exit(0));
     const merged = await running;
     expect(merged).toMatchObject({ requests: 4, workers: 2 });
@@ -894,7 +895,16 @@ describe("processWorkerPort", () => {
   });
 });
 
-describe("--load-workers (CLI)", () => {
+/**
+ * The CLI run below forks three worker processes from the built bin, each of
+ * which connects to the server on its own: genuinely heavier than the shared
+ * budget's in-process work. The inner command bound stays strictly below the
+ * test's, so a hang reports the CLI rather than a bare test timeout.
+ */
+const WORKER_RUN_MS = 30_000;
+const WORKER_RUN_TEST_MS = WORKER_RUN_MS + 10_000;
+
+describe("--load-workers (CLI)", { timeout: WORKER_RUN_TEST_MS }, () => {
   it("spreads a run over worker processes and merges one summary", async () => {
     const seqs: string[] = [];
     const server = createTestServerHttp({
@@ -937,7 +947,7 @@ describe("--load-workers (CLI)", () => {
           "--format",
           "json",
         ].slice(2),
-        { env: { [LOAD_WORKER_ENTRY_ENV]: BIN }, timeout: 30_000 },
+        { env: { [LOAD_WORKER_ENTRY_ENV]: BIN }, timeout: WORKER_RUN_MS },
       );
       expectCliSuccess(result);
       const json = expectValidJson(result).result;
@@ -954,7 +964,7 @@ describe("--load-workers (CLI)", () => {
     } finally {
       await server.stop();
     }
-  }, 40_000);
+  });
 
   it("looks the tool up once, in the parent, before forking", async () => {
     const server = createTestServerHttp({

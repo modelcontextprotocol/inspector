@@ -2,6 +2,7 @@ import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import type { OAuthStorage } from "@inspector/core/auth/storage.js";
 import { BaseOAuthClientProvider } from "@inspector/core/auth/providers.js";
 import { ensureCimdClientRegistration } from "@inspector/core/auth/cimd.js";
+import { partialMock } from "@inspector/core/__tests__/partialMock.js";
 
 const SERVER_URL = "http://127.0.0.1:9999/mcp";
 const METADATA_URL = "http://127.0.0.1:8888/client-metadata.json";
@@ -21,7 +22,7 @@ describe("ensureCimdClientRegistration", () => {
   let storage: OAuthStorage;
 
   beforeEach(() => {
-    storage = {
+    storage = partialMock<OAuthStorage>({
       getClientInformation: vi.fn(async () => undefined),
       saveClientInformation: vi.fn(async () => {}),
       getDiscoveryState: vi.fn(async () => undefined),
@@ -29,7 +30,7 @@ describe("ensureCimdClientRegistration", () => {
       getTokens: vi.fn(async () => undefined),
       saveTokens: vi.fn(async () => {}),
       clear: vi.fn(),
-    } as unknown as OAuthStorage;
+    });
   });
 
   afterEach(() => {

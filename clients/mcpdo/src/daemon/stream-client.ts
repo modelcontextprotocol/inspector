@@ -20,8 +20,12 @@ import type {
   DaemonStreamFrame,
 } from "./protocol.js";
 import type { DaemonClientOptions } from "./client.js";
-import { relayedEnvelope, resolveDaemonToken } from "./client.js";
-import { sanitizeText } from "../connection/sanitize.js";
+import {
+  DEFAULT_DAEMON_TIMEOUT_MS,
+  daemonUnreachableError,
+  relayedDaemonError,
+  resolveDaemonToken,
+} from "./client.js";
 
 export type StreamDaemonOptions = DaemonClientOptions & {
   /**
@@ -43,7 +47,7 @@ export async function streamDaemon(
   options: StreamDaemonOptions,
 ): Promise<void> {
   const socketPath = options.socketPath ?? getDaemonSocketPath();
-  const timeoutMs = options.timeoutMs ?? 60_000;
+  const timeoutMs = options.timeoutMs ?? DEFAULT_DAEMON_TIMEOUT_MS;
   const id = randomUUID();
   const { token, tokenPath } = resolveDaemonToken(options);
   const request: DaemonRequest = { id, op: "stream", params, token };
@@ -116,13 +120,7 @@ export async function streamDaemon(
         }
         if (response.id !== id && response.id !== "?") return;
         if (!response.ok) {
-          fail(
-            new CliExitCodeError(
-              response.error.exitCode ?? EXIT_CODES.USAGE,
-              sanitizeText(response.error.message),
-              relayedEnvelope(response.error),
-            ),
-          );
+          fail(relayedDaemonError(response.error));
           return;
         }
         streaming = true;
@@ -182,13 +180,7 @@ export async function streamDaemon(
         );
         return;
       }
-      fail(
-        new CliExitCodeError(
-          EXIT_CODES.UNREACHABLE,
-          `Cannot reach connection daemon at ${socketPath}: ${err.message}`,
-          { code: "daemon_unreachable" },
-        ),
-      );
+      fail(daemonUnreachableError(socketPath, err));
     });
 
     socket.on("close", () => {

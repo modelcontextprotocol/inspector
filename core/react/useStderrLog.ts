@@ -1,3 +1,8 @@
+/**
+ * React hook over a stdio server's stderr log store. See the comment on
+ * `useStderrLog` below for the optional notification coalescing (#2928).
+ */
+
 import type { StderrLogEntry } from "../mcp/types.js";
 import type { StderrLogState } from "../mcp/state/stderrLogState.js";
 import { useStoreSnapshot } from "./useStoreSnapshot.js";

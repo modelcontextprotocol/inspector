@@ -1,4 +1,3 @@
-import React from "react";
 import { describe, it, expect, vi } from "vitest";
 import { render } from "./helpers/renderTui";
 import type { InspectorClient } from "@inspector/core/mcp/index.js";
@@ -8,6 +7,7 @@ import {
   sha256Digest,
   textToBytes,
 } from "@inspector/core/extension/skills/conformance.js";
+import { partialMock } from "@inspector/core/__tests__/partialMock.js";
 
 // MUST mock ink-scroll-view: the real ScrollView renders a placeholder minimap
 // in the non-TTY test env and never mounts its children.
@@ -63,11 +63,13 @@ const noSize: SkillEntry = {
 const skills = [clean, broken, dynamic, noSize];
 
 function mockClient(
-  readResource: unknown = vi.fn().mockResolvedValue({
+  readResource: ReturnType<typeof vi.fn> = vi.fn().mockResolvedValue({
     result: { contents: [{ uri: "skill://clean/SKILL.md", text: SKILL_MD }] },
   }),
 ): InspectorClient {
-  return { readResource } as unknown as InspectorClient;
+  return partialMock<InspectorClient>({
+    readResource: readResource as InspectorClient["readResource"],
+  });
 }
 
 describe("SkillsTab (#2248)", () => {
@@ -398,7 +400,7 @@ describe("SkillsTab (#2248)", () => {
       <SkillsTab
         skills={[clean]}
         pageCount={1}
-        inspectorClient={{} as unknown as InspectorClient}
+        inspectorClient={partialMock<InspectorClient>({})}
         width={140}
         height={30}
         focusedPane="list"

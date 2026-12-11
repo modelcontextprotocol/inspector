@@ -1,6 +1,12 @@
+/**
+ * The Protocol tab: the JSON-RPC message stream with pinning, replay and
+ * filters, also embedded in the monitoring sidebar. Filter state is lifted to
+ * App so it survives tab changes (#1417).
+ */
+
 import { useCallback, useMemo } from "react";
 import type { Tool } from "@modelcontextprotocol/client";
-import { Card, Flex, Stack } from "@mantine/core";
+import { Card, Stack } from "@mantine/core";
 import type { ReplayParamsOverride } from "../../../lib/protocolReplay";
 import type { ProtocolEra } from "@modelcontextprotocol/client";
 import type {
@@ -12,6 +18,7 @@ import { ProtocolControls } from "../../groups/ProtocolControls/ProtocolControls
 import { ProtocolListPanel } from "../../groups/ProtocolListPanel/ProtocolListPanel.js";
 import { extractMethod } from "../../groups/protocolUtils.js";
 import type { SortDirection } from "../../elements/SortToggle/SortToggle";
+import { ScreenLayout } from "../screenLayout";
 
 export interface ProtocolScreenProps {
   entries: MessageEntry[];
@@ -58,13 +65,6 @@ export interface ProtocolUiState {
   /** Which message directions are shown, keyed by entry origin. */
   visibleDirections: Record<MessageOrigin, boolean>;
 }
-
-const ScreenLayout = Flex.withProps({
-  variant: "screen",
-  h: "calc(100dvh - var(--app-shell-header-height, 0px) - var(--app-shell-footer-height, 0px))",
-  gap: "md",
-  p: "xl",
-});
 
 const Sidebar = Stack.withProps({
   w: 340,
@@ -170,6 +170,11 @@ export function ProtocolScreen({
         compact={compact}
         onToggleCompact={onToggleCompact}
         embedded={embedded}
+        onToggleDirection={handleToggleDirection}
+        onToggleAllDirections={handleToggleAllDirections}
+        onMethodFilterChange={(value) =>
+          onUiChange({ ...ui, methodFilter: value })
+        }
         onRevealInNetwork={onRevealInNetwork}
         revealableIds={revealableIds}
         correlatedStatusById={correlatedStatusById}

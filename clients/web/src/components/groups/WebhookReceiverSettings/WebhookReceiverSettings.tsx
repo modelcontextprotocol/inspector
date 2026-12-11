@@ -1,3 +1,8 @@
+/**
+ * Client Settings section for the Events webhook receiver's public address. See
+ * the comment on `WebhookReceiverSettings` below.
+ */
+
 import { useState } from "react";
 import { Button, Group, Stack, Text, TextInput } from "@mantine/core";
 import { useValueChange } from "../../../hooks/useValueChange";

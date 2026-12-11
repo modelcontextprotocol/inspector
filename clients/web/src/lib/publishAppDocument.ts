@@ -18,6 +18,8 @@
  * other app keeps the default `srcdoc` render under an opaque origin.
  */
 
+import { REMOTE_AUTH_HEADER } from "@inspector/core/mcp/remote/constants.js";
+
 /** Backend response shape for a successful publish. */
 interface PublishResponse {
   url?: unknown;
@@ -51,7 +53,7 @@ export async function publishAppDocument(
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
   };
-  if (opts.authToken) headers["x-mcp-remote-auth"] = `Bearer ${opts.authToken}`;
+  if (opts.authToken) headers[REMOTE_AUTH_HEADER] = `Bearer ${opts.authToken}`;
   try {
     const res = await doFetch(`${base}/api/app-document`, {
       method: "POST",

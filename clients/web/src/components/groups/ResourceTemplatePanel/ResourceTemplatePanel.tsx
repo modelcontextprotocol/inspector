@@ -1,3 +1,10 @@
+/**
+ * Form for a selected resource template on the Resources screen: one input per
+ * URI-template variable, with optional live completions, and a Read Resource
+ * action. When the template cannot yet be expanded the panel says why rather
+ * than leaving the action silently disabled.
+ */
+
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Autocomplete,
@@ -240,6 +247,7 @@ export function ResourceTemplatePanel({
       timersRef.current.delete(varName);
       // Build context at fire time so sibling updates that arrived
       // between schedule and fire are picked up.
+      // void: a timer cannot await; runCompletion catches its own failures.
       void runCompletion(varName, value, buildContext(varName));
     }, COMPLETION_DEBOUNCE_MS);
     timersRef.current.set(varName, timer);
@@ -262,6 +270,7 @@ export function ResourceTemplatePanel({
     /* v8 ignore next -- the `?? ""` fallback is unreachable: `variables` (and
        its ref) is seeded with every declared variable, so the key is present. */
     const value = variablesRef.current[varName] ?? "";
+    // void: a handler cannot await; runCompletion catches its own failures.
     void runCompletion(varName, value, buildContext(varName));
   }
 

@@ -27,6 +27,7 @@ import {
   type TabSessionEnd,
   type TabSessionEvent,
 } from "./tabStream.js";
+import { REMOTE_AUTH_HEADER } from "./constants.js";
 
 /** Reopen delay after the stream fails or ends. */
 export const TAB_STREAM_RETRY_MS = 3000;
@@ -54,6 +55,22 @@ export interface TabSessionHandler {
 }
 
 type Listener<T> = (value: T) => void;
+
+/**
+ * Run a subscriber's callback so its throw cannot escape into the channel's
+ * own bookkeeping (#3190). The callers are a timer, a `finally` and a stream
+ * teardown: a throw there would skip the remaining subscribers and, in a
+ * promise chain nobody awaits, surface only as an unhandled rejection. It is
+ * reported on the console instead, which is where a throwing listener in a
+ * browser event dispatch would land too.
+ */
+function notifySafely(notify: () => void): void {
+  try {
+    notify();
+  } catch (err) {
+    console.error("Tab event channel listener threw:", err);
+  }
+}
 
 export class TabEventChannel {
   private readonly baseUrl: string;
@@ -135,6 +152,8 @@ export class TabEventChannel {
    * become starved since (another tab opened while this one was hidden).
    */
   probe(): void {
+    // void: probe() is synchronous. The ping settles both ways and timed()
+    // isolates its starved listeners, so the chain cannot reject.
     void this.timed(
       this.fetchFn(`${this.baseUrl}${TAB_PING_PATH}`, {
         headers: this.headers(false),
@@ -201,7 +220,7 @@ export class TabEventChannel {
     return {
       ...(json && { "Content-Type": "application/json" }),
       ...(this.authToken && {
-        "x-mcp-remote-auth": `Bearer ${this.authToken}`,
+        [REMOTE_AUTH_HEADER]: `Bearer ${this.authToken}`,
       }),
     };
   }
@@ -234,7 +253,9 @@ export class TabEventChannel {
 
   private emitStarved(): void {
     const starved = this.isStarved();
-    for (const listener of this.starvedListeners) listener(starved);
+    for (const listener of this.starvedListeners) {
+      notifySafely(() => listener(starved));
+    }
   }
 
   private open(): void {
@@ -247,7 +268,11 @@ export class TabEventChannel {
       resolveHello = resolve;
     });
     // The hello frame is this tab's first proof it holds a connection.
+    // void: open() is synchronous; `hello` only resolves and timed() isolates
+    // its starved listeners, so the chain cannot reject.
     void this.timed(hello);
+    // void: open() is synchronous. consume() catches stream failures and
+    // dropped() isolates each session's onEnd, so the chain cannot reject.
     void this.consume(controller, resolveHello).finally(() => {
       resolveHello();
       if (generation === this.generation) this.dropped(controller);
@@ -322,7 +347,7 @@ export class TabEventChannel {
     for (const waiter of this.tabIdWaiters.splice(0)) waiter.reject(error);
     const ended = [...this.sessions.values()];
     this.sessions.clear();
-    for (const handler of ended) handler.onEnd(error);
+    for (const handler of ended) notifySafely(() => handler.onEnd(error));
     if (this.stopped) return;
     this.retryTimer = setTimeout(() => {
       this.retryTimer = undefined;

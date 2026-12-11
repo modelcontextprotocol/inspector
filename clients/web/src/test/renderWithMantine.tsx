@@ -205,7 +205,7 @@ function resetArming() {
 // (`vitest.shared.mts`, #2323), so without this throw a fake-timer deadlock
 // would take half a minute to report something naming neither transitions nor
 // fake timers.
-export async function settleTransitions(ms: number = DEFAULT_SETTLE_MS) {
+async function settleTransitions(ms: number = DEFAULT_SETTLE_MS) {
   if (vi.isFakeTimers()) {
     throw new Error(
       "settleTransitions() awaits a real setTimeout and cannot run under " +

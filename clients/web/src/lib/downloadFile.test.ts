@@ -24,8 +24,8 @@ describe("downloadBlob / downloadJsonFile", () => {
     createMock = vi.fn().mockReturnValue("blob:mock-url");
     revokeMock = vi.fn();
     // happy-dom doesn't implement URL.createObjectURL/revokeObjectURL.
-    URL.createObjectURL = createMock as unknown as typeof URL.createObjectURL;
-    URL.revokeObjectURL = revokeMock as unknown as typeof URL.revokeObjectURL;
+    URL.createObjectURL = createMock as typeof URL.createObjectURL;
+    URL.revokeObjectURL = revokeMock as typeof URL.revokeObjectURL;
   });
 
   afterEach(() => {

@@ -41,6 +41,7 @@ import {
   KeychainUnavailableError,
   type SecretStore,
 } from "@inspector/core/auth/node/secret-store.js";
+import { partialMock } from "@inspector/core/__tests__/partialMock.js";
 
 interface Harness {
   baseUrl: string;
@@ -112,14 +113,14 @@ function makeCapturingLogger(): {
     };
   // Only the methods the server reaches are needed; cast through unknown to
   // satisfy the pino.Logger surface without pulling in the full type.
-  const logger = {
+  const logger = partialMock<pinoType.Logger>({
     info: mk("info"),
     warn: mk("warn"),
     error: mk("error"),
     debug: mk("debug"),
     trace: mk("trace"),
     fatal: mk("fatal"),
-  } as unknown as pinoType.Logger;
+  });
   return { logger, records };
 }
 
@@ -518,7 +519,7 @@ describe("server.ts supplemental coverage", () => {
       await new Promise<void>((resolve) =>
         srv.listen(0, "127.0.0.1", () => resolve()),
       );
-      target = srv as unknown as ServerType;
+      target = srv as ServerType;
       const addr = srv.address();
       const port = typeof addr === "object" && addr !== null ? addr.port : 0;
       targetUrl = `http://127.0.0.1:${port}`;
@@ -526,9 +527,7 @@ describe("server.ts supplemental coverage", () => {
 
     afterEach(async () => {
       await new Promise<void>((r) =>
-        (target as unknown as { close: (cb: () => void) => void }).close(() =>
-          r(),
-        ),
+        (target as { close: (cb: () => void) => void }).close(() => r()),
       );
       await stop(h);
     });
@@ -1232,6 +1231,33 @@ describe("server.ts supplemental coverage", () => {
       expect(await readScopeOnRefresh()).toBeUndefined();
     });
 
+    it("rejects a non-boolean oauthDpop (#2981)", async () => {
+      const res = await postSettings({ ...base, oauthDpop: "yes" });
+      expect((await res.json()).error).toMatch(/oauthDpop/);
+    });
+
+    async function readDpop(): Promise<unknown> {
+      const res = await fetch(`${h.baseUrl}/api/servers`);
+      const body = (await res.json()) as {
+        mcpServers: Record<string, { oauth?: Record<string, unknown> }>;
+      };
+      return body.mcpServers.srv?.oauth?.dpop;
+    }
+
+    it("persists the DPoP opt-in through a save (#2981)", async () => {
+      expect((await postSettings({ ...base, oauthDpop: true })).status).toBe(
+        200,
+      );
+      expect(await readDpop()).toBe(true);
+    });
+
+    it("writes no DPoP field when the setting is off (#2981)", async () => {
+      expect((await postSettings({ ...base, oauthDpop: false })).status).toBe(
+        200,
+      );
+      expect(await readDpop()).toBeUndefined();
+    });
+
     it("rejects a non-boolean oauthSkipIssuerMetadataValidation (#2983)", async () => {
       const res = await postSettings({
         ...base,
@@ -1574,6 +1600,30 @@ describe("server.ts supplemental coverage", () => {
               type: "streamable-http",
               url: "https://x.test/mcp",
               oauth: { scopeOnRefresh: "yes" },
+            },
+          },
+        }),
+      });
+      try {
+        const res = await fetch(`${h.baseUrl}/api/servers`);
+        const body = (await res.json()) as {
+          mcpServers: Record<string, Record<string, unknown>>;
+        };
+        expect(body.mcpServers.srv).not.toHaveProperty("oauth");
+      } finally {
+        await stop(h);
+      }
+    });
+
+    // #2981 — same all-or-nothing rule for the DPoP opt-in.
+    it("drops oauth whose dpop is not a boolean", async () => {
+      const h = await start({
+        seedConfig: JSON.stringify({
+          mcpServers: {
+            srv: {
+              type: "streamable-http",
+              url: "https://x.test/mcp",
+              oauth: { dpop: "yes" },
             },
           },
         }),

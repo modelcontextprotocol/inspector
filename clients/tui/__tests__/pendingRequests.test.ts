@@ -12,6 +12,7 @@ import {
   samplingResultFromForm,
   type ElicitFormParams,
 } from "../src/utils/pendingRequests.js";
+import { partialMock } from "@inspector/core/__tests__/partialMock.js";
 
 type SamplingParams = CreateMessageRequest["params"];
 type Schema = ElicitFormParams["requestedSchema"];
@@ -57,7 +58,7 @@ describe("samplingResultFromForm", () => {
 
 describe("describeSamplingRequest", () => {
   it("lists the system prompt, budget, hints and each message", () => {
-    const params = {
+    const params = partialMock<SamplingParams>({
       systemPrompt: "Be terse",
       maxTokens: 100,
       modelPreferences: { hints: [{ name: "claude" }, {}] },
@@ -72,7 +73,7 @@ describe("describeSamplingRequest", () => {
           ],
         },
       ],
-    } as unknown as SamplingParams; // a fixture spanning block shapes the SDK types per-era
+    }); // a fixture spanning block shapes the SDK types per-era
     expect(describeSamplingRequest(params)).toEqual([
       "System prompt: Be terse",
       "Max tokens: 100",
@@ -85,10 +86,12 @@ describe("describeSamplingRequest", () => {
   });
 
   it("omits what the request leaves out and tolerates odd blocks", () => {
+    // Double cast, not a partial mock: the blocks are deliberately malformed
+    // (`null`, `{}`), which no single cast to `SamplingParams` admits.
     const params = {
       maxTokens: 5,
       messages: [{ role: "user", content: [null, {}] }],
-    } as unknown as SamplingParams; // deliberately malformed blocks
+    } as unknown as SamplingParams;
     expect(describeSamplingRequest(params)).toEqual([
       "Max tokens: 5",
       "",
@@ -99,6 +102,8 @@ describe("describeSamplingRequest", () => {
 
 describe("normalizeElicitationSchema", () => {
   it("turns titled single and multi selects into enum + enumNames", () => {
+    // Double cast, not a partial mock: `bad` and `notObject` are deliberately
+    // malformed members, which no single cast to `Schema` admits.
     const schema = {
       type: "object",
       properties: {

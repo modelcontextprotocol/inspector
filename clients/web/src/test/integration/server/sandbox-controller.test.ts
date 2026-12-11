@@ -1,4 +1,12 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import {
+  describe,
+  it,
+  expect,
+  beforeEach,
+  afterEach,
+  vi,
+  onTestFinished,
+} from "vitest";
 import { createServer, request, type Server } from "node:http";
 import { EventEmitter } from "node:events";
 import { readFileSync } from "node:fs";
@@ -499,6 +507,9 @@ describe("createSandboxController", () => {
   });
 
   it("admits loopback names, origin hosts, extra hosts and the public URL's host", async () => {
+    // Expected: a dynamic port warns that the public URL is not advertised. Keep it out of the run.
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    onTestFinished(() => warn.mockRestore());
     const controller = createSandboxController({
       port: 0,
       allowedOrigins: ["https://inspector.example.com"],
@@ -525,6 +536,9 @@ describe("createSandboxController", () => {
   });
 
   it("admits no extra name for an unparsable public URL", async () => {
+    // Expected: a dynamic port warns that the public URL is not advertised. Keep it out of the run.
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    onTestFinished(() => warn.mockRestore());
     const controller = createSandboxController({
       port: 0,
       publicUrl: "not a url",

@@ -1,3 +1,9 @@
+/**
+ * A stable ref mirroring the session values `App.tsx`'s long-lived callbacks
+ * must read current rather than as captured. See the comment on
+ * `useSessionRef` below.
+ */
+
 import { useEffect, useRef } from "react";
 import type { RefObject } from "react";
 import type { InspectorClient } from "@inspector/core/mcp/index.js";

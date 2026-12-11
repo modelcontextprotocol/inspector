@@ -1,5 +1,12 @@
+/**
+ * Fetch wrapper that stamps the SEP-2243 standard headers onto modern-era
+ * notification POSTs. See the comment on `createNotificationHeadersFetch` below
+ * for why this workaround exists and when to remove it (#2385).
+ */
+
 import { PROTOCOL_VERSION_META_KEY } from "@modelcontextprotocol/client";
 import { MODERN_PROTOCOL_VERSION } from "../types.js";
+import { isRecord } from "../../json/isRecord.js";
 
 /**
  * Wrap fetch so a modern-era JSON-RPC **notification** POST carries the
@@ -65,8 +72,4 @@ function modernNotificationMethod(
     return undefined;
   }
   return { method: message.method, version };
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }

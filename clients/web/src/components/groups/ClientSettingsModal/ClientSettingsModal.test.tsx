@@ -585,4 +585,26 @@ describe("ClientSettingsModal", () => {
       screen.getByRole("button", { name: "Expand all" }),
     ).toBeInTheDocument();
   });
+
+  it("opens at the section it is asked to (#3137)", () => {
+    renderWithMantine(
+      <ClientSettingsModal
+        opened
+        initialSection="webhook"
+        settings={EMPTY_CLIENT_SETTINGS}
+        onClose={vi.fn()}
+        onSettingsChange={vi.fn()}
+        webhookReceiver={{
+          url: "http://localhost:6274/webhooks/events",
+          onChange: vi.fn(),
+        }}
+      />,
+    );
+    expect(
+      screen.getByRole("button", { name: "Webhook receiver (Events)" }),
+    ).toHaveAttribute("aria-expanded", "true");
+    expect(
+      screen.getByRole("button", { name: "Enterprise-Managed Authorization" }),
+    ).toHaveAttribute("aria-expanded", "false");
+  });
 });

@@ -187,6 +187,8 @@ export function acceptDaemonConnection(
   const requestAbort = new AbortController();
   socket.once("close", () => requestAbort.abort());
   rl.on("line", (line) => {
+    // void: a readline listener cannot await. handleOutcome owns the handler's
+    // failures; the response write and stream start after it are not covered.
     void (async () => {
       // readline sees the same chunks as the cap enforcement above, so an
       // oversized-but-terminated line can still surface here in the same

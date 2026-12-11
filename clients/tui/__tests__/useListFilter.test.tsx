@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import { useState } from "react";
 import { describe, it, expect, vi } from "vitest";
 import { Text, useInput } from "ink";
 import { render } from "./helpers/renderTui";

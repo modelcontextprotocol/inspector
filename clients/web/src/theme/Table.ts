@@ -1,3 +1,8 @@
+/**
+ * App-wide Mantine theme for `Table`: the `manifest` variant's font size, kept
+ * here because it is a flat CSS property rather than Mantine table API.
+ */
+
 import { Table } from "@mantine/core";
 
 export const ThemeTable = Table.extend({

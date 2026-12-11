@@ -38,6 +38,7 @@ import {
   LEGACY_CLIENT_SECRET_FIELD,
   LEGACY_REGISTRATION_TOKEN_FIELD,
   IDP_SESSION_FIELD,
+  DPOP_KEY_FIELD,
   isUsableStoredSecret,
   resetPersistTokensPolicyWarnings,
 } from "@inspector/core/auth/node/oauth-secrets.js";
@@ -46,6 +47,7 @@ import {
   flushStoreFileWrites,
 } from "@inspector/core/storage/store-io.js";
 import type { OAuthPersistSnapshot } from "@inspector/core/auth/oauth-persist.js";
+import { createStoredDpopKey } from "@inspector/core/auth/dpop.js";
 
 // These cases make a write fail by `chmod 0o555` on the directory. Windows
 // does not honor POSIX directory mode bits, so the write succeeds there and
@@ -166,6 +168,31 @@ describe("writeOAuthSections secret split", () => {
       refreshToken: "rt",
       idTokenExpiresAt: 9,
     });
+  });
+
+  it("keeps a DPoP key's private half out of the file and rejoins it (#2981)", async () => {
+    const store = new InMemorySecretStore();
+    const dpopKey = await createStoredDpopKey();
+    const snapshot = snapshotWith();
+    snapshot.servers[SERVER]!.dpopKey = dpopKey;
+    await writeOAuthSections(filePath, snapshot, undefined, store);
+    await flushStoreFileWrites(filePath);
+
+    const fileText = readFileSync(filePath, "utf8");
+    expect(fileText).not.toContain(dpopKey.privateJwk.d);
+    expect(readRawFile().servers[SERVER]!.dpopKey?.thumbprint).toBe(
+      dpopKey.thumbprint,
+    );
+    expect(await store.get(idOf(SERVER), DPOP_KEY_FIELD)).not.toBeNull();
+
+    const joined = await readOAuthStore(filePath, store);
+    expect(joined?.servers[SERVER]!.dpopKey).toEqual(dpopKey);
+
+    // Clearing the key in a later write deletes it from the store too.
+    const cleared = snapshotWith();
+    await writeOAuthSections(filePath, cleared, { servers: [SERVER] }, store);
+    await flushStoreFileWrites(filePath);
+    expect(await store.get(idOf(SERVER), DPOP_KEY_FIELD)).toBeNull();
   });
 
   it("deletes store entries when a sectioned write clears the entry", async () => {

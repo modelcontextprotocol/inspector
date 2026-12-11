@@ -11,7 +11,6 @@
  * this repo does that stripping itself, so a downgrade of `ink` would reopen
  * it silently; this test is what goes red instead.
  */
-import React from "react";
 import { describe, it, expect } from "vitest";
 import { Text } from "ink";
 import { render } from "./helpers/renderTui";

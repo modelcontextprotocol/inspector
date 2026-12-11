@@ -1,3 +1,9 @@
+/**
+ * In-page preview for a base64-encoded PDF resource, falling back to
+ * BinaryNotice when the data does not decode. See the comment above
+ * `PdfFrameProps`.
+ */
+
 import { Box } from "@mantine/core";
 import { useMemo } from "react";
 import { BinaryNotice } from "./BinaryNotice";

@@ -1,3 +1,11 @@
+/**
+ * Modal wrapper around `ClientSettingsForm` for install-level settings
+ * (`client.json`). It owns the expanded-section state and refuses to close
+ * while the config is incomplete or invalid, revealing the field errors
+ * instead, because the parent's persist gate would otherwise drop the draft
+ * silently.
+ */
+
 import { useState } from "react";
 import { CloseButton, Group, Modal, ScrollArea } from "@mantine/core";
 import { ListToggle } from "../../elements/ListToggle/ListToggle";
@@ -41,6 +49,13 @@ const CenteredModalTitle = Modal.Title.withProps({
 
 export interface ClientSettingsModalProps {
   opened: boolean;
+  /**
+   * The section expanded when the dialog opens; the first (`ema`) when
+   * absent. The Events tab opens it at `webhook` to set the receiver's public
+   * address (#3137). Read once per open: the parent remounts the dialog on
+   * each open/close.
+   */
+  initialSection?: ClientSettingsSection;
   settings: ClientSettingsFormValues;
   onClose: () => void;
   onSettingsChange: (
@@ -67,6 +82,7 @@ export interface ClientSettingsModalProps {
 
 export function ClientSettingsModal({
   opened,
+  initialSection = "ema",
   settings,
   onClose,
   onSettingsChange,
@@ -77,7 +93,7 @@ export function ClientSettingsModal({
 }: ClientSettingsModalProps) {
   const [expandedSections, setExpandedSections] = useState<
     ClientSettingsSection[]
-  >(["ema"]);
+  >([initialSection]);
   const [revealErrors, setRevealErrors] = useState(false);
 
   const allSections = webhookReceiver ? WITH_WEBHOOK_SECTIONS : FORM_SECTIONS;

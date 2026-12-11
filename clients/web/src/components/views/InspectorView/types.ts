@@ -436,6 +436,8 @@ export interface EventsPanelProps {
   onRefreshWebhook?: (id: string) => void;
   /** The backend's webhook receiver URL (#3064), when it runs one. */
   webhookReceiverUrl?: string;
+  /** Opens Client Settings at the webhook receiver section (#3137). */
+  onSetWebhookReceiverAddress?: () => void;
 }
 
 /** The Tasks monitor: the task list, its progress map, and actions. */

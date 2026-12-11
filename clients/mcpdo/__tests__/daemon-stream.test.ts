@@ -337,6 +337,7 @@ describe("streamDaemon + ipc-glue", () => {
         onData: () => {},
       },
     );
+    // streamDaemon exposes no "opened" hook: give the ok frame time to land.
     await new Promise((r) => setTimeout(r, 50));
     ac.abort();
     await pending;
@@ -355,7 +356,7 @@ describe("streamDaemon + ipc-glue", () => {
         { socketPath: sock, dir, timeoutMs: 80, onData: () => {} },
       ),
     ).rejects.toThrow(/timed out/);
-  }, 5000);
+  });
 
   it("disables the open deadline entirely with timeoutMs 0", async () => {
     // Regression: an unconditional setTimeout(..., 0) fired on the next
@@ -379,7 +380,7 @@ describe("streamDaemon + ipc-glue", () => {
         { socketPath: sock, dir, timeoutMs: 0, onData: () => {} },
       ),
     ).resolves.toBeUndefined();
-  }, 5000);
+  });
 
   it("fails when the peer FINs before the stream ok frame", async () => {
     const sock = freshSock();

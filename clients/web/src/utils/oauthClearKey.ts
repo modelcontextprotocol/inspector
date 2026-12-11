@@ -1,3 +1,9 @@
+/**
+ * Computes the identity an OAuth-state clear acts on: the server URL when there
+ * is one, since entries can share a credential blob, else the entry id. Pure,
+ * so it is `utils`. See the comment on `oauthClearKey` below.
+ */
+
 import { getOAuthServerUrl } from "@inspector/core/mcp/config.js";
 import type { MCPServerConfig } from "@inspector/core/mcp/types.js";
 

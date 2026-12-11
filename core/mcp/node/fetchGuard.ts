@@ -19,6 +19,10 @@
  *  - **Redirects:** followed here, with `redirect: "manual"`, so each hop is
  *    re-validated. The per-hop rewrite the fetch library used to do moves here
  *    with it ({@link nextRedirectRequest}).
+ *    A caller that asks for `redirect: "manual"` gets the redirect response
+ *    back instead, as from `fetch`: the SDK's token, registration and
+ *    discovery requests do, and they follow only same-origin redirects
+ *    themselves, each hop calling back into this guard.
  *
  * ## Where it applies
  *
@@ -493,6 +497,14 @@ export interface GuardedFetchInit {
   headers: Record<string, string>;
   body: string | undefined;
   signal?: AbortSignal;
+  /**
+   * `"manual"` returns a redirect response to the caller instead of following
+   * it, as `fetch` does. The SDK's token, registration and discovery requests
+   * ask for this so they can apply their own same-origin redirect policy; the
+   * guard following the hop itself would hide the redirect from that policy.
+   * Absent, redirects are followed here, hop by hop.
+   */
+  redirect?: "manual";
 }
 
 export interface GuardedFetchOptions {
@@ -621,7 +633,11 @@ export async function guardedFetch(
       throw err;
     }
     const location = res.headers.get("location");
-    if (!REDIRECT_STATUSES.has(res.status) || location === null) {
+    if (
+      init.redirect === "manual" ||
+      !REDIRECT_STATUSES.has(res.status) ||
+      location === null
+    ) {
       return res;
     }
     // Nobody reads a redirect's body. Not awaited, for the reason the route
@@ -698,10 +714,20 @@ export function createGuardedFetch(
     }
     const method =
       init?.method ?? (input instanceof Request ? input.method : "GET");
+    const redirect =
+      init?.redirect ?? (input instanceof Request ? input.redirect : undefined);
     try {
       return await guardedFetch(
         requestUrlOf(input),
-        { method, headers, body, signal: callerSignalOf(input, init) },
+        {
+          method,
+          headers,
+          body,
+          signal: callerSignalOf(input, init),
+          // Only "manual" changes anything; every other mode keeps the guard's
+          // own hop-by-hop following.
+          ...(redirect === "manual" && { redirect }),
+        },
         options,
       );
     } catch (err) {

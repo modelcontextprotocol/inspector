@@ -1,3 +1,9 @@
+/**
+ * Left-hand list panel of the Apps screen: a searchable list of the server's
+ * MCP App tools with a refresh control. Presentational; the search text is
+ * owned by the parent so it survives tab navigation within a session.
+ */
+
 import {
   Group,
   ScrollArea,
@@ -11,6 +17,7 @@ import type { Tool } from "@modelcontextprotocol/client";
 import { ListChangedIndicator } from "../../elements/ListChangedIndicator/ListChangedIndicator";
 import { AppListItem } from "../AppListItem/AppListItem";
 import { useScrollMemory } from "../../../hooks/useScrollMemory";
+import { selectIfChanged } from "../../../utils/listSelection";
 
 // h2 under the page's visually hidden h1 (#2827), sized as the h4 it was so
 // the look is unchanged; sections below it are h3 (axe `heading-order`).
@@ -83,9 +90,9 @@ export function AppControls({
                 key={tool.name}
                 tool={tool}
                 selected={tool.name === selectedName}
-                onClick={() => {
-                  if (tool.name !== selectedName) onSelectApp(tool.name);
-                }}
+                onClick={() =>
+                  selectIfChanged(tool.name, selectedName, onSelectApp)
+                }
               />
             ))
           )}

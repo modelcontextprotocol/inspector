@@ -1,3 +1,9 @@
+/**
+ * The Ace-backed JSON editor and viewer shared by every JSON surface in the web
+ * client (#2151). See the comment on `JsonEditor` below for why it is text in,
+ * text out.
+ */
+
 import { useEffect, useId, useRef } from "react";
 import type { ReactNode } from "react";
 import { Input, Paper, useComputedColorScheme } from "@mantine/core";
@@ -156,6 +162,25 @@ export function JsonEditor({
 
   const wrapperId = useId();
   const editorRef = useRef<Ace.Editor | null>(null);
+  const handleLoad = (editor: Ace.Editor) => {
+    editorRef.current = editor;
+    // Ace re-lays the editor out from inside a `ResizeObserver`
+    // callback, which the browser reports as an unhandled "loop
+    // completed with undelivered notifications" error whenever the
+    // editor is revealed from a closed `Collapse` (#3002). The why,
+    // and why deferring is safe, are on the helper.
+    deferAceFontMetricsObserver(editor.renderer);
+    // `textInputAriaLabel` alone is not enough: Ace composes the hidden
+    // textarea's label as "<label>, Cursor at row N" inside
+    // `TextInput.setAriaLabel`, and only recomputes it when the cursor
+    // moves — so an option applied at mount does not reach the DOM until
+    // the user clicks into the editor. Until then the control's only
+    // accessible name is the position readout, which names nothing.
+    // Setting it here and recomputing once is what makes the editor
+    // identifiable from first paint.
+    editor.setOption("textInputAriaLabel", ariaLabel);
+    editor.textInput.setAriaLabel();
+  };
   const isReadOnly = readOnly === true || disabled || onChange === undefined;
   const hasError = error !== undefined && error !== null && error !== false;
 
@@ -282,25 +307,7 @@ export function JsonEditor({
           // carries none of the caret furniture an editable one does.
           highlightActiveLine={!isReadOnly}
           editorProps={{ $blockScrolling: Infinity }}
-          onLoad={(editor) => {
-            editorRef.current = editor;
-            // Ace re-lays the editor out from inside a `ResizeObserver`
-            // callback, which the browser reports as an unhandled "loop
-            // completed with undelivered notifications" error whenever the
-            // editor is revealed from a closed `Collapse` (#3002). The why,
-            // and why deferring is safe, are on the helper.
-            deferAceFontMetricsObserver(editor.renderer);
-            // `textInputAriaLabel` alone is not enough: Ace composes the hidden
-            // textarea's label as "<label>, Cursor at row N" inside
-            // `TextInput.setAriaLabel`, and only recomputes it when the cursor
-            // moves — so an option applied at mount does not reach the DOM until
-            // the user clicks into the editor. Until then the control's only
-            // accessible name is the position readout, which names nothing.
-            // Setting it here and recomputing once is what makes the editor
-            // identifiable from first paint.
-            editor.setOption("textInputAriaLabel", ariaLabel);
-            editor.textInput.setAriaLabel();
-          }}
+          onLoad={handleLoad}
           setOptions={{
             // The JSON worker is what puts a marker on the offending line rather
             // than one message for the whole document. Pointless on a read-only

@@ -1,3 +1,8 @@
+/**
+ * Latching "has been opened" flag used to defer mounting a collapsed row's
+ * body until its first expand. See the comment on `useOpenedOnce` below.
+ */
+
 import { useState } from "react";
 import { useValueChange } from "./useValueChange";
 

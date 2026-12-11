@@ -1,8 +1,8 @@
 import { describe, it, expect, vi } from "vitest";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
-import { renderWithMantine } from "../test/renderWithMantine";
-import { useValueChange } from "./useValueChange";
+import { renderWithMantine } from "../../renderWithMantine";
+import { useValueChange } from "@inspector/core/react/useValueChange";
 
 /**
  * Mirrors the real usage: `mirrored` is seeded from `source`, can be overridden
@@ -23,7 +23,8 @@ function Probe({
   });
   return (
     <>
-      <span data-testid="mirrored">{mirrored}</span>
+      {/* String(): React warns on a NaN child, and one case mirrors NaN. */}
+      <span data-testid="mirrored">{String(mirrored)}</span>
       <span data-testid="renders">{renders}</span>
       <button onClick={() => setMirrored(-1)}>override</button>
       <button onClick={() => setRenders((r) => r + 1)}>rerender</button>

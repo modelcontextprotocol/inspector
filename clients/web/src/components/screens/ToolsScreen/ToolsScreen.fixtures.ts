@@ -1,3 +1,9 @@
+/**
+ * A long list of realistic sample tools (`longToolList`) for stories that need
+ * a scrolling tool list, such as ToolControls and InspectorView. Kept out of
+ * the story files so they can share it.
+ */
+
 import type { Tool } from "@modelcontextprotocol/client";
 
 export const longToolList: Tool[] = [

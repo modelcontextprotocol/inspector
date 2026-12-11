@@ -51,12 +51,13 @@ import { longToolList as demoRegularTools } from "../../screens/ToolsScreen/Tool
 import { SUN_ICON_SVG } from "../../../test/fixtures/storyIcons";
 import type { TaskProgress } from "../../groups/TaskCard/TaskCard";
 import type { BridgeFactory } from "../../elements/AppRenderer/AppRenderer";
+import { partialMock } from "@inspector/core/__tests__/partialMock.js";
 
 // Stories never drive a real MCP App bridge — render the iframe stage with
 // a no-op factory so the AppsScreen mounts without trying to postMessage to
 // a real sandbox.
 const noopBridgeFactory: BridgeFactory = () =>
-  ({
+  partialMock<AppBridge>({
     sendToolInput: async () => {},
     sendToolResult: async () => {},
     sendToolCancelled: async () => {},
@@ -64,7 +65,7 @@ const noopBridgeFactory: BridgeFactory = () =>
     close: async () => {},
     // Partial mock: implements only the `AppBridge` members the view exercises;
     // the double cast bridges the deliberately-incomplete shape.
-  }) as unknown as AppBridge;
+  });
 
 // MCP App tools — `isAppTool` detects these via `_meta.ui.resourceUri`,
 // so they get filtered into the Apps tab while still appearing on Tools.

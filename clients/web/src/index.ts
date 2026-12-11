@@ -1,4 +1,9 @@
 #!/usr/bin/env node
+/**
+ * Bin entry for the web client: re-exports `runWeb` for the launcher's
+ * in-process dispatch, and runs it directly when executed as a script. A thin
+ * bootstrap, so it is excluded from the web coverage whitelist.
+ */
 
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";

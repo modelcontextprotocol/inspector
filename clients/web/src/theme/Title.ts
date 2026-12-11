@@ -1,3 +1,8 @@
+/**
+ * App-wide Mantine theme for `Title`: the `section` variant, a subtle banded
+ * heading.
+ */
+
 import { Title } from "@mantine/core";
 
 export const ThemeTitle = Title.extend({

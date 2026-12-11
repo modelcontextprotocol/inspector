@@ -7,6 +7,10 @@
  * the `App.css` light-scheme block) and Mantine keeps a lighter shade in dark
  * mode — so the same token clears AA against both light and dark backgrounds.
  *
+ * The result names a palette variable rather than an `--inspector-*` token on
+ * purpose: it is parametric over the caller's Mantine color name, and a token
+ * per color would only re-alias the same scheme-aware variable.
+ *
  * `"dimmed"` is passed through unchanged (already AA-tuned to gray-7 / dark-1 in
  * `App.css`), as is `undefined` (inherit the default body text color).
  */

@@ -20,17 +20,29 @@ import {
 } from "../../../test/renderWithMantine";
 import { InspectorView, type InspectorViewProps } from "./InspectorView";
 import { noopPagination } from "../../../test/fixtures/pagination";
+import { partialMock } from "@inspector/core/__tests__/partialMock.js";
 
 // happy-dom's viewport is 1024px, narrower than the app's 1280px floor, so any
 // viewport media query would read "narrow". Force every `useMediaQuery` "wide"
 // so the connected header renders its full form (the only surviving query is
 // ServerStatusIndicator's 1500px status-text gate — the monitoring sidebar's old
 // 1040px gate was removed when the app gained its 1280px floor).
+//
+// happy-dom also does no layout, so every `useElementSize` measures 0. A test
+// that needs a measured split row (#3233) sets `measured.width`; `null` keeps
+// the real hook's reading.
+const measured = vi.hoisted(() => ({ width: null as number | null }));
 vi.mock("@mantine/hooks", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@mantine/hooks")>();
   return {
     ...actual,
     useMediaQuery: (): boolean => true,
+    useElementSize: <T extends HTMLElement>() => {
+      const size = actual.useElementSize<T>();
+      return measured.width === null
+        ? size
+        : { ...size, width: measured.width };
+    },
   };
 });
 import type { BridgeFactory } from "../../elements/AppRenderer/AppRenderer";
@@ -53,13 +65,13 @@ import {
 // returning a no-op AppBridge so tests don't try to postMessage to a
 // real sandbox.
 const noopBridgeFactory: BridgeFactory = () =>
-  ({
+  partialMock<AppBridge>({
     sendToolInput: async () => {},
     sendToolResult: async () => {},
     sendToolCancelled: async () => {},
     teardownResource: async () => ({}),
     close: async () => {},
-  }) as unknown as AppBridge;
+  });
 
 /**
  * Per-bundle overrides. Each key takes a `Partial` of that bundle, so a test
@@ -2659,6 +2671,104 @@ describe("InspectorView", () => {
       );
     });
 
+    it.each([
+      {
+        tab: "Tasks",
+        filter: "Filter tasks",
+        option: "working",
+        overrides: {
+          tasks: {
+            tasks: [sampleTask],
+            tasksUi: { ...EMPTY_TASKS_UI, search: "full-size" },
+          },
+        },
+        handler: (p: InspectorViewProps) => p.tasks.onTasksUiChange,
+        expected: { search: "full-size", statusFilter: "working" },
+      },
+      {
+        tab: "Logs",
+        filter: "Filter log levels",
+        option: "debug",
+        overrides: {
+          logs: {
+            logs: [
+              {
+                receivedAt: new Date(),
+                params: { level: "info" as const, data: "loghello" },
+              },
+            ],
+            logsUi: { ...EMPTY_LOGS_UI, filterText: "full-size" },
+          },
+        },
+        handler: (p: InspectorViewProps) => p.logs.onLogsUiChange,
+        expected: { filterText: "full-size" },
+      },
+      {
+        tab: "Protocol",
+        filter: "Filter messages",
+        option: "client → server",
+        overrides: {
+          protocol: {
+            protocol: [
+              {
+                id: "h1",
+                timestamp: new Date(),
+                direction: "request" as const,
+                message: {
+                  jsonrpc: "2.0" as const,
+                  id: 1,
+                  method: "initialize",
+                },
+              },
+            ],
+            protocolUi: { ...EMPTY_PROTOCOL_UI, search: "full-size" },
+          },
+        },
+        handler: (p: InspectorViewProps) => p.protocol.onProtocolUiChange,
+        expected: { search: "full-size" },
+      },
+      {
+        tab: "Network",
+        filter: "Filter request categories",
+        option: "auth",
+        overrides: {
+          network: {
+            network: [
+              {
+                id: "f1",
+                timestamp: new Date(),
+                method: "POST",
+                url: "http://localhost:3000/mcp",
+                requestHeaders: {},
+                category: "transport" as const,
+              },
+            ],
+            networkUi: { ...EMPTY_NETWORK_UI, filterText: "full-size" },
+          },
+        },
+        handler: (p: InspectorViewProps) => p.network.onNetworkUiChange,
+        expected: { filterText: "full-size" },
+      },
+    ])(
+      "keeps the full-size $tab search when the column's compact filter changes (#3167)",
+      async ({ tab, filter, option, overrides, handler, expected }) => {
+        // The column shows its own (shared) search in place of the screen's,
+        // so a filter change made there must not write that search back over
+        // the full-size screen's. Each list holds an item: an empty panel
+        // shows no compact filter (#3238).
+        window.localStorage.setItem("inspector.monitor.pinned", "true");
+        window.localStorage.setItem("inspector.monitor.tab", tab);
+        const props = connectedHttp(overrides);
+        renderWithMantine(<StatefulInspectorViewHost {...props} />);
+        const user = userEvent.setup();
+        await user.click(await screen.findByRole("button", { name: filter }));
+        await user.click(await screen.findByRole("option", { name: option }));
+        expect(handler(props)).toHaveBeenLastCalledWith(
+          expect.objectContaining(expected),
+        );
+      },
+    );
+
     const stdioServer: ServerEntry = {
       id: "gamma",
       name: "Gamma",
@@ -3006,7 +3116,7 @@ describe("InspectorView", () => {
 
     it("resizes and persists the column width from the keyboard", async () => {
       window.localStorage.setItem("inspector.monitor.pinned", "true");
-      window.localStorage.setItem("inspector.monitor.width", "420");
+      window.localStorage.setItem("inspector.monitor.width", "500");
       renderWithMantine(<StatefulInspectorViewHost {...connectedHttp()} />);
       const handle = await screen.findByRole("separator", {
         name: "Resize monitoring sidebar",
@@ -3015,9 +3125,59 @@ describe("InspectorView", () => {
       fireEvent.keyDown(handle, { key: "ArrowLeft" });
       await waitFor(() =>
         expect(window.localStorage.getItem("inspector.monitor.width")).toBe(
-          "436",
+          "516",
         ),
       );
+    });
+
+    it("holds the column at its legible minimum width (#3172)", async () => {
+      window.localStorage.setItem("inspector.monitor.pinned", "true");
+      // A width stored under the old 320px minimum clamps up on read.
+      window.localStorage.setItem("inspector.monitor.width", "320");
+      renderWithMantine(<StatefulInspectorViewHost {...connectedHttp()} />);
+      const handle = await screen.findByRole("separator", {
+        name: "Resize monitoring sidebar",
+      });
+      expect(handle).toHaveAttribute("aria-valuemin", "480");
+      expect(handle).toHaveAttribute("aria-valuenow", "480");
+      // ArrowRight narrows, but not past the minimum.
+      fireEvent.keyDown(handle, { key: "ArrowRight" });
+      await waitFor(() =>
+        expect(window.localStorage.getItem("inspector.monitor.width")).toBe(
+          "480",
+        ),
+      );
+    });
+
+    it("caps the column so the main area keeps its minimum width (#3233)", async () => {
+      window.localStorage.setItem("inspector.monitor.pinned", "true");
+      // A width stored on a wider window, now shown in a 1280px row.
+      window.localStorage.setItem("inspector.monitor.width", "720");
+      measured.width = 1280;
+      try {
+        renderWithMantine(<StatefulInspectorViewHost {...connectedHttp()} />);
+        const handle = await screen.findByRole("separator", {
+          name: "Resize monitoring sidebar",
+        });
+        // The slider reports the live bound and the clamped width...
+        expect(handle).toHaveAttribute("aria-valuemin", "480");
+        expect(handle).toHaveAttribute("aria-valuemax", "512");
+        expect(handle).toHaveAttribute("aria-valuenow", "512");
+        // ...without rewriting the stored preference, which a wider window
+        // would restore.
+        expect(window.localStorage.getItem("inspector.monitor.width")).toBe(
+          "720",
+        );
+        // Widening from the keyboard stops at the cap.
+        fireEvent.keyDown(handle, { key: "ArrowLeft" });
+        await waitFor(() =>
+          expect(window.localStorage.getItem("inspector.monitor.width")).toBe(
+            "512",
+          ),
+        );
+      } finally {
+        measured.width = null;
+      }
     });
   });
 });

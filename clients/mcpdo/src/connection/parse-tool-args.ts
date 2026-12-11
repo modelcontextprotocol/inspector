@@ -1,5 +1,14 @@
+/**
+ * Splits mcpdo's `tools/call` and `events/*` positionals (one inline JSON
+ * object, or `key:=value` pairs) and the `--tool-arg` / `--tool-args-json`
+ * flags into arguments for the daemon, refusing any value that cannot survive
+ * the NDJSON trip. Pair values stay raw text for the daemon to type by the
+ * tool's `inputSchema`; see the comment on each export below.
+ */
+
 import type { JsonValue } from "@inspector/core/mcp/index.js";
 import type { ToolArgValueParser } from "@inspector/core/cli/utils/tool-arg-types.js";
+import { UsageError } from "@inspector/core/cli/exit-codes.js";
 import {
   ImpreciseJsonIntegerError,
   parseJsonExact,
@@ -14,7 +23,7 @@ import {
  */
 export function assertJsonRoundTrips(value: unknown, context: string): void {
   if (typeof value === "number" && !Number.isFinite(value)) {
-    throw new Error(
+    throw new UsageError(
       `Invalid ${context}: ${value} has no JSON representation ` +
         `(it would silently reach the tool as null).`,
     );
@@ -51,7 +60,7 @@ export function splitToolCallPositionals(
   const first = args[0];
   if (first !== undefined && (first.startsWith("{") || first.startsWith("["))) {
     if (args.length > 1) {
-      throw new Error(
+      throw new UsageError(
         `When using inline JSON, only one argument is allowed after the ${subject} name.`,
       );
     }
@@ -60,7 +69,7 @@ export function splitToolCallPositionals(
       parsed = parseJsonExact(first);
     } catch (e) {
       rethrowImprecise(e, `inline JSON ${subject} arguments`);
-      throw new Error(
+      throw new UsageError(
         `Invalid JSON ${subject} arguments: ${e instanceof Error ? e.message : String(e)}`,
         { cause: e },
       );
@@ -70,7 +79,7 @@ export function splitToolCallPositionals(
       typeof parsed !== "object" ||
       Array.isArray(parsed)
     ) {
-      throw new Error(
+      throw new UsageError(
         `Inline JSON ${subject} arguments must be a JSON object.`,
       );
     }
@@ -85,14 +94,14 @@ export function splitToolCallPositionals(
   for (const pair of args) {
     const sep = pair.indexOf(":=");
     if (sep === -1) {
-      throw new Error(
+      throw new UsageError(
         `Invalid ${subject} argument "${pair}". Use key:=value pairs or a JSON object.\n` +
           `Examples: message:=hello count:=10 '{"message":"hello"}'`,
       );
     }
     const key = pair.slice(0, sep);
     if (!key) {
-      throw new Error(
+      throw new UsageError(
         `Invalid ${subject} argument "${pair}" — missing key before :=`,
       );
     }
@@ -130,7 +139,7 @@ export function parseToolCallPositionals(
  */
 function rethrowImprecise(e: unknown, context: string): void {
   if (e instanceof ImpreciseJsonIntegerError) {
-    throw new Error(`Invalid ${context}: ${e.message}`, { cause: e });
+    throw new UsageError(`Invalid ${context}: ${e.message}`, { cause: e });
   }
 }
 
@@ -189,7 +198,7 @@ export function resolveToolCallArgs(input: ResolveToolCallArgsInput): {
   const hasPositionals = positionals.length > 0;
   const styles = [hasPositionals, hasFlagArgs, hasJson].filter(Boolean).length;
   if (styles > 1) {
-    throw new Error(
+    throw new UsageError(
       "Tool arguments must use one style: key:=value / JSON positionals, " +
         "--tool-arg, or --tool-args-json.",
     );
@@ -218,13 +227,13 @@ function parseJsonObject(raw: string, flag: string): Record<string, JsonValue> {
     parsed = parseJsonExact(raw);
   } catch (e) {
     rethrowImprecise(e, flag);
-    throw new Error(
+    throw new UsageError(
       `${flag} is not valid JSON: ${e instanceof Error ? e.message : String(e)}`,
       { cause: e },
     );
   }
   if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
-    throw new Error(`${flag} must be a JSON object.`);
+    throw new UsageError(`${flag} must be a JSON object.`);
   }
   assertJsonRoundTrips(parsed, flag);
   return parsed as Record<string, JsonValue>;
@@ -258,7 +267,7 @@ export function resolveEventArgs(input: ResolveEventArgsInput): {
     eventName = input.eventNameFlag;
   }
   if (positionals.length > 0 && Object.keys(flagArgs).length > 0) {
-    throw new Error(
+    throw new UsageError(
       "Event arguments must use one style: key:=value / JSON positionals, or --event-arg.",
     );
   }

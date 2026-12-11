@@ -1,3 +1,9 @@
+/**
+ * React hook exposing an InspectorClient's connection status, capabilities,
+ * server info and diagnostics to the web and TUI. See the comment on
+ * `useInspectorClient` below for why every value is read during render (#1955).
+ */
+
 import { useCallback, useEffect, useState } from "react";
 import type { InspectorClientProtocol } from "../mcp/inspectorClientProtocol.js";
 import type { AppRendererClient } from "../mcp/inspectorClientProtocol.js";

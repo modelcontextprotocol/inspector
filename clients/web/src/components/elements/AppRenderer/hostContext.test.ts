@@ -6,6 +6,7 @@ import {
   measureContainerDimensions,
   snapshotHostContext,
 } from "./hostContext";
+import { partialMock } from "@inspector/core/__tests__/partialMock.js";
 
 const COLOR_SCHEME_ATTR = "data-mantine-color-scheme";
 
@@ -17,9 +18,9 @@ const COLOR_SCHEME_ATTR = "data-mantine-color-scheme";
 function fakeComputedStyle(
   values: Record<string, string>,
 ): CSSStyleDeclaration {
-  return {
+  return partialMock<CSSStyleDeclaration>({
     getPropertyValue: (name: string) => values[name] ?? "",
-  } as unknown as CSSStyleDeclaration;
+  });
 }
 
 function stubComputedStyle(values: Record<string, string>) {
@@ -158,7 +159,7 @@ describe("measureContainerDimensions", () => {
   });
 
   it("returns undefined when getBoundingClientRect is unavailable", () => {
-    const el = {} as unknown as HTMLElement;
+    const el = partialMock<HTMLElement>({});
     expect(measureContainerDimensions(el)).toBeUndefined();
   });
 });

@@ -1,3 +1,10 @@
+/**
+ * Progress bar for a request's `notifications/progress` updates, with the
+ * server's message and an optional elapsed time. With no `total` the raw
+ * `progress` value is shown as the percentage, since the spec does not require
+ * a total.
+ */
+
 import { Group, Progress, Stack, Text } from "@mantine/core";
 import type { ProgressNotification } from "@modelcontextprotocol/client";
 
