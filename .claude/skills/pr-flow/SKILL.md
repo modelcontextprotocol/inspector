@@ -236,7 +236,9 @@ read as a pair.
 ⚠️ **Widening the window does not widen the Monitor sidebar.** The
 main/sidebar split is a draggable divider whose width is stored independently of
 the viewport (`localStorage["inspector.monitor.width"]`, default **480px**,
-clamped to **480–720**), so a bigger screen grows the _content_ column and
+clamped to **480–720**, and further capped so the main area keeps 768px — at
+the 1280px window that is **512**, #3233), so a bigger screen grows the
+_content_ column and
 leaves the sidebar exactly as clipped as it was. Both levers have to be set, and
 only one of them is obvious. On #2234 this cost three full re-captures: the
 first set clipped the sidebar, the second still clipped it after only the window
@@ -250,7 +252,7 @@ preference:
 ```js
 // Deterministic: seed the stored width before the app loads.
 await context.addInitScript(() =>
-  localStorage.setItem("inspector.monitor.width", "640"),
+  localStorage.setItem("inspector.monitor.width", "512"),
 );
 ```
 
@@ -403,13 +405,13 @@ further ~60s; they arrive late (see step 8).
 
 Answer the round per step 8 first, then:
 
-| The round…                                                                  | Next                                                                                         |
-| --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| had an in-scope finding you fixed and pushed                                | Request another round (7a), `EXPECTED` + 1.                                                   |
-| was clean — no inline comments, nothing in the body headline or `Suppressed comments` | **Stop.** One clean round is the end — never request a confirming round "just to be sure"; it spends Copilot tokens to re-review code nothing has changed. |
-| held only findings you declined as out of scope (see below)                 | **Stop.** Nothing changed, so another round only re-argues the same scope.                    |
-| `ended-without-review`                                                      | Request once more. Two in a row means Copilot's session on this PR has ended — stop.          |
-| `timed-out`                                                                 | **Stop and report the round as still pending.** The request is still open, so re-running `requestReviews` for the same bot is a no-op and starts nothing new. |
+| The round…                                                                            | Next                                                                                                                                                          |
+| ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| had an in-scope finding you fixed and pushed                                          | Request another round (7a), `EXPECTED` + 1.                                                                                                                   |
+| was clean — no inline comments, nothing in the body headline or `Suppressed comments` | **Stop.** One clean round is the end — never request a confirming round "just to be sure"; it spends Copilot tokens to re-review code nothing has changed.    |
+| held only findings you declined as out of scope (see below)                           | **Stop.** Nothing changed, so another round only re-argues the same scope.                                                                                    |
+| `ended-without-review`                                                                | Request once more. Two in a row means Copilot's session on this PR has ended — stop.                                                                          |
+| `timed-out`                                                                           | **Stop and report the round as still pending.** The request is still open, so re-running `requestReviews` for the same bot is a no-op and starts nothing new. |
 
 "Clean" means all three channels are empty — inline comments, the body's
 headline sentence, and the `Suppressed comments` block. A zero-comment round

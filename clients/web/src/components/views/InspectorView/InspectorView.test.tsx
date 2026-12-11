@@ -27,11 +27,22 @@ import { partialMock } from "@inspector/core/__tests__/partialMock.js";
 // so the connected header renders its full form (the only surviving query is
 // ServerStatusIndicator's 1500px status-text gate — the monitoring sidebar's old
 // 1040px gate was removed when the app gained its 1280px floor).
+//
+// happy-dom also does no layout, so every `useElementSize` measures 0. A test
+// that needs a measured split row (#3233) sets `measured.width`; `null` keeps
+// the real hook's reading.
+const measured = vi.hoisted(() => ({ width: null as number | null }));
 vi.mock("@mantine/hooks", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@mantine/hooks")>();
   return {
     ...actual,
     useMediaQuery: (): boolean => true,
+    useElementSize: <T extends HTMLElement>() => {
+      const size = actual.useElementSize<T>();
+      return measured.width === null
+        ? size
+        : { ...size, width: measured.width };
+    },
   };
 });
 import type { BridgeFactory } from "../../elements/AppRenderer/AppRenderer";
@@ -3092,6 +3103,37 @@ describe("InspectorView", () => {
           "480",
         ),
       );
+    });
+
+    it("caps the column so the main area keeps its minimum width (#3233)", async () => {
+      window.localStorage.setItem("inspector.monitor.pinned", "true");
+      // A width stored on a wider window, now shown in a 1280px row.
+      window.localStorage.setItem("inspector.monitor.width", "720");
+      measured.width = 1280;
+      try {
+        renderWithMantine(<StatefulInspectorViewHost {...connectedHttp()} />);
+        const handle = await screen.findByRole("separator", {
+          name: "Resize monitoring sidebar",
+        });
+        // The slider reports the live bound and the clamped width...
+        expect(handle).toHaveAttribute("aria-valuemin", "480");
+        expect(handle).toHaveAttribute("aria-valuemax", "512");
+        expect(handle).toHaveAttribute("aria-valuenow", "512");
+        // ...without rewriting the stored preference, which a wider window
+        // would restore.
+        expect(window.localStorage.getItem("inspector.monitor.width")).toBe(
+          "720",
+        );
+        // Widening from the keyboard stops at the cap.
+        fireEvent.keyDown(handle, { key: "ArrowLeft" });
+        await waitFor(() =>
+          expect(window.localStorage.getItem("inspector.monitor.width")).toBe(
+            "512",
+          ),
+        );
+      } finally {
+        measured.width = null;
+      }
     });
   });
 });
