@@ -1,32 +1,38 @@
 /**
  * Tests for the MCP Apps tool-visibility gate on app-initiated `tools/call`:
- * the visibility predicate, the fresh server lookup, and the handler wrapper
- * that refuses a call before it reaches the server.
+ * the visibility predicate, the handler wrapper that refuses a call before it
+ * reaches the server, and the same wrapper on a REAL ext-apps `AppBridge`, so
+ * an ext-apps change to how `connect()` installs or dispatches `tools/call`
+ * turns this suite red instead of silently un-gating the bridge.
  */
 
-import { describe, it, expect, vi } from "vitest";
-import { ProtocolError, ProtocolErrorCode } from "@modelcontextprotocol/client";
+import { describe, it, expect, vi, afterEach } from "vitest";
+import {
+  InMemoryTransport,
+  ProtocolError,
+  ProtocolErrorCode,
+} from "@modelcontextprotocol/client";
 import type {
   CallToolRequest,
   CallToolResult,
-  Client,
-  Tool,
+  JSONRPCMessage,
 } from "@modelcontextprotocol/client";
-import {
-  gateAppToolCalls,
-  isToolCallableByApp,
-  lookupServerTool,
+import { AppBridge } from "@modelcontextprotocol/ext-apps/app-bridge";
+import { gateAppToolCalls, isToolCallableByApp } from "./appToolVisibility";
+import type {
+  ListedToolEntry,
+  ServerToolLookup,
+  ToolCallGateable,
 } from "./appToolVisibility";
-import type { ServerToolLookup, ToolCallGateable } from "./appToolVisibility";
 
 type Handler = NonNullable<ToolCallGateable["oncalltool"]>;
 type Extra = Parameters<Handler>[1];
 
-function makeTool(name: string, meta?: Record<string, unknown>): Tool {
+function makeTool(name: string, meta?: unknown): ListedToolEntry {
   return {
     name,
     inputSchema: { type: "object" },
-    ...(meta ? { _meta: meta } : {}),
+    ...(meta !== undefined ? { _meta: meta } : {}),
   };
 }
 
@@ -46,7 +52,7 @@ function makeBridge(): {
   return { bridge: { oncalltool: forward }, forward };
 }
 
-function lookupFrom(tools: Tool[]): ServerToolLookup {
+function lookupFrom(tools: ListedToolEntry[]): ServerToolLookup {
   return vi.fn(async (name: string) => tools.find((t) => t.name === name));
 }
 
@@ -59,8 +65,6 @@ describe("isToolCallableByApp", () => {
   it.each([
     ["no _meta", makeTool("t")],
     ["_meta without ui", makeTool("t", { other: 1 })],
-    ["ui: null", makeTool("t", { ui: null })],
-    ["ui is not an object", makeTool("t", { ui: "x" })],
     ["ui without visibility", makeTool("t", { ui: { resourceUri: "ui://a" } })],
     ["visibility: undefined", makeTool("t", { ui: { visibility: undefined } })],
     ["visibility: [app]", makeTool("t", { ui: { visibility: ["app"] } })],
@@ -81,28 +85,12 @@ describe("isToolCallableByApp", () => {
     ],
     ["visibility: null", makeTool("t", { ui: { visibility: null } })],
     ["visibility as a string", makeTool("t", { ui: { visibility: "app" } })],
+    ["_meta: null", makeTool("t", null)],
+    ["_meta as an array", makeTool("t", [])],
+    ["ui: null", makeTool("t", { ui: null })],
+    ["ui is not an object", makeTool("t", { ui: "x" })],
   ])("refuses %s", (_label, tool) => {
     expect(isToolCallableByApp(tool)).toBe(false);
-  });
-});
-
-describe("lookupServerTool", () => {
-  it("lists tools fresh from the server, bypassing the cache, and finds by name", async () => {
-    const tools = [makeTool("a"), makeTool("b")];
-    const listTools = vi.fn<Client["listTools"]>().mockResolvedValue({ tools });
-    const client = { listTools };
-    const signal = new AbortController().signal;
-
-    await expect(lookupServerTool(client)("b", signal)).resolves.toBe(tools[1]);
-    expect(listTools).toHaveBeenCalledWith(undefined, {
-      cacheMode: "bypass",
-      signal,
-    });
-    await expect(
-      lookupServerTool(client)("missing", undefined),
-    ).resolves.toBeUndefined();
-    // Every lookup goes to the server; nothing is remembered between calls.
-    expect(listTools).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -210,5 +198,84 @@ describe("gateAppToolCalls", () => {
     expect(assigned[0]).toBeUndefined();
     expect(assigned[1]).toBeTypeOf("function");
     expect(assigned[1]).not.toBe(forward);
+  });
+});
+
+/**
+ * The real bridge, end to end over an in-memory transport. The other tests
+ * drive a stand-in, but the gate is only correct because of how ext-apps'
+ * `connect()` installs its forwarder (through the public `oncalltool` setter,
+ * before it returns) and how `tools/call` dispatches (through that slot, at
+ * call time). This pins both against the installed ext-apps.
+ */
+describe("gateAppToolCalls on a real AppBridge", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  async function connectGated(listed: ListedToolEntry[]) {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const request = vi.fn().mockResolvedValue(RESULT);
+    // AppBridge reads only these two members of its client during `connect()`
+    // and its forwarded `tools/call`; the rest of the SDK Client is unused.
+    const client = {
+      getServerCapabilities: () => ({ tools: {} }),
+      request,
+    } as unknown as ConstructorParameters<typeof AppBridge>[0];
+    const bridge = new AppBridge(client, { name: "host", version: "1" }, {});
+    const [hostSide, appSide] = InMemoryTransport.createLinkedPair();
+    await bridge.connect(hostSide);
+    gateAppToolCalls(bridge, lookupFrom(listed));
+
+    const responses = new Map<unknown, JSONRPCMessage>();
+    appSide.onmessage = (message) => {
+      if ("id" in message) responses.set(message.id, message);
+    };
+    await appSide.start();
+    const call = async (id: number, name: string) => {
+      await appSide.send({
+        jsonrpc: "2.0",
+        id,
+        method: "tools/call",
+        params: { name, arguments: {} },
+      });
+      await vi.waitFor(() => {
+        expect(responses.has(id)).toBe(true);
+      });
+      return responses.get(id);
+    };
+    return { bridge, request, warn, call };
+  }
+
+  it("refuses a model-only tool with -32602 and never forwards it", async () => {
+    const { request, call } = await connectGated([
+      makeTool("hidden", { ui: { visibility: ["model"] } }),
+    ]);
+    const response = await call(1, "hidden");
+    expect(response).toMatchObject({
+      id: 1,
+      error: { code: ProtocolErrorCode.InvalidParams },
+    });
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it("forwards an app-visible tool to the client", async () => {
+    const { request, call } = await connectGated([
+      makeTool("shown", { ui: { visibility: ["app"] } }),
+    ]);
+    const response = await call(2, "shown");
+    expect(response).toMatchObject({ id: 2, result: RESULT });
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request.mock.calls[0][0]).toMatchObject({
+      method: "tools/call",
+      params: { name: "shown" },
+    });
+  });
+
+  it("installs the gate without the bridge's handler-replaced warning", async () => {
+    const { warn } = await connectGated([]);
+    expect(warn).not.toHaveBeenCalledWith(
+      expect.stringContaining("handler replaced"),
+    );
   });
 });

@@ -36,7 +36,8 @@ import {
 } from "../../../lib/downloadFile";
 import { snapshotHostContext } from "./hostContext";
 import { observeAppCapabilities } from "./appCapabilities";
-import { gateAppToolCalls, lookupServerTool } from "./appToolVisibility";
+import { gateAppToolCalls } from "./appToolVisibility";
+import type { ServerToolLookup } from "./appToolVisibility";
 import type { AppRenderSource, BridgeFactory } from "./AppRenderer";
 
 /**
@@ -88,6 +89,14 @@ export const HOST_AVAILABLE_DISPLAY_MODES: readonly McpUiDisplayMode[] = [
 export interface AppBridgeFactoryDeps {
   /** The connected SDK client to back the bridge, or null when disconnected. */
   getClient: () => Client | null;
+  /**
+   * The server's own, freshly listed `tools/list` entry for a tool name, or
+   * `undefined` when the server does not list it. Consulted on every
+   * `tools/call` the app sends, to enforce the MCP Apps rule that an app may
+   * only call tools whose `_meta.ui.visibility` includes "app". Required: a
+   * bridge without it could not enforce that rule.
+   */
+  lookupTool: ServerToolLookup;
   /** Reads a UI resource (resources/read) and returns the SDK result. */
   readResource: (uri: string) => Promise<ReadResourceResult>;
   /**
@@ -510,7 +519,7 @@ export function createAppBridgeFactory(
     // the app makes straight to the server. Wrap it so a tool whose
     // `_meta.ui.visibility` excludes "app" is refused here, as the MCP Apps
     // spec requires of the host, checked against the server's own listing.
-    gateAppToolCalls(bridge, lookupServerTool(client));
+    gateAppToolCalls(bridge, deps.lookupTool);
     return bridge;
   };
 }

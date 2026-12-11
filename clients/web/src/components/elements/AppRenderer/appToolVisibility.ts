@@ -11,8 +11,6 @@ import { ProtocolError, ProtocolErrorCode } from "@modelcontextprotocol/client";
 import type {
   CallToolRequest,
   CallToolResult,
-  Client,
-  Tool,
 } from "@modelcontextprotocol/client";
 import type { AppBridge } from "@modelcontextprotocol/ext-apps/app-bridge";
 
@@ -31,64 +29,53 @@ export interface ToolCallGateable {
 }
 
 /**
- * Resolves the server's own definition of a tool by name, or `undefined` when
- * the server does not list it. The definition must come from the server,
- * never from anything the app supplied.
+ * A tool entry as the server listed it, read raw: only `_meta` is consulted,
+ * and its shape is checked here rather than assumed.
+ */
+export type ListedToolEntry = Record<string, unknown>;
+
+/**
+ * Resolves the server's own `tools/list` entry for a tool name, or `undefined`
+ * when the server does not list it. The entry must come from the server, never
+ * from anything the app supplied, and should be fresh rather than cached (see
+ * `InspectorClient.findListedTool`, which backs it in the web client).
  */
 export type ServerToolLookup = (
   name: string,
   signal: AbortSignal | undefined,
-) => Promise<Tool | undefined>;
+) => Promise<ListedToolEntry | undefined>;
+
+/** A plain JSON object (not null, not an array). */
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
 
 /**
  * Whether the MCP Apps spec lets an app call this tool.
  *
  * `_meta.ui.visibility` defaults to `["model", "app"]` when absent, so a tool
- * that declares no visibility (or no `_meta.ui` at all) stays callable. When it
- * is declared, the app may call the tool only if the list contains `"app"` —
- * so `["model"]` and `[]` are both refused.
+ * that declares no visibility (no `_meta`, no `_meta.ui`, or no `visibility`
+ * key) stays callable. When it is declared, the app may call the tool only if
+ * the list contains `"app"`, so `["model"]` and `[]` are both refused.
  *
  * ext-apps' own `isToolVisibilityModelOnly` is not used here: it is true only
  * for exactly `["model"]`, so it lets `[]` (and a list like `["model",
- * "model"]`) through, which is the wrong direction to fail in. A declared
- * visibility that is not an array is malformed and is refused for the same
- * reason.
+ * "model"]`) through, which is the wrong direction to fail in. For the same
+ * reason, a declaration that is present but malformed at any level (a `_meta`
+ * or `ui` that is not an object, a `visibility` that is not an array) is
+ * refused: the host cannot read what the server declared, so it does not
+ * assume the permissive default.
  */
-export function isToolCallableByApp(tool: Pick<Tool, "_meta">): boolean {
-  const ui: unknown = tool._meta?.ui;
-  if (ui === undefined || ui === null || typeof ui !== "object") return true;
-  if (!("visibility" in ui)) return true;
-  const visibility: unknown = (ui as { visibility: unknown }).visibility;
+export function isToolCallableByApp(tool: ListedToolEntry): boolean {
+  const meta = tool._meta;
+  if (meta === undefined) return true;
+  if (!isPlainObject(meta)) return false;
+  const ui = meta.ui;
+  if (ui === undefined) return true;
+  if (!isPlainObject(ui)) return false;
+  const visibility = ui.visibility;
   if (visibility === undefined) return true;
   return Array.isArray(visibility) && visibility.includes("app");
-}
-
-/**
- * Look a tool up by name with a fresh `tools/list` from the server.
- *
- * Fresh on every call, and deliberately not from a cache, for two reasons. A
- * stale cache fails in both directions: a tool added since the last listing
- * would be refused, and a tool whose visibility the server has since narrowed
- * to `["model"]` would still be let through. And the Inspector's own tool list
- * may hold only the pages the user has loaded so far, so a miss there does not
- * mean the server lacks the tool.
- *
- * The SDK's no-cursor `listTools()` walks every page itself (bounded by the
- * client's `listMaxPages`, and failing rather than truncating past it, so a
- * refusal is never the result of a partial listing). `cacheMode: "bypass"`
- * skips the SDK's response cache on the way in and leaves it untouched on the
- * way out, so this lookup cannot change what the rest of the client sees.
- */
-export function lookupServerTool(
-  client: Pick<Client, "listTools">,
-): ServerToolLookup {
-  return async (name, signal) => {
-    const { tools } = await client.listTools(undefined, {
-      cacheMode: "bypass",
-      signal,
-    });
-    return tools.find((t) => t.name === name);
-  };
 }
 
 /**
