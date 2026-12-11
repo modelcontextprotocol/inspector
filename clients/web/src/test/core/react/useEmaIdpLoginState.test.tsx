@@ -2,12 +2,13 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderHook, act, waitFor } from "@testing-library/react";
 import type { OAuthStorage } from "@inspector/core/auth/storage.js";
 import { useEmaIdpLoginState } from "@inspector/core/react/useEmaIdpLoginState.js";
+import { partialMock } from "@inspector/core/__tests__/partialMock.js";
 
 describe("useEmaIdpLoginState", () => {
   let storage: OAuthStorage;
 
   beforeEach(() => {
-    storage = {
+    storage = partialMock<OAuthStorage>({
       load: vi.fn().mockResolvedValue(undefined),
       getIdpSession: vi.fn().mockResolvedValue(undefined),
       // clearEmaIdpSession reads the cached IdP metadata (for the end-session
@@ -18,7 +19,7 @@ describe("useEmaIdpLoginState", () => {
       clearEnterpriseManagedResourceServers: vi
         .fn()
         .mockResolvedValue(undefined),
-    } as unknown as OAuthStorage;
+    });
   });
 
   it("loads login state when active", async () => {

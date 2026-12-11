@@ -49,7 +49,7 @@ describe("promptForm", () => {
       // redirected/piped input hitting EOF) so we can exercise the
       // watchForClose() race without a real stream.
       __triggerClose: () => closeHandlers.forEach((cb) => cb()),
-    } as unknown as Parameters<typeof promptForm>[0] & {
+    } as Parameters<typeof promptForm>[0] & {
       __triggerClose: () => void;
     };
   }
@@ -513,7 +513,7 @@ describe("promptForm", () => {
       () => new Promise(() => {}), // never resolves on its own
     );
     const outcome = promptForm(rl, "msg", [stringField], style);
-    (rl as unknown as { __triggerClose: () => void }).__triggerClose();
+    (rl as { __triggerClose: () => void }).__triggerClose();
     await expect(outcome).rejects.toThrow(
       "stdin closed before an answer was given",
     );

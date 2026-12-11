@@ -5,9 +5,10 @@ import {
   appAdvertisesElicitation,
   observeAppCapabilities,
 } from "./appCapabilities";
+import { partialMock } from "@inspector/core/__tests__/partialMock.js";
 
 function makeBridge(parsed?: Record<string, unknown>): AppBridge {
-  return { getAppCapabilities: () => parsed } as unknown as AppBridge;
+  return partialMock<AppBridge>({ getAppCapabilities: () => parsed });
 }
 
 function makeTransport(): {
@@ -15,7 +16,7 @@ function makeTransport(): {
   inner: ReturnType<typeof vi.fn>;
 } {
   const inner = vi.fn();
-  const transport = { onmessage: inner } as unknown as Transport;
+  const transport = partialMock<Transport>({ onmessage: inner });
   return { transport, inner };
 }
 
@@ -33,7 +34,7 @@ function initializeFrame(
       appCapabilities,
       ...overrides,
     },
-  } as unknown as JSONRPCMessage;
+  } as JSONRPCMessage;
 }
 
 describe("appCapabilities (#1854)", () => {
@@ -95,7 +96,7 @@ describe("appCapabilities (#1854)", () => {
       jsonrpc: "2.0",
       id: 1,
       method: "ui/initialize",
-    } as unknown as JSONRPCMessage);
+    } as JSONRPCMessage);
     transport.onmessage?.({
       jsonrpc: "2.0",
       id: 2,
@@ -120,7 +121,7 @@ describe("appCapabilities (#1854)", () => {
       id: 1,
       method: "ui/initialize",
       params: { appInfo: { name: "a" }, appCapabilities: { elicitation: {} } },
-    } as unknown as JSONRPCMessage);
+    } as JSONRPCMessage);
     // No appInfo.
     transport.onmessage?.({
       jsonrpc: "2.0",
@@ -130,7 +131,7 @@ describe("appCapabilities (#1854)", () => {
         protocolVersion: "2026-01-26",
         appCapabilities: { elicitation: {} },
       },
-    } as unknown as JSONRPCMessage);
+    } as JSONRPCMessage);
     // A notification, not the handshake request.
     transport.onmessage?.({
       jsonrpc: "2.0",
@@ -140,7 +141,7 @@ describe("appCapabilities (#1854)", () => {
         appInfo: { name: "a" },
         appCapabilities: { elicitation: {} },
       },
-    } as unknown as JSONRPCMessage);
+    } as JSONRPCMessage);
 
     expect(appAdvertisesElicitation(bridge)).toBe(false);
   });
@@ -176,7 +177,7 @@ describe("appCapabilities (#1854)", () => {
       id: 9,
       method: "ui/initialize",
       params: { appCapabilities: {} },
-    } as unknown as JSONRPCMessage);
+    } as JSONRPCMessage);
     expect(appAdvertisesElicitation(bridge)).toBe(true);
   });
 
@@ -196,7 +197,7 @@ describe("appCapabilities (#1854)", () => {
         appInfo: {},
         appCapabilities: { elicitation: {} },
       },
-    } as unknown as JSONRPCMessage);
+    } as JSONRPCMessage);
     expect(appAdvertisesElicitation(bridge)).toBe(false);
   });
 
@@ -228,7 +229,7 @@ describe("appCapabilities (#1854)", () => {
 
   it("tolerates a transport with no prior handler", () => {
     const bridge = makeBridge({});
-    const transport = {} as unknown as Transport;
+    const transport = partialMock<Transport>({});
     observeAppCapabilities(bridge, transport);
     expect(() =>
       transport.onmessage?.(initializeFrame({ elicitation: {} })),

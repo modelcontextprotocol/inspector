@@ -116,7 +116,7 @@ describe("ContentViewer", () => {
     const block = {
       type: "resource_link",
       uri: "ui://app",
-    } as unknown as ContentBlock;
+    } as ContentBlock;
     renderWithMantine(<ContentViewer block={block} />);
     expect(screen.getByText("ui://app")).toBeInTheDocument();
   });

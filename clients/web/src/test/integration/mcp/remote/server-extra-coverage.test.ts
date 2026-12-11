@@ -41,6 +41,7 @@ import {
   KeychainUnavailableError,
   type SecretStore,
 } from "@inspector/core/auth/node/secret-store.js";
+import { partialMock } from "@inspector/core/__tests__/partialMock.js";
 
 interface Harness {
   baseUrl: string;
@@ -112,14 +113,14 @@ function makeCapturingLogger(): {
     };
   // Only the methods the server reaches are needed; cast through unknown to
   // satisfy the pino.Logger surface without pulling in the full type.
-  const logger = {
+  const logger = partialMock<pinoType.Logger>({
     info: mk("info"),
     warn: mk("warn"),
     error: mk("error"),
     debug: mk("debug"),
     trace: mk("trace"),
     fatal: mk("fatal"),
-  } as unknown as pinoType.Logger;
+  });
   return { logger, records };
 }
 
@@ -518,7 +519,7 @@ describe("server.ts supplemental coverage", () => {
       await new Promise<void>((resolve) =>
         srv.listen(0, "127.0.0.1", () => resolve()),
       );
-      target = srv as unknown as ServerType;
+      target = srv as ServerType;
       const addr = srv.address();
       const port = typeof addr === "object" && addr !== null ? addr.port : 0;
       targetUrl = `http://127.0.0.1:${port}`;
@@ -526,9 +527,7 @@ describe("server.ts supplemental coverage", () => {
 
     afterEach(async () => {
       await new Promise<void>((r) =>
-        (target as unknown as { close: (cb: () => void) => void }).close(() =>
-          r(),
-        ),
+        (target as { close: (cb: () => void) => void }).close(() => r()),
       );
       await stop(h);
     });

@@ -44,7 +44,7 @@ vi.mock("@modelcontextprotocol/ext-apps/app-bridge", () => {
     };
     constructor(...args: unknown[]) {
       this.ctorArgs = args;
-      bridgeInstances.push(this as unknown as MockBridge);
+      bridgeInstances.push(this as MockBridge);
     }
   }
   class PostMessageTransport {
@@ -78,7 +78,7 @@ const tool: Tool = {
 function makeIframe(hasWindow = true): HTMLIFrameElement {
   return {
     contentWindow: hasWindow ? ({} as Window) : null,
-  } as unknown as HTMLIFrameElement;
+  } as HTMLIFrameElement;
 }
 
 const fakeClient = { name: "sdk-client" } as unknown as Client;

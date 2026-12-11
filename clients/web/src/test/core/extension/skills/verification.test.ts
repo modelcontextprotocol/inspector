@@ -17,6 +17,7 @@ import {
   utf8Length,
   verifySkills,
 } from "@inspector/core/extension/skills/verification.js";
+import { partialMock } from "@inspector/core/__tests__/partialMock.js";
 
 /**
  * `verifySkills` is the fetch-and-verify half of the SEP-2640 checks (#2248) —
@@ -55,11 +56,11 @@ async function truncatable(options: {
           },
     ),
   };
-  const client = {
+  const client = partialMock<InspectorClientProtocol>({
     readResource: async (uri: string) => ({
       result: { contents: [{ uri, text: uri === selfUri ? md : body }] },
     }),
-  } as unknown as InspectorClientProtocol;
+  });
   return { skill, client };
 }
 
@@ -101,7 +102,7 @@ describe("verifySkills (#2248)", () => {
       return { result: { contents: [{ uri, text: served }] } };
     });
     return {
-      client: { readResource } as unknown as InspectorClientProtocol,
+      client: partialMock<InspectorClientProtocol>({ readResource }),
       readResource,
     };
   }
@@ -198,7 +199,7 @@ describe("verifySkills (#2248)", () => {
         contents: [{ uri: "skill://demo/unrelated.md", text: "other bytes" }],
       },
     }));
-    const client = { readResource } as unknown as InspectorClientProtocol;
+    const client = partialMock<InspectorClientProtocol>({ readResource });
     const [report] = await verifySkills(client, [skill]);
     expect(report.files.every((f) => f.status === "read-error")).toBe(true);
     expect(report.files[0].reason).toMatch(/no content block for this URI/);
@@ -228,7 +229,7 @@ describe("verifySkills (#2248)", () => {
         ],
       },
     }));
-    const client = { readResource } as unknown as InspectorClientProtocol;
+    const client = partialMock<InspectorClientProtocol>({ readResource });
     const [report] = await verifySkills(client, [skill]);
     expect(report.files[0].status).toBe("verified");
   });
@@ -255,6 +256,8 @@ describe("verifySkills (#2248)", () => {
         ],
       },
     }));
+    // Double cast, not `partialMock`: the read deliberately answers with a
+    // malformed resource body, which no typed `readResource` result admits.
     const client = { readResource } as unknown as InspectorClientProtocol;
     const [report] = await verifySkills(client, [skill]);
     expect(report.files[0].status).toBe("verified");
@@ -263,7 +266,7 @@ describe("verifySkills (#2248)", () => {
   it("reports a response with no content blocks as a read failure", async () => {
     const skill = await entry();
     const readResource = vi.fn(async () => ({ result: { contents: [] } }));
-    const client = { readResource } as unknown as InspectorClientProtocol;
+    const client = partialMock<InspectorClientProtocol>({ readResource });
     const [report] = await verifySkills(client, [skill]);
     expect(report.files[0]).toMatchObject({ status: "read-error" });
     expect(report.files[0].reason).toMatch(/no content block for this URI/);
@@ -276,6 +279,8 @@ describe("verifySkills (#2248)", () => {
     const readResource = vi.fn(async (uri: string) => ({
       result: { contents: [{ uri, mimeType: "text/markdown" }] },
     }));
+    // Double cast, not `partialMock`: the read deliberately answers with a
+    // malformed resource body, which no typed `readResource` result admits.
     const client = { readResource } as unknown as InspectorClientProtocol;
     const [report] = await verifySkills(client, [skill]);
     expect(report.files[0].status).toBe("read-error");
@@ -363,7 +368,7 @@ describe("verifySkills (#2248)", () => {
         ],
       },
     }));
-    const client = { readResource } as unknown as InspectorClientProtocol;
+    const client = partialMock<InspectorClientProtocol>({ readResource });
     const [report] = await verifySkills(client, [skill]);
     expect(report.files[0].status).toBe("verified");
     expect(report.frontmatter).toHaveLength(1);
@@ -389,7 +394,7 @@ describe("verifySkills (#2248)", () => {
     const readResource = vi.fn(async (uri: string) => ({
       result: { contents: [{ uri, text: skillMd }] },
     }));
-    const client = { readResource } as unknown as InspectorClientProtocol;
+    const client = partialMock<InspectorClientProtocol>({ readResource });
     const [report] = await verifySkills(client, [skill]);
     expect(readResource).toHaveBeenCalledTimes(1);
     expect(report.frontmatter).toEqual([]);
@@ -409,7 +414,7 @@ describe("verifySkills (#2248)", () => {
     const readResource = vi.fn(async () => {
       throw new Error("gone");
     });
-    const client = { readResource } as unknown as InspectorClientProtocol;
+    const client = partialMock<InspectorClientProtocol>({ readResource });
     const [report] = await verifySkills(client, [skill]);
     expect(report.files).toEqual([
       expect.objectContaining({
@@ -430,7 +435,7 @@ describe("verifySkills (#2248)", () => {
     const readResource = vi.fn(async () => ({
       result: { contents: [{ uri: "skill://gen/other.md", text: "x" }] },
     }));
-    const client = { readResource } as unknown as InspectorClientProtocol;
+    const client = partialMock<InspectorClientProtocol>({ readResource });
     const [report] = await verifySkills(client, [skill]);
     expect(report.files[0].status).toBe("read-error");
     expect(report.ok).toBe(false);
@@ -443,7 +448,7 @@ describe("verifySkills (#2248)", () => {
     const readResource = vi.fn(async () => {
       throw new Error("boom");
     });
-    const client = { readResource } as unknown as InspectorClientProtocol;
+    const client = partialMock<InspectorClientProtocol>({ readResource });
     const [report] = await verifySkills(client, [skill]);
     // Two manifest entries, two reads — no third.
     expect(readResource).toHaveBeenCalledTimes(2);
@@ -458,7 +463,7 @@ describe("verifySkills (#2248)", () => {
       // A non-Error rejection is the point of the test.
       throw "plainstring";
     });
-    const client = { readResource } as unknown as InspectorClientProtocol;
+    const client = partialMock<InspectorClientProtocol>({ readResource });
     const [report] = await verifySkills(client, [skill]);
     expect(report.files[0]).toMatchObject({
       status: "read-error",
@@ -473,6 +478,8 @@ describe("verifySkills (#2248)", () => {
     const readResource = vi.fn(async () => ({
       result: { contents: "nope" },
     }));
+    // Double cast, not `partialMock`: the read deliberately answers with a
+    // malformed resource body, which no typed `readResource` result admits.
     const client = { readResource } as unknown as InspectorClientProtocol;
     const [report] = await verifySkills(client, [skill]);
     expect(report.files.every((f) => f.status === "read-error")).toBe(true);
@@ -488,7 +495,7 @@ describe("verifySkills (#2248)", () => {
     const readResource = vi.fn(async () => {
       throw authError();
     });
-    const client = { readResource } as unknown as InspectorClientProtocol;
+    const client = partialMock<InspectorClientProtocol>({ readResource });
     await expect(verifySkills(client, [skill])).rejects.toBeInstanceOf(
       AuthRecoveryRequiredError,
     );
@@ -507,7 +514,7 @@ describe("verifySkills (#2248)", () => {
     const readResource = vi.fn(async () => {
       throw authError();
     });
-    const client = { readResource } as unknown as InspectorClientProtocol;
+    const client = partialMock<InspectorClientProtocol>({ readResource });
     await expect(verifySkills(client, [skill])).rejects.toBeInstanceOf(
       AuthRecoveryRequiredError,
     );
@@ -524,7 +531,7 @@ describe("verifySkills (#2248)", () => {
     const readResource = vi.fn(async () => {
       throw new Error("unreachable");
     });
-    const client = { readResource } as unknown as InspectorClientProtocol;
+    const client = partialMock<InspectorClientProtocol>({ readResource });
     const [report] = await verifySkills(client, [skill]);
     expect(report.frontmatter).toEqual([]);
   });
@@ -566,7 +573,7 @@ describe("verifySkills (#2248)", () => {
         contents: [{ uri: "skill://demo/%53KILL.md", text: SKILL_MD }],
       },
     }));
-    const client = { readResource } as unknown as InspectorClientProtocol;
+    const client = partialMock<InspectorClientProtocol>({ readResource });
     const [report] = await verifySkills(client, [skill]);
     expect(report.files[0].status).toBe("verified");
   });
@@ -577,7 +584,7 @@ describe("verifySkills (#2248)", () => {
     // reads after the report already knew the manifest was over (Copilot).
     const { skill, client } = await truncatable({ name: "many", count: 900 });
     const readResource = vi.spyOn(
-      client as unknown as { readResource: (u: string) => unknown },
+      client as { readResource: (u: string) => unknown },
       "readResource",
     );
     const [report] = await verifySkills(client, [skill]);
@@ -601,7 +608,7 @@ describe("verifySkills (#2248)", () => {
       body: "y".repeat(7 * 1024 * 1024),
     });
     const readResource = vi.spyOn(
-      client as unknown as { readResource: (u: string) => unknown },
+      client as { readResource: (u: string) => unknown },
       "readResource",
     );
     const [report] = await verifySkills(client, [skill]);
@@ -642,7 +649,7 @@ describe("verifySkills (#2248)", () => {
     const readResource = vi.fn(async (uri: string) => ({
       result: { contents: [{ uri, text: "x" }] },
     }));
-    const client = { readResource } as unknown as InspectorClientProtocol;
+    const client = partialMock<InspectorClientProtocol>({ readResource });
     const [report] = await verifySkills(client, [skill]);
     const self = report.files.find((f) => f.uri === "skill://huge/SKILL.md");
     // A real verdict on the advertised digest, not merely a read.
@@ -662,7 +669,7 @@ describe("verifySkills (#2248)", () => {
     // …and now understate every non-entry size, which the old budget trusted.
     for (const r of skill.resources as { size?: number }[]) r.size = 1;
     const readResource = vi.spyOn(
-      client as unknown as { readResource: (u: string) => unknown },
+      client as { readResource: (u: string) => unknown },
       "readResource",
     );
     const [report] = await verifySkills(client, [skill]);
@@ -682,7 +689,7 @@ describe("verifySkills (#2248)", () => {
       // Labelled a URI nobody asked for — the whole point.
       result: { contents: [{ uri: "skill://elsewhere/huge.md", text: junk }] },
     }));
-    const client = { readResource } as unknown as InspectorClientProtocol;
+    const client = partialMock<InspectorClientProtocol>({ readResource });
     const [report] = await verifySkills(client, [skill]);
     // Three reads of 6 MiB crosses 16 MiB; without the fix all 20 were issued.
     expect(readResource.mock.calls.length).toBe(3);
@@ -698,7 +705,7 @@ describe("verifySkills (#2248)", () => {
     const readResource = vi.fn(async (uri: string) => ({
       result: { contents: [{ uri, blob: junk }] },
     }));
-    const client = { readResource } as unknown as InspectorClientProtocol;
+    const client = partialMock<InspectorClientProtocol>({ readResource });
     const [report] = await verifySkills(client, [skill]);
     expect(readResource.mock.calls.length).toBe(3);
     expect(report.incomplete).toMatch(/actually served/);
@@ -717,7 +724,7 @@ describe("verifySkills (#2248)", () => {
         contents: [{ uri: "skill://elsewhere/decoy.md", text: emoji }],
       },
     }));
-    const client = { readResource } as unknown as InspectorClientProtocol;
+    const client = partialMock<InspectorClientProtocol>({ readResource });
     const [report] = await verifySkills(client, [skill]);
     expect(readResource.mock.calls.length).toBe(3);
     expect(report.incomplete).toMatch(/actually served/);
@@ -783,7 +790,7 @@ describe("verifySkills (#2248)", () => {
         ],
       },
     }));
-    const client = { readResource } as unknown as InspectorClientProtocol;
+    const client = partialMock<InspectorClientProtocol>({ readResource });
     const reports = await verifySkills(client, many);
     // Every entry is still REPORTED — the static checks cost no I/O, so a
     // skill past the budget is not silently dropped from the output.
@@ -838,10 +845,10 @@ describe("verifySkills (#2248)", () => {
         ],
       },
     }));
-    const client = {
+    const client = partialMock<InspectorClientProtocol>({
       readResource,
       getServerSettings: () => ({ skillCatalogMaxSkills: 2 }),
-    } as unknown as InspectorClientProtocol;
+    });
     const reports = await verifySkills(client, skills, undefined, {
       raise: "<raise remedy>",
       verifyOne: "<verify-one remedy>",
@@ -891,10 +898,10 @@ describe("verifySkills (#2248)", () => {
         ],
       },
     }));
-    const client = {
+    const client = partialMock<InspectorClientProtocol>({
       readResource,
       getServerSettings: () => ({ skillCatalogMaxBytes: 60 }),
-    } as unknown as InspectorClientProtocol;
+    });
     const reports = await verifySkills(client, skills);
     expect(readResource.mock.calls.length).toBe(2);
     expect(reports.map((r) => r.outcome)).toEqual([
@@ -937,10 +944,10 @@ describe("verifySkills (#2248)", () => {
         ],
       },
     }));
-    const client = {
+    const client = partialMock<InspectorClientProtocol>({
       readResource,
       getServerSettings: () => ({ skillCatalogMaxBytes: oneFile }),
-    } as unknown as InspectorClientProtocol;
+    });
     const reports = await verifySkills(client, skills);
     expect(readResource.mock.calls.length).toBe(1);
     expect(reports.map((r) => r.outcome)).toEqual([
@@ -968,10 +975,10 @@ describe("verifySkills (#2248)", () => {
         ],
       },
     }));
-    const client = {
+    const client = partialMock<InspectorClientProtocol>({
       readResource,
       getServerSettings: () => ({ skillCatalogMaxBytes: 1 }),
-    } as unknown as InspectorClientProtocol;
+    });
     const reports = await verifySkills(client, skills);
     expect(readResource.mock.calls.length).toBe(1);
     expect(reports[0].outcome).toBe("unverifiable");
@@ -983,14 +990,14 @@ describe("verifySkills (#2248)", () => {
 
   it("falls back to the default budget for an unusable configured limit", async () => {
     const { skill, client } = await truncatable({ name: "fb", count: 2 });
-    const withSettings = {
+    const withSettings = partialMock<InspectorClientProtocol>({
       ...client,
       readResource: client.readResource,
       getServerSettings: () => ({
         skillCatalogMaxSkills: 0,
         skillCatalogMaxBytes: -1,
       }),
-    } as unknown as InspectorClientProtocol;
+    });
     const [report] = await verifySkills(withSettings, [skill]);
     expect(report.outcome).toBe("verified");
   });
@@ -1013,7 +1020,7 @@ describe("verifySkills (#2248)", () => {
     });
     for (const r of skill.resources as { size?: number }[]) r.size = 1;
     const readResource = vi.spyOn(
-      client as unknown as { readResource: (u: string) => unknown },
+      client as { readResource: (u: string) => unknown },
       "readResource",
     );
     const [report] = await verifySkills(client, [skill]);
@@ -1046,7 +1053,7 @@ describe("verifySkills (#2248)", () => {
     const readResource = vi.fn(async (uri: string) => ({
       result: { contents: [{ uri, text: big }] },
     }));
-    const client = { readResource } as unknown as InspectorClientProtocol;
+    const client = partialMock<InspectorClientProtocol>({ readResource });
     const [report] = await verifySkills(client, [skill]);
     expect(readResource).toHaveBeenCalledTimes(1);
     expect(report.files).toHaveLength(1);
@@ -1075,7 +1082,7 @@ describe("verifySkills (#2248)", () => {
     const readResource = vi.fn(async (uri: string) => ({
       result: { contents: [{ uri, text: "x" }] },
     }));
-    const client = { readResource } as unknown as InspectorClientProtocol;
+    const client = partialMock<InspectorClientProtocol>({ readResource });
     const [report] = await verifySkills(client, [skill]);
     const self = report.files.find((f) => f.uri === declaredSpelling);
     expect(self?.status).toBe("mismatch");
@@ -1119,7 +1126,7 @@ describe("verifySkills (#2248)", () => {
         contents: [{ uri, text: uri.endsWith("/SKILL.md") ? md : big }],
       },
     }));
-    const client = { readResource } as unknown as InspectorClientProtocol;
+    const client = partialMock<InspectorClientProtocol>({ readResource });
     const [report] = await verifySkills(client, [skill]);
     // The self file was still fetched, and its frontmatter still compared.
     expect(readResource).toHaveBeenCalledWith(
@@ -1174,7 +1181,7 @@ describe("verifySkills (#2248)", () => {
         contents: [{ uri, text: uri.endsWith("/SKILL.md") ? skillMd : "x" }],
       },
     }));
-    const client = { readResource } as unknown as InspectorClientProtocol;
+    const client = partialMock<InspectorClientProtocol>({ readResource });
     const [report] = await verifySkills(client, [skill]);
     expect(readResource).toHaveBeenCalledWith(
       "skill://huge/SKILL.md",
@@ -1229,11 +1236,11 @@ describe("verification outcomes (#2248)", () => {
   };
 
   function serving(text: string) {
-    return {
+    return partialMock<InspectorClientProtocol>({
       readResource: async (uri: string) => ({
         result: { contents: [{ uri, text }] },
       }),
-    } as unknown as InspectorClientProtocol;
+    });
   }
 
   it("separates a broken MUST from an unfinished walk", async () => {

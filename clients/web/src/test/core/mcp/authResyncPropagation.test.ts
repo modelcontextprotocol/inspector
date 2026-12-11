@@ -68,7 +68,7 @@ describe("RemoteClientTransport send contract", () => {
     const transport = new RemoteClientTransport(
       {
         baseUrl: "http://remote.test/",
-        fetchFn: fetchFn as unknown as typeof fetch,
+        fetchFn: fetchFn as typeof fetch,
         sseResponseTimeoutMs: 2000,
       },
       config,
@@ -106,7 +106,7 @@ describe("RemoteClientTransport send contract", () => {
     const transport = new RemoteClientTransport(
       {
         baseUrl: "http://remote.test/",
-        fetchFn: fetchFn as unknown as typeof fetch,
+        fetchFn: fetchFn as typeof fetch,
         sseResponseTimeoutMs: 500,
       },
       config,
@@ -171,7 +171,7 @@ describe("RemoteClientTransport send contract", () => {
     const transport = new RemoteClientTransport(
       {
         baseUrl: "http://remote.test/",
-        fetchFn: fetchFn as unknown as typeof fetch,
+        fetchFn: fetchFn as typeof fetch,
         sseResponseTimeoutMs: 2000,
         authRecovery: {
           handleAuthChallenge: vi.fn().mockResolvedValue({ kind: "satisfied" }),
@@ -264,7 +264,7 @@ describe("RemoteClientTransport send contract", () => {
     const transport = new RemoteClientTransport(
       {
         baseUrl: "http://remote.test/",
-        fetchFn: fetchFn as unknown as typeof fetch,
+        fetchFn: fetchFn as typeof fetch,
         sseResponseTimeoutMs: 2000,
         authProvider: authProvider as never,
       },

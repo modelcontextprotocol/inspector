@@ -1280,7 +1280,7 @@ describe("skillEntryKey (#2248)", () => {
     const hostile = {
       ...base,
       frontmatter: { name: "demo", deep },
-    } as unknown as SkillEntry;
+    } as SkillEntry;
     expect(() => skillEntryKey(hostile)).not.toThrow();
     expect(skillEntryKey(hostile)).toContain("unrepresentable");
   });
@@ -1290,12 +1290,12 @@ describe("skillEntryKey (#2248)", () => {
     // one key — that would show a verdict under the wrong name.
     let deep: unknown = "leaf";
     for (let i = 0; i < 60000; i += 1) deep = { a: deep };
-    const a = { ...base, frontmatter: { deep } } as unknown as SkillEntry;
+    const a = { ...base, frontmatter: { deep } } as SkillEntry;
     const b = {
       ...base,
       uri: "skill://other/SKILL.md",
       frontmatter: { deep },
-    } as unknown as SkillEntry;
+    } as SkillEntry;
     expect(skillEntryKey(a)).not.toBe(skillEntryKey(b));
   });
 });

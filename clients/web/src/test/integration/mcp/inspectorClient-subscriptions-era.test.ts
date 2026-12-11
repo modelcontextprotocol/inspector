@@ -20,6 +20,7 @@ import {
 import type { ServerConfig } from "@modelcontextprotocol/inspector-test-server";
 import type { MessageEntry } from "@inspector/core/mcp/types.js";
 import { NEVER_ACKNOWLEDGED_SUBSCRIPTION_MESSAGE } from "@inspector/core/mcp/subscriptionAck.js";
+import { partialMock } from "@inspector/core/__tests__/partialMock.js";
 
 /**
  * Live coverage of the resource-subscription era fork (#1630). On the legacy era
@@ -687,7 +688,7 @@ describe("resource subscriptions era fork (#1630)", () => {
         // Swap the live stream for a poisoned one, closing the real stream so
         // the wire is torn down (as `installFakeSubscription` does).
         const real = int.modernSubscription;
-        int.modernSubscription = { close } as unknown as McpSubscription;
+        int.modernSubscription = partialMock<McpSubscription>({ close });
         await real?.close().catch(() => {});
 
         // A second URI changes the filter, so this re-lists over the poisoned

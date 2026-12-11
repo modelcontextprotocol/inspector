@@ -5,6 +5,7 @@ import {
   APP_ELICITATION_TIMEOUT_MS,
   requestAppElicitation,
 } from "./requestAppElicitation";
+import { partialMock } from "@inspector/core/__tests__/partialMock.js";
 
 const params: ElicitRequest["params"] = {
   message: "Choose an option",
@@ -19,10 +20,10 @@ function makeBridge(options: {
   appCapabilities?: Record<string, unknown>;
   request?: ReturnType<typeof vi.fn>;
 }) {
-  return {
+  return partialMock<AppBridge>({
     getAppCapabilities: () => options.appCapabilities,
-    request: options.request ?? vi.fn(),
-  } as unknown as AppBridge;
+    request: (options.request ?? vi.fn()) as AppBridge["request"],
+  });
 }
 
 describe("requestAppElicitation (#1854)", () => {

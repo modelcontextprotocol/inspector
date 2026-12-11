@@ -3,6 +3,7 @@ import { wireElicitationBridge } from "../src/daemon/elicitation-bridge.js";
 import type { ElicitationChannel } from "../src/daemon/ipc-glue.js";
 import type { ElicitationResponseFrame } from "../src/daemon/protocol.js";
 import type { InspectorClient } from "@inspector/core/mcp/inspectorClient.js";
+import { partialMock } from "@inspector/core/__tests__/partialMock.js";
 
 /**
  * Covers `wireElicitationBridge`'s event routing: task-input-required
@@ -16,12 +17,10 @@ function fakeClient(): {
   emit: (detail: unknown) => void;
 } {
   const target = new EventTarget();
-  const client = {
-    addEventListener: (type: string, listener: EventListener) =>
-      target.addEventListener(type, listener),
-    removeEventListener: (type: string, listener: EventListener) =>
-      target.removeEventListener(type, listener),
-  } as unknown as InspectorClient;
+  const client = partialMock<InspectorClient>({
+    addEventListener: target.addEventListener.bind(target),
+    removeEventListener: target.removeEventListener.bind(target),
+  });
   return {
     client,
     emit: (detail: unknown) =>

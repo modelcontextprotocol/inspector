@@ -96,7 +96,7 @@ describe("AppElicitationHost (#1854)", () => {
     renderWithMantine(
       <AppElicitationHost
         entries={[makeEntry("a"), makeEntry("b")]}
-        bridgeFactory={vi.fn() as unknown as BridgeFactory}
+        bridgeFactory={vi.fn() as BridgeFactory}
         onSettle={onSettle}
         onFail={onFail}
       />,
@@ -111,7 +111,7 @@ describe("AppElicitationHost (#1854)", () => {
       answer: () =>
         Promise.resolve({ action: "accept", content: { choice: "option-a" } }),
     });
-    const factory = vi.fn(() => mock.bridge) as unknown as BridgeFactory;
+    const factory = vi.fn(() => mock.bridge) as BridgeFactory;
 
     renderWithMantine(
       <AppElicitationHost
@@ -145,7 +145,7 @@ describe("AppElicitationHost (#1854)", () => {
 
   it("loads the app from the elicitation's own resource URI", async () => {
     const mock = createMockBridge({});
-    const factory = vi.fn(() => mock.bridge) as unknown as BridgeFactory;
+    const factory = vi.fn(() => mock.bridge) as BridgeFactory;
     renderWithMantine(
       <AppElicitationHost
         entries={[makeEntry("req-1", "ui://demo/other.html")]}
@@ -167,7 +167,7 @@ describe("AppElicitationHost (#1854)", () => {
     const first = createMockBridge({});
     const second = createMockBridge({});
     const bridges = [first.bridge, second.bridge];
-    const factory = vi.fn(() => bridges.shift()) as unknown as BridgeFactory;
+    const factory = vi.fn(() => bridges.shift()) as BridgeFactory;
 
     renderWithMantine(
       <AppElicitationHost
@@ -201,7 +201,7 @@ describe("AppElicitationHost (#1854)", () => {
     const first = createMockBridge({});
     const second = createMockBridge({});
     const bridges = [first.bridge, second.bridge];
-    const factory = vi.fn(() => bridges.shift()) as unknown as BridgeFactory;
+    const factory = vi.fn(() => bridges.shift()) as BridgeFactory;
     const user = userEvent.setup();
 
     renderWithMantine(
@@ -235,7 +235,7 @@ describe("AppElicitationHost (#1854)", () => {
       <AppElicitationHost
         entries={[makeEntry("req-1")]}
         sandboxPath="/sandbox.html"
-        bridgeFactory={vi.fn(() => mock.bridge) as unknown as BridgeFactory}
+        bridgeFactory={vi.fn(() => mock.bridge) as BridgeFactory}
         onSettle={onSettle}
         onFail={onFail}
       />,
@@ -259,7 +259,7 @@ describe("AppElicitationHost (#1854)", () => {
       <AppElicitationHost
         entries={[makeEntry("req-1")]}
         sandboxPath="/sandbox.html"
-        bridgeFactory={vi.fn(() => mock.bridge) as unknown as BridgeFactory}
+        bridgeFactory={vi.fn(() => mock.bridge) as BridgeFactory}
         onSettle={onSettle}
         onFail={onFail}
       />,
@@ -284,7 +284,7 @@ describe("AppElicitationHost (#1854)", () => {
       <AppElicitationHost
         entries={[makeEntry("req-1")]}
         sandboxPath="/sandbox.html"
-        bridgeFactory={vi.fn(() => mock.bridge) as unknown as BridgeFactory}
+        bridgeFactory={vi.fn(() => mock.bridge) as BridgeFactory}
         onSettle={onSettle}
         onFail={onFail}
       />,
@@ -311,7 +311,7 @@ describe("AppElicitationHost (#1854)", () => {
       <AppElicitationHost
         entries={[makeEntry("req-1")]}
         sandboxPath="/sandbox.html"
-        bridgeFactory={vi.fn(() => mock.bridge) as unknown as BridgeFactory}
+        bridgeFactory={vi.fn(() => mock.bridge) as BridgeFactory}
         onSettle={onSettle}
         onFail={onFail}
       />,
@@ -342,7 +342,7 @@ describe("AppElicitationHost (#1854)", () => {
   it("falls back when the renderer cannot build a bridge at all", async () => {
     const factory = vi.fn(() => {
       throw new Error("no connected MCP client");
-    }) as unknown as BridgeFactory;
+    }) as BridgeFactory;
     renderWithMantine(
       <AppElicitationHost
         entries={[makeEntry("req-1")]}
@@ -364,7 +364,7 @@ describe("AppElicitationHost (#1854)", () => {
       <AppElicitationHost
         entries={[makeEntry("req-1")]}
         sandboxPath="/sandbox.html"
-        bridgeFactory={vi.fn(() => mock.bridge) as unknown as BridgeFactory}
+        bridgeFactory={vi.fn(() => mock.bridge) as BridgeFactory}
         onSettle={onSettle}
         onFail={onFail}
       />,
@@ -383,7 +383,7 @@ describe("AppElicitationHost (#1854)", () => {
       <AppElicitationHost
         entries={[makeEntry("req-1")]}
         sandboxPath="/sandbox.html"
-        bridgeFactory={vi.fn(() => mock.bridge) as unknown as BridgeFactory}
+        bridgeFactory={vi.fn(() => mock.bridge) as BridgeFactory}
         onSettle={onSettle}
         onFail={onFail}
       />,
@@ -404,7 +404,7 @@ describe("AppElicitationHost (#1854)", () => {
       <AppElicitationHost
         entries={[makeEntry("req-1")]}
         sandboxPath="/sandbox.html"
-        bridgeFactory={vi.fn(() => mock.bridge) as unknown as BridgeFactory}
+        bridgeFactory={vi.fn(() => mock.bridge) as BridgeFactory}
         onSettle={onSettle}
         onFail={onFail}
       />,
@@ -430,7 +430,7 @@ describe("AppElicitationHost (#1854)", () => {
         <AppElicitationHost
           entries={[makeEntry("req-1")]}
           sandboxPath="/sandbox.html"
-          bridgeFactory={vi.fn(() => mock.bridge) as unknown as BridgeFactory}
+          bridgeFactory={vi.fn(() => mock.bridge) as BridgeFactory}
           onSettle={onSettle}
           onFail={onFail}
         />,

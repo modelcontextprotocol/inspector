@@ -26,6 +26,9 @@ import {
   EMA_MOCK_RESOURCE_CLIENT_SECRET,
   minimalOAuthAsMetadata,
 } from "../../../integration/mcp/ema-mock-servers.js";
+import { partialMock } from "@inspector/core/__tests__/partialMock.js";
+
+type ClientInfo = Awaited<ReturnType<OAuthStorage["getClientInformation"]>>;
 
 const IDP_ISSUER = "https://idp.ema.test";
 const AS_ISSUER = "https://as.ema.test";
@@ -45,9 +48,9 @@ function createMemoryStorage(
   savedTokens: Record<string, unknown> = {},
 ): OAuthStorage {
   const metadataByKey: Record<string, unknown> = {};
-  const clientInfoByKey: Record<string, unknown> = {};
+  const clientInfoByKey: Record<string, ClientInfo> = {};
   const codeVerifierByKey: Record<string, string> = {};
-  return {
+  return partialMock<OAuthStorage>({
     load: vi.fn().mockResolvedValue(undefined),
     getIdpSession: vi.fn(async (issuer: string) => idpSessions[issuer]),
     saveIdpSession: vi.fn(async (issuer: string, updates) => {
@@ -60,7 +63,7 @@ function createMemoryStorage(
     }),
     getClientInformation: vi.fn(async (key: string) => clientInfoByKey[key]),
     savePreregisteredClientInformation: vi.fn(
-      async (key: string, info: unknown) => {
+      async (key: string, info: ClientInfo) => {
         clientInfoByKey[key] = info;
       },
     ),
@@ -81,7 +84,7 @@ function createMemoryStorage(
     clear: vi.fn(),
     clearEnterpriseManagedResourceServers: vi.fn(),
     takeRevocationSnapshot: vi.fn().mockResolvedValue({ byIssuer: {} }),
-  } as unknown as OAuthStorage;
+  });
 }
 
 function baseConfig(storage: OAuthStorage): EmaFlowConfig {

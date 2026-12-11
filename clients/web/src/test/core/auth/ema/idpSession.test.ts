@@ -6,6 +6,7 @@ import {
   normalizeIdpIssuer,
 } from "@inspector/core/auth/ema/idpSession.js";
 import type { OAuthMetadata } from "@modelcontextprotocol/client";
+import { partialMock } from "@inspector/core/__tests__/partialMock.js";
 
 /**
  * Minimal valid RFC 8414 metadata plus extras. `end_session_endpoint` is an
@@ -35,7 +36,7 @@ describe("idpSession", () => {
   let storage: OAuthStorage;
 
   beforeEach(() => {
-    storage = {
+    storage = partialMock<OAuthStorage>({
       load: vi.fn().mockResolvedValue(undefined),
       getIdpSession: vi.fn().mockResolvedValue(undefined),
       saveIdpSession: vi.fn(),
@@ -44,7 +45,7 @@ describe("idpSession", () => {
       clearEnterpriseManagedResourceServers: vi.fn(),
       getServerMetadata: vi.fn().mockResolvedValue(null),
       takeRevocationSnapshot: vi.fn().mockResolvedValue({ byIssuer: {} }),
-    } as unknown as OAuthStorage;
+    });
   });
 
   it("normalizeIdpIssuer strips trailing slash", () => {

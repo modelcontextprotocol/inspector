@@ -150,7 +150,7 @@ describe("MessageTrackingTransport.send", () => {
     const { callbacks, base, tracked } = makeTracked();
     // An id present but no method, result, or error — none of the three
     // tracking callbacks should fire, yet the message still forwards.
-    const malformed = { jsonrpc: "2.0", id: 5 } as unknown as JSONRPCMessage;
+    const malformed = { jsonrpc: "2.0", id: 5 } as JSONRPCMessage;
     await tracked.send(malformed);
     expect(callbacks.trackRequest).not.toHaveBeenCalled();
     expect(callbacks.trackResponse).not.toHaveBeenCalled();
@@ -162,7 +162,7 @@ describe("MessageTrackingTransport.send", () => {
     // No id and no method — the outer notification branch's `method in message`
     // check is false, so none of the callbacks fire.
     const { callbacks, base, tracked } = makeTracked();
-    const bare = { jsonrpc: "2.0" } as unknown as JSONRPCMessage;
+    const bare = { jsonrpc: "2.0" } as JSONRPCMessage;
     await tracked.send(bare);
     expect(callbacks.trackRequest).not.toHaveBeenCalled();
     expect(callbacks.trackResponse).not.toHaveBeenCalled();
@@ -176,7 +176,7 @@ describe("MessageTrackingTransport.send", () => {
       jsonrpc: "2.0",
       id: null,
       method: "notifications/ping",
-    } as unknown as JSONRPCMessage;
+    } as JSONRPCMessage;
     await tracked.send(nullId);
     expect(callbacks.trackNotification).toHaveBeenCalledWith(nullId, "client");
   });
@@ -235,7 +235,7 @@ describe("MessageTrackingTransport.onmessage", () => {
     const { callbacks, base, tracked } = makeTracked();
     const handler = vi.fn();
     tracked.onmessage = handler;
-    const malformed = { jsonrpc: "2.0", id: 9 } as unknown as JSONRPCMessage;
+    const malformed = { jsonrpc: "2.0", id: 9 } as JSONRPCMessage;
     base.onmessage?.(malformed);
     expect(callbacks.trackRequest).not.toHaveBeenCalled();
     expect(callbacks.trackResponse).not.toHaveBeenCalled();
@@ -247,7 +247,7 @@ describe("MessageTrackingTransport.onmessage", () => {
     const { callbacks, base, tracked } = makeTracked();
     const handler = vi.fn();
     tracked.onmessage = handler;
-    const bare = { jsonrpc: "2.0" } as unknown as JSONRPCMessage;
+    const bare = { jsonrpc: "2.0" } as JSONRPCMessage;
     base.onmessage?.(bare);
     expect(callbacks.trackRequest).not.toHaveBeenCalled();
     expect(callbacks.trackResponse).not.toHaveBeenCalled();
