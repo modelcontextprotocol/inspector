@@ -39,14 +39,14 @@
     "vitest": "^4.1.0"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.25.2",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "cors": "^2.8.5",
     "express": "^5.1.0",
     "node-fetch": "^3.3.2",
     "shell-quote": "^1.8.4",
     "shx": "^0.3.4",
     "spawn-rx": "^5.1.2",
-    "ws": "^8.18.0",
+    "ws": "^8.23.0",
     "zod": "^3.25.76",
     "express-rate-limit": "^8.2.1"
   }
