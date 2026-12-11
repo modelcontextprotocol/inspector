@@ -63,6 +63,21 @@ function proseLines(text) {
 }
 
 /**
+ * Remove HTML tags, repeating until nothing changes so a tag split by another
+ * (`<<b>script>`) cannot survive, then drop any stray angle bracket. A slug
+ * keeps neither; this is slugging, not sanitizing for output.
+ */
+function stripTags(text) {
+  let previous;
+  let current = text;
+  do {
+    previous = current;
+    current = current.replace(/<[^<>]*>/g, "");
+  } while (current !== previous);
+  return current.replace(/[<>]/g, "");
+}
+
+/**
  * A heading's rendered text: tags, link syntax and emphasis markers removed.
  * Code spans keep their contents verbatim (a `_` inside one is literal), and
  * `_` emphasis is removed only where it is emphasis — flanking a run, not
@@ -79,10 +94,7 @@ export function headingText(markdown) {
       .map((part, i) =>
         i % 2 === 1
           ? part.slice(1, -1)
-          : part
-              // Tags, then any stray angle bracket: a slug keeps neither.
-              .replace(/<[^>]*>/g, "")
-              .replace(/[<>]/g, "")
+          : stripTags(part)
               .replace(/\*/g, "")
               .replace(
                 /(^|[^\w])(_{1,2})(?=\S)(.+?)(?<=\S)\2(?![\w])/g,
