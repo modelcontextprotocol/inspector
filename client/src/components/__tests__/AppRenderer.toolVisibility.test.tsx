@@ -20,6 +20,7 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 import { AppBridge } from "@modelcontextprotocol/ext-apps/app-bridge";
 import AppRenderer from "../AppRenderer";
+import { MAX_TOOL_LIST_PAGES } from "@/utils/appToolVisibility";
 
 let capturedClient: Client | undefined;
 
@@ -226,6 +227,37 @@ describe("AppRenderer app tool-call visibility (GHSA-6977)", () => {
     });
     expect(listTools).toHaveBeenCalledTimes(2);
     expect(request).not.toHaveBeenCalled();
+  });
+
+  it("refuses once the page bound is reached on endless fresh cursors", async () => {
+    const { client, request, listTools } = makeServerClient([[]]);
+    let page = 0;
+    listTools.mockImplementation(async () => ({
+      tools: [tool(`other${page}`)],
+      nextCursor: `cursor${page++}`,
+    }));
+    const { callTool } = await connectApp(client);
+
+    expect(await callTool("appVisible")).toMatchObject({
+      error: { code: ErrorCode.InvalidParams },
+    });
+    expect(listTools).toHaveBeenCalledTimes(MAX_TOOL_LIST_PAGES);
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it("follows an empty-string cursor to the next page", async () => {
+    const { client, request, listTools } = makeServerClient([[]]);
+    listTools.mockImplementation(async (params?: { cursor?: string }) =>
+      params?.cursor === ""
+        ? { tools: [tool("appVisible", { ui: { visibility: ["app"] } })] }
+        : { tools: [tool("first")], nextCursor: "" },
+    );
+    const { callTool } = await connectApp(client);
+
+    expect(await callTool("appVisible")).toHaveProperty("result");
+    expect(listTools).toHaveBeenCalledTimes(2);
+    expect(listTools.mock.calls[1][0]).toEqual({ cursor: "" });
+    expect(request).toHaveBeenCalledTimes(1);
   });
 
   it("leaves non-tool requests from the bridge untouched", async () => {

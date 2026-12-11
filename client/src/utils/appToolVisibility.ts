@@ -37,8 +37,17 @@ export function isToolCallableByApp(tool: Tool): boolean {
 }
 
 /**
+ * The most `tools/list` pages one lookup will read. A server that keeps
+ * returning fresh cursors could otherwise keep the walk going forever, so a
+ * lookup that reaches this bound refuses the call rather than forwarding it.
+ */
+export const MAX_TOOL_LIST_PAGES = 100;
+
+/**
  * The server's own `tools/list` entry for `name`, read fresh across every
- * page, or `undefined` when the server does not list it.
+ * page, or `undefined` when the server does not list it or the walk is cut
+ * short. Cursors are opaque: only an absent `nextCursor` ends pagination, so
+ * `""` is followed like any other cursor.
  */
 async function findListedTool(
   client: Client,
@@ -47,16 +56,17 @@ async function findListedTool(
 ): Promise<Tool | undefined> {
   let cursor: string | undefined;
   const seen = new Set<string>();
-  do {
-    const page = await client.listTools(cursor ? { cursor } : {}, { signal });
-    const match = page.tools.find((tool) => tool.name === name);
+  for (let page = 0; page < MAX_TOOL_LIST_PAGES; page++) {
+    const result = await client.listTools(
+      cursor === undefined ? {} : { cursor },
+      { signal },
+    );
+    const match = result.tools.find((tool) => tool.name === name);
     if (match) return match;
-    cursor = page.nextCursor;
-    if (cursor !== undefined) {
-      if (seen.has(cursor)) return undefined;
-      seen.add(cursor);
-    }
-  } while (cursor);
+    cursor = result.nextCursor;
+    if (cursor === undefined || seen.has(cursor)) return undefined;
+    seen.add(cursor);
+  }
   return undefined;
 }
 
