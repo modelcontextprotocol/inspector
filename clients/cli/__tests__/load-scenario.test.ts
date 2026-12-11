@@ -24,7 +24,12 @@ import {
   type LoadCallOutcome,
 } from "@inspector/core/cli/handlers/load-test.js";
 import type { InspectorClient } from "@inspector/core/mcp/index.js";
+import type {
+  PromptGetInvocation,
+  ResourceReadInvocation,
+} from "@inspector/core/mcp/types.js";
 import { CliExitCodeError } from "@inspector/core/cli/error-handler.js";
+import { partialMock } from "@inspector/core/__tests__/partialMock.js";
 
 /**
  * `--load-scenario` (#2839): the scenario file's validation, the weighted
@@ -335,21 +340,19 @@ describe("runLoad with a scenario", () => {
 describe("runScenarioLoad", () => {
   /** A client that answers reads and prompts, recording what it was asked. */
   function fakeClient(calls: string[]): InspectorClient {
-    const client = {
-      readResource: async (uri: string, meta: unknown) => {
+    // A scenario with no tools/call step skips the tool lookup, so these two
+    // methods are all runScenarioLoad reaches; the tools/call path runs end
+    // to end below.
+    return partialMock<InspectorClient>({
+      readResource: async (uri, meta) => {
         calls.push(`read ${uri} ${JSON.stringify(meta)}`);
-        return {};
+        return partialMock<ResourceReadInvocation>({});
       },
-      getPrompt: async (name: string, args: unknown, meta: unknown) => {
+      getPrompt: async (name, args, meta) => {
         calls.push(`prompt ${name} ${JSON.stringify([args, meta])}`);
-        return {};
+        return partialMock<PromptGetInvocation>({});
       },
-    };
-    // Double cast, justified: InspectorClient is a class with private
-    // members, so no plain object can satisfy it structurally. A scenario
-    // with no tools/call step skips the tool lookup, so these two methods are
-    // all runScenarioLoad reaches; the tools/call path runs end to end below.
-    return client as unknown as InspectorClient;
+    });
   }
 
   it("runs resources and prompts with merged metadata and no tool lookup", async () => {
@@ -374,16 +377,14 @@ describe("runScenarioLoad", () => {
 
   it("sends a URI that is one numeric placeholder as a string (#2840)", async () => {
     const uris: unknown[] = [];
-    const client = {
-      readResource: async (uri: unknown) => {
-        uris.push(uri);
-        return {};
-      },
-    };
     await runScenarioLoad(
-      // Same justification as `fakeClient` above: only `readResource` is
-      // reached, and InspectorClient's private members rule out a plain object.
-      client as unknown as InspectorClient,
+      // Only `readResource` is reached.
+      partialMock<InspectorClient>({
+        readResource: async (uri) => {
+          uris.push(uri);
+          return partialMock<ResourceReadInvocation>({});
+        },
+      }),
       {},
       { concurrency: 1, requests: 2 },
       validateLoadScenario([{ method: "resources/read", uri: "{{seq}}" }]),

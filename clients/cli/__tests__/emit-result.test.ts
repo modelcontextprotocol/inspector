@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { emitResult, collectAppInfo } from "../src/cli.js";
 import { CliExitCodeError } from "@inspector/core/cli/error-handler.js";
 import type { InspectorClient } from "@inspector/core/mcp/index.js";
+import { partialMock } from "@inspector/core/__tests__/partialMock.js";
 
 /**
  * Direct unit coverage for the two output-side branches that the end-to-end
@@ -137,9 +138,9 @@ describe("emitResult --output status line", () => {
 
 describe("collectAppInfo", () => {
   it("returns base info for a non-App tool without reading a resource", async () => {
-    const client = {
+    const client = partialMock<Pick<InspectorClient, "readResource">>({
       readResource: vi.fn(),
-    } as unknown as Pick<InspectorClient, "readResource">;
+    });
     const info = await collectAppInfo(
       client,
       { name: "plain", inputSchema: { type: "object" as const } },
@@ -152,9 +153,9 @@ describe("collectAppInfo", () => {
   });
 
   it("captures resourceError when the UI resource read fails", async () => {
-    const client = {
+    const client = partialMock<Pick<InspectorClient, "readResource">>({
       readResource: vi.fn().mockRejectedValue(new Error("unreadable")),
-    } as unknown as Pick<InspectorClient, "readResource">;
+    });
     const tool = {
       name: "app",
       inputSchema: { type: "object" as const },
@@ -167,9 +168,9 @@ describe("collectAppInfo", () => {
   });
 
   it("stringifies a non-Error rejection into resourceError", async () => {
-    const client = {
+    const client = partialMock<Pick<InspectorClient, "readResource">>({
       readResource: vi.fn().mockRejectedValue("string failure"),
-    } as unknown as Pick<InspectorClient, "readResource">;
+    });
     const tool = {
       name: "app",
       inputSchema: { type: "object" as const },
@@ -203,10 +204,9 @@ describe("collectAppInfo", () => {
     // collectAppInfo must tolerate that so the tools/list --app-info NDJSON loop
     // stays per-tool robust. readResource must never be reached here.
     const readResource = vi.fn();
-    const client = { readResource } as unknown as Pick<
-      InspectorClient,
-      "readResource"
-    >;
+    const client = partialMock<Pick<InspectorClient, "readResource">>({
+      readResource,
+    });
     const tool = {
       name: "bad-app",
       inputSchema: { type: "object" as const },

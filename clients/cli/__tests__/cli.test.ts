@@ -23,7 +23,6 @@ import {
   createListRootsTool,
   createTestServerInfo,
 } from "@modelcontextprotocol/inspector-test-server";
-import type { MCPServerConfig } from "@inspector/core/mcp/index.js";
 import { createServer, request } from "node:http";
 
 describe("CLI Tests", () => {
@@ -612,7 +611,7 @@ describe("CLI Tests", () => {
               type: "streamable-http",
               url: server.url,
               roots: [{ uri: "file:///configured", name: "Configured" }],
-            } as unknown as MCPServerConfig,
+            },
           },
         });
 
@@ -649,8 +648,9 @@ describe("CLI Tests", () => {
       try {
         await server.start();
         // Write a config whose server carries disk-level headers + a timeout.
-        // `headers`/`requestTimeout` are Inspector-extension fields not present
-        // on MCPServerConfig, so build the entry as a loose record.
+        // `headers`/`requestTimeout` are Inspector-extension fields that
+        // `StoredMCPServer` (the on-disk entry `createTestConfig` takes)
+        // declares on top of `MCPServerConfig`, so no cast is needed.
         configPath = createTestConfig({
           mcpServers: {
             web: {
@@ -658,7 +658,7 @@ describe("CLI Tests", () => {
               url: server.url,
               headers: { "X-Custom-Token": "secret-123" },
               requestTimeout: 8000,
-            } as unknown as MCPServerConfig,
+            },
           },
         });
 
@@ -704,7 +704,7 @@ describe("CLI Tests", () => {
               type: "streamable-http",
               url: server.url,
               headers: { "X-Custom-Token": "from-disk" },
-            } as unknown as MCPServerConfig,
+            },
           },
         });
 

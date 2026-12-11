@@ -7,6 +7,7 @@ import type {
   SaveStatus,
 } from "../src/components/SaveResultBar.js";
 import type { SavedResult } from "../src/utils/saveResult.js";
+import { partialMock } from "@inspector/core/__tests__/partialMock.js";
 
 vi.mock("ink-scroll-view", () => import("./helpers/inkScrollViewMock.js"));
 vi.mock("ink-form", () => import("./helpers/inkFormMock.js"));
@@ -45,10 +46,11 @@ vi.mock("../src/components/SaveResultBar.js", () => ({
 
 import { ToolTestModal } from "../src/components/ToolTestModal.js";
 
-// Double cast: the modal only calls `callTool`, and a full InspectorClient is
-// a class with private state no structural fake can satisfy.
-const client = (callTool: unknown) =>
-  ({ callTool }) as unknown as InspectorClient;
+// The modal only calls `callTool`.
+const client = (callTool: ReturnType<typeof vi.fn>) =>
+  partialMock<InspectorClient>({
+    callTool: callTool as InspectorClient["callTool"],
+  });
 
 // Condition waits rather than fixed sleeps: each step waits for the state it
 // needs, bounded so a regression fails instead of hanging.

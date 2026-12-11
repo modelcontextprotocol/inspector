@@ -10,6 +10,10 @@ import type {
 } from "@inspector/core/mcp/types.js";
 import { INACTIVE_SUBSCRIPTION_STREAM_STATE } from "@inspector/core/mcp/types.js";
 import { AuthRecoveryRequiredError } from "@inspector/core/auth/challenge.js";
+import {
+  partialMock,
+  type PartialMock,
+} from "@inspector/core/__tests__/partialMock.js";
 
 const CHALLENGE = { reason: "insufficient_scope" as const };
 
@@ -41,22 +45,15 @@ const updated = (id: string, uri: string): MessageEntry => ({
   },
 });
 
-interface FakeOps {
-  subscribeToResource: ReturnType<typeof vi.fn>;
-  unsubscribeFromResource: ReturnType<typeof vi.fn>;
-}
-
-// A deliberately partial fake: SubscriptionsTab calls only the two methods in
-// `FakeOps` on the client, and InspectorClient is a class with private members
-// that no structural object literal can satisfy, so a single `as` is refused.
-// The double cast is confined to this factory, and `FakeOps` keeps the methods
-// the tests assert on typed.
-const fakeClient = (over: Partial<FakeOps> = {}): FakeOps & InspectorClient =>
-  ({
+// A deliberately partial fake: SubscriptionsTab calls only these two methods on the
+// client. Overrides are checked against `InspectorClient` like the defaults,
+// and the tests assert on the spies through `expect`, which takes any value.
+const fakeClient = (over: PartialMock<InspectorClient> = {}): InspectorClient =>
+  partialMock<InspectorClient>({
     subscribeToResource: vi.fn(async () => {}),
     unsubscribeFromResource: vi.fn(async () => {}),
     ...over,
-  }) as unknown as FakeOps & InspectorClient;
+  });
 
 function renderTab(
   props: Partial<React.ComponentProps<typeof SubscriptionsTab>> = {},

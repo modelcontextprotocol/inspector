@@ -160,18 +160,18 @@ file its glob misses and still exits 0.
 
 ## Running them
 
-| Scope                  | From                 | Command                                                  |
-| ---------------------- | -------------------- | -------------------------------------------------------- |
-| Web unit               | `clients/web`        | `npm run test` (`test:watch` while iterating)            |
-| Web integration        | `clients/web`        | `npm run test:integration`                               |
-| Web Storybook play fns | `clients/web`        | `npm run test:storybook`                                 |
-| CLI                    | `clients/cli`        | `npm run test` (`pretest` builds test-servers + the bin) |
-| Connection CLI (mcpdo) | `clients/mcpdo` | `npm run test` (`pretest` builds test-servers + the bin) |
-| TUI                    | `clients/tui`        | `npm run test`                                           |
-| Launcher               | `clients/launcher`   | `npm run test`                                           |
-| Root tooling           | repo root            | `npm run test:scripts`                                   |
-| Everything, fast       | repo root            | `npm run validate`                                       |
-| The coverage gate      | repo root            | `npm run coverage`                                       |
+| Scope                  | From               | Command                                                  |
+| ---------------------- | ------------------ | -------------------------------------------------------- |
+| Web unit               | `clients/web`      | `npm run test` (`test:watch` while iterating)            |
+| Web integration        | `clients/web`      | `npm run test:integration`                               |
+| Web Storybook play fns | `clients/web`      | `npm run test:storybook`                                 |
+| CLI                    | `clients/cli`      | `npm run test` (`pretest` builds test-servers + the bin) |
+| Connection CLI (mcpdo) | `clients/mcpdo`    | `npm run test` (`pretest` builds test-servers + the bin) |
+| TUI                    | `clients/tui`      | `npm run test`                                           |
+| Launcher               | `clients/launcher` | `npm run test`                                           |
+| Root tooling           | repo root          | `npm run test:scripts`                                   |
+| Everything, fast       | repo root          | `npm run validate`                                       |
+| The coverage gate      | repo root          | `npm run coverage`                                       |
 
 There is **no aggregate root `test` script** — each client self-validates.
 
@@ -277,6 +277,32 @@ renders. The rule stands on consistency, not on timer safety.
   than degrading. If the test unmounts the tree
   itself use the `unmount()` the helper returns. The mechanism is documented at
   length on the helper — read there before changing it.
+
+## Partial mocks: `partialMock<T>`
+
+A stub that supplies only the members the exercised path reaches — `{ callTool:
+vi.fn() }` standing in for an `InspectorClient` — is built with
+**`partialMock<T>({ … })`** (`core/__tests__/partialMock.ts`, #3217), imported as
+`@inspector/core/__tests__/partialMock.js` from every client's tests. Never spell
+it `{ … } as unknown as T`: that double cast checks nothing, while `partialMock`
+still rejects a misspelled member or one of the wrong type. Pass `T` explicitly.
+
+- **It goes one level into methods.** A stubbed method keeps its parameters
+  but may answer with a partial result (`{ result }` for a `readResource`
+  whose invocation also carries a `timestamp`); anything deeper must match `T`
+  exactly, or take a nested `partialMock`.
+- **A free-standing `vi.fn()` is not assignable to a typed method** (vitest
+  types it `Mock<Procedure | Constructable>`), so a factory taking one as a
+  parameter casts it once, to the method's own type:
+  `callTool: callTool as InspectorClient["callTool"]`. An inline `vi.fn()`
+  needs nothing — it infers the signature from context.
+- **Type a factory's overrides as `PartialMock<T>`** (exported beside the
+  helper), not `Record<string, unknown>`, so an override is checked like the
+  defaults. `expect(client.method).toHaveBeenCalled…` takes any value, so the
+  spies need no separate typing.
+- **Not every double cast is a partial mock.** Reaching a private field, or
+  feeding a deliberately malformed value to the code under test, stays a cast —
+  with a comment at the site saying why no single cast will do.
 
 ## Storybook play functions
 

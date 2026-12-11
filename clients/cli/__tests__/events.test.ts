@@ -41,6 +41,7 @@ import {
 import type { EventLogEntry } from "@inspector/core/mcp/state/index.js";
 import { runCli } from "./helpers/cli-runner.js";
 import { expectCliFailure, expectCliSuccess } from "./helpers/assertions.js";
+import { partialMock } from "@inspector/core/__tests__/partialMock.js";
 
 const configsDir = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -443,14 +444,14 @@ describe("eventsStreamOutcome (#3032)", () => {
     // starting the stream: the engine's own gate refuses the subscribe.
     const addEventListener = vi.fn();
     const removeEventListener = vi.fn();
-    const client = {
+    const client = partialMock<InspectorClient>({
       addEventListener,
       removeEventListener,
       getEventsExtension: () => undefined,
-      // Double cast: a stub of the three members this path reads. The engine
-      // and the outcome touch nothing else before the refusal, and a full
+      // A stub of the three members this path reads. The engine and the
+      // outcome touch nothing else before the refusal, and a full
       // InspectorClient would need a live connection to reach this state.
-    } as unknown as InspectorClient;
+    });
     const outcome = eventsStreamOutcome(
       client,
       { name: "x", delivery: ["push"], inputSchema: { type: "object" } },
