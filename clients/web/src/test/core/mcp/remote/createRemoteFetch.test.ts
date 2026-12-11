@@ -461,4 +461,51 @@ describe("createRemoteFetch", () => {
       expect(envelopeOf(fetchFn)).not.toHaveProperty("timeoutMs");
     });
   });
+  describe("redirect mode", () => {
+    function envelope(fetchFn: ReturnType<typeof vi.fn<typeof fetch>>) {
+      const init = fetchFn.mock.calls[0]?.[1];
+      return JSON.parse(init?.body as string) as Record<string, unknown>;
+    }
+
+    it.each<[string, (rf: typeof fetch) => Promise<Response>]>([
+      ["init", (rf) => rf("http://as.example/token", { redirect: "manual" })],
+      [
+        "a Request",
+        (rf) =>
+          rf(new Request("http://as.example/token", { redirect: "manual" })),
+      ],
+    ])(
+      "tells the backend not to follow when %s asks for manual",
+      async (_label, call) => {
+        const fetchFn = vi.fn<typeof fetch>().mockResolvedValue(
+          ok({
+            ok: false,
+            status: 302,
+            statusText: "Found",
+            headers: { location: "http://other.example/token" },
+          }),
+        );
+        const res = await call(
+          createRemoteFetch({ baseUrl: "http://r", fetchFn }),
+        );
+        expect(envelope(fetchFn).redirect).toBe("manual");
+        expect(res.status).toBe(302);
+        expect(res.headers.get("location")).toBe("http://other.example/token");
+      },
+    );
+
+    it.each<RequestRedirect | undefined>([undefined, "follow", "error"])(
+      "leaves redirect out of the envelope for %s",
+      async (redirect) => {
+        const fetchFn = vi
+          .fn<typeof fetch>()
+          .mockResolvedValue(ok(standardRemoteBody));
+        await createRemoteFetch({ baseUrl: "http://r", fetchFn })(
+          "http://as.example/x",
+          redirect === undefined ? undefined : { redirect },
+        );
+        expect(envelope(fetchFn)).not.toHaveProperty("redirect");
+      },
+    );
+  });
 });

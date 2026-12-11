@@ -1594,6 +1594,8 @@ export function createRemoteApp(
       body?: string;
       /** Per-request deadline, set only by a bounded OAuth call (#2319). */
       timeoutMs?: number;
+      /** `"manual"`: return a redirect to the caller rather than follow it. */
+      redirect?: string;
     };
     try {
       body = (await c.req.json()) as typeof body;
@@ -1607,6 +1609,7 @@ export function createRemoteApp(
       headers = {},
       body: reqBody,
       timeoutMs: requestedTimeoutMs,
+      redirect,
     } = body;
     if (!url) {
       return c.json({ error: "Missing url" }, 400);
@@ -1687,11 +1690,17 @@ export function createRemoteApp(
       // redirects are followed there rather than by the fetch, and each
       // connection the guard opens is pinned to the addresses it checked.
       // What it can and cannot promise behind a proxy is its header.
+      //
+      // A caller that asked for `redirect: "manual"` gets the redirect back
+      // instead: the SDK applies its own same-origin policy to token requests,
+      // and following the hop here would hide the redirect from it. Any other
+      // value keeps the follow behavior above.
       const res = await guardedFetch(url, {
         method,
         headers: normalizeFetchHeaders(headers),
         body: reqBody,
         signal,
+        ...(redirect === "manual" && { redirect }),
       });
 
       const resHeaders: Record<string, string> = {};
