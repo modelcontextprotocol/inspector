@@ -18,6 +18,7 @@ import type {
   JSONRPCMessage,
 } from "@modelcontextprotocol/client";
 import { AppBridge } from "@modelcontextprotocol/ext-apps/app-bridge";
+import { partialMock } from "@inspector/core/__tests__/partialMock.js";
 import { gateAppToolCalls, isToolCallableByApp } from "./appToolVisibility";
 import type {
   ListedToolEntry,
@@ -218,10 +219,12 @@ describe("gateAppToolCalls on a real AppBridge", () => {
     const request = vi.fn().mockResolvedValue(RESULT);
     // AppBridge reads only these two members of its client during `connect()`
     // and its forwarded `tools/call`; the rest of the SDK Client is unused.
-    const client = {
+    const client = partialMock<
+      NonNullable<ConstructorParameters<typeof AppBridge>[0]>
+    >({
       getServerCapabilities: () => ({ tools: {} }),
       request,
-    } as unknown as ConstructorParameters<typeof AppBridge>[0];
+    });
     const bridge = new AppBridge(client, { name: "host", version: "1" }, {});
     const [hostSide, appSide] = InMemoryTransport.createLinkedPair();
     await bridge.connect(hostSide);
