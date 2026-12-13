@@ -1275,7 +1275,8 @@ describe("InspectorClient peer-handler timing (#1797)", () => {
     const challenge = (
       httpMethod: string | undefined,
       reason: AuthChallengeReason = "insufficient_scope",
-    ) => new AuthChallengeError({ reason }, 403, undefined, httpMethod);
+      status = 403,
+    ) => new AuthChallengeError({ reason }, status, undefined, httpMethod);
 
     it.each([
       [400, "Bad Request"],
@@ -1313,7 +1314,11 @@ describe("InspectorClient peer-handler timing (#1797)", () => {
       // reject to, and any other challenge says the token itself is no good.
       ["a step-up challenge on the GET stream", challenge("GET")],
       ["a challenge of unknown origin", challenge(undefined)],
-      ["a rejected token", challenge("POST", "invalid_token")],
+      ["a rejected token", challenge("POST", "invalid_token", 401)],
+      [
+        "a 401 naming insufficient_scope",
+        challenge("POST", "insufficient_scope", 401),
+      ],
       ["a non-HTTP transport error", new Error("stream broke")],
     ])("still errors the connection for %s", async (_label, error) => {
       const { client, transport, errors } = await connectedClient();
