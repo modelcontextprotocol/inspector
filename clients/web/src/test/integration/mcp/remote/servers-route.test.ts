@@ -102,6 +102,17 @@ function readConfig(path: string): MCPConfig {
   return JSON.parse(readFileSync(path, "utf-8")) as MCPConfig;
 }
 
+/**
+ * One on-disk entry as a plain record, so a test can assert on any key, not only
+ * the ones its transport's type declares. Throws on a missing id: an absent
+ * entry would satisfy every `not.toHaveProperty` below.
+ */
+function storedEntry(path: string, id: string): Record<string, unknown> {
+  const entry = readConfig(path).mcpServers[id];
+  if (!entry) throw new Error(`no "${id}" entry in ${path}`);
+  return { ...entry };
+}
+
 describe("/api/servers routes", () => {
   let h: Harness;
 
@@ -458,8 +469,7 @@ describe("/api/servers routes", () => {
         }),
       });
       expect(res.status).toBe(200);
-      const stored = readConfig(h.configPath).mcpServers
-        .gamma as unknown as Record<string, unknown>;
+      const stored = storedEntry(h.configPath, "gamma");
       // Disk shape: flat, no `settings` wrapper, object headers, nested oauth.
       expect(stored).not.toHaveProperty("settings");
       expect(stored.headers).toEqual({ Authorization: "Bearer xyz" });
@@ -611,8 +621,7 @@ describe("/api/servers routes", () => {
         }),
       });
       expect(res.status).toBe(200);
-      const stored = readConfig(h.configPath).mcpServers
-        .delta as unknown as Record<string, unknown>;
+      const stored = storedEntry(h.configPath, "delta");
       expect(stored).not.toHaveProperty("settings");
       expect(stored.headers).toEqual({ "X-Tenant": "acme" });
       expect(stored.requestTimeout).toBe(45000);
@@ -649,8 +658,7 @@ describe("/api/servers routes", () => {
         }),
       });
       expect(res.status).toBe(200);
-      const stored = readConfig(h.configPath).mcpServers
-        .delta as unknown as Record<string, unknown>;
+      const stored = storedEntry(h.configPath, "delta");
       expect(stored.autoRefreshOnListChanged).toBe(true);
     });
 
@@ -681,8 +689,7 @@ describe("/api/servers routes", () => {
         }),
       });
       expect(res.status).toBe(200);
-      const stored = readConfig(h.configPath).mcpServers
-        .delta as unknown as Record<string, unknown>;
+      const stored = storedEntry(h.configPath, "delta");
       expect(stored).not.toHaveProperty("autoRefreshOnListChanged");
     });
 
@@ -728,8 +735,7 @@ describe("/api/servers routes", () => {
         }),
       });
       expect(res.status).toBe(200);
-      const stored = readConfig(h.configPath).mcpServers
-        .delta as unknown as Record<string, unknown>;
+      const stored = storedEntry(h.configPath, "delta");
       expect(stored.maxFetchRequests).toBe(5000);
     });
 
@@ -756,8 +762,7 @@ describe("/api/servers routes", () => {
         }),
       });
       expect(res.status).toBe(200);
-      const stored = readConfig(h.configPath).mcpServers
-        .delta as unknown as Record<string, unknown>;
+      const stored = storedEntry(h.configPath, "delta");
       expect(stored.maxFetchRequests).toBe(0);
     });
 
@@ -788,8 +793,7 @@ describe("/api/servers routes", () => {
         }),
       });
       expect(res.status).toBe(200);
-      const stored = readConfig(h.configPath).mcpServers
-        .delta as unknown as Record<string, unknown>;
+      const stored = storedEntry(h.configPath, "delta");
       expect(stored).not.toHaveProperty("maxFetchRequests");
     });
 
@@ -850,8 +854,7 @@ describe("/api/servers routes", () => {
         }),
       });
       expect(res.status).toBe(200);
-      const stored = readConfig(h.configPath).mcpServers
-        .epsilon as unknown as Record<string, unknown>;
+      const stored = storedEntry(h.configPath, "epsilon");
       expect(stored.headers).toEqual({ "X-Keep": "yes" });
       // URL update must have applied.
       expect(stored.url).toBe("https://x.test/other");
@@ -881,8 +884,7 @@ describe("/api/servers routes", () => {
         }),
       });
       expect(res.status).toBe(200);
-      const stored = readConfig(h.configPath).mcpServers
-        .zeta as unknown as Record<string, unknown>;
+      const stored = storedEntry(h.configPath, "zeta");
       // All Inspector-extension fields gone.
       expect(stored).not.toHaveProperty("headers");
       expect(stored).not.toHaveProperty("metadata");
@@ -946,8 +948,7 @@ describe("/api/servers routes", () => {
         }),
       });
       expect(res.status).toBe(200);
-      const stored = readConfig(h.configPath).mcpServers
-        .theta as unknown as Record<string, unknown>;
+      const stored = storedEntry(h.configPath, "theta");
       expect(stored.type).toBe("streamable-http");
       expect(stored.url).toBe("https://x.test/mcp");
       expect(stored.headers).toEqual({ "X-Tenant": "acme" });
@@ -991,9 +992,7 @@ describe("/api/servers routes", () => {
         }),
       });
       expect(res.status).toBe(200);
-      const stored = readConfig(h.configPath).mcpServers[
-        "empty-oauth"
-      ] as unknown as Record<string, unknown>;
+      const stored = storedEntry(h.configPath, "empty-oauth");
       // No `oauth` node on disk — every field was empty.
       expect(stored).not.toHaveProperty("oauth");
     });
@@ -1016,9 +1015,7 @@ describe("/api/servers routes", () => {
         }),
       });
       expect(res.status).toBe(200);
-      const stored = readConfig(h.configPath).mcpServers[
-        "unknown-keys"
-      ] as unknown as Record<string, unknown>;
+      const stored = storedEntry(h.configPath, "unknown-keys");
       expect(stored).not.toHaveProperty("stowaway");
       expect(stored).not.toHaveProperty("settings");
       // Only the non-empty/non-zero settings field round-tripped to disk.
@@ -1050,9 +1047,7 @@ describe("/api/servers routes", () => {
         }),
       });
       expect(res.status).toBe(200);
-      const stored = readConfig(h.configPath).mcpServers[
-        "smuggle-post"
-      ] as unknown as Record<string, unknown>;
+      const stored = storedEntry(h.configPath, "smuggle-post");
       expect(stored).not.toHaveProperty("settings");
       expect(stored).not.toHaveProperty("headers");
       expect(stored).not.toHaveProperty("oauth");
@@ -1092,8 +1087,7 @@ describe("/api/servers routes", () => {
         }),
       });
       expect(res.status).toBe(200);
-      const stored = readConfig(h.configPath).mcpServers
-        .smuggle as unknown as Record<string, unknown>;
+      const stored = storedEntry(h.configPath, "smuggle");
       expect(stored).not.toHaveProperty("settings");
       expect(stored).not.toHaveProperty("headers");
       expect(stored).not.toHaveProperty("connectionTimeout");
@@ -1169,8 +1163,7 @@ describe("/api/servers routes", () => {
         }),
       });
       expect(putRes.status).toBe(200);
-      const stored = readConfig(h.configPath).mcpServers
-        .legacy as unknown as Record<string, unknown>;
+      const stored = storedEntry(h.configPath, "legacy");
       expect(stored).not.toHaveProperty("settings");
       expect(stored).not.toHaveProperty("headers");
     });
@@ -1256,9 +1249,7 @@ describe("/api/servers routes", () => {
         }),
       });
       expect(res.status).toBe(200);
-      const stored = readConfig(h.configPath).mcpServers[
-        "roots-srv"
-      ] as unknown as Record<string, unknown>;
+      const stored = storedEntry(h.configPath, "roots-srv");
       expect(stored.roots).toEqual([
         { uri: "file:///project", name: "Project" },
         { uri: "file:///tmp" },
@@ -1299,9 +1290,7 @@ describe("/api/servers routes", () => {
         }),
       });
       expect(res.status).toBe(200);
-      const stored = readConfig(h.configPath).mcpServers[
-        "roots-empty"
-      ] as unknown as Record<string, unknown>;
+      const stored = storedEntry(h.configPath, "roots-empty");
       expect(stored).not.toHaveProperty("roots");
     });
 
@@ -1379,9 +1368,7 @@ describe("/api/servers routes", () => {
         }),
       });
       expect(putRes.status).toBe(200);
-      const stored = readConfig(h.configPath).mcpServers[
-        "api-server"
-      ] as unknown as Record<string, unknown>;
+      const stored = storedEntry(h.configPath, "api-server");
       expect(stored.url).toBe("https://api.example.com/mcp");
       expect(stored.headers).toEqual({
         Authorization: "Bearer the-token",
@@ -1529,8 +1516,7 @@ describe("/api/servers routes", () => {
         }),
       });
       expect(res.status).toBe(200);
-      const stored = readConfig(h.configPath).mcpServers
-        .srv as unknown as Record<string, unknown>;
+      const stored = storedEntry(h.configPath, "srv");
       expect(stored).not.toHaveProperty("env");
       expect(stored).not.toHaveProperty("cwd");
       // The removed env key reconciles out of the keychain.
@@ -1720,8 +1706,7 @@ describe("/api/servers routes", () => {
         }),
       });
       expect(res.status).toBe(200);
-      const stored = readConfig(h.configPath).mcpServers
-        .srv as unknown as Record<string, unknown>;
+      const stored = storedEntry(h.configPath, "srv");
       expect(stored).not.toHaveProperty("env");
       expect(stored).not.toHaveProperty("cwd");
     });

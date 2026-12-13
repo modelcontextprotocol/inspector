@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { InspectorClient } from "@inspector/core/mcp/inspectorClient.js";
 import { RemoteClientTransport } from "@inspector/core/mcp/remote/remoteClientTransport.js";
+import { partialMock } from "@inspector/core/__tests__/partialMock.js";
+import type { OAuthManager } from "@inspector/core/mcp/oauthManager.js";
 
 describe("InspectorClient ambient auth dedup", () => {
   beforeEach(() => {
@@ -15,16 +17,11 @@ describe("InspectorClient ambient auth dedup", () => {
           setTimeout(() => resolve({ kind: "satisfied" as const }), 20);
         }),
     );
-    (client as unknown as { oauthManager: unknown }).oauthManager = {
+    client["oauthManager"] = partialMock<OAuthManager>({
       handleAuthChallenge,
-    };
-    (
-      client as unknown as {
-        ambientAuthChallengeInFlight: Map<string, Promise<void>>;
-      }
-    ).ambientAuthChallengeInFlight = new Map();
-    (client as unknown as { baseTransport: unknown }).baseTransport =
-      Object.create(RemoteClientTransport.prototype);
+    });
+    client["ambientAuthChallengeInFlight"] = new Map();
+    client["baseTransport"] = Object.create(RemoteClientTransport.prototype);
     vi.spyOn(client, "pushRemoteAuthState").mockResolvedValue(undefined);
     vi.spyOn(client, "dispatchTypedEvent").mockImplementation(() => {});
 

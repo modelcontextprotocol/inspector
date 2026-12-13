@@ -11,6 +11,8 @@ import type { Transport, JSONRPCMessage } from "@modelcontextprotocol/client";
 import { RemoteSession } from "@inspector/core/mcp/remote/node/remote-session.js";
 import type { FetchRequestEntryBase } from "@inspector/core/mcp/types.js";
 import { AuthChallengeError } from "@inspector/core/auth/challenge.js";
+import { malformed } from "@inspector/core/__tests__/malformed.js";
+import { partialMock } from "@inspector/core/__tests__/partialMock.js";
 
 // Stage a deliberately off-spec message as `unknown` and narrow with a single
 // cast — the guard branches these fixtures exercise are ones the typed
@@ -130,7 +132,7 @@ describe("RemoteSession", () => {
 
   it("setTransport stores the transport", () => {
     const session = new RemoteSession("s8");
-    const transport = { foo: "bar" } as unknown as Transport;
+    const transport = partialMock<Transport>({});
     session.setTransport(transport);
     expect(session.transport).toBe(transport);
   });
@@ -245,7 +247,7 @@ describe("RemoteSession", () => {
     // A pre-serialized (string) timestamp exercises the ternary's else branch.
     session.onFetchRequest(
       makeFetchEntry({
-        timestamp: "2026-01-01T00:00:00.000Z" as unknown as Date,
+        timestamp: malformed<Date>("2026-01-01T00:00:00.000Z"),
       }),
     );
     expect((received[0]?.data as { timestamp: string }).timestamp).toBe(

@@ -30,6 +30,7 @@ import {
 import { Client } from "@modelcontextprotocol/client";
 import { createServer, request, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import { malformed } from "@inspector/core/__tests__/malformed.js";
 
 describe("Transport", () => {
   /**
@@ -102,10 +103,10 @@ describe("Transport", () => {
     });
 
     it("should throw error for invalid type", () => {
-      const config = {
+      const config = malformed<MCPServerConfig>({
         type: "invalid",
         command: "echo",
-      } as unknown as MCPServerConfig;
+      });
       expect(() => getServerType(config)).toThrow();
     });
   });

@@ -106,10 +106,7 @@ describe("modern-era negotiation (2026-07-28)", () => {
         versionNegotiation: eraToVersionNegotiation("modern"),
       },
     );
-    const boundary = connected as unknown as {
-      attachTaskSession: () => Promise<void>;
-    };
-    boundary.attachTaskSession = () =>
+    connected["attachTaskSession"] = () =>
       Promise.reject(new Error("task session attach failed"));
     client = connected;
 

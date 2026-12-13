@@ -1,6 +1,9 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { act } from "react";
 import type { InspectorClient } from "@inspector/core/mcp/index.js";
+import type { EventType } from "@inspector/core/extension/events/schemas.js";
+import type { ManagedEventsState } from "@inspector/core/mcp/state/managedEventsState.js";
+import type { PagedEventsState } from "@inspector/core/mcp/state/pagedEventsState.js";
 import { renderWithMantine } from "../test/renderWithMantine";
 import { TypedEventTarget } from "@inspector/core/mcp/typedEventTarget.js";
 import {
@@ -8,6 +11,7 @@ import {
   useInspectorStores,
   type UseInspectorStoresResult,
 } from "./useInspectorStores";
+import { partialMock } from "@inspector/core/__tests__/partialMock.js";
 
 // Every state manager is replaced by a no-op constructor that records its
 // arguments, so these tests are about the *lifecycle* the hook owns — who is
@@ -183,16 +187,15 @@ vi.mock("@inspector/core/react/useStderrLog.js", () => ({
  * A per-call identity token standing in for the client. Every store
  * constructor is mocked away below, so nothing here ever reads a property off
  * it — the assertions only check *which* value each constructor received, and
- * that a second `createStores` passes a different one. The double cast is what
- * that isolation buys: building a real `InspectorClient` would drag in a
- * transport and an environment to assert on object identity.
+ * that a second `createStores` passes a different one. Building a real
+ * `InspectorClient` would drag in a transport and an environment to assert on
+ * object identity, and each call's fresh object literal is identity enough.
  */
 const client = () =>
-  ({
-    marker: Symbol("client"),
+  partialMock<InspectorClient>({
     // Read only by the events re-list (#3030): all-pages mode.
     getServerSettings: () => undefined,
-  }) as unknown as InspectorClient;
+  });
 
 const fetchLogOptions = {
   maxFetchRequests: 42,
@@ -251,27 +254,25 @@ const STORE_NAMES = [
 ];
 
 describe("relistEvents (#3030)", () => {
-  // Structural stand-ins for the three collaborators; each double cast skips a
-  // transport-backed client or a full store for a function that calls one
-  // method on each.
-  const managed = (types: unknown[]) =>
-    ({ refresh: vi.fn().mockResolvedValue(types) }) as unknown as Parameters<
-      typeof relistEvents
-    >[1];
-  const paged = (load: () => Promise<unknown>) =>
-    ({ loadPage: vi.fn(load), clear: vi.fn() }) as unknown as Parameters<
-      typeof relistEvents
-    >[2];
+  // Structural stand-ins for the three collaborators: the function calls
+  // only these methods on each.
+  const managed = (types: EventType[]) =>
+    partialMock<ManagedEventsState>({
+      refresh: vi.fn().mockResolvedValue(types),
+    });
+  const paged = (load: PagedEventsState["loadPage"]) =>
+    partialMock<PagedEventsState>({ loadPage: vi.fn(load), clear: vi.fn() });
+  const A: EventType = { name: "a", delivery: ["poll"], inputSchema: {} };
   const clientWith = (paginatedLists: boolean) =>
     ({
       getServerSettings: () => ({ paginatedLists }),
     }) as InspectorClient;
 
   it("returns the full list and leaves the paged store alone in all-pages mode", async () => {
-    const p = paged(() => Promise.resolve());
+    const p = paged(() => Promise.resolve({ events: [] }));
     await expect(
-      relistEvents(clientWith(false), managed([{ name: "a" }]), p),
-    ).resolves.toEqual([{ name: "a" }]);
+      relistEvents(clientWith(false), managed([A]), p),
+    ).resolves.toEqual([A]);
     expect(p.loadPage).not.toHaveBeenCalled();
     expect(p.clear).not.toHaveBeenCalled();
   });
@@ -279,8 +280,8 @@ describe("relistEvents (#3030)", () => {
   it("reloads page 1 in paginated mode, and a failed reload does not fail the re-list", async () => {
     const p = paged(() => Promise.reject(new Error("page failed")));
     await expect(
-      relistEvents(clientWith(true), managed([{ name: "a" }]), p),
-    ).resolves.toEqual([{ name: "a" }]);
+      relistEvents(clientWith(true), managed([A]), p),
+    ).resolves.toEqual([A]);
     expect(p.loadPage).toHaveBeenCalledWith(undefined);
     // Cleared first, so an in-flight Load-more cannot commit a stale page.
     expect(p.clear).toHaveBeenCalled();

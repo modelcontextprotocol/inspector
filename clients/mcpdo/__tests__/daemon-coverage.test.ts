@@ -270,8 +270,7 @@ describe("daemon coverage", { timeout: DAEMON_TEST_MS }, () => {
     const client = net.connect(server.socketPath);
     await new Promise<void>((resolve) => client.on("connect", () => resolve()));
     client.pause();
-    const ipcSockets = (server as unknown as { ipcSockets: Set<net.Socket> })
-      .ipcSockets;
+    const ipcSockets = server["ipcSockets"];
     await vi.waitFor(() => expect(ipcSockets.size).toBe(1));
     // Backpressure: buffer a payload the paused client never reads, so
     // destroySoon()'s drain never completes and server.close() would wait

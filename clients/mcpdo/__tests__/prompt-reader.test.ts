@@ -6,6 +6,18 @@ import {
   resetSharedPromptReader,
 } from "../src/connection/prompt-reader.js";
 
+/** A reader over in-memory streams instead of the process's own. */
+function readerOver(input: PassThrough, output: PassThrough): PromptReader {
+  // Double casts, not `partialMock`: a PassThrough is not a subset of a tty
+  // stream (its chaining methods return a Transform, not a socket). The reader
+  // and readline use the plain stream surface, plus the `isTTY` / `setRawMode`
+  // the TTY tests add themselves.
+  return new PromptReader(
+    input as unknown as NodeJS.ReadStream,
+    output as unknown as NodeJS.WriteStream,
+  );
+}
+
 /**
  * Covers the persistent line-queue reader that backs interactive prompts:
  * piped input buffered ahead of the questions (the `printf 'a\nb\n' |
@@ -32,10 +44,7 @@ describe("PromptReader", () => {
     out.on("data", (chunk) => {
       written += String(chunk);
     });
-    reader = new PromptReader(
-      input as unknown as NodeJS.ReadStream,
-      out as unknown as NodeJS.WriteStream,
-    );
+    reader = readerOver(input, out);
     return { reader, input, output: () => written };
   }
 
@@ -117,10 +126,7 @@ describe("PromptReader", () => {
       // A non-TTY output keeps readline's own raw-mode toggling out of the
       // picture, so the recorded calls are exactly the reader's park/engage.
       const out = new PassThrough();
-      reader = new PromptReader(
-        input as unknown as NodeJS.ReadStream,
-        out as unknown as NodeJS.WriteStream,
-      );
+      reader = readerOver(input, out);
       return { reader, input, rawModes };
     }
 

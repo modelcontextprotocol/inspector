@@ -23,12 +23,13 @@ import {
   createNumberedResources,
   createNumberedPrompts,
 } from "@modelcontextprotocol/inspector-test-server";
-import type { Tool } from "@modelcontextprotocol/client";
+import type { CompleteResult, Tool } from "@modelcontextprotocol/client";
 import {
   Client,
   ProtocolError,
   ProtocolErrorCode,
 } from "@modelcontextprotocol/client";
+import { malformed } from "@inspector/core/__tests__/malformed.js";
 
 const serverCommand = getTestMcpServerCommand();
 
@@ -59,6 +60,13 @@ async function getTool(client: InspectorClient, name: string): Promise<Tool> {
   const tool = (await getAllTools(client)).find((t) => t.name === name);
   if (!tool) throw new Error(`Tool ${name} not found`);
   return tool;
+}
+
+/** The SDK client a connected `InspectorClient` drives, to stub a method on. */
+function sdkClientOf(client: InspectorClient) {
+  const sdk = client["client"];
+  if (!sdk) throw new Error("the SDK client is not created yet");
+  return sdk;
 }
 
 describe("InspectorClient coverage backfill", () => {
@@ -97,7 +105,7 @@ describe("InspectorClient coverage backfill", () => {
     it("ping() throws when the client is not initialized", async () => {
       const c = stdioClient();
       // Force the private client field to null to hit the guard.
-      (c as unknown as { client: unknown }).client = null;
+      c["client"] = null;
       await expect(c.ping()).rejects.toThrow(/Client not initialized/);
     });
 
@@ -138,11 +146,9 @@ describe("InspectorClient coverage backfill", () => {
       await client.connect();
       // Force the underlying SDK complete() to throw a non-MethodNotFound error
       // so the catch rethrows it wrapped.
-      const c = client as unknown as {
-        client: { complete: () => Promise<never> };
-      };
-      const original = c.client.complete;
-      c.client.complete = async () => {
+      const sdk = sdkClientOf(client);
+      const original = sdk.complete;
+      sdk.complete = async () => {
         throw new Error("boom-completions");
       };
       try {
@@ -150,7 +156,7 @@ describe("InspectorClient coverage backfill", () => {
           client.getCompletions({ type: "ref/prompt", name: "x" }, "arg", ""),
         ).rejects.toThrow(/Failed to get completions: boom-completions/);
       } finally {
-        c.client.complete = original;
+        sdk.complete = original;
       }
     });
 
@@ -191,11 +197,9 @@ describe("InspectorClient coverage backfill", () => {
     it("returns empty values gracefully when the server reports MethodNotFound", async () => {
       client = stdioClient();
       await client.connect();
-      const c = client as unknown as {
-        client: { complete: () => Promise<never> };
-      };
-      const original = c.client.complete;
-      c.client.complete = async () => {
+      const sdk = sdkClientOf(client);
+      const original = sdk.complete;
+      sdk.complete = async () => {
         throw new ProtocolError(
           ProtocolErrorCode.MethodNotFound,
           "Method not found",
@@ -206,7 +210,7 @@ describe("InspectorClient coverage backfill", () => {
           client.getCompletions({ type: "ref/prompt", name: "x" }, "arg", ""),
         ).resolves.toEqual({ values: [] });
       } finally {
-        c.client.complete = original;
+        sdk.complete = original;
       }
     });
   });
@@ -230,11 +234,9 @@ describe("InspectorClient coverage backfill", () => {
     it("logs (does not throw) when the list_changed notification fails", async () => {
       client = stdioClient();
       await client.connect();
-      const c = client as unknown as {
-        client: { notification: (...a: unknown[]) => Promise<void> };
-      };
-      const original = c.client.notification;
-      c.client.notification = async () => {
+      const sdk = sdkClientOf(client);
+      const original = sdk.notification;
+      sdk.notification = async () => {
         throw new Error("notify-failed");
       };
       try {
@@ -244,13 +246,13 @@ describe("InspectorClient coverage backfill", () => {
         ).resolves.toBeUndefined();
         expect(client.getRoots()).toEqual([{ uri: "file:///x", name: "x" }]);
       } finally {
-        c.client.notification = original;
+        sdk.notification = original;
       }
     });
 
     it("throws when client is not connected", async () => {
       const c = stdioClient();
-      (c as unknown as { client: unknown }).client = null;
+      c["client"] = null;
       await expect(c.setRoots([])).rejects.toThrow(/Client is not connected/);
     });
   });
@@ -274,10 +276,8 @@ describe("InspectorClient coverage backfill", () => {
       await client.connect();
       expect(client.supportsResourceSubscriptions()).toBe(true);
 
-      const c = client as unknown as {
-        client: { subscribeResource: () => Promise<never> };
-      };
-      c.client.subscribeResource = async () => {
+      const sdk = sdkClientOf(client);
+      sdk.subscribeResource = async () => {
         throw new Error("sub-rejected");
       };
       await expect(client.subscribeToResource("test://nope")).rejects.toThrow(
@@ -288,10 +288,8 @@ describe("InspectorClient coverage backfill", () => {
     it("wraps unsubscribe failures", async () => {
       client = stdioClient();
       await client.connect();
-      const c = client as unknown as {
-        client: { unsubscribeResource: () => Promise<never> };
-      };
-      c.client.unsubscribeResource = async () => {
+      const sdk = sdkClientOf(client);
+      sdk.unsubscribeResource = async () => {
         throw new Error("unsub-rejected");
       };
       await expect(
@@ -509,11 +507,9 @@ describe("InspectorClient coverage backfill", () => {
     it("getCompletions falls back to empty values when completion omits them", async () => {
       client = stdioClient();
       await client.connect();
-      const c = client as unknown as {
-        client: { complete: () => Promise<unknown> };
-      };
+      const sdk = sdkClientOf(client);
       // completion present but without a `values` field → `|| []` branch.
-      c.client.complete = async () => ({ completion: {} });
+      sdk.complete = async () => malformed<CompleteResult>({ completion: {} });
       const res = await client.getCompletions(
         { type: "ref/prompt", name: "x" },
         "arg",
@@ -537,7 +533,7 @@ describe("InspectorClient coverage backfill", () => {
   describe("uninitialized-client guards", () => {
     it("attemptToolCall path throws when client is null (via callTool guard)", async () => {
       const c = stdioClient();
-      (c as unknown as { client: unknown }).client = null;
+      c["client"] = null;
       await expect(
         c.callTool({ name: "x", inputSchema: { type: "object" } }, {}),
       ).rejects.toThrow(/Client is not connected/);
@@ -545,12 +541,8 @@ describe("InspectorClient coverage backfill", () => {
 
     it("fetchServerInfo returns early when client is null", async () => {
       const c = stdioClient();
-      (c as unknown as { client: unknown }).client = null;
-      await expect(
-        (
-          c as unknown as { fetchServerInfo: () => Promise<void> }
-        ).fetchServerInfo(),
-      ).resolves.toBeUndefined();
+      c["client"] = null;
+      await expect(c["fetchServerInfo"]()).resolves.toBeUndefined();
     });
 
     it("setOAuthConfig succeeds when an oauth manager is configured", async () => {
@@ -582,10 +574,8 @@ describe("InspectorClient coverage backfill", () => {
       // error path runs for each metadata combination. The tool-call path issues
       // `client.request({ method: "tools/call", … })` through the MRTR driver
       // (#1704), so the throw is injected on `request`.
-      const c = client as unknown as {
-        client: { request: () => Promise<never> };
-      };
-      c.client.request = async () => {
+      const sdk = sdkClientOf(client);
+      sdk.request = async () => {
         throw new Error("forced-call-failure");
       };
 
@@ -636,7 +626,7 @@ describe("InspectorClient coverage backfill", () => {
 
     it("callToolStream throws when client is not connected", async () => {
       const c = stdioClient();
-      (c as unknown as { client: unknown }).client = null;
+      c["client"] = null;
       await expect(c.callToolStream(badTool, {})).rejects.toThrow(
         /Client is not connected/,
       );
@@ -684,10 +674,8 @@ describe("InspectorClient coverage backfill", () => {
     it("getCompletions wraps a non-Error rejection via String(error)", async () => {
       client = stdioClient();
       await client.connect();
-      const c = client as unknown as {
-        client: { complete: () => Promise<never> };
-      };
-      c.client.complete = async () => {
+      const sdk = sdkClientOf(client);
+      sdk.complete = async () => {
         // Throw a non-Error so the `: String(error)` branch runs.
         throw "string-completions-failure";
       };
@@ -712,16 +700,11 @@ describe("InspectorClient coverage backfill", () => {
         { environment: { transport: createTransportNode } },
       );
       await client.connect();
-      const c = client as unknown as {
-        client: {
-          subscribeResource: () => Promise<never>;
-          unsubscribeResource: () => Promise<never>;
-        };
-      };
-      c.client.subscribeResource = async () => {
+      const sdk = sdkClientOf(client);
+      sdk.subscribeResource = async () => {
         throw "string-sub-failure";
       };
-      c.client.unsubscribeResource = async () => {
+      sdk.unsubscribeResource = async () => {
         throw "string-unsub-failure";
       };
       await expect(client.subscribeToResource("test://x")).rejects.toThrow(
@@ -735,13 +718,11 @@ describe("InspectorClient coverage backfill", () => {
     it("list methods fall back to empty arrays when the response omits them", async () => {
       client = stdioClient();
       await client.connect();
-      const c = client as unknown as {
-        client: { request: () => Promise<unknown> };
-      };
+      const sdk = sdkClientOf(client);
       // InspectorClient's list methods issue raw `client.request({method:"…/list"})`
       // (SDK v2's `client.listX()` auto-aggregate pages), so mock `request` to
       // return a body missing the array field → `|| []` fallback branches.
-      c.client.request = async () => ({});
+      sdk.request = async () => ({});
 
       expect((await client.listResources()).resources).toEqual([]);
       expect((await client.listResourceTemplates()).resourceTemplates).toEqual(

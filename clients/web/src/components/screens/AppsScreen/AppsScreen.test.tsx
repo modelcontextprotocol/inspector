@@ -22,6 +22,7 @@ import type {
   AppRendererHandle,
   BridgeFactory,
 } from "../../elements/AppRenderer/AppRenderer";
+import { partialMock } from "@inspector/core/__tests__/partialMock.js";
 
 const noFieldsApp: Tool = {
   name: "ops",
@@ -55,7 +56,7 @@ const cohortApp: Tool = {
 };
 
 const okBridgeFactory: BridgeFactory = () =>
-  ({
+  partialMock<AppBridge>({
     sendToolInput: async () => {},
     sendToolInputPartial: async () => {},
     sendToolResult: async () => {},
@@ -65,7 +66,7 @@ const okBridgeFactory: BridgeFactory = () =>
     removeEventListener: () => {},
     teardownResource: async () => ({}),
     close: async () => {},
-  }) as unknown as AppBridge;
+  });
 
 // A bridge factory whose bridge supports the addEventListener/emit surface the
 // AppRenderer wires up, so a test can drive a bridge event (sizechange) through
@@ -80,7 +81,7 @@ function createEventBridgeFactory(): {
   const listeners: Record<string, ((payload: unknown) => void)[]> = {};
   const bridges: AppBridge[] = [];
   const factory: BridgeFactory = () => {
-    const bridge = {
+    const bridge = partialMock<AppBridge>({
       sendToolInput: async () => {},
       sendToolInputPartial: async () => {},
       sendToolResult: async () => {},
@@ -88,11 +89,11 @@ function createEventBridgeFactory(): {
       sendHostContextChange: async () => {},
       teardownResource: async () => ({}),
       close: async () => {},
-      addEventListener: (event: string, handler: (p: unknown) => void) => {
-        (listeners[event] ??= []).push(handler);
-      },
+      addEventListener: ((event, handler) => {
+        (listeners[event] ??= []).push(handler as (payload: unknown) => void);
+      }) satisfies AppBridge["addEventListener"],
       removeEventListener: () => {},
-    } as unknown as AppBridge;
+    });
     bridges.push(bridge);
     return bridge;
   };
@@ -104,21 +105,22 @@ function createEventBridgeFactory(): {
   };
 }
 
+/** The SDK request context a bridge handler is passed; the screen ignores it. */
+const NO_EXTRA = partialMock<
+  Parameters<NonNullable<AppBridge["onmessage"]>>[1]
+>({});
+
 // Invoke the onrequestdisplaymode handler the screen attached to the latest
 // bridge, mimicking a ui/request-display-mode request from the running view.
 async function requestDisplayMode(
   bridges: AppBridge[],
   mode: McpUiDisplayMode,
 ): Promise<{ mode: McpUiDisplayMode }> {
-  const handler = bridges.at(-1)?.onrequestdisplaymode as unknown as
-    | ((params: { mode: McpUiDisplayMode }) => Promise<{
-        mode: McpUiDisplayMode;
-      }>)
-    | undefined;
+  const handler = bridges.at(-1)?.onrequestdisplaymode;
   if (!handler) throw new Error("no onrequestdisplaymode handler attached");
   let result: { mode: McpUiDisplayMode } = { mode };
   await act(async () => {
-    result = await handler({ mode });
+    result = await handler({ mode }, NO_EXTRA);
   });
   return result;
 }
@@ -129,16 +131,11 @@ async function sendUiMessage(
   bridges: AppBridge[],
   content: ContentBlock[],
 ): Promise<Record<string, unknown>> {
-  const onmessage = bridges.at(-1)?.onmessage as unknown as
-    | ((params: {
-        role: "user";
-        content: ContentBlock[];
-      }) => Promise<Record<string, unknown>>)
-    | undefined;
+  const onmessage = bridges.at(-1)?.onmessage;
   if (!onmessage) throw new Error("no onmessage handler attached");
   let result: Record<string, unknown> = {};
   await act(async () => {
-    result = await onmessage({ role: "user", content });
+    result = await onmessage({ role: "user", content }, NO_EXTRA);
   });
   return result;
 }
@@ -845,8 +842,7 @@ describe("AppsScreen", () => {
     let onInitialized: (() => void) | undefined;
     let sawInput = false;
     const factory: BridgeFactory = () => {
-      const listeners: Record<string, ((p: unknown) => void)[]> = {};
-      const bridge = {
+      const bridge = partialMock<AppBridge>({
         sendToolInput: async () => {
           sawInput = true;
         },
@@ -862,12 +858,11 @@ describe("AppsScreen", () => {
         sendHostContextChange: async () => {},
         teardownResource: async () => ({}),
         close: async () => {},
-        addEventListener: (event: string, handler: () => void) => {
-          (listeners[event] ??= []).push(handler);
-          if (event === "initialized") onInitialized = handler;
-        },
+        addEventListener: ((event, handler) => {
+          if (event === "initialized") onInitialized = handler as () => void;
+        }) satisfies AppBridge["addEventListener"],
         removeEventListener: () => {},
-      } as unknown as AppBridge;
+      });
       return bridge;
     };
     renderWithMantine(<ControlledAppsScreen bridgeFactory={factory} />);

@@ -10,10 +10,6 @@ import type { MessageTrackingCallbacks } from "@inspector/core/mcp/messageTracki
  * transport — the same seam the transport uses, without a connection.
  */
 describe("InspectorClient diagnostics tracking callbacks", () => {
-  interface Internals {
-    createMessageTrackingCallbacks: () => MessageTrackingCallbacks;
-  }
-
   function makeClient(): {
     client: InspectorClient;
     callbacks: MessageTrackingCallbacks;
@@ -25,13 +21,8 @@ describe("InspectorClient diagnostics tracking callbacks", () => {
     );
     // `createMessageTrackingCallbacks` is private: it is the seam the client
     // hands its transport, and driving it directly is what lets this test
-    // exercise the bookkeeping without a connection. The double cast is the
-    // documented test-only exception for reaching a private member — the
-    // same one `inspectorClient-raw-wire.test.ts` uses — and `Internals`
-    // names exactly the one method it reaches.
-    const callbacks = (
-      client as unknown as Internals
-    ).createMessageTrackingCallbacks();
+    // exercise the bookkeeping without a connection.
+    const callbacks = client["createMessageTrackingCallbacks"]();
     return { client, callbacks };
   }
 

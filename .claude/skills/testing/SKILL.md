@@ -300,9 +300,21 @@ still rejects a misspelled member or one of the wrong type. Pass `T` explicitly.
   helper), not `Record<string, unknown>`, so an override is checked like the
   defaults. `expect(client.method).toHaveBeenCalled…` takes any value, so the
   spies need no separate typing.
-- **Not every double cast is a partial mock.** Reaching a private field, or
-  feeding a deliberately malformed value to the code under test, stays a cast —
-  with a comment at the site saying why no single cast will do.
+- **Not every escape is a partial mock.** The other two have their own spelling,
+  and neither is `as unknown as` (#3225):
+  - **A `private` or `protected` member is read and written with bracket
+    access**, `client["roots"]`, never through a cast to a hand-written
+    structural view. TypeScript allows it and keeps the member's real type, so a
+    rename or a changed signature fails to compile; a view of it keeps compiling
+    against a member that is gone. A `readonly` one takes
+    `Object.assign(client, { … })`.
+  - **A deliberately malformed input is `malformed<T>(value)`**
+    (`core/__tests__/malformed.ts`, beside `partialMock`): a value whose being
+    the wrong shape is what the test is about. Nothing is checked, so never use
+    it for a stub.
+- **A double cast that still remains carries a comment** saying why none of the
+  three fits at that site, such as fakes looser than the private fields they
+  replace, or a class standing in for an unrelated one.
 
 ## Storybook play functions
 

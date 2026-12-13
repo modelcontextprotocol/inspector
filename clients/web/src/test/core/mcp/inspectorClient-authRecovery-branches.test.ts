@@ -3,6 +3,9 @@ import { AuthChallengeError } from "@inspector/core/auth/challenge.js";
 import type { AuthChallenge } from "@inspector/core/auth/challenge.js";
 import { InspectorClient } from "@inspector/core/mcp/inspectorClient.js";
 import { RemoteClientTransport } from "@inspector/core/mcp/remote/remoteClientTransport.js";
+import type { OAuthManager } from "@inspector/core/mcp/oauthManager.js";
+import type { Transport } from "@modelcontextprotocol/client";
+import { partialMock } from "@inspector/core/__tests__/partialMock.js";
 
 /**
  * Additional branch coverage for the mid-session auth recovery paths
@@ -16,35 +19,18 @@ import { RemoteClientTransport } from "@inspector/core/mcp/remote/remoteClientTr
  * branch needs, without a live transport or a real OAuthManager.
  */
 
-type FakeOAuthManager = {
-  handleAuthChallenge: ReturnType<typeof vi.fn>;
-  completeOAuthFlow?: ReturnType<typeof vi.fn>;
-};
-
-type Internals = {
-  oauthManager: FakeOAuthManager | null;
-  baseTransport: unknown;
-  ambientAuthChallengeInFlight: Map<string, Promise<void>>;
-  directAuthRecovery: boolean;
-  directAuthRecoveryActive: boolean | null;
-  activeToolCallAbortController?: AbortController;
-  status: string;
-  reconnectAfterAuthRecovery: () => Promise<void>;
-  withDirectAuthRecovery: <T>(
-    operation: () => Promise<T>,
-    context?: { method?: string; toolName?: string },
-    attempt?: number,
-  ) => Promise<T>;
-};
-
 function makeClient(): InspectorClient {
   const client = Object.create(InspectorClient.prototype) as InspectorClient;
-  (client as unknown as Internals).ambientAuthChallengeInFlight = new Map();
+  client["ambientAuthChallengeInFlight"] = new Map();
   return client;
 }
 
-function internalsOf(client: InspectorClient): Internals {
-  return client as unknown as Internals;
+/**
+ * The constructor sets this readonly flag, and `makeClient` skips the
+ * constructor, so it is assigned rather than written through bracket access.
+ */
+function setDirectAuthRecovery(client: InspectorClient, value: boolean): void {
+  Object.assign(client, { directAuthRecovery: value });
 }
 
 describe("InspectorClient pushRemoteAuthState", () => {
@@ -54,7 +40,7 @@ describe("InspectorClient pushRemoteAuthState", () => {
 
   it("is a no-op when the base transport is not a RemoteClientTransport", async () => {
     const client = makeClient();
-    internalsOf(client).baseTransport = null;
+    client["baseTransport"] = null;
 
     await expect(client.pushRemoteAuthState()).resolves.toBeUndefined();
   });
@@ -69,7 +55,7 @@ describe("InspectorClient runAmbientAuthChallenge branches", () => {
 
   it("returns without dispatching a recovery outcome when no oauthManager is configured", async () => {
     const client = makeClient();
-    internalsOf(client).oauthManager = null;
+    client["oauthManager"] = null;
     const dispatch = vi
       .spyOn(client, "dispatchTypedEvent")
       .mockImplementation(() => {});
@@ -89,10 +75,12 @@ describe("InspectorClient runAmbientAuthChallenge branches", () => {
     const handleAuthChallenge = vi
       .fn()
       .mockResolvedValue({ kind: "satisfied" });
-    internalsOf(client).oauthManager = { handleAuthChallenge };
-    internalsOf(client).baseTransport = {}; // not a RemoteClientTransport instance
+    client["oauthManager"] = partialMock<OAuthManager>({
+      handleAuthChallenge,
+    });
+    client["baseTransport"] = partialMock<Transport>({}); // not a RemoteClientTransport instance
     const reconnect = vi.fn().mockResolvedValue(undefined);
-    internalsOf(client).reconnectAfterAuthRecovery = reconnect;
+    client["reconnectAfterAuthRecovery"] = reconnect;
     const pushRemoteAuthState = vi
       .spyOn(client, "pushRemoteAuthState")
       .mockResolvedValue(undefined);
@@ -119,7 +107,9 @@ describe("InspectorClient runAmbientAuthChallenge branches", () => {
       kind: "step_up_confirm",
       challenge: outcomeChallenge,
     });
-    internalsOf(client).oauthManager = { handleAuthChallenge };
+    client["oauthManager"] = partialMock<OAuthManager>({
+      handleAuthChallenge,
+    });
     const dispatch = vi
       .spyOn(client, "dispatchTypedEvent")
       .mockImplementation(() => {});
@@ -138,7 +128,9 @@ describe("InspectorClient runAmbientAuthChallenge branches", () => {
     const handleAuthChallenge = vi
       .fn()
       .mockResolvedValue({ kind: "failed", error });
-    internalsOf(client).oauthManager = { handleAuthChallenge };
+    client["oauthManager"] = partialMock<OAuthManager>({
+      handleAuthChallenge,
+    });
     const dispatch = vi
       .spyOn(client, "dispatchTypedEvent")
       .mockImplementation(() => {});
@@ -151,7 +143,9 @@ describe("InspectorClient runAmbientAuthChallenge branches", () => {
   it("wraps a non-Error thrown from handleAuthChallenge before dispatching oauthError", async () => {
     const client = makeClient();
     const handleAuthChallenge = vi.fn().mockRejectedValue("boom-string");
-    internalsOf(client).oauthManager = { handleAuthChallenge };
+    client["oauthManager"] = partialMock<OAuthManager>({
+      handleAuthChallenge,
+    });
     const dispatch = vi
       .spyOn(client, "dispatchTypedEvent")
       .mockImplementation(() => {});
@@ -169,7 +163,9 @@ describe("InspectorClient runAmbientAuthChallenge branches", () => {
     const client = makeClient();
     const thrown = new Error("direct failure");
     const handleAuthChallenge = vi.fn().mockRejectedValue(thrown);
-    internalsOf(client).oauthManager = { handleAuthChallenge };
+    client["oauthManager"] = partialMock<OAuthManager>({
+      handleAuthChallenge,
+    });
     const dispatch = vi
       .spyOn(client, "dispatchTypedEvent")
       .mockImplementation(() => {});
@@ -188,13 +184,13 @@ describe("InspectorClient withDirectAuthRecovery branches", () => {
 
   it("rethrows immediately without consulting handleAuthChallenge for a non-auth-challenge error", async () => {
     const client = makeClient();
-    internalsOf(client).directAuthRecovery = true;
-    internalsOf(client).directAuthRecoveryActive = true;
+    setDirectAuthRecovery(client, true);
+    client["directAuthRecoveryActive"] = true;
     const operation = vi.fn().mockRejectedValue(new Error("network down"));
     const handleAuthChallenge = vi.spyOn(client, "handleAuthChallenge");
 
     await expect(
-      internalsOf(client).withDirectAuthRecovery.call(client, operation),
+      client["withDirectAuthRecovery"].call(client, operation),
     ).rejects.toThrow("network down");
 
     expect(operation).toHaveBeenCalledTimes(1);
@@ -203,12 +199,12 @@ describe("InspectorClient withDirectAuthRecovery branches", () => {
 
   it("clears an active tool-call abort controller and retries after a satisfied recovery", async () => {
     const client = makeClient();
-    internalsOf(client).directAuthRecovery = true;
-    internalsOf(client).directAuthRecoveryActive = true;
+    setDirectAuthRecovery(client, true);
+    client["directAuthRecoveryActive"] = true;
     const abortController = new AbortController();
-    internalsOf(client).activeToolCallAbortController = abortController;
+    client["activeToolCallAbortController"] = abortController;
     const reconnect = vi.fn().mockResolvedValue(undefined);
-    internalsOf(client).reconnectAfterAuthRecovery = reconnect;
+    client["reconnectAfterAuthRecovery"] = reconnect;
 
     const challenge = { reason: "token_expired" as const };
     const operation = vi
@@ -220,21 +216,21 @@ describe("InspectorClient withDirectAuthRecovery branches", () => {
     });
     vi.spyOn(client, "dispatchTypedEvent").mockImplementation(() => {});
 
-    const result = await internalsOf(client).withDirectAuthRecovery.call(
+    const result = await client["withDirectAuthRecovery"].call(
       client,
       operation,
     );
 
     expect(result).toBe("ok");
-    expect(internalsOf(client).activeToolCallAbortController).toBeUndefined();
+    expect(client["activeToolCallAbortController"]).toBeUndefined();
     expect(reconnect).toHaveBeenCalledTimes(1);
     expect(operation).toHaveBeenCalledTimes(2);
   });
 
   it("throws AuthRecoveryRequiredError with emaStepUpConfirm for a step_up_confirm outcome", async () => {
     const client = makeClient();
-    internalsOf(client).directAuthRecovery = true;
-    internalsOf(client).directAuthRecoveryActive = true;
+    setDirectAuthRecovery(client, true);
+    client["directAuthRecoveryActive"] = true;
     const challenge = {
       reason: "insufficient_scope" as const,
       requiredScopes: ["weather:read"],
@@ -249,7 +245,7 @@ describe("InspectorClient withDirectAuthRecovery branches", () => {
     vi.spyOn(client, "dispatchTypedEvent").mockImplementation(() => {});
 
     await expect(
-      internalsOf(client).withDirectAuthRecovery.call(client, operation),
+      client["withDirectAuthRecovery"].call(client, operation),
     ).rejects.toMatchObject({
       name: "AuthRecoveryRequiredError",
       emaStepUpConfirm: true,
@@ -265,13 +261,13 @@ describe("InspectorClient resumeAfterOAuth branches", () => {
 
   it("reattaches a remote session, pushes auth state, and reconnects when not connected", async () => {
     const client = makeClient();
-    internalsOf(client).oauthManager = {
+    client["oauthManager"] = partialMock<OAuthManager>({
       handleAuthChallenge: vi.fn(),
       completeOAuthFlow: vi.fn().mockResolvedValue(undefined),
-    };
-    internalsOf(client).directAuthRecovery = false;
-    internalsOf(client).directAuthRecoveryActive = null;
-    internalsOf(client).status = "disconnected";
+    });
+    setDirectAuthRecovery(client, false);
+    client["directAuthRecoveryActive"] = null;
+    client["status"] = "disconnected";
 
     const transport = Object.create(
       RemoteClientTransport.prototype,
@@ -281,7 +277,7 @@ describe("InspectorClient resumeAfterOAuth branches", () => {
     (transport as { attachToSession: unknown }).attachToSession =
       attachToSession;
     (transport as { pushAuthState: unknown }).pushAuthState = pushAuthState;
-    internalsOf(client).baseTransport = transport;
+    client["baseTransport"] = transport;
 
     const connectSpy = vi.spyOn(client, "connect").mockResolvedValue(undefined);
 

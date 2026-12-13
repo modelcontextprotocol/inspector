@@ -83,6 +83,7 @@ import {
   createAppBridgeFactory,
   HOST_CAPABILITIES,
 } from "./createAppBridgeFactory";
+import { partialMock } from "@inspector/core/__tests__/partialMock.js";
 
 const tool: Tool = {
   name: "weather_app",
@@ -96,7 +97,8 @@ function makeIframe(hasWindow = true): HTMLIFrameElement {
   } as HTMLIFrameElement;
 }
 
-const fakeClient = { name: "sdk-client" } as unknown as Client;
+/** Never called, only passed through: the tests compare it by identity. */
+const fakeClient = partialMock<Client>({});
 
 /** A tool lookup for tests that never exercise an app `tools/call`. */
 const noLookup = vi.fn(async () => undefined);
@@ -894,9 +896,7 @@ describe("createAppBridgeFactory", () => {
   });
 
   it("opens http(s) links in a new tab and reports non-http as error", async () => {
-    const open = vi
-      .spyOn(window, "open")
-      .mockImplementation(() => null as unknown as Window);
+    const open = vi.spyOn(window, "open").mockImplementation(() => null);
     const factory = createAppBridgeFactory({
       getClient: () => fakeClient,
       lookupTool: noLookup,
@@ -1084,9 +1084,7 @@ describe("createAppBridgeFactory", () => {
 
     it("opens an http(s) resource link in a new tab", async () => {
       stubConfirm(true);
-      const open = vi
-        .spyOn(window, "open")
-        .mockImplementation(() => null as unknown as Window);
+      const open = vi.spyOn(window, "open").mockImplementation(() => null);
 
       const bridge = await buildBridge();
       await expect(

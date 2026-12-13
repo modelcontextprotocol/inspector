@@ -67,11 +67,9 @@ describe("LatencyRecorder", () => {
     const recorder = new LatencyRecorder(10);
     for (let i = 0; i < 200_000; i++) recorder.add(5 + (i % 1000) / 100);
     // Private state, read to prove the bound: a 5–15 ms spread fits in about
-    // ln(3) / ln(1.01) ≈ 111 buckets, not 200,000 entries. The double cast is
-    // the only way to reach a `private` field; nothing outside this test
-    // should, so the class exposes no accessor for it.
-    const buckets = (recorder as unknown as { buckets: Map<number, number> })
-      .buckets;
+    // ln(3) / ln(1.01) ≈ 111 buckets, not 200,000 entries. Nothing
+    // outside this test should read it, so the class exposes no accessor.
+    const buckets = recorder["buckets"];
     expect(buckets.size).toBeLessThan(120);
     expect(recorder.summarize()!.p50).toBeCloseTo(10, 0);
   });
@@ -107,21 +105,14 @@ describe("LatencyRecorder", () => {
     const fast = 20_979_000;
     const n = 21_000_000;
     // Two buckets, filled in bulk rather than by 21M calls to `add`.
-    // Private, hence the double cast: no accessor exists for tests.
-    const internals = recorder as unknown as {
-      buckets: Map<number, number>;
-      count: number;
-      sum: number;
-      min: number;
-      max: number;
-      samples: number[] | undefined;
-    };
+    // Private, hence the bracket access: no accessor exists for tests.
+    const buckets = recorder["buckets"];
     recorder.add(1);
     recorder.add(1000);
-    const [fastBucket, slowBucket] = [...internals.buckets.keys()];
-    internals.buckets.set(fastBucket!, fast);
-    internals.buckets.set(slowBucket!, n - fast);
-    internals.count = n;
+    const [fastBucket, slowBucket] = [...buckets.keys()];
+    buckets.set(fastBucket!, fast);
+    buckets.set(slowBucket!, n - fast);
+    recorder["count"] = n;
     expect(recorder.summarize()!.p999).toBeCloseTo(1, 1);
   });
 

@@ -18,6 +18,7 @@ import {
   verifySkills,
 } from "@inspector/core/extension/skills/verification.js";
 import { partialMock } from "@inspector/core/__tests__/partialMock.js";
+import { malformed } from "@inspector/core/__tests__/malformed.js";
 
 /**
  * `verifySkills` is the fetch-and-verify half of the SEP-2640 checks (#2248) —
@@ -256,9 +257,9 @@ describe("verifySkills (#2248)", () => {
         ],
       },
     }));
-    // Double cast, not `partialMock`: the read deliberately answers with a
-    // malformed resource body, which no typed `readResource` result admits.
-    const client = { readResource } as unknown as InspectorClientProtocol;
+    // Not `partialMock`: the read deliberately answers with a malformed
+    // resource body, which no typed `readResource` result admits.
+    const client = malformed<InspectorClientProtocol>({ readResource });
     const [report] = await verifySkills(client, [skill]);
     expect(report.files[0].status).toBe("verified");
   });
@@ -279,9 +280,9 @@ describe("verifySkills (#2248)", () => {
     const readResource = vi.fn(async (uri: string) => ({
       result: { contents: [{ uri, mimeType: "text/markdown" }] },
     }));
-    // Double cast, not `partialMock`: the read deliberately answers with a
-    // malformed resource body, which no typed `readResource` result admits.
-    const client = { readResource } as unknown as InspectorClientProtocol;
+    // Not `partialMock`: the read deliberately answers with a malformed
+    // resource body, which no typed `readResource` result admits.
+    const client = malformed<InspectorClientProtocol>({ readResource });
     const [report] = await verifySkills(client, [skill]);
     expect(report.files[0].status).toBe("read-error");
     expect(report.files[0].reason).toMatch(/neither text nor blob/);
@@ -478,9 +479,9 @@ describe("verifySkills (#2248)", () => {
     const readResource = vi.fn(async () => ({
       result: { contents: "nope" },
     }));
-    // Double cast, not `partialMock`: the read deliberately answers with a
-    // malformed resource body, which no typed `readResource` result admits.
-    const client = { readResource } as unknown as InspectorClientProtocol;
+    // Not `partialMock`: the read deliberately answers with a malformed
+    // resource body, which no typed `readResource` result admits.
+    const client = malformed<InspectorClientProtocol>({ readResource });
     const [report] = await verifySkills(client, [skill]);
     expect(report.files.every((f) => f.status === "read-error")).toBe(true);
     expect(report.ok).toBe(false);

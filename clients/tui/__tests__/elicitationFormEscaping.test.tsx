@@ -17,7 +17,10 @@ import type { FormStructure } from "ink-form";
 import type { ElicitationCreateMessage } from "@inspector/core/mcp/elicitationCreateMessage.js";
 import { render } from "./helpers/renderTui";
 import { HOSTILE_SCHEMA, rawControlPaths } from "./helpers/hostileForm";
-import { elicitationForm } from "../src/utils/pendingRequests.js";
+import {
+  elicitationForm,
+  type ElicitFormParams,
+} from "../src/utils/pendingRequests.js";
 
 const handed = vi.hoisted(() => ({ forms: [] as FormStructure[] }));
 vi.mock("ink-form", () => ({
@@ -29,29 +32,29 @@ vi.mock("ink-form", () => ({
 vi.mock("ink-scroll-view", () => import("./helpers/inkScrollViewMock.js"));
 
 import { PendingRequestModal } from "../src/components/PendingRequestModal.js";
+import { partialMock } from "@inspector/core/__tests__/partialMock.js";
 
 describe("PendingRequestModal elicitation form", () => {
   it("hands ink-form a structure with every displayed string escaped", () => {
-    const elicitation = {
+    // The modal reads only id/origin/request and calls respond/reject.
+    const elicitation = partialMock<ElicitationCreateMessage>({
       id: "e1",
       origin: "server-request",
       request: {
+        method: "elicitation/create",
         params: {
           message: "Who are you?",
-          requestedSchema: HOSTILE_SCHEMA,
+          requestedSchema:
+            HOSTILE_SCHEMA as ElicitFormParams["requestedSchema"],
         },
       },
       respond: vi.fn(async () => {}),
       reject: vi.fn(async () => {}),
-    };
+    });
     render(
       <PendingRequestModal
         pendingSamples={[]}
-        pendingElicitations={
-          // The modal reads only id/origin/request and calls respond/reject;
-          // see PendingRequestModal.test.tsx for why a structural fake.
-          [elicitation] as unknown as ElicitationCreateMessage[]
-        }
+        pendingElicitations={[elicitation]}
         inspectorClient={null}
         width={100}
         height={40}

@@ -1,7 +1,10 @@
 import { act } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import type { AppBridge } from "@modelcontextprotocol/ext-apps/app-bridge";
+import type {
+  AppBridge,
+  McpUiAppCapabilities,
+} from "@modelcontextprotocol/ext-apps/app-bridge";
 import type { ElicitRequest, ElicitResult } from "@modelcontextprotocol/client";
 import { renderWithMantine, screen } from "../../../test/renderWithMantine";
 import type { AppElicitationEntry } from "../../../lib/appElicitationController";
@@ -10,6 +13,7 @@ import {
   APP_ELICITATION_INIT_TIMEOUT_MS,
   AppElicitationHost,
 } from "./AppElicitationHost";
+import { partialMock } from "@inspector/core/__tests__/partialMock.js";
 
 const params: ElicitRequest["params"] = {
   message: "Choose an option",
@@ -30,25 +34,27 @@ function createMockBridge(options: {
   answer?: () => Promise<unknown>;
 }) {
   const listeners: Record<string, ((payload: unknown) => void)[]> = {};
+  // `elicitation` is the extension this host adds to the SDK's capabilities.
+  const capabilities: McpUiAppCapabilities & { elicitation?: object } =
+    options.elicitation === false ? {} : { elicitation: {} };
   const answer =
     options.answer ?? (() => Promise.resolve({ action: "cancel" }));
   const request = vi.fn<(...args: unknown[]) => Promise<unknown>>(() =>
     answer(),
   );
   return {
-    bridge: {
-      getAppCapabilities: () =>
-        options.elicitation === false ? {} : { elicitation: {} },
+    bridge: partialMock<AppBridge>({
+      getAppCapabilities: () => capabilities,
       request,
       teardownResource: vi.fn().mockResolvedValue({}),
       close: vi.fn().mockResolvedValue(undefined),
-      addEventListener: vi.fn(
-        (event: string, handler: (p: unknown) => void) => {
-          (listeners[event] ??= []).push(handler);
+      addEventListener: vi.fn<AppBridge["addEventListener"]>(
+        (event, handler) => {
+          (listeners[event] ??= []).push(handler as (p: unknown) => void);
         },
       ),
       removeEventListener: vi.fn(),
-    } as unknown as AppBridge,
+    }),
     request,
     emit: (event: string, payload?: unknown) => {
       (listeners[event] ?? []).forEach((h) => h(payload));

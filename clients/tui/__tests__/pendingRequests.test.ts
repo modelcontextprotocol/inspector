@@ -13,6 +13,7 @@ import {
   type ElicitFormParams,
 } from "../src/utils/pendingRequests.js";
 import { partialMock } from "@inspector/core/__tests__/partialMock.js";
+import { malformed } from "@inspector/core/__tests__/malformed.js";
 
 type SamplingParams = CreateMessageRequest["params"];
 type Schema = ElicitFormParams["requestedSchema"];
@@ -86,12 +87,10 @@ describe("describeSamplingRequest", () => {
   });
 
   it("omits what the request leaves out and tolerates odd blocks", () => {
-    // Double cast, not a partial mock: the blocks are deliberately malformed
-    // (`null`, `{}`), which no single cast to `SamplingParams` admits.
-    const params = {
+    const params = malformed<SamplingParams>({
       maxTokens: 5,
       messages: [{ role: "user", content: [null, {}] }],
-    } as unknown as SamplingParams;
+    });
     expect(describeSamplingRequest(params)).toEqual([
       "Max tokens: 5",
       "",
@@ -102,9 +101,8 @@ describe("describeSamplingRequest", () => {
 
 describe("normalizeElicitationSchema", () => {
   it("turns titled single and multi selects into enum + enumNames", () => {
-    // Double cast, not a partial mock: `bad` and `notObject` are deliberately
-    // malformed members, which no single cast to `Schema` admits.
-    const schema = {
+    // Titled enums, plus the malformed members `bad` and `notObject`.
+    const schema = malformed<Schema>({
       type: "object",
       properties: {
         color: {
@@ -120,7 +118,7 @@ describe("normalizeElicitationSchema", () => {
         notObject: { type: "string", oneOf: ["x"] },
         empty: { type: "string", oneOf: [] },
       },
-    } as unknown as Schema; // titled enums plus malformed members
+    });
     const out = normalizeElicitationSchema(schema).properties as Record<
       string,
       unknown

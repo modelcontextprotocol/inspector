@@ -111,8 +111,7 @@ describe("OAuthNavigation", () => {
     });
 
     it("should throw error in non-browser environment", () => {
-      (global as GlobalWithWindow).window =
-        undefined as unknown as GlobalWithWindow["window"];
+      Object.assign(global, { window: undefined });
       const navigation = new BrowserNavigation();
       const authUrl = new URL("http://example.com/authorize");
 
