@@ -1,7 +1,7 @@
 /**
  * `--relogin` token revocation, driven through `runCli` (#2144).
  *
- * The helper's own tests cover `clearStoredAuthForRelogin({ revoke })`. What
+ * The helper's own tests cover `clearAndRevokeStoredAuth({ revoke })`. What
  * they cannot cover is the wiring above it: that Commander maps `--no-revoke`,
  * that the per-server `oauth.revokeOnClear` reaches the call, and that a failed
  * revocation is reported without changing what `--relogin` does. A regression
