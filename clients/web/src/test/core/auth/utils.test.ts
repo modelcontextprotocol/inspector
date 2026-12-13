@@ -8,6 +8,7 @@ import {
   formatOAuthFailureDetail,
   isUnauthorizedError,
 } from "@inspector/core/auth/utils.js";
+import { AccessTokenRejectedError } from "@inspector/core/auth/challenge.js";
 import {
   SdkError,
   SdkErrorCode,
@@ -249,6 +250,15 @@ describe("isUnauthorizedError", () => {
     expect(
       isUnauthorizedError(new Error("Connection failed for server (401)")),
     ).toBe(true);
+  });
+
+  it("returns false for a terminal token rejection quoting that wording (#3256)", () => {
+    const rejected = new AccessTokenRejectedError({
+      reason: "invalid_token",
+      message: "Token validation failed (401): untrusted issuer",
+    });
+    expect(rejected.message).toMatch(/failed \(401\)/);
+    expect(isUnauthorizedError(rejected)).toBe(false);
   });
 
   it("returns true when a non-error value stringifies to matching wording", () => {

@@ -54,6 +54,9 @@ describe("InspectorClient direct auth recovery retry bound", () => {
   it("recovers an EMA request refused while another one is reconnecting (#3256)", async () => {
     const client = Object.create(InspectorClient.prototype) as InspectorClient;
     const rejected = new AccessTokenRejectedError({ reason: "invalid_token" });
+    // Double cast: these members are private, so TS relates no public shape to
+    // them and a single cast is an error. Safe because the client is a bare
+    // prototype instance and the test assigns every field it reads.
     const internals = client as unknown as {
       directAuthRecovery: boolean;
       directAuthRecoveryActive: boolean;

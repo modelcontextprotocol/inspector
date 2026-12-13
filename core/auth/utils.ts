@@ -200,6 +200,13 @@ function isUnauthorizedErrorDeep(err: unknown, seen: Set<unknown>): boolean {
   if (seen.has(err)) return false;
   seen.add(err);
 
+  // An `AccessTokenRejectedError` is terminal, but its message quotes the
+  // server's own words, which the wording fallback below could match (#3256).
+  // Matched by name: `challenge.ts` imports this module.
+  if (err instanceof Error && err.name === "AccessTokenRejectedError") {
+    return false;
+  }
+
   if (UnauthorizedError.isInstance(err)) return true;
 
   const status = (err as { status?: number }).status;
