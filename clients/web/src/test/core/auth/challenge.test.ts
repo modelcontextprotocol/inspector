@@ -3,6 +3,7 @@ import {
   AuthChallengeError,
   challengeResourceMetadataUrl,
   AuthRecoveryRequiredError,
+  AccessTokenRejectedError,
   findNestedAuthError,
   isAuthChallengeError,
   isConnectAuthRecoveryError,
@@ -580,6 +581,42 @@ describe("isConnectAuthRecoveryError", () => {
  * error to `data.cause`, hiding the auth signal connect-time recovery matches on
  * (#1805). These cover the recovery walk over both link names.
  */
+describe("AccessTokenRejectedError (#3256)", () => {
+  it("names the server's error code and description", () => {
+    const error = new AccessTokenRejectedError({
+      reason: "invalid_token",
+      message: "untrusted issuer",
+      raw: {
+        httpStatus: 401,
+        wwwAuthenticate:
+          'Bearer error="invalid_token", error_description="untrusted issuer"',
+      },
+    });
+    expect(error.message).toContain("(invalid_token: untrusted issuer)");
+  });
+
+  it("names the HTTP status when the challenge carried no error code", () => {
+    expect(
+      new AccessTokenRejectedError({
+        reason: "unauthorized",
+        raw: { httpStatus: 403, wwwAuthenticate: "Bearer" },
+      }).message,
+    ).toContain("(HTTP 403)");
+    expect(
+      new AccessTokenRejectedError({ reason: "token_expired" }).message,
+    ).toContain("(HTTP 401)");
+  });
+
+  it("does not read as an auth failure that signing in again would fix", () => {
+    const error = new AccessTokenRejectedError({
+      reason: "token_expired",
+      raw: { httpStatus: 401 },
+    });
+    expect(isConnectAuthRecoveryError(error)).toBe(false);
+    expect(isAuthChallengeError(error)).toBe(false);
+  });
+});
+
 describe("findNestedAuthError", () => {
   const authorizationUrl = new URL("https://as.example/authorize");
   const recoveryRequired = () =>
@@ -601,6 +638,15 @@ describe("findNestedAuthError", () => {
       data?: { cause?: unknown };
     };
     wrapper.data = { cause: nested };
+
+    expect(findNestedAuthError(wrapper)).toBe(nested);
+  });
+
+  it("recovers an AccessTokenRejectedError from `data.cause` (#3256)", () => {
+    const nested = new AccessTokenRejectedError({ reason: "invalid_token" });
+    const wrapper = Object.assign(new Error("Version negotiation failed"), {
+      data: { cause: nested },
+    });
 
     expect(findNestedAuthError(wrapper)).toBe(nested);
   });
