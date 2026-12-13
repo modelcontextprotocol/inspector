@@ -61,7 +61,10 @@ import {
   validateOutputOptions,
   type OutputFileFormat,
 } from "@inspector/core/cli/handlers/output-file.js";
-import { clearStoredAuthForRelogin } from "./clear-stored-auth-for-relogin.js";
+import {
+  clearAndRevokeStoredAuth,
+  formatRevocationWarning,
+} from "@inspector/core/cli/clear-stored-auth.js";
 import { withServerOriginHeaders } from "@inspector/core/auth/serverOriginHeaders.js";
 import {
   createCliOAuthFetch,
@@ -304,17 +307,14 @@ async function callMethod(
     // so either one turns the revocation off; neither can turn it on for the
     // other. Reported rather than thrown — `--relogin` is a local delete and
     // must not start failing because an authorization server is unreachable.
-    const revocation = await clearStoredAuthForRelogin(serverConfig.url, {
+    const revocation = await clearAndRevokeStoredAuth(serverConfig.url, {
       revoke: revoke && serverSettings?.oauthRevokeOnClear !== false,
       ...(serverSettings && { headers: serverSettings.headers }),
     });
     // A warning, not the result — `--quiet` drops it (#2435). The relogin
     // itself still happened; only the advisory line is suppressed.
-    if (revocation?.status === "failed" && !args.quiet) {
-      process.stderr.write(
-        `Warning: could not revoke the OAuth grant at the authorization server (${revocation.detail}); it may still be valid there.\n`,
-      );
-    }
+    const warning = formatRevocationWarning(revocation);
+    if (warning !== undefined && !args.quiet) process.stderr.write(warning);
   }
 
   // Version comes from the single source of truth — the root package.json —

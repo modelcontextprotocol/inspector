@@ -176,7 +176,7 @@ jobs:
 
       - name: Review the SDK changes with Claude
         id: analysis
-        uses: anthropics/claude-code-action@756cc22e19660d20e8cc9496b4f242475a7f7790 # v1.0.235
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
           github_token: ${{ secrets.GITHUB_TOKEN }}
@@ -272,6 +272,12 @@ jobs:
           # needing a prompt no headless run can answer, and `--disallowedTools`
           # denies the rest by name as a third layer.
           #
+          # ⚠️ **`--permission-mode default` is stated, not inherited.** Since
+          # v1.0.273 the action starts a prompt run in `auto` mode, where a
+          # safety review may ALLOW a call no rule covers instead of denying it
+          # (anthropics/claude-code-action#2004). Its docs say to opt out when
+          # `--allowedTools` is meant as a strict list, which it is here (#3110).
+          #
           # ⚠️ **A RESIDUAL CHANNEL REMAINS, AND IT IS ACCEPTED ON PURPOSE.**
           # `claude-code-action` copies the action's environment into the model's,
           # so `ANTHROPIC_API_KEY` is readable by a `Read` this job genuinely
@@ -298,6 +304,7 @@ jobs:
           claude_args: |
             --model claude-opus-5
             --max-turns 40
+            --permission-mode default
             --tools "Read,Grep,Glob"
             --allowedTools "Read,Grep,Glob"
             --disallowedTools "Bash,Edit,Write,MultiEdit,NotebookEdit,WebFetch,WebSearch,Task"

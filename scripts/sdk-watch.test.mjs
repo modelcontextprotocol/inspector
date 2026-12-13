@@ -380,6 +380,16 @@ test("the model's tool availability is restricted to reading, with no shell", ()
   }
 });
 
+test("the analysis job denies, rather than reviews, a tool call no rule covers", () => {
+  // The action defaults a prompt run to `auto` mode, where a safety review can
+  // pass an unlisted call. The CLI takes the LAST `--permission-mode`, so this
+  // checks every occurrence (#3110).
+  const modes = [
+    ...analyzeClaudeArgs().matchAll(/--permission-mode[=\s]+(\S+)/g),
+  ].map((m) => m[1]);
+  assert.deepEqual(modes, ["default"]);
+});
+
 test("the credential scan runs before the analysis can leave the job", () => {
   // ⚠️ Ordering IS the control here. This repo is public, so an artifact holding
   // a verbatim credential is downloadable for as long as it is retained —
