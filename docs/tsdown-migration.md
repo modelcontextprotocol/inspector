@@ -66,7 +66,7 @@ None of these fails the build, so each one needs a guard or a test to catch it.
    tsup's 844 KB.
 4. **Module banners vary by Rolldown release.** Rolldown 1.2.13, the version
    this repo first built with, writes `//#region <path>`. 1.2.15 writes esbuild's
-   `// <path>`; the repo has built with 1.2.16 since #2861. `verify:bundle-externals` reads banners to find inlined
+   `// <path>`; the repo has built with 1.4.0 since #3110. `verify:bundle-externals` reads banners to find inlined
    packages, so it now accepts both forms. A bundle with neither still fails
    loudly as banner-less.
 5. **Rolldown is also Vite's bundler**, so it reaches every install that has
@@ -75,7 +75,10 @@ None of these fails the build, so each one needs a guard or a test to catch it.
    `verify:dep-lockstep` refuses the skew. Each client pins its copy to the
    root's with a `rolldown` `overrides` entry, the same mechanism the CLI uses
    for `@types/node`. Those overrides have to move whenever the root's Vite
-   moves Rolldown, and the lockstep guard will say so. tsdown itself is held
+   moves Rolldown, and the lockstep guard will say so. tsdown needs its own
+   Rolldown minor, so take the newest tsdown whose range admits Vite's copy, not
+   simply the newest: #3110 took 0.23.9 (`~1.4.0`, as Vite 8.4.2 needs) and left
+   0.23.10 (`~1.5.0`) until Vite catches up. tsdown itself is held
    at the same version in all four installs for the same reason.
 6. **The guard parsed only `external: [`.** It now also reads the
    `const EXTERNALS = [` array, and its enrolment test discovers
