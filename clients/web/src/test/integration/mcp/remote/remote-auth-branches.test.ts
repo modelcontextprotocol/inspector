@@ -61,13 +61,13 @@ async function connect(
   });
 }
 
-/** A raw HTTP server that returns 401 for every request (no MCP semantics). */
-async function startUnauthorizedUpstream(): Promise<{
+/** A raw HTTP server that answers every request with `status` (no MCP semantics). */
+async function startUpstream(status: number): Promise<{
   url: string;
   server: Server;
 }> {
   const server = createServer((_req, res) => {
-    res.writeHead(401, { "Content-Type": "application/json" });
+    res.writeHead(status, { "Content-Type": "application/json" });
     res.end(JSON.stringify({ error: "unauthorized" }));
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -172,20 +172,25 @@ describe("server.ts /api/mcp/* branch coverage", () => {
   });
 
   describe("POST /api/mcp/connect", () => {
-    it("returns 500 (not 401) when the upstream SSE connection is rejected for a non-auth reason", async () => {
-      // The SDK's SSEClientTransport wraps every connection failure — including
-      // a 401 — in its own SseError, so `err instanceof AuthChallengeError` at
-      // the connect catch site is unreachable via the real SSE/streamable-http
-      // SDK transports today (streamable-http's start() makes no network call
-      // at all; SSE's start() discards the thrown error's subclass). This test
-      // instead pins the *reachable* generic-failure branch: a non-401 refusal
-      // still surfaces as a 500 with the wrapped message, not a misleading 401.
-      const upstream = await startUnauthorizedUpstream();
+    it("answers a refused SSE connect with the auth challenge (#3292)", async () => {
+      const upstream = await startUpstream(401);
       try {
-        const res = await connect(h, {
-          type: "sse",
-          url: upstream.url,
+        const res = await connect(h, { type: "sse", url: upstream.url });
+        expect(res.status).toBe(200);
+        expect(await res.json()).toMatchObject({
+          ok: false,
+          kind: "auth_challenge",
+          authChallenge: { reason: "token_expired", raw: { httpStatus: 401 } },
         });
+      } finally {
+        await new Promise<void>((r) => upstream.server.close(() => r()));
+      }
+    });
+
+    it("returns 500 when the upstream SSE connection fails for a non-auth reason", async () => {
+      const upstream = await startUpstream(503);
+      try {
+        const res = await connect(h, { type: "sse", url: upstream.url });
         expect(res.status).toBe(500);
         const body = (await res.json()) as { error: string };
         expect(body.error).toMatch(/Failed to start transport/);
@@ -195,7 +200,7 @@ describe("server.ts /api/mcp/* branch coverage", () => {
     });
 
     it("relays a streamable-http 401's status and body over the event stream (#2297)", async () => {
-      const upstream = await startUnauthorizedUpstream();
+      const upstream = await startUpstream(401);
       const events = new AbortController();
       try {
         const connected = (await (
