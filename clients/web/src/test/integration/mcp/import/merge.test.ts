@@ -1,5 +1,11 @@
 import { describe, it, expect } from "vitest";
-import { planImport, uniqueId } from "@inspector/core/mcp/import/merge.js";
+import {
+  planImport,
+  splitImportedServer,
+  uniqueId,
+} from "@inspector/core/mcp/import/merge.js";
+import { parseClientConfig } from "@inspector/core/mcp/import/index.js";
+import { storedFieldsToInspectorSettings } from "@inspector/core/mcp/serverList.js";
 import type { MCPConfig } from "@inspector/core/mcp/types.js";
 
 const incoming: MCPConfig = {
@@ -28,6 +34,100 @@ describe("planImport", () => {
     const plan = planImport(incoming, []);
     expect(plan.additions.map((a) => a.id)).toEqual(["alpha", "beta", "gamma"]);
   });
+});
+
+describe("splitImportedServer (#3277)", () => {
+  const url = "https://x.test/mcp";
+
+  it("moves headers and the other Inspector fields into settings", () => {
+    const { config, settings } = splitImportedServer({
+      type: "streamable-http",
+      url,
+      headers: { Authorization: "Bearer x" },
+      oauth: { clientId: "id", clientSecret: "shh" },
+    });
+    expect(config).toEqual({ type: "streamable-http", url });
+    expect(settings).toMatchObject({
+      headers: [{ key: "Authorization", value: "Bearer x" }],
+      oauthClientId: "id",
+      oauthClientSecret: "shh",
+    });
+  });
+
+  it("returns no settings for an entry with only transport fields", () => {
+    const entry = { type: "stdio", command: "a", env: { K: "v" } } as const;
+    expect(splitImportedServer(entry)).toEqual({ config: entry });
+  });
+
+  it("takes fields the source lacks from the existing settings", () => {
+    const existing = storedFieldsToInspectorSettings({
+      headers: { Old: "0" },
+      requestTimeout: 5,
+      oauth: { clientId: "kept" },
+    });
+    const { settings } = splitImportedServer(
+      { type: "sse", url, headers: { New: "1" } },
+      existing,
+    );
+    expect(settings).toMatchObject({
+      headers: [{ key: "New", value: "1" }],
+      requestTimeout: 5,
+      oauthClientId: "kept",
+    });
+  });
+
+  it("mirrors a stdio entry's env and cwd into its settings", () => {
+    const { config, settings } = splitImportedServer({
+      type: "stdio",
+      command: "a",
+      env: { K: "v" },
+      cwd: "/w",
+      requestTimeout: 5,
+    });
+    expect(config).toMatchObject({ env: { K: "v" }, cwd: "/w" });
+    expect(settings).toMatchObject({
+      env: [{ key: "K", value: "v" }],
+      cwd: "/w",
+      requestTimeout: 5,
+    });
+  });
+
+  it("accepts metadata in the older pair-array shape", () => {
+    const { mcpServers } = parseClientConfig(
+      JSON.stringify({
+        mcpServers: { a: { url, metadata: [{ key: "k", value: "v" }] } },
+      }),
+    );
+    expect(splitImportedServer(mcpServers.a).settings?.metadata).toEqual({
+      k: "v",
+    });
+  });
+
+  it.each([
+    ["oauth", "oops"],
+    ["metadata", "oops"],
+    ["metadata", ["oops"]],
+    ["metadata", [{ value: "v" }]],
+  ])("refuses a malformed %s: %j", (field, value) => {
+    const { mcpServers } = parseClientConfig(
+      JSON.stringify({ mcpServers: { a: { url, [field]: value } } }),
+    );
+    expect(() => splitImportedServer(mcpServers.a)).toThrow(
+      `\`${field}\` must be an object`,
+    );
+  });
+
+  it.each([["Bearer x"], [{ Authorization: ["Bearer x"] }]])(
+    "refuses malformed headers without quoting them",
+    (headers) => {
+      const { mcpServers } = parseClientConfig(
+        JSON.stringify({ mcpServers: { a: { url, headers } } }),
+      );
+      const split = () => splitImportedServer(mcpServers.a);
+      expect(split).toThrow(/`headers` must be an object/);
+      expect(split).not.toThrow(/Bearer/);
+    },
+  );
 });
 
 describe("uniqueId", () => {

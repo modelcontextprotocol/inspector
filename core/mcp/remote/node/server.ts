@@ -90,6 +90,7 @@ import {
   expectedSecretFields,
   extractSecretsFromStored,
   INSPECTOR_FIELD_KEYS,
+  isElicitCapability,
   inspectorSettingsToStoredFields,
   isProtocolEra,
   mergeSecretsIntoStored,
@@ -2674,6 +2675,17 @@ export function createRemoteApp(
         error: "settings.protocolEra must be 'legacy', 'auto', or 'modern'",
       };
     }
+    // elicitCapability is optional on the wire, like protocolEra.
+    if (
+      obj.elicitCapability !== undefined &&
+      !isElicitCapability(obj.elicitCapability)
+    ) {
+      return {
+        ok: false,
+        error:
+          "settings.elicitCapability must be 'off', 'url', 'form', or 'both'",
+      };
+    }
     // modernLogLevel is optional on the wire; when present it must be "off" or
     // one of the eight logging levels, otherwise it defaults to absent below.
     if (
@@ -2828,6 +2840,11 @@ export function createRemoteApp(
     // default era downstream (eraToVersionNegotiation is not called for absent).
     if (isProtocolEra(obj.protocolEra)) {
       value.protocolEra = obj.protocolEra;
+    }
+    // Only mcpdo acts on this one, but leaving it out here would delete it from
+    // disk on every settings write, an import's overwrite included (#3277).
+    if (isElicitCapability(obj.elicitCapability)) {
+      value.elicitCapability = obj.elicitCapability;
     }
     // Optional; carry a valid modern log level. Absence reads back as the
     // default (DEFAULT_MODERN_LOG_LEVEL) downstream.
