@@ -57,6 +57,19 @@ describe("normalizeServerType", () => {
     });
   });
 
+  it("rewrites 'streamableHttp' to 'streamable-http' (#3273)", () => {
+    expect(
+      normalizeServerType({ type: "streamableHttp", url: "https://x.test" }),
+    ).toEqual({ type: "streamable-http", url: "https://x.test" });
+  });
+
+  it("keeps a url-only entry stdio, the documented mcp.json rule (#3273)", () => {
+    expect(normalizeServerType({ url: "https://x.test" })).toEqual({
+      type: "stdio",
+      url: "https://x.test",
+    });
+  });
+
   it("leaves sse / stdio / streamable-http alone", () => {
     expect(
       normalizeServerType({ type: "sse", url: "https://x.test" }),

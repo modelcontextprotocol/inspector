@@ -94,6 +94,7 @@ export function isProtocolEra(value: unknown): value is ServerProtocolEra {
  * Normalizes server type:
  * - missing / unknown / non-string → "stdio" (matches Claude Desktop's default)
  * - "http" → "streamable-http" (legacy alias)
+ * - "streamableHttp" → "streamable-http" (Cline's spelling, #3273)
  * - valid ServerType → passed through unchanged
  *
  * Lives here (rather than in node/config.ts) so the file stays Node-free
@@ -101,6 +102,12 @@ export function isProtocolEra(value: unknown): value is ServerProtocolEra {
  * The "unknown → stdio" branch keeps a hand-edited file with `"type":"websocket"`
  * or `"type": 42` from leaking through `as ServerType` casts into narrowing
  * sites that would then fall through in surprising ways.
+ *
+ * A missing type means stdio even when the entry has a `url`: that is the
+ * documented `mcp.json` rule, and what a url-only entry means differs per
+ * client. The import strategies apply their client's own meaning first
+ * (`core/mcp/import/clientConfig.ts`); here such an entry stays stdio and
+ * `assertStdioCommand` refuses it when it is connected.
  */
 export function normalizeServerType(
   config: Record<string, unknown> & { type?: unknown },
@@ -109,7 +116,7 @@ export function normalizeServerType(
   let normalizedType: ServerType;
   if (typeof type !== "string") {
     normalizedType = "stdio";
-  } else if (type === "http") {
+  } else if (type === "http" || type === "streamableHttp") {
     normalizedType = "streamable-http";
   } else if (VALID_SERVER_TYPES.has(type as ServerType)) {
     normalizedType = type as ServerType;
