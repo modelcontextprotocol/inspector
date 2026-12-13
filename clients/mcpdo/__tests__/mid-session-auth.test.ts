@@ -241,8 +241,11 @@ describe("a mid-session auth challenge", () => {
           requiredScopes: ["a", "b"],
         }),
       ).toContain(
-        'This operation needs additional scopes: a, b. Set oauth.scopes to "a b"',
+        "This operation needs additional scopes: a, b. Add them to oauth.scopes in",
       );
+      expect(
+        messageFor({ reason: "insufficient_scope", requiredScopes: ["a"] }),
+      ).toContain("scope: a. Add it to oauth.scopes in");
     });
 
     it("says so when the server named no scope", () => {

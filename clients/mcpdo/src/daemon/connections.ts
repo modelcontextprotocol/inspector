@@ -476,15 +476,17 @@ export class ConnectionRegistry {
       );
     }
     const missing = challenge.requiredScopes ?? [];
-    // What to request next time: the connection's scopes plus the missing ones.
-    const wanted = challenge.authorizationScopes ?? missing;
+    // The connection's scopes plus the missing ones. Not every path computes
+    // it; without it the missing scopes are to be added, never substituted,
+    // since a replacement would drop the scopes the connection already needs.
+    const wanted = challenge.authorizationScopes ?? [];
     const need =
       missing.length === 0
         ? "OAuth scopes the server did not name"
         : `${missing.length === 1 ? "scope" : "scopes"}: ${missing.join(", ")}`;
     const setting =
       wanted.length === 0
-        ? "Add them to oauth.scopes in"
+        ? `Add ${missing.length === 1 ? "it" : "them"} to oauth.scopes in`
         : `Set oauth.scopes to "${wanted.join(" ")}" in`;
     return new CliExitCodeError(
       EXIT_CODES.AUTH_REQUIRED,
