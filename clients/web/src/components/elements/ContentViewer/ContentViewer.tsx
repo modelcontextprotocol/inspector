@@ -130,9 +130,14 @@ const PreviewImage = Image.withProps({
   radius: "md",
 });
 
+// `py` clears the `CopyOverlay` button (28px tall, 4px from the top) by starting
+// the text below it, so the sides need no gutter for the button as well. An
+// equally wide `px` left a narrow card's text column much narrower than the
+// card (#3261).
 const CodeBlock = Code.withProps({
   block: true,
-  p: 36,
+  px: "md",
+  py: 36,
 });
 
 // Markdown anchors are constrained to a safe-scheme allowlist: a non-matching

@@ -16,7 +16,12 @@ export const ThemeCode = Code.extend({
         "var(--inspector-code-surface, var(--inspector-surface-code))",
     };
     if (props.variant === "wrapping" || props.variant === "wrapping-plain") {
-      root.wordBreak = "break-all";
+      // Wrap at word boundaries, and break inside a word only when it cannot fit
+      // on a line by itself (a long URL, a base64 blob). `word-break: break-all`
+      // split short words mid-way at every line end (#3261). `anywhere` rather
+      // than `break-word`, because it also counts toward the min-content width,
+      // so a long token cannot force a flex or table parent wider.
+      root.overflowWrap = "anywhere";
       root.whiteSpace = "pre-wrap";
     }
     if (props.variant === "wrapping-plain") {
