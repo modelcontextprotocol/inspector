@@ -38,6 +38,7 @@ import {
   buildReorderAnnouncements,
   makeServerDragEndHandler,
 } from "./serverReorder";
+import type { ProtocolEraMismatch } from "../../../utils/protocolEraMismatch";
 
 export interface ServerListScreenProps {
   servers: ServerEntry[];
@@ -60,6 +61,11 @@ export interface ServerListScreenProps {
    * `erroredServerId` card so the reason outlasts the failure toast.
    */
   connectErrorMessage?: string;
+  /**
+   * Set when that failure was a protocol era mismatch (#3274); the
+   * `erroredServerId` card then says which era to switch to.
+   */
+  connectEraMismatch?: ProtocolEraMismatch;
   /**
    * Id of the server that just connected successfully (#1682). Its card draws
    * the green highlight border and scrolls into view — the success mirror of
@@ -218,6 +224,7 @@ export function ServerListScreen({
   activeServer,
   erroredServerId,
   connectErrorMessage,
+  connectEraMismatch,
   connectedServerId,
   onAddManually,
   onImportConfig,
@@ -291,6 +298,7 @@ export function ServerListScreen({
     errored: server.id === erroredServerId,
     errorMessage:
       server.id === erroredServerId ? connectErrorMessage : undefined,
+    eraMismatch: server.id === erroredServerId ? connectEraMismatch : undefined,
     justConnected: server.id === connectedServerId,
     scrollOnHighlight: server.id === firstHighlightedId,
     onClearHighlight: onClearHighlight

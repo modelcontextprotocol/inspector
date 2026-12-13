@@ -696,6 +696,7 @@ function App() {
   const {
     connectedServerId,
     connectErrorMessage,
+    connectEraMismatch,
     onToggleConnection,
     onDisconnect,
     onReconnect,
@@ -2121,6 +2122,7 @@ function App() {
     connectedServerId,
     connectionStatus,
     connectErrorMessage,
+    connectEraMismatch,
     initializeResult,
     latencyMs,
     protocolEra,

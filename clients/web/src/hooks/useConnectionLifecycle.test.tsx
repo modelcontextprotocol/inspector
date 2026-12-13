@@ -12,7 +12,10 @@ import type { ClientConfig } from "@inspector/core/client/types.js";
 import type { InspectorClientStorage } from "@inspector/core/mcp/sessionStorage.js";
 import { AuthRecoveryRequiredError } from "@inspector/core/auth/challenge.js";
 import { EmaClientNotConfiguredError } from "@inspector/core/auth/ema/clientConfigError.js";
-import { InsecureTokenEndpointError } from "@modelcontextprotocol/client";
+import {
+  InsecureTokenEndpointError,
+  UnsupportedProtocolVersionError,
+} from "@modelcontextprotocol/client";
 import { renderWithMantine, act, waitFor } from "../test/renderWithMantine";
 import { EMPTY_SETTINGS } from "../utils/serverSettingsDefaults";
 import { DEEP_LINK_SERVER_ID } from "../utils/deepLink";
@@ -1124,6 +1127,34 @@ describe("useConnectionLifecycle", () => {
       expect(h.spies.setFailedServerId).toHaveBeenCalledWith("a");
       expect(h.api().connectErrorMessage).toBe("ECONNREFUSED");
       expect(toastTitles()).toContain('Failed to connect to "Server a"');
+    });
+
+    it("reports an era mismatch against the server's configured era, and clears it on the next attempt (#3274)", async () => {
+      const refusal = new UnsupportedProtocolVersionError({
+        supported: ["2026-07-28"],
+        requested: "2025-11-25",
+      });
+      connectSpy.mockRejectedValueOnce(refusal);
+      const h = harness({ servers: [entry("a")] });
+
+      await act(async () => {
+        await h.api().onToggleConnection("a");
+      });
+
+      expect(h.api().connectErrorMessage).toBe(refusal.message);
+      expect(h.api().connectEraMismatch).toEqual({
+        configuredEra: "legacy",
+        supported: ["2026-07-28"],
+        suggestedEras: ["modern", "auto"],
+      });
+
+      connectSpy.mockRejectedValueOnce(new Error("ECONNREFUSED"));
+      await act(async () => {
+        await h.api().onToggleConnection("a");
+      });
+
+      expect(h.api().connectErrorMessage).toBe("ECONNREFUSED");
+      expect(h.api().connectEraMismatch).toBeUndefined();
     });
 
     it("stringifies a non-Error challenge-check rejection and survives a failed teardown", async () => {
