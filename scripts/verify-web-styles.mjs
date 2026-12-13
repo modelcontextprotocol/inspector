@@ -31,11 +31,11 @@
 // says rather than what it does. `App.css` is parsed only as far as
 // selectors and custom-property names, which is all these checks need.
 
-import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import ts from "typescript";
+import { workingTreeFiles } from "./lib/working-tree-files.mjs";
 
 const repoRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -217,13 +217,9 @@ const HINTS = {
 };
 
 export function main(root = repoRoot) {
-  const files = execFileSync("git", ["ls-files", "-z", WEB], {
-    cwd: root,
-    encoding: "utf8",
-    maxBuffer: 64 * 1024 * 1024,
-  })
-    .split("\0")
-    .filter((f) => /\.tsx?$/.test(f) && !/\.d\.ts$/.test(f));
+  const files = workingTreeFiles(root, [WEB]).filter(
+    (f) => /\.tsx?$/.test(f) && !/\.d\.ts$/.test(f),
+  );
   const problems = check(files, (f) =>
     readFileSync(path.join(root, f), "utf8"),
   );
