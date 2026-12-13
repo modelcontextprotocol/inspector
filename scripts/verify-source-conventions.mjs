@@ -37,11 +37,11 @@
 //            else fails, except the two look-alikes that accept arrays and so
 //            mean something else (named in `core/json/isRecord.ts`'s header).
 
-import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import ts from "typescript";
+import { workingTreeFiles } from "./lib/working-tree-files.mjs";
 
 const repoRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -72,15 +72,14 @@ const DIRECTIVE_ONLY = /^\s*(?:\/\/|\/\*)\s*eslint-(?:disable|enable)/;
 const DISABLE_DIRECTIVE =
   /^(?:\/\/|\/\*)\s*eslint-disable(?:-next-line|-line)?(?=[\s*]|$)/;
 
-/** First-party source files git tracks (build output is gitignored). */
-export function trackedSources(root = repoRoot) {
-  return execFileSync("git", ["ls-files", "-z"], {
-    cwd: root,
-    encoding: "utf8",
-    maxBuffer: 64 * 1024 * 1024,
-  })
-    .split("\0")
-    .filter((f) => SOURCE.test(f) && !DECLARATION.test(f));
+/**
+ * First-party source files, staged or not: a new file is checked before its
+ * first `git add` (#3262). Build output is gitignored, so it is not listed.
+ */
+function sourceFiles(root) {
+  return workingTreeFiles(root).filter(
+    (f) => SOURCE.test(f) && !DECLARATION.test(f),
+  );
 }
 
 /** Whether the file's first non-blank, non-shebang line is a comment. */
@@ -266,7 +265,7 @@ const HINTS = {
 };
 
 export function main(root = repoRoot) {
-  const files = trackedSources(root);
+  const files = sourceFiles(root);
   const problems = check(files, (f) =>
     readFileSync(path.join(root, f), "utf8"),
   );

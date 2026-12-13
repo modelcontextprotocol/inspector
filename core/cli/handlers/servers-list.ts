@@ -11,6 +11,10 @@ import type {
 } from "../../mcp/types.js";
 import { InMemorySecretStore } from "../../auth/node/secret-store.js";
 import { UsageError } from "../exit-codes.js";
+import {
+  REDACTED_CONFIG_VALUE as REDACTED,
+  redactEnv,
+} from "../../mcp/redactEnv.js";
 import { isSensitiveHeaderName } from "../../mcp/sensitiveNames.js";
 import {
   loadServerEntries,
@@ -96,8 +100,6 @@ export type ServerShowEntry = {
   settings?: Record<string, unknown>;
 };
 
-const REDACTED = "[redacted]";
-
 /**
  * Summarise an {@link MCPServerConfig} for catalog listing (no connection).
  */
@@ -169,7 +171,7 @@ export function sanitizeServerConfig(
 ): Record<string, unknown> {
   const out: Record<string, unknown> = { ...config };
   if ("env" in config && config.env) {
-    out.env = redactStringRecord(config.env);
+    out.env = redactEnv(config.env);
   }
   if ("requestInit" in config && isRecord(config.requestInit)) {
     out.requestInit = sanitizeInitRecord(config.requestInit);
@@ -206,12 +208,6 @@ export function sanitizeServerSettings(
     out.oauthClientPrivateKey = REDACTED;
   }
   return out;
-}
-
-function redactStringRecord(
-  record: Record<string, string>,
-): Record<string, string> {
-  return Object.fromEntries(Object.keys(record).map((key) => [key, REDACTED]));
 }
 
 /** Redact sensitive header values inside requestInit / eventSourceInit. */
