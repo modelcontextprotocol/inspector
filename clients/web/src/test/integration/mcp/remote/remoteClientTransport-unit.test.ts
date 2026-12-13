@@ -1155,6 +1155,30 @@ describe("RemoteClientTransport (focused branch coverage)", () => {
       );
       await expect(t.start()).rejects.toBeInstanceOf(AuthChallengeError);
     });
+
+    it("throws the recovery handler's own error for a retry that is refused too (#3256)", async () => {
+      const rejected = new Error("fresh token rejected");
+      const rejectedAfterRecovery = vi.fn(() => rejected);
+      const authChallenge = { reason: "invalid_token" };
+      const t = makeTransport(
+        {
+          connect: () =>
+            jsonResponse({ ok: false, kind: "auth_challenge", authChallenge }),
+        },
+        {
+          authRecovery: {
+            handleAuthChallenge: vi
+              .fn()
+              .mockResolvedValue({ kind: "satisfied" }),
+            rejectedAfterRecovery,
+          },
+        },
+      );
+      await expect(t.start()).rejects.toBe(rejected);
+      expect(rejectedAfterRecovery).toHaveBeenCalledExactlyOnceWith(
+        authChallenge,
+      );
+    });
   });
 
   describe("attachToSession while closed", () => {
