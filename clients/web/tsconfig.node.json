@@ -37,10 +37,11 @@
      * `@types/*` packages, `vitest`, `yaml`. A `../../node_modules/...` one
      * names a package declared only in the root manifest (#2195), which is
      * every runtime dependency `core/` imports. Those must be spelled out:
-     * `chokidar` in particular is still present under `clients/web` as a
-     * transitive copy of Vite's, so a `./node_modules` mapping resolves the
-     * client's copy at compile time while Vitest and the shipped bundle both
-     * resolve the root's. Same version today, and a silent skew tomorrow.
+     * `zod`, for example, also sits under `clients/web` as a transitive copy
+     * (`eslint-plugin-react-hooks` depends on it), so a `./node_modules`
+     * mapping would resolve the client's copy at compile time while Vitest and
+     * the shipped bundle both resolve the root's. Same version today, and a
+     * silent skew tomorrow.
      *
      * Paths are relative to this config file (no `baseUrl` — deprecated in
      * TypeScript 6 / removed in 7).
