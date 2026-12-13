@@ -5,6 +5,10 @@ import type {
   Root,
   Transport,
 } from "@modelcontextprotocol/client";
+import {
+  AuthChallengeError,
+  type AuthChallengeReason,
+} from "@inspector/core/auth/challenge.js";
 import { InspectorClient } from "@inspector/core/mcp/inspectorClient.js";
 import { GetTaskResultV2Schema as ModernGetTaskResultSchema } from "@modelcontextprotocol/ext-tasks/core/v2";
 
@@ -1268,6 +1272,11 @@ describe("InspectorClient peer-handler timing (#1797)", () => {
         { status, statusText },
       );
 
+    const challenge = (
+      httpMethod: string | undefined,
+      reason: AuthChallengeReason = "insufficient_scope",
+    ) => new AuthChallengeError({ reason }, 403, undefined, httpMethod);
+
     it.each([
       [400, "Bad Request"],
       [403, "Forbidden"],
@@ -1284,6 +1293,14 @@ describe("InspectorClient peer-handler timing (#1797)", () => {
       },
     );
 
+    it("keeps the connection up for a step-up challenge on a request (#3259)", async () => {
+      const { client, transport, errors } = await connectedClient();
+      transport.onerror?.(challenge("POST"));
+      expect(client.getStatus()).toBe("connected");
+      expect(errors).toEqual([]);
+      await client.disconnect();
+    });
+
     it.each([
       ["a transient POST failure (HTTP 503)", postFailure(503, "Unavailable")],
       [
@@ -1292,6 +1309,11 @@ describe("InspectorClient peer-handler timing (#1797)", () => {
           status: 403,
         }),
       ],
+      // #3259: a GET's challenge (the standalone stream) has no caller to
+      // reject to, and any other challenge says the token itself is no good.
+      ["a step-up challenge on the GET stream", challenge("GET")],
+      ["a challenge of unknown origin", challenge(undefined)],
+      ["a rejected token", challenge("POST", "invalid_token")],
       ["a non-HTTP transport error", new Error("stream broke")],
     ])("still errors the connection for %s", async (_label, error) => {
       const { client, transport, errors } = await connectedClient();

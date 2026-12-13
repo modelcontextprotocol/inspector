@@ -227,6 +227,11 @@ describe("InspectorClient direct mid-session OAuth", () => {
       const getTempTool = toolsResult.tools.find((t) => t.name === "get_temp");
       expect(getTempTool).toBeDefined();
 
+      const statuses: string[] = [];
+      client.addEventListener("statusChange", (event) => {
+        statuses.push(event.detail);
+      });
+
       let recovery: AuthRecoveryRequiredError | undefined;
       try {
         await client.callTool(getTempTool!, { city: "NYC", units: "C" });
@@ -245,6 +250,12 @@ describe("InspectorClient direct mid-session OAuth", () => {
       expect(recovery!.authorizationUrl.searchParams.get("scope")).toContain(
         "weather:read",
       );
+
+      // #3259: the challenge refused one call, not the session, so nothing
+      // told the list stores to clear and the original scopes still work.
+      expect(statuses).toEqual([]);
+      expect(client.getStatus()).toBe("connected");
+      expect((await client.listTools()).tools).toEqual(toolsResult.tools);
 
       const { code: stepUpCode, iss: stepUpCodeIss } =
         await completeOAuthAuthorization(recovery!.authorizationUrl);

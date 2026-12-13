@@ -324,6 +324,7 @@ import {
   findNestedAuthError,
   isAuthChallengeError,
   isConnectAuthRecoveryError,
+  isRequestStepUpChallenge,
   parseAuthChallengeFromError,
   type AuthChallenge,
   type AuthChallengeOutcome,
@@ -1542,8 +1543,14 @@ export class InspectorClient extends InspectorClientEventTarget {
       // that status unreachable on the Node transport. The classifier matches
       // only the code the SDK throws from its POST path, so a failure with no
       // other surface (an SSE GET stream, a dropped connection, a 5xx) and
-      // every auth failure still land below.
+      // every other auth failure still land below.
       if (subscriptionListenRefusal(error) !== undefined) return;
+      // So is a step-up challenge (#3259): the token is live and covers the
+      // rest of the session, and the request's own rejection carries the
+      // challenge into `withDirectAuthRecovery`. "error" here cleared every
+      // managed list while the user was still deciding, and a declined step-up
+      // left a working connection marked broken.
+      if (isRequestStepUpChallenge(error)) return;
       this.status = "error";
       this.dispatchTypedEvent("statusChange", this.status);
       this.dispatchTypedEvent("error", error);
