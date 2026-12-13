@@ -15,6 +15,7 @@ import {
   UnauthorizedError,
 } from "@modelcontextprotocol/client";
 import { z, ZodError } from "zod";
+import { malformed } from "@inspector/core/__tests__/malformed.js";
 
 describe("parseHttpUrl", () => {
   it("parses valid URLs", () => {
@@ -205,10 +206,7 @@ describe("formatOAuthFailureDetail", () => {
 
   it("labels an issue with an empty path as `input` and defaults a missing message to `invalid`", () => {
     const err = new ZodError([
-      {
-        code: "custom",
-        path: [],
-      } as unknown as z.core.$ZodIssue,
+      malformed<z.core.$ZodIssue>({ code: "custom", path: [] }),
     ]);
     expect(formatOAuthFailureDetail(err)).toBe("input: invalid");
   });

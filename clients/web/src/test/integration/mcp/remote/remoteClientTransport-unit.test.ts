@@ -1186,9 +1186,9 @@ describe("RemoteClientTransport (focused branch coverage)", () => {
       const events = vi.fn(() => openEventsResponse());
       const t = makeTransport({ events });
       await t.close(); // never started; closed=true, no sessionId so disconnect is skipped
-      expect((t as unknown as { closed: boolean }).closed).toBe(true);
+      expect(t["closed"]).toBe(true);
       await t.attachToSession("resumed-session");
-      expect((t as unknown as { closed: boolean }).closed).toBe(false);
+      expect(t["closed"]).toBe(false);
       expect(t.getRemoteBackendSessionId()).toBe("resumed-session");
       await t.close();
     });
@@ -1200,9 +1200,7 @@ describe("RemoteClientTransport (focused branch coverage)", () => {
         { baseUrl: "http://remote.test" },
         CONFIG,
       );
-      expect((t as unknown as { fetchFn: typeof fetch }).fetchFn).toBe(
-        globalThis.fetch,
-      );
+      expect(t["fetchFn"]).toBe(globalThis.fetch);
     });
   });
 
@@ -1255,16 +1253,12 @@ describe("RemoteClientTransport (focused branch coverage)", () => {
       await tick();
       // Simulate a reconnect (attachToSession/close) already in flight on this
       // transport when a stale transport_error frame from the old stream lands.
-      (
-        t as unknown as { restartingEventStream: boolean }
-      ).restartingEventStream = true;
+      t["restartingEventStream"] = true;
       sse.push({ type: "transport_error", data: { error: "stale" } });
       await tick();
       expect(onerror).not.toHaveBeenCalled();
       expect(onclose).not.toHaveBeenCalled();
-      (
-        t as unknown as { restartingEventStream: boolean }
-      ).restartingEventStream = false;
+      t["restartingEventStream"] = false;
       await t.close();
     });
 
