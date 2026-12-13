@@ -8,7 +8,8 @@
 //
 // The fixture is a throwaway repo with one enrolled client whose `typecheck`
 // names a project, but with NO node_modules anywhere up the temp tree — so the
-// guard reaches the tsc-entry resolution and it fails. Mirrors the
+// guard reaches the tsc-entry resolution and it fails. The untracked-file case
+// (#3262) links a real `typescript` into the same fixture, so it gets through. Mirrors the
 // `verify-format-coverage.main.test.mjs` / `verify-dep-lockstep.main.test.mjs`
 // pattern. Run via `npm run test:scripts`.
 
@@ -21,6 +22,7 @@ import {
   mkdtempSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -29,7 +31,12 @@ import { fileURLToPath } from "node:url";
 
 const scriptsDir = path.dirname(fileURLToPath(import.meta.url));
 
-test("unresolvable tsc is a hard 'cannot measure' error, not an empty file set", () => {
+/**
+ * Run the guard in a throwaway repo with one enrolled client (`clients/cli`,
+ * its project covering `src`). `untracked` files are written after `git add`;
+ * `installTypescript` links this checkout's compiler into the fixture.
+ */
+function runGuard({ untracked = {}, installTypescript = false } = {}) {
   // realpath'd because the script only executes when `import.meta.url` matches
   // `process.argv[1]`, and macOS `tmpdir()` is a symlink — see the note in
   // `verify-dep-lockstep.main.test.mjs`.
@@ -82,25 +89,68 @@ test("unresolvable tsc is a hard 'cannot measure' error, not an empty file set",
       path.join("lib", "npm-scripts.mjs"),
       path.join("lib", "resolve-node-bin.mjs"),
       path.join("lib", "tsc-program.mjs"),
+      path.join("lib", "working-tree-files.mjs"),
     ])
       cpSync(path.join(scriptsDir, rel), path.join(dir, "scripts", rel));
+    // The `test:scripts` axis wants at least one test file for its glob.
+    writeFileSync(
+      path.join(dir, "scripts", "a.test.mjs"),
+      'import { test } from "node:test";\ntest("a", () => {});\n',
+    );
+    writeFileSync(path.join(dir, ".gitignore"), "node_modules\n");
     execFileSync("git", ["init", "-q"], { cwd: dir });
     execFileSync("git", ["add", "-A"], { cwd: dir });
+    for (const [file, text] of Object.entries(untracked)) {
+      mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+      writeFileSync(path.join(dir, file), text);
+    }
+    if (installTypescript) {
+      mkdirSync(path.join(dir, "node_modules"));
+      symlinkSync(
+        path.join(scriptsDir, "..", "node_modules", "typescript"),
+        path.join(dir, "node_modules", "typescript"),
+        "junction",
+      );
+    }
 
     const r = spawnSync(
       process.execPath,
       [path.join(dir, "scripts", "verify-typecheck-coverage.mjs")],
       { cwd: dir, encoding: "utf8" },
     );
-    const out = `${r.stdout}${r.stderr}`;
-    assert.equal(r.status, 1, out);
-    assert.match(out, /cannot resolve `typescript` from clients\/cli/, out);
-    assert.match(out, /npm install/, out);
-    // The pre-#1939 failure shape: per-project "(no diagnostic captured)"
-    // warnings followed by every tracked file reported uncovered.
-    assert.doesNotMatch(out, /get no `tsc` pass/, out);
-    assert.doesNotMatch(out, /no diagnostic captured/, out);
+    return { status: r.status, out: `${r.stdout}${r.stderr}` };
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+}
+
+test("unresolvable tsc is a hard 'cannot measure' error, not an empty file set", () => {
+  const { status, out } = runGuard();
+  assert.equal(status, 1, out);
+  assert.match(out, /cannot resolve `typescript` from clients\/cli/, out);
+  assert.match(out, /npm install/, out);
+  // The pre-#1939 failure shape: per-project "(no diagnostic captured)"
+  // warnings followed by every tracked file reported uncovered.
+  assert.doesNotMatch(out, /get no `tsc` pass/, out);
+  assert.doesNotMatch(out, /no diagnostic captured/, out);
+});
+
+test("a new file in no tsconfig project fails before it is staged (#3262)", () => {
+  const clean = runGuard({
+    installTypescript: true,
+    untracked: { "clients/cli/src/new.ts": "export const y = 1;\n" },
+  });
+  assert.equal(clean.status, 0, clean.out);
+
+  const dirty = runGuard({
+    installTypescript: true,
+    untracked: {
+      "clients/cli/stray.ts": "export {};\n",
+      "shared/stray.ts": "export {};\n",
+    },
+  });
+  assert.equal(dirty.status, 1, dirty.out);
+  assert.match(dirty.out, /2 source file\(s\) get no `tsc` pass/);
+  assert.match(dirty.out, /clients\/cli\/stray\.ts — in no tsconfig/);
+  assert.match(dirty.out, / shared\/stray\.ts — in no client's tsconfig/);
 });

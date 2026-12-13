@@ -4,7 +4,7 @@
 // `format`/`format:check` glob that stops covering a file fails silently — the
 // file is simply skipped, not reported — so a nested dir (`.storybook/`, a
 // client `scripts/`) or a new extension can re-open the gap unnoticed. This is
-// the format-coverage analog of `verify:build-gate`: it enumerates every tracked
+// the format-coverage analog of `verify:build-gate`: it enumerates every first-party
 // source file and asserts each is matched by at least one `prettier --check`
 // glob declared across the repo's `package.json`s. Exits non-zero, listing the
 // offenders, on any miss.
@@ -14,7 +14,6 @@
 // second list to keep in sync.
 
 import { readFileSync } from "node:fs";
-import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -23,6 +22,7 @@ import {
   rootRunsClientValidate,
   tokenize,
 } from "./lib/npm-scripts.mjs";
+import { workingTreeFiles } from "./lib/working-tree-files.mjs";
 
 const repoRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -158,13 +158,12 @@ function buildMatchers() {
   return matchers;
 }
 
-function trackedSourceFiles() {
-  const out = execFileSync(
-    "git",
-    ["ls-files", ...SOURCE_EXTENSIONS.map((e) => `*.${e}`)],
-    { cwd: repoRoot, encoding: "utf8" },
+/** Every first-party source file, staged or not (#3262). */
+function sourceFiles() {
+  return workingTreeFiles(
+    repoRoot,
+    SOURCE_EXTENSIONS.map((e) => `*.${e}`),
   );
-  return out.split("\n").filter(Boolean);
 }
 
 // Vouch for the sibling guards: a guard can't detect being unrun itself, so they
@@ -204,12 +203,12 @@ if (unreachedClients.length > 0) {
 }
 
 const matchers = buildMatchers();
-const files = trackedSourceFiles();
+const files = sourceFiles();
 const ungated = files.filter((f) => !matchers.some((m) => m(f)));
 
 if (ungated.length > 0) {
   console.error(
-    `verify:format-coverage — ${ungated.length} tracked source file(s) are not covered by any prettier format glob:\n`,
+    `verify:format-coverage — ${ungated.length} source file(s) are not covered by any prettier format glob:\n`,
   );
   for (const f of ungated) console.error("  " + f);
   console.error(
@@ -220,5 +219,5 @@ if (ungated.length > 0) {
 }
 
 console.log(
-  `verify:format-coverage — OK: all ${files.length} tracked source files are format-gated.`,
+  `verify:format-coverage — OK: all ${files.length} source files are format-gated.`,
 );
