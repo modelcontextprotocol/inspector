@@ -116,6 +116,9 @@ describe("CLI refusal warning, end to end (#2846)", () => {
   const env = () => ({
     MCP_AUTO_OPEN_ENABLED: "true",
     MCP_INSPECTOR_OAUTH_STATE_PATH: statePath,
+    // The flow starts its callback listener before registration fails. Let the
+    // OS pick the port: the fixed default collides with other suites (#3280).
+    MCP_OAUTH_CALLBACK_URL: "http://127.0.0.1:0/oauth/callback",
   });
 
   it("warns on stderr before the unrelated failure", async () => {
