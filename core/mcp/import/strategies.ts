@@ -7,8 +7,8 @@
  *
  * Adding a new client = add one entry here (+ a fixture test). Clients that use
  * the standard `{ mcpServers: {...} }` shape reuse `parseMcpServersConfig` and
- * only differ by `defaultPaths`; VS Code's `servers`/`inputs` variant gets its
- * own `parseVsCodeConfig`.
+ * differ by `defaultPaths` and by what a url-only entry means; VS Code's
+ * `servers`/`inputs` variant gets its own `parseVsCodeConfig`.
  *
  * Pure + isomorphic: `defaultPaths` receives `platform` + `homeDir` so this file
  * never imports Node `os`/`path`. Paths are joined with `/`, which Node `fs`
@@ -67,7 +67,8 @@ const cursor: ImportStrategy = {
   id: "cursor",
   label: "Cursor",
   defaultPaths: (_platform, homeDir) => [join(homeDir, ".cursor", "mcp.json")],
-  parse: parseMcpServersConfig,
+  // Cursor documents a remote server as `{ url, headers }` with no `type`.
+  parse: (raw) => parseMcpServersConfig(raw, "streamable-http"),
 };
 
 const cline: ImportStrategy = {
@@ -86,7 +87,8 @@ const cline: ImportStrategy = {
     ),
     join(homeDir, "Documents", "Cline", "MCP", "cline_mcp_settings.json"),
   ],
-  parse: parseMcpServersConfig,
+  // Cline reads a remote entry with no `type` as legacy SSE.
+  parse: (raw) => parseMcpServersConfig(raw, "sse"),
 };
 
 const vscode: ImportStrategy = {

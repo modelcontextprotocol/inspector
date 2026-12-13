@@ -186,7 +186,7 @@ The file is the familiar MCP client-config shape — an `mcpServers` object keye
 }
 ```
 
-`type` may be `stdio`, `http` (Streamable HTTP), or `sse`.
+`type` may be `stdio`, `http` (Streamable HTTP; `streamable-http` and Cline's `streamableHttp` mean the same), or `sse`. **A missing `type` means `stdio`, even when the entry has a `url`**, so an entry copied from a client that omits it (Cursor) needs a `type` here; connecting to a stdio entry with no `command` is refused with a message that says so. The web client's **Import from client config** fills the type in as the source client means it: Streamable HTTP for a url-only Cursor entry, SSE for a url-only Cline one, and Streamable HTTP when the file is uploaded and its client is unknown ([#3273](https://github.com/modelcontextprotocol/inspector/issues/3273)).
 
 `example-server` is a live endpoint you can paste as-is — the MCP org's feature-reference server, [seeded into a fresh web catalog](#what-a-seeded-catalog-contains) for the same reason. `my-http-server` is a placeholder, shown with `headers` to illustrate the field.
 
