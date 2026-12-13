@@ -42,9 +42,10 @@ you run; it wins over `MCP_WEBHOOK_PUBLIC_ADDRESS`. See
 **Seed contents are web-specific.** When the web backend creates a missing
 writable catalog it seeds `defaultSeedConfig` (`core/mcp/serverList.ts`) — a
 `filesystem-server-default` scoped to the platform temp dir (`os.tmpdir()`), the canonical
-`everything-server-default`, and `example-server-default`, the MCP org's
-remote feature-reference server (Streamable HTTP, no local process and no API
-key needed) — so a first launch has something to connect to.
+`everything-server-default`, and `remote-example-with-oauth-default`, the MCP org's
+remote feature-reference server (Streamable HTTP behind OAuth: connecting opens a
+consent page, with no local process, account or API key needed) — so a first
+launch has something to connect to.
 The CLI and TUI seed an **empty** catalog instead; see the next section. A
 read-only `--config` is never seeded on any surface.
 

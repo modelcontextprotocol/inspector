@@ -1359,6 +1359,13 @@ export function adHocServerName(config: MCPServerConfig): string {
  * Node backend, which has it to hand. A hard-coded `/tmp` named a directory
  * that does not exist on Windows.
  *
+ * The remote seed's key says that it is remote and asks for OAuth (#3272): as
+ * `example-server-default` it gave a first-time user no hint that Connect opens
+ * a consent page. The name has to say so because the card has no signal to
+ * derive it from: a server reveals that it needs authorization only by
+ * answering 401. Catalogs seeded under the old key keep it, since a seed is
+ * written only when the file is absent.
+ *
  * The remote seed carries no `protocolEra`, so it connects under
  * `DEFAULT_PROTOCOL_ERA` (`"legacy"`) like every other entry that omits the
  * field. That matches the server, which answers the plain `initialize`
@@ -1379,7 +1386,7 @@ export function defaultSeedConfig(tempDir: string): MCPConfig {
         command: "npx",
         args: ["-y", "@modelcontextprotocol/server-everything"],
       },
-      "example-server-default": {
+      "remote-example-with-oauth-default": {
         type: "streamable-http",
         url: EXAMPLE_SERVER_URL,
       },
