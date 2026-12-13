@@ -38,7 +38,14 @@ export function workingTreeFiles(root, pathspecs = []) {
       "--",
       ...pathspecs,
     ],
-    { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
+    {
+      cwd: root,
+      encoding: "utf8",
+      maxBuffer: 64 * 1024 * 1024,
+      // Piped, not inherited: git's diagnostic is then carried once, in the
+      // thrown error's message, rather than also printed past the caller.
+      stdio: ["ignore", "pipe", "pipe"],
+    },
   );
   // A Set, because `--cached` repeats a path once per stage mid-merge.
   return [...new Set(out.split("\0").filter(Boolean))].filter((f) =>
