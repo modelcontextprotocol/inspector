@@ -66,22 +66,21 @@ function suggestEras(
   supported: string[] | undefined,
   configuredEra: ServerProtocolEra,
 ): ServerProtocolEra[] {
-  // A server that named no versions may still accept any other era.
-  const modern = supported?.includes(MODERN_PROTOCOL_VERSION) ?? true;
+  // A server that named no versions may still accept the other era.
+  if (configuredEra === "legacy") {
+    const modern = supported?.includes(MODERN_PROTOCOL_VERSION) ?? true;
+    return modern ? ["modern", "auto"] : [];
+  }
   // The SDK's list is the versions its `initialize` handshake accepts.
   const legacy =
     supported?.some((v) => SUPPORTED_PROTOCOL_VERSIONS.includes(v)) ?? true;
-  const eras: ServerProtocolEra[] = [];
-  if (modern && configuredEra !== "modern") eras.push("modern");
-  if (legacy && configuredEra !== "legacy") eras.push("legacy");
-  if (eras.length === 0 || configuredEra === "auto") return eras;
-  // From Legacy, Auto negotiates the modern version suggested above. From
-  // Modern it has to fall back, which it does only for a server that lists no
-  // modern version; one listing only versions we do not speak ends the probe.
-  if (configuredEra === "legacy" || !supported?.some(isModernVersion)) {
-    eras.push("auto");
-  }
-  return eras;
+  // Auto has already tried the modern version, so Modern would only repeat it.
+  // It falls back to the legacy handshake only for a server that lists no
+  // modern version; for one that lists any, the probe's refusal is final.
+  const fallsBack = !supported?.some(isModernVersion);
+  if (configuredEra === "auto") return legacy && !fallsBack ? ["legacy"] : [];
+  if (!legacy) return [];
+  return fallsBack ? ["legacy", "auto"] : ["legacy"];
 }
 
 /**

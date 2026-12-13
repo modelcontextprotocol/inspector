@@ -69,7 +69,10 @@ describe("protocolEraMismatchOf", () => {
     // so Auto would fail the same way and only Legacy is offered.
     ["modern", ["2025-11-25", "2099-01-01"], ["legacy"]],
     ["auto", ["2025-11-25", "2099-01-01"], ["legacy"]],
-    ["auto", ["2026-07-28"], ["modern"]],
+    // Auto has already tried the modern version, and has already fallen back
+    // to the handshake when the server lists no modern version.
+    ["auto", ["2026-07-28"], undefined],
+    ["auto", ["2025-11-25"], undefined],
     // No other era would help, so there is nothing to advise.
     ["legacy", ["2025-06-18"], undefined],
     ["legacy", ["2099-01-01"], undefined],
@@ -84,9 +87,8 @@ describe("protocolEraMismatchOf", () => {
   it.each<[ServerProtocolEra, ServerProtocolEra[]]>([
     ["legacy", ["modern", "auto"]],
     ["modern", ["legacy", "auto"]],
-    ["auto", ["modern", "legacy"]],
   ])(
-    "offers every era other than %s when the server lists no versions",
+    "offers the eras other than %s when the server lists no versions",
     (configuredEra, suggestedEras) => {
       const err = new ProtocolError(-32022, "Unsupported protocol version");
       expect(protocolEraMismatchOf(err, configuredEra)).toEqual({
