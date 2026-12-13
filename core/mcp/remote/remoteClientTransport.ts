@@ -66,6 +66,12 @@ export interface AuthRecoveryHandlers {
   ): Promise<AuthChallengeOutcome>;
   /** Push recovered auth state to the remote backend (same session). */
   pushAuthState?: (authState?: RemoteAuthState) => Promise<void>;
+  /**
+   * The error for a challenge that outlived its recovery: the retry, carrying
+   * the recovered token, was refused too (#3256). `undefined` leaves it an
+   * {@link AuthChallengeError}.
+   */
+  rejectedAfterRecovery?: (challenge: AuthChallenge) => Error | undefined;
 }
 
 export interface RemoteTransportOptions {
@@ -449,6 +455,21 @@ export class RemoteClientTransport implements Transport {
     return h;
   }
 
+  /** The error for a challenge this transport will not recover from (again). */
+  private unrecoveredChallengeError(
+    challenge: AuthChallenge,
+    retryCount: number,
+  ): Error {
+    const rejection =
+      retryCount >= 1
+        ? this.options.authRecovery?.rejectedAfterRecovery?.(challenge)
+        : undefined;
+    return (
+      rejection ??
+      new AuthChallengeError(challenge, challenge.raw?.httpStatus ?? 401)
+    );
+  }
+
   private async recoverFromAuthChallenge(
     challenge: AuthChallenge,
     retry: () => Promise<void>,
@@ -525,10 +546,7 @@ export class RemoteClientTransport implements Transport {
 
     if (isConnectAuthChallenge(json)) {
       if (retryCount >= 1) {
-        throw new AuthChallengeError(
-          json.authChallenge,
-          json.authChallenge.raw?.httpStatus ?? 401,
-        );
+        throw this.unrecoveredChallengeError(json.authChallenge, retryCount);
       }
       await this.recoverFromAuthChallenge(json.authChallenge, () =>
         this.startWithRecovery(retryCount + 1),
@@ -961,10 +979,7 @@ export class RemoteClientTransport implements Transport {
       // Connect-time recovery (startWithRecovery) retries with fresh authState in
       // the connect body instead — see startWithRecovery().
       if (retryCount >= 1 || !this.options.authRecovery?.pushAuthState) {
-        throw new AuthChallengeError(
-          json.authChallenge,
-          json.authChallenge.raw?.httpStatus ?? 401,
-        );
+        throw this.unrecoveredChallengeError(json.authChallenge, retryCount);
       }
 
       await this.recoverFromAuthChallenge(json.authChallenge, async () => {
