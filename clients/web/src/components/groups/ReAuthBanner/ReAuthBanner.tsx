@@ -30,9 +30,10 @@ const ReAuthAlert = Alert.withProps({
   closeButtonLabel: "Dismiss",
 });
 
-// Message above the action rather than beside it: this renders in a ~420px
-// popup, where a side-by-side row squeezes the message into a few words per
-// line while the button keeps its full width.
+// Message above the action rather than beside it: this renders in the floating
+// `ReAuthBannerBar`, at most 420px wide and narrower on a small viewport, where
+// a side-by-side row squeezes the message into a few words per line while the
+// button keeps its full width.
 const BannerBody = Stack.withProps({
   gap: "xs",
 });
