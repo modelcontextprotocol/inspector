@@ -65,7 +65,14 @@ describe("isNotificationStreamPending (#3302)", () => {
           );
           return drop;
         },
-        answer: (status) => resolve(new Response(null, { status })),
+        // Labelled as a stream, which an error status must not pass for.
+        answer: (status) =>
+          resolve(
+            new Response(null, {
+              status,
+              headers: { "content-type": "text/event-stream" },
+            }),
+          ),
         fail: () => reject(new TypeError("fetch failed")),
       });
     });

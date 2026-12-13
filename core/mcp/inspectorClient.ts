@@ -6155,6 +6155,8 @@ export class InspectorClient extends InspectorClientEventTarget {
    */
   private noteTransportStream(entry: FetchRequestEntryBase): void {
     if (
+      // An error status is no stream, whatever content type it came with.
+      (entry.responseStatus !== undefined && entry.responseStatus >= 400) ||
       !isLongLivedStreamResponse(
         entry.method,
         findHeader(entry.responseHeaders, "content-type"),
