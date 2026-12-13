@@ -75,6 +75,7 @@ npm run validate          # format:check && lint && typecheck && test
 | `helpers/home-isolation.ts`        | Suite-wide temp `HOME` + catalog guard (vitest `setupFiles`)   |
 | `helpers/assertions.ts`            | `expectCliSuccess` / `expectCliFailure` / output matchers      |
 | `helpers/fixtures.ts`              | Temp config / client.json factories                            |
+| `helpers/free-port.ts`             | A free loopback port for an OAuth callback listener            |
 
 OAuth interactive tests stub or drive the loopback callback in-process rather
 than requiring a real browser.
