@@ -76,6 +76,7 @@ npm run validate          # format:check && lint && typecheck && test
 | `helpers/assertions.ts`                   | `expectCliSuccess` / `expectCliFailure` / output matchers      |
 | `helpers/fixtures.ts`                     | Temp config / client.json factories                            |
 | `helpers/complete-oauth-authorization.ts` | Approves the test server's consent page (also used by mcpdo)   |
+| `helpers/free-port.ts`                    | A free loopback port for an OAuth callback listener            |
 
 OAuth interactive tests stub or drive the loopback callback in-process rather
 than requiring a real browser.

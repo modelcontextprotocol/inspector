@@ -39,6 +39,7 @@ import type {
 } from "@inspector/core/mcp/types.js";
 import type { ReplayParamsOverride } from "../../../lib/protocolReplay";
 import type { DeepLink, DeepLinkParseStatus } from "../../../utils/deepLink";
+import type { ProtocolEraMismatch } from "../../../utils/protocolEraMismatch";
 import type { ToolRunHistory } from "../../../utils/toolRunHistory";
 import type { ListPaginationControlsProps } from "../../elements/ListPaginationControls/ListPaginationControls";
 import type {
@@ -160,6 +161,12 @@ export interface ConnectionProps {
    * same reason, but for people — on the `erroredServerId` card (#2783).
    */
   connectErrorMessage?: string;
+  /**
+   * Set when that error was the server refusing the connection's protocol
+   * version and another era would reach it (#3274), for the advice on the
+   * `erroredServerId` card.
+   */
+  connectEraMismatch?: ProtocolEraMismatch;
   initializeResult?: InitializeResult;
   latencyMs?: number;
   /** Negotiated protocol era (SEP §7.8), for the Protocol view's era badge. */

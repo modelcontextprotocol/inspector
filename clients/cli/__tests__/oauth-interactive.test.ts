@@ -25,12 +25,14 @@ import {
   MutableRedirectUrlProvider,
 } from "@inspector/core/auth/index.js";
 import { NodeOAuthStorage } from "@inspector/core/auth/node/index.js";
+import { formatRunnerOAuthRedirectUrl } from "@inspector/core/auth/node/runner-oauth-callback.js";
 import {
   connectInspectorWithOAuth,
   withCliAuthRecoveryRetry,
 } from "@inspector/core/cli/cliOAuth.js";
 import type { MCPServerConfig } from "@inspector/core/mcp/types.js";
 import { createCliOAuthFetch } from "@inspector/core/cli/oauth-debug.js";
+import { freePort } from "./helpers/free-port.js";
 import { makeFakeServerSettings } from "./helpers/oauth-test-fakes.js";
 import { completeOAuthAuthorization } from "./helpers/complete-oauth-authorization.js";
 
@@ -56,12 +58,14 @@ function createAutoCompleteNavigation(
   });
 }
 
+// A port of this file's own rather than the runners' fixed default, which any
+// other suite or Inspector on the machine may be holding (#3280).
 const callbackUrlConfig = {
   hostname: "127.0.0.1",
-  port: 6276,
+  port: await freePort(),
   pathname: "/oauth/callback",
 };
-const presetRedirectUrl = "http://127.0.0.1:6276/oauth/callback";
+const presetRedirectUrl = formatRunnerOAuthRedirectUrl(callbackUrlConfig);
 
 /** A full interactive OAuth round trip against a freshly booted server. */
 const OAUTH_ROUND_TRIP_MS = 30_000;
