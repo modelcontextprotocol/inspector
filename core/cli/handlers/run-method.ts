@@ -128,7 +128,14 @@ export type RunMethodOptions = {
    * `string` (#3075). Defaults to `parseToolArgJson`.
    */
   parseToolArgValue?: ToolArgValueParser;
+  /**
+   * How to name the tool, appended when `tools/call` was given none (#3258).
+   * Defaults to the one-shot CLI's flag; mcpdo takes a positional argument.
+   */
+  toolNameHint?: string;
 };
+
+const CLI_TOOL_NAME_HINT = "Use --tool-name to specify the tool name.";
 
 /**
  * Run one MCP method against a connected {@link InspectorClient}.
@@ -200,7 +207,7 @@ export async function runMethod(
     } else if (args.method === "tools/call") {
       if (!args.toolName) {
         throw new UsageError(
-          "Tool name is required for tools/call method. Use --tool-name to specify the tool name.",
+          `Tool name is required for tools/call method. ${options.toolNameHint ?? CLI_TOOL_NAME_HINT}`,
         );
       }
 

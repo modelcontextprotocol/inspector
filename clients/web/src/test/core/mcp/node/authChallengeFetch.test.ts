@@ -43,13 +43,14 @@ describe("createAuthChallengeInterceptFetch", () => {
     );
     const fetchFn = createAuthChallengeInterceptFetch(baseFetch);
     try {
-      await fetchFn("https://example.com/mcp");
+      await fetchFn("https://example.com/mcp", { method: "POST" });
       throw new Error("expected throw");
     } catch (err) {
       expect(err).toBeInstanceOf(AuthChallengeError);
       expect((err as AuthChallengeError).authChallenge.reason).toBe(
         "insufficient_scope",
       );
+      expect((err as AuthChallengeError).httpMethod).toBe("POST");
     }
   });
 

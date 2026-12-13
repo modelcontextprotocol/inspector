@@ -1,20 +1,26 @@
 /**
  * mcpdo's view of the shared OAuth store: listing, showing and clearing stored
- * server entries for the `auth/*` commands and `--relogin`. It re-implements
- * `normalizeServerUrl` locally rather than importing the one-shot CLI.
+ * server entries for the `auth/*` commands. Clearing goes through the
+ * clear-and-revoke helper both CLIs share (`core/cli/clear-stored-auth.ts`). It
+ * re-implements `normalizeServerUrl` locally rather than importing the one-shot
+ * CLI.
  */
 
 import {
-  clearAllOAuthClientState,
   getStateFilePath,
   NodeOAuthStorage,
-  resetNodeOAuthStorageCache,
 } from "@inspector/core/auth/node/storage-node.js";
 import { readOAuthStore } from "@inspector/core/auth/node/oauth-persist-file.js";
 import {
   summarizeAccessToken,
   type AccessTokenSummary,
 } from "@inspector/core/auth/accessTokenClaims.js";
+import type { TokenRevocationOutcome } from "@inspector/core/auth/revocation.js";
+import {
+  clearAndRevokeStoredAuth,
+  clearAndRevokeStoredAuthEntries,
+  type ClearStoredAuthOptions,
+} from "@inspector/core/cli/clear-stored-auth.js";
 import {
   CliExitCodeError,
   EXIT_CODES,
@@ -152,34 +158,43 @@ export async function showStoredAuth(key: string): Promise<StoredAuthShow> {
   };
 }
 
-/** Clear one server's OAuth state from the shared store. */
-export async function clearStoredAuth(key: string): Promise<{ url: string }> {
-  const url = await resolveStoredAuthKey(key);
-  const storage = new NodeOAuthStorage();
-  await storage.clear(url);
-  resetNodeOAuthStorageCache();
-  return { url };
-}
-
-/** Clear every server entry in the shared OAuth store. */
-export async function clearAllStoredAuth(): Promise<{ cleared: number }> {
-  const before = await listStoredAuth();
-  await clearAllOAuthClientState();
-  resetNodeOAuthStorageCache();
-  return { cleared: before.servers.length };
-}
+/** One cleared store entry and what became of its grant. */
+export type ClearedStoredAuth = {
+  url: string;
+  /** Absent when the server opted out of revocation (`oauth.revokeOnClear`). */
+  revocation?: TokenRevocationOutcome;
+};
 
 /**
- * Drop stored OAuth state for an HTTP(S) server URL so the next connect cannot
- * silently reuse tokens (`--relogin`). No-op when `serverUrl` is missing
- * (stdio / no URL-keyed entry) — interactive login still only runs if auth is required.
+ * Clear one server's OAuth state from the shared store and revoke its grant.
+ * `name` is the friendly name `key` was resolved from, if any.
  */
-export async function clearStoredAuthForRelogin(
-  serverUrl: string | undefined,
-): Promise<void> {
-  if (!serverUrl?.trim()) return;
-  const url = normalizeServerUrl(serverUrl.trim());
-  const storage = new NodeOAuthStorage();
-  await storage.clear(url);
-  resetNodeOAuthStorageCache();
+export async function clearStoredAuth(
+  key: string,
+  settingsFor: (url: string, name?: string) => ClearStoredAuthOptions,
+  name?: string,
+): Promise<ClearedStoredAuth> {
+  const url = await resolveStoredAuthKey(key);
+  const revocation = await clearAndRevokeStoredAuth(
+    url,
+    settingsFor(url, name),
+  );
+  return { url, ...(revocation && { revocation }) };
+}
+
+/** Clear every server entry in the shared OAuth store, revoking each grant. */
+export async function clearAllStoredAuth(
+  settingsFor: (url: string) => ClearStoredAuthOptions,
+): Promise<{ cleared: number; servers: ClearedStoredAuth[] }> {
+  const { servers } = await listStoredAuth();
+  const outcomes = await clearAndRevokeStoredAuthEntries(
+    servers.map(({ url }) => ({ ...settingsFor(url), serverUrl: url })),
+  );
+  return {
+    cleared: servers.length,
+    servers: servers.map(({ url }, i) => {
+      const revocation = outcomes[i];
+      return { url, ...(revocation && { revocation }) };
+    }),
+  };
 }

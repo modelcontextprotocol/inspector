@@ -2315,6 +2315,19 @@ describe("App (step-up authorize outcomes)", () => {
     await expectFrame(r, "Authorization cancelled");
   });
 
+  // #3259: the session outlives the challenge, so the header says what it is
+  // waiting on and goes back to "connected" once the prompt is declined.
+  it("shows the connection as authorization pending until the step-up is declined", async () => {
+    const r = await presentEmaStepUp();
+    const pending = r.lastFrame() ?? "";
+    expect(pending).toContain("◐ authorization pending");
+    expect(pending).toContain("[Disconnect]");
+    await press(r, ["c"]);
+    await expectFrame(r, "● connected");
+    expect(r.lastFrame() ?? "").not.toContain("authorization pending");
+    expect(h.disconnect).not.toHaveBeenCalled();
+  });
+
   it("completes an EMA interactive step-up when OAuth succeeds", async () => {
     const r = await presentEmaStepUp();
     h.clientSpies.handleAuthChallenge.mockResolvedValue({
