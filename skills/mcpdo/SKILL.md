@@ -86,7 +86,10 @@ more).
   dropped transport (expired session, exited stdio child) transparently
   re-dials on next use with stored credentials. Don't monitor or reconnect
   manually; only an exit-`3` auth error needs action (re-run `connect`):
-  `auth_required`, `oauth_error` (the authorization server refused — its
+  `auth_required`, `insufficient_scope` (the operation needs a scope the
+  connection's token lacks; the message names it and the `oauth.scopes` value to
+  set in the server's catalog entry before `connect <name> --relogin` — plain
+  retries and reconnects fail the same way), `oauth_error` (the authorization server refused — its
   `oauthError` / `oauthErrorDescription` say why), or `oauth_timeout` (the
   sign-in was not completed in time). `token_rejected` is the exception:
   the server refused an enterprise-managed token fresh from the authorization
