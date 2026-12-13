@@ -43,8 +43,10 @@ import {
 } from "@inspector/core/mcp/acceptLanguage.js";
 import {
   eraToVersionNegotiation,
+  MODERN_PROTOCOL_VERSION,
   type MCPServerConfig,
 } from "@inspector/core/mcp/types.js";
+import { protocolEraMismatchOf } from "../../../../utils/protocolEraMismatch";
 
 interface StartRemoteServerOptions {
   logger?: pino.Logger;
@@ -507,6 +509,37 @@ describe("Remote transport e2e", () => {
           protocolVersion,
         );
         expect(headerFor('"method":"tools/list"')).toBe(protocolVersion);
+      } finally {
+        await client.disconnect();
+      }
+    });
+
+    // #3274: the relay has to keep the HTTP 400's JSON-RPC body, since that is
+    // the only place the server's supported versions survive a failed POST.
+    it("classifies a modern-only server's refusal of a legacy connect", async () => {
+      const { baseUrl, server, authToken } = await startRemoteServer(0);
+      remoteServer = server;
+      mcpHttpServer = createTestServerHttp({
+        serverInfo: createTestServerInfo(),
+        tools: [createEchoTool()],
+        modern: { legacy: "reject" },
+      });
+      await mcpHttpServer.start();
+      const client = new InspectorClient(
+        { type: "streamable-http", url: mcpHttpServer.url },
+        {
+          environment: {
+            transport: createRemoteTransport({ baseUrl, authToken }),
+          },
+        },
+      );
+      try {
+        const err: unknown = await client.connect().catch((e: unknown) => e);
+        expect(protocolEraMismatchOf(err, "legacy")).toEqual({
+          configuredEra: "legacy",
+          supported: [MODERN_PROTOCOL_VERSION],
+          suggestedEras: ["modern", "auto"],
+        });
       } finally {
         await client.disconnect();
       }

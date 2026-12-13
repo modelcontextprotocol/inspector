@@ -15,6 +15,7 @@ import type {
   MethodArgs,
 } from "@inspector/core/cli/handlers/method-types.js";
 import type { ErrorEnvelope } from "@inspector/core/cli/error-handler.js";
+import type { ClearStoredAuthOptions } from "@inspector/core/cli/clear-stored-auth.js";
 import type {
   LoadOptions,
   LoadProgress,
@@ -74,6 +75,18 @@ export type ConnectParams = {
    * the freshly stored credentials — no second `connect` required.
    */
   pendingOnAuthRequired?: boolean;
+};
+
+export type DisconnectResult = {
+  name: string;
+  /** The connection's URL; absent for stdio, which has no stored OAuth. */
+  serverUrl?: string;
+  /**
+   * The settings the connection ran with that `disconnect --clear-auth` needs
+   * to revoke its grant. Sent with `serverUrl`; never printed, since the
+   * headers can hold credentials.
+   */
+  clearAuth?: ClearStoredAuthOptions;
 };
 
 export type ConnectionNameParams = {

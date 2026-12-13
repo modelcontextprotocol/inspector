@@ -9,14 +9,22 @@ import { useMemo, useState } from "react";
 import {
   parseClientConfig,
   planImport,
+  splitImportedServer,
   uniqueId,
   type ConflictResolution,
+  type ImportConflict,
   type ImportPlan,
   type ImportSourceResult,
 } from "@inspector/core/mcp/import/index.js";
 import { validateStoreId } from "@inspector/core/storage/store-id.js";
 import { ServerListReloadError } from "@inspector/core/react/useServers.js";
-import type { MCPConfig, MCPServerConfig } from "@inspector/core/mcp/types.js";
+import type {
+  InspectorServerSettings,
+  MCPConfig,
+  MCPServerConfig,
+  StoredMCPServer,
+} from "@inspector/core/mcp/types.js";
+import type { LastPersistedSettings } from "./useLastPersistedSettings";
 import { errorMessage } from "../utils/errorFormat";
 
 export type ImportPhase = "select" | "loading" | "review" | "summary";
@@ -41,11 +49,18 @@ export interface UseImportClientConfigOptions {
   existingIds: string[];
   /** Read a client's well-known config on the backend (authed GET). */
   onFetchSource: (type: string) => Promise<ImportSourceResult>;
-  onAddServer: (id: string, config: MCPServerConfig) => Promise<void>;
+  /** What disk holds for a server's settings, which an overwrite adds to. */
+  persistedSettings: Pick<LastPersistedSettings, "begin" | "resolve">;
+  onAddServer: (
+    id: string,
+    config: MCPServerConfig,
+    settings?: InspectorServerSettings,
+  ) => Promise<void>;
   onUpdateServer: (
     originalId: string,
     newId: string,
     config: MCPServerConfig,
+    settings?: InspectorServerSettings,
   ) => Promise<void>;
 }
 
@@ -83,6 +98,7 @@ export function useImportClientConfig({
   opened,
   existingIds,
   onFetchSource,
+  persistedSettings,
   onAddServer,
   onUpdateServer,
 }: UseImportClientConfigOptions): ImportClientConfigViewModel {
@@ -198,6 +214,30 @@ export function useImportClientConfig({
     setAdditionActions((a) => ({ ...a, [id]: action }));
   }
 
+  async function addImported(id: string, entry: StoredMCPServer) {
+    const { config, settings } = splitImportedServer(entry);
+    await onAddServer(id, config, settings);
+  }
+
+  async function overwriteImported(
+    { id, config: entry }: ImportConflict,
+    existing: InspectorServerSettings | undefined,
+  ) {
+    const { config, settings } = splitImportedServer(entry, existing);
+    if (!settings) return onUpdateServer(id, id, config);
+    // Announced like every other settings write, so that if the list reload
+    // fails, a later save starts from these settings and not the stale entry.
+    const write = persistedSettings.begin(id);
+    try {
+      await onUpdateServer(id, id, config, settings);
+    } catch (err) {
+      if (err instanceof ServerListReloadError) write.landed(settings);
+      else write.failed();
+      throw err;
+    }
+    write.landed(settings);
+  }
+
   async function applyEntry(
     id: string,
     outcome: ImportOutcome["status"],
@@ -224,6 +264,12 @@ export function useImportClientConfig({
   async function runImport() {
     if (!plan) return;
     setPhase("loading");
+    // Read before the first write. `resolve` answers from this render's server
+    // list, and each write below reloads the list, which drops the record of a
+    // save the list has not caught up with.
+    const existing = new Map(
+      plan.conflicts.map(({ id }) => [id, persistedSettings.resolve(id)]),
+    );
     const results: ImportOutcome[] = [];
     for (const add of plan.additions) {
       if ((additionActions[add.id] ?? "import") === "skip") {
@@ -232,7 +278,7 @@ export function useImportClientConfig({
       }
       results.push(
         await applyEntry(add.id, "added", () =>
-          Promise.resolve(onAddServer(add.id, add.config)),
+          addImported(add.id, add.config),
         ),
       );
     }
@@ -246,14 +292,14 @@ export function useImportClientConfig({
       } else if (res.action === "overwrite") {
         results.push(
           await applyEntry(conflict.id, "overwritten", () =>
-            onUpdateServer(conflict.id, conflict.id, conflict.config),
+            overwriteImported(conflict, existing.get(conflict.id)),
           ),
         );
       } else {
         const newId = res.renameTo.trim() || conflict.id;
         results.push(
           await applyEntry(newId, "renamed", () =>
-            Promise.resolve(onAddServer(newId, conflict.config)),
+            addImported(newId, conflict.config),
           ),
         );
       }

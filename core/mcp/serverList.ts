@@ -68,7 +68,9 @@ const VALID_ELICIT_CAPABILITIES: ReadonlySet<ElicitCapabilityMode> = new Set([
  * can carry any string, and an unknown value should read back as the default
  * rather than propagate to `createSessionClient`.
  */
-function isElicitCapability(value: unknown): value is ElicitCapabilityMode {
+export function isElicitCapability(
+  value: unknown,
+): value is ElicitCapabilityMode {
   return (
     typeof value === "string" &&
     VALID_ELICIT_CAPABILITIES.has(value as ElicitCapabilityMode)

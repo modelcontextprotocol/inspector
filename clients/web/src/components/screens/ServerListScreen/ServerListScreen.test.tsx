@@ -226,6 +226,26 @@ describe("ServerListScreen", () => {
         "Beta",
       );
     });
+
+    it("shows the era guidance only on the failed server's card (#3274)", () => {
+      renderWithMantine(
+        <ServerListScreen
+          {...baseProps}
+          erroredServerId="beta"
+          connectErrorMessage="Unsupported protocol version"
+          connectEraMismatch={{
+            configuredEra: "legacy",
+            supported: ["2026-07-28"],
+            suggestedEras: ["modern", "auto"],
+          }}
+        />,
+      );
+      const guidance = screen.getAllByText(/Set Protocol Era to/);
+      expect(guidance).toHaveLength(1);
+      expect(
+        guidance[0]!.closest('[data-variant="errored"]'),
+      ).toHaveTextContent("Beta");
+    });
   });
 
   describe("just-connected highlight (#1682)", () => {

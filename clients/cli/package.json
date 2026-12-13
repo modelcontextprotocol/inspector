@@ -38,6 +38,6 @@
   },
   "overrides": {
     "@types/node": "^24.12.4",
-    "rolldown": "1.2.16"
+    "rolldown": "1.4.0"
   }
 }

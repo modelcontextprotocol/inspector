@@ -134,6 +134,7 @@ vi.mock("@inspector/core/mcp/index.js", async (importOriginal) => {
     getRoots = vi.fn().mockReturnValue([]);
     setRoots = vi.fn().mockResolvedValue(undefined);
     setServerSettings = vi.fn();
+    getServerSettings = vi.fn(() => undefined);
     // #2460: closing Server Settings compares the edited headers against the
     // ones the open transport was built with.
     getStatus = vi.fn().mockReturnValue("connected");
@@ -4157,7 +4158,11 @@ describe("App config submit with a failed list reload (#1914)", () => {
     await user.click(screen.getByRole("button", { name: "Add" }));
 
     await waitFor(() =>
-      expect(addServerSpy).toHaveBeenCalledWith("brand-new", expect.anything()),
+      expect(addServerSpy).toHaveBeenCalledWith(
+        "brand-new",
+        expect.anything(),
+        undefined,
+      ),
     );
     expect(
       await screen.findByText(/could not be reloaded: disk full/),

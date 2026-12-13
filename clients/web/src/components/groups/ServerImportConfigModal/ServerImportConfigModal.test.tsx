@@ -22,6 +22,11 @@ const sourceWithConflict: ImportSourceResult = {
   },
 };
 
+const persistedSettings = {
+  resolve: () => undefined,
+  begin: () => ({ landed: () => true, failed: () => undefined }),
+};
+
 interface Handlers {
   onClose: ReturnType<typeof vi.fn>;
   onFetchSource: ReturnType<typeof vi.fn>;
@@ -47,6 +52,7 @@ function setup(
       existingIds={existingIds}
       onClose={onClose}
       onFetchSource={onFetchSource}
+      persistedSettings={persistedSettings}
       onAddServer={onAddServer}
       onUpdateServer={onUpdateServer}
     />,
@@ -71,6 +77,7 @@ describe("ServerImportConfigModal", () => {
         existingIds={[]}
         onClose={vi.fn()}
         onFetchSource={vi.fn()}
+        persistedSettings={persistedSettings}
         onAddServer={vi.fn()}
         onUpdateServer={vi.fn()}
       />,
@@ -123,10 +130,14 @@ describe("ServerImportConfigModal", () => {
     await waitFor(() =>
       expect(screen.getByText("Import complete")).toBeInTheDocument(),
     );
-    expect(h.onAddServer).toHaveBeenCalledWith("alpha", {
-      type: "stdio",
-      command: "a",
-    });
+    expect(h.onAddServer).toHaveBeenCalledWith(
+      "alpha",
+      {
+        type: "stdio",
+        command: "a",
+      },
+      undefined,
+    );
     expect(h.onUpdateServer).not.toHaveBeenCalled();
     const addedRow = screen.getByText("alpha").parentElement as HTMLElement;
     expect(within(addedRow).getByText("Imported")).toBeInTheDocument();
@@ -197,10 +208,14 @@ describe("ServerImportConfigModal", () => {
     await user.type(renameInput, "existing-copy");
     await user.click(screen.getByRole("button", { name: /Import 2 servers/ }));
     await waitFor(() => screen.getByText("Import complete"));
-    expect(h.onAddServer).toHaveBeenCalledWith("existing-copy", {
-      type: "stdio",
-      command: "e",
-    });
+    expect(h.onAddServer).toHaveBeenCalledWith(
+      "existing-copy",
+      {
+        type: "stdio",
+        command: "e",
+      },
+      undefined,
+    );
   });
 
   it("flags an invalid/colliding rename target and blocks import", async () => {

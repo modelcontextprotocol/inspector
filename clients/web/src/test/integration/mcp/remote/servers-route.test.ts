@@ -1093,6 +1093,27 @@ describe("/api/servers routes", () => {
       expect(stored).not.toHaveProperty("connectionTimeout");
     });
 
+    it("rejects an unknown settings.elicitCapability with 400", async () => {
+      const res = await fetch(`${h.baseUrl}/api/servers`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: "bad-elicit",
+          config: { type: "stdio", command: "node" },
+          settings: {
+            headers: [],
+            metadata: {},
+            connectionTimeout: 0,
+            requestTimeout: 0,
+            elicitCapability: "sometimes",
+          },
+        }),
+      });
+      expect(res.status).toBe(400);
+      const body = (await res.json()) as { error?: string };
+      expect(body.error).toMatch(/elicitCapability/);
+    });
+
     it("rejects a settings array (not an object) with 400", async () => {
       const res = await fetch(`${h.baseUrl}/api/servers`, {
         method: "POST",
