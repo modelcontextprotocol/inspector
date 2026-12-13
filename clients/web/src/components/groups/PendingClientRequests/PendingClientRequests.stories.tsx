@@ -2,8 +2,8 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import type { ElicitRequest } from "@modelcontextprotocol/client";
 import { fn } from "storybook/test";
 import { PendingClientRequests } from "./PendingClientRequests";
-import { InlineSamplingRequest } from "../InlineSamplingRequest/InlineSamplingRequest";
-import { InlineElicitationRequest } from "../InlineElicitationRequest/InlineElicitationRequest";
+import { SamplingRequestPanel } from "../SamplingRequestPanel/SamplingRequestPanel";
+import { ElicitationFormPanel } from "../ElicitationFormPanel/ElicitationFormPanel";
 
 const meta: Meta<typeof PendingClientRequests> = {
   title: "Groups/PendingClientRequests",
@@ -39,43 +39,46 @@ const elicitDeployRequest = {
   },
 } satisfies ElicitRequest["params"];
 
+const samplingPanel = (
+  <SamplingRequestPanel
+    request={{
+      messages: [
+        {
+          role: "user",
+          content: {
+            type: "text",
+            text: "Please analyze the following code and suggest improvements.",
+          },
+        },
+      ],
+      maxTokens: 1024,
+    }}
+    draftResult={{
+      role: "assistant",
+      content: { type: "text", text: "" },
+      model: "claude-sonnet-4-20250514",
+    }}
+    onResultChange={fn()}
+    onSend={fn()}
+    onReject={fn()}
+  />
+);
+
 export const SingleSampling: Story = {
-  args: {
-    count: 1,
-    children: (
-      <InlineSamplingRequest
-        request={{
-          messages: [
-            {
-              role: "user",
-              content: {
-                type: "text",
-                text: "Please analyze the following code and suggest improvements.",
-              },
-            },
-          ],
-          maxTokens: 1024,
-        }}
-        queuePosition="1 of 1"
-        onAutoRespond={fn()}
-        onEditAndSend={fn()}
-        onReject={fn()}
-        onViewDetails={fn()}
-      />
-    ),
-  },
+  args: { count: 1, children: samplingPanel },
 };
 
 export const SingleElicitation: Story = {
   args: {
     count: 1,
     children: (
-      <InlineElicitationRequest
+      <ElicitationFormPanel
         request={elicitFormRequest}
-        queuePosition="1 of 1"
+        serverName="postgres-server"
         values={{}}
         onChange={fn()}
         onSubmit={fn()}
+        onDecline={fn()}
         onCancel={fn()}
       />
     ),
@@ -87,31 +90,14 @@ export const MultipleMixed: Story = {
     count: 2,
     children: (
       <>
-        <InlineSamplingRequest
-          request={{
-            messages: [
-              {
-                role: "user",
-                content: {
-                  type: "text",
-                  text: "Please analyze the following code and suggest improvements.",
-                },
-              },
-            ],
-            maxTokens: 1024,
-          }}
-          queuePosition="1 of 2"
-          onAutoRespond={fn()}
-          onEditAndSend={fn()}
-          onReject={fn()}
-          onViewDetails={fn()}
-        />
-        <InlineElicitationRequest
+        {samplingPanel}
+        <ElicitationFormPanel
           request={elicitDeployRequest}
-          queuePosition="2 of 2"
+          serverName="deploy-server"
           values={{}}
           onChange={fn()}
           onSubmit={fn()}
+          onDecline={fn()}
           onCancel={fn()}
         />
       </>

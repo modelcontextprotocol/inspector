@@ -71,7 +71,8 @@ Inspector depends on the **v2 SDK packages** — `@modelcontextprotocol/client` 
 
 **Watch items:**
 
-- **401 re-auth** — EMA connections re-run legs 2–3 (leg 1 only if ID Token missing/expired); do not fall back to standard resource OAuth redirect.
+- **401 re-auth** — EMA connections re-run legs 2–3 (leg 1 only if ID Token missing/expired); do not fall back to standard resource OAuth redirect. One re-mint per rejection: if the server refuses the re-minted token too, the operation fails with `AccessTokenRejectedError` naming the rejection instead of minting again (#3256).
+- **One mint per connect** — a token minted by the IdP callback or by a 401 recovery is the one the connect that follows presents; that connect does not mint again (#3256).
 - **Leg 3 SDK adoption** — when `exchangeJwtAuthGrant` grows `resource`/`scope`, swap local wire per the consolidation wishlist.
 
 ## Configuration

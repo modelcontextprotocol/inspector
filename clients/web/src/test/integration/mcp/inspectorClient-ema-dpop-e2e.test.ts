@@ -28,19 +28,9 @@ import {
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { serve, type ServerType } from "@hono/node-server";
 import { decodeJwt, generateKeyPair, SignJWT } from "jose";
 import { InspectorClient } from "@inspector/core/mcp/inspectorClient.js";
-import { createTransportNode } from "@inspector/core/mcp/node/transport.js";
-import { createRemoteTransport } from "@inspector/core/mcp/remote/createRemoteTransport.js";
-import { createRemoteFetch } from "@inspector/core/mcp/remote/createRemoteFetch.js";
-import { createRemoteApp } from "@inspector/core/mcp/remote/node/server.js";
-import { RemoteOAuthStorage } from "@inspector/core/auth/remote/storage-remote.js";
-import { ConsoleNavigation } from "@inspector/core/auth/providers.js";
-import {
-  clearAllOAuthClientState,
-  NodeOAuthStorage,
-} from "@inspector/core/auth/node/index.js";
+import { clearAllOAuthClientState } from "@inspector/core/auth/node/index.js";
 import { flushStoreFileWrites } from "@inspector/core/storage/store-io.js";
 import {
   createStoredDpopKey,
@@ -49,10 +39,7 @@ import {
 } from "@inspector/core/auth/dpop.js";
 import type { OAuthStorage } from "@inspector/core/auth/storage.js";
 import type { InspectorClientOptions } from "@inspector/core/mcp/inspectorClient.js";
-import type {
-  InspectorClientEnvironment,
-  MCPServerConfig,
-} from "@inspector/core/mcp/types.js";
+import type { MCPServerConfig } from "@inspector/core/mcp/types.js";
 import {
   TestServerHttp,
   getDefaultServerConfig,
@@ -61,7 +48,6 @@ import {
   getAcceptedDpopProofs,
   jwkThumbprint,
 } from "@modelcontextprotocol/inspector-test-server";
-import { createStaticRedirectUrlProvider } from "../helpers/oauth-client-fixtures.js";
 import {
   createEmaMockKeyMaterial,
   createMockIdToken,
@@ -74,50 +60,16 @@ import {
   type MockResourceAsServer,
   type StoppableMockServer,
 } from "./ema-mock-servers.js";
+import {
+  emaTopologies,
+  waitForProtectedResourceMetadata,
+  type EmaTopology,
+} from "./ema-topologies.js";
 
-const testRedirectUrl = "http://127.0.0.1:3001/oauth/callback";
 const oauthTestStatePath = path.join(
   os.tmpdir(),
   `mcp-ema-${process.pid}-inspectorClient-ema-dpop-e2e.json`,
 );
-
-async function waitForProtectedResourceMetadata(
-  serverBase: string,
-): Promise<void> {
-  const url = `${serverBase}/.well-known/oauth-protected-resource`;
-  const start = Date.now();
-  while (Date.now() - start < 5000) {
-    const res = await fetch(url);
-    if (res.ok) return;
-    await new Promise((r) => setTimeout(r, 50));
-  }
-  throw new Error(`protected resource metadata not ready: ${url}`);
-}
-
-/** The Inspector's web backend on an ephemeral port, for the web split. */
-async function startRemoteBackend(storageDir: string): Promise<{
-  baseUrl: string;
-  authToken: string;
-  server: ServerType;
-}> {
-  const { app, authToken } = createRemoteApp({
-    storageDir,
-    initialConfig: { defaultEnvironment: {} },
-  });
-  return new Promise((resolve, reject) => {
-    const server = serve(
-      { fetch: app.fetch, port: 0, hostname: "127.0.0.1" },
-      (info) => {
-        resolve({
-          baseUrl: `http://127.0.0.1:${info.port}`,
-          authToken,
-          server,
-        });
-      },
-    );
-    server.on("error", reject);
-  });
-}
 
 /** POST a JSON-RPC ping to the MCP server with the given credentials. */
 function postPing(
@@ -150,22 +102,12 @@ async function buildProof(
   return session.buildProof({ htm: "POST", htu: url, accessToken });
 }
 
-interface Topology {
-  name: string;
-  /** The client's environment, and the storage leg 3 saves the key in. */
-  setup: () => Promise<{
-    storage: OAuthStorage;
-    environment: (storage: OAuthStorage) => InspectorClientEnvironment;
-  }>;
-}
-
 describe("InspectorClient EMA + DPoP E2E (#3227)", () => {
   let mcpServer: TestServerHttp | undefined;
   let client: InspectorClient | undefined;
   let mockIdp: StoppableMockServer | undefined;
   let mockAs: MockResourceAsServer | undefined;
-  let backend: ServerType | undefined;
-  let backendDir: string | undefined;
+  let stopTopology: (() => Promise<void>) | undefined;
 
   afterAll(async () => {
     await fs.rm(oauthTestStatePath, { force: true });
@@ -182,59 +124,12 @@ describe("InspectorClient EMA + DPoP E2E (#3227)", () => {
     await mcpServer?.stop();
     await mockIdp?.stop();
     await mockAs?.stop();
-    if (backend) {
-      const closing = backend;
-      await new Promise<void>((done) => closing.close(() => done()));
-    }
-    if (backendDir) await fs.rm(backendDir, { recursive: true, force: true });
-    client = mcpServer = mockIdp = mockAs = backend = backendDir = undefined;
+    await stopTopology?.();
+    client = mcpServer = mockIdp = mockAs = stopTopology = undefined;
     vi.restoreAllMocks();
   });
 
-  const topologies: Topology[] = [
-    {
-      name: "Node transport",
-      setup: async () => ({
-        storage: new NodeOAuthStorage(oauthTestStatePath),
-        environment: (storage) => ({
-          transport: createTransportNode,
-          oauth: {
-            storage,
-            navigation: new ConsoleNavigation(),
-            redirectUrlProvider:
-              createStaticRedirectUrlProvider(testRedirectUrl),
-          },
-        }),
-      }),
-    },
-    {
-      name: "web split (backend presents the token)",
-      setup: async () => {
-        backendDir = await fs.mkdtemp(
-          path.join(os.tmpdir(), "inspector-ema-dpop-backend-"),
-        );
-        const remote = await startRemoteBackend(backendDir);
-        backend = remote.server;
-        const connection = {
-          baseUrl: remote.baseUrl,
-          authToken: remote.authToken,
-        };
-        return {
-          storage: new RemoteOAuthStorage(connection),
-          environment: (storage) => ({
-            transport: createRemoteTransport(connection),
-            fetch: createRemoteFetch(connection),
-            oauth: {
-              storage,
-              navigation: new ConsoleNavigation(),
-              redirectUrlProvider:
-                createStaticRedirectUrlProvider(testRedirectUrl),
-            },
-          }),
-        };
-      },
-    },
-  ];
+  const topologies = emaTopologies(oauthTestStatePath);
 
   /**
    * Start the mock IdP, the DPoP-speaking mock resource AS and a
@@ -242,7 +137,7 @@ describe("InspectorClient EMA + DPoP E2E (#3227)", () => {
    * IdP session so EMA runs silently (legs 2–3), and build the client.
    */
   async function connectEmaWithDpop(
-    topology: Topology,
+    topology: EmaTopology,
     requireNonce: boolean,
     getTempScopes?: string[],
   ): Promise<{ storage: OAuthStorage; mcpUrl: string }> {
@@ -278,14 +173,15 @@ describe("InspectorClient EMA + DPoP E2E (#3227)", () => {
     const mcpUrl = `${serverBase}/mcp`;
     await waitForProtectedResourceMetadata(serverBase);
 
-    const { storage, environment } = await topology.setup();
+    const { storage, environment, stop } = await topology.setup();
+    stopTopology = stop;
     await storage.saveIdpSession(mockIdp.baseUrl, {
       idToken: await createMockIdToken(mockIdp.baseUrl),
     });
     await flushStoreFileWrites(oauthTestStatePath);
 
     const options: InspectorClientOptions = {
-      environment: environment(storage),
+      environment,
       oauth: {
         enterpriseManaged: true,
         clientId: EMA_MOCK_RESOURCE_CLIENT_ID,
