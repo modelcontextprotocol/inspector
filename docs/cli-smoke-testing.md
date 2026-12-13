@@ -217,7 +217,7 @@ one-line `ErrorEnvelope` to **stderr**:
 | `0` | Success |
 | `1` | The command line was refused (`usage`, including an unsupported server URL scheme), or an unexpected error (`error`, the catch-all) |
 | `2` | No MCP App found on the tool (`--app-info` probe) |
-| `3` | Authentication failed or is required (`auth_required`, `oauth_error`, `oauth_timeout`, `step_up_declined`, `insufficient_scope`) |
+| `3` | Authentication failed or is required (`auth_required`, `oauth_error`, `oauth_timeout`, `step_up_declined`, `insufficient_scope`, `token_rejected`) |
 | `4` | Server unreachable (DNS, connection refused, timeout, `fetch failed`) |
 | `5` | The server said no: a tool error (`isError:true`, or the tool was not found), or a JSON-RPC error response (`server_error`) |
 | `6` | `--strict` found an error-severity schema portability problem |
