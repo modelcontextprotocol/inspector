@@ -1157,6 +1157,23 @@ describe("useConnectionLifecycle", () => {
       expect(h.api().connectEraMismatch).toBeUndefined();
     });
 
+    it("judges a refusal by the era the attempt used, not a settings edit made meanwhile (#3274)", async () => {
+      connectSpy.mockImplementationOnce(async function (this: InspectorClient) {
+        this.setServerSettings({ ...EMPTY_SETTINGS, protocolEra: "modern" });
+        throw new UnsupportedProtocolVersionError({
+          supported: ["2026-07-28"],
+          requested: "2025-11-25",
+        });
+      });
+      const h = harness({ servers: [entry("a")] });
+
+      await act(async () => {
+        await h.api().onToggleConnection("a");
+      });
+
+      expect(h.api().connectEraMismatch?.configuredEra).toBe("legacy");
+    });
+
     it("stringifies a non-Error challenge-check rejection and survives a failed teardown", async () => {
       connectSpy.mockRejectedValueOnce(
         new AuthRecoveryRequiredError(new URL("https://as.example/authorize"), {

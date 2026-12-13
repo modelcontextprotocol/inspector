@@ -73,6 +73,8 @@ describe("protocolEraMismatchOf", () => {
     // No other era would help, so there is nothing to advise.
     ["legacy", ["2025-06-18"], undefined],
     ["legacy", ["2099-01-01"], undefined],
+    // Dated before the modern revision, but not one the handshake accepts.
+    ["modern", ["2026-01-01"], undefined],
   ])("configured %s against %j suggests %j", (era, supported, expected) => {
     expect(
       protocolEraMismatchOf(refusal(supported), era)?.suggestedEras,

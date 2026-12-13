@@ -20,6 +20,7 @@ import type {
   InspectorServerSettings,
   MCPServerConfig,
   ServerEntry,
+  ServerProtocolEra,
 } from "@inspector/core/mcp/types.js";
 import {
   DEFAULT_MAX_FETCH_REQUESTS,
@@ -219,15 +220,12 @@ interface ConnectError {
 
 /**
  * The display form of a failed `client.connect()`, classified against the
- * protocol era that client was built with (#3274).
+ * protocol era the attempt used (#3274).
  */
-function connectErrorOf(err: unknown, client: InspectorClient): ConnectError {
+function connectErrorOf(err: unknown, era: ServerProtocolEra): ConnectError {
   return {
     message: errorMessage(err),
-    eraMismatch: protocolEraMismatchOf(
-      err,
-      client.getServerSettings()?.protocolEra ?? DEFAULT_PROTOCOL_ERA,
-    ),
+    eraMismatch: protocolEraMismatchOf(err, era),
   };
 }
 
@@ -681,6 +679,10 @@ export function useConnectionLifecycle({
         undefined,
         flushedSettings,
       );
+      // Read now, not when a connect fails: a settings edit made meanwhile
+      // replaces the client's settings but not the era it is negotiating.
+      const attemptedEra =
+        client.getServerSettings()?.protocolEra ?? DEFAULT_PROTOCOL_ERA;
       if (id !== activeServerId) {
         setActiveServerId(id);
       }
@@ -790,7 +792,7 @@ export function useConnectionLifecycle({
               return;
             }
             setFailedServerId(id);
-            const failure = connectErrorOf(recoveryErr, client);
+            const failure = connectErrorOf(recoveryErr, attemptedEra);
             setConnectError(failure);
             notifications.show({
               title: `Failed to connect to "${target.name}"`,
@@ -861,7 +863,7 @@ export function useConnectionLifecycle({
             // `disconnect()` above settles it at `"disconnected"`), so this
             // flag is the only signal the view has that a connect attempt died.
             setFailedServerId(id);
-            const failure = connectErrorOf(authErr, client);
+            const failure = connectErrorOf(authErr, attemptedEra);
             setConnectError(failure);
             notifications.show({
               title: `OAuth authorization failed for "${target.name}"`,
@@ -876,7 +878,7 @@ export function useConnectionLifecycle({
         // instead of the ConnectionToggle silently reverting to
         // "disconnected", and flag the card with a red border (#1621).
         setFailedServerId(id);
-        const failure = connectErrorOf(err, client);
+        const failure = connectErrorOf(err, attemptedEra);
         setConnectError(failure);
         notifications.show({
           title: `Failed to connect to "${target.name}"`,

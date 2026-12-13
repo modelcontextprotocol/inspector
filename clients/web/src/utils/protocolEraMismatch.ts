@@ -14,7 +14,10 @@ import {
   MODERN_PROTOCOL_VERSION,
   type ServerProtocolEra,
 } from "@inspector/core/mcp/types.js";
-import { ProtocolErrorCode } from "@modelcontextprotocol/client";
+import {
+  ProtocolErrorCode,
+  SUPPORTED_PROTOCOL_VERSIONS,
+} from "@modelcontextprotocol/client";
 import {
   classifyMcpSpecError,
   classifyProtocolSpecError,
@@ -65,7 +68,9 @@ function suggestEras(
 ): ServerProtocolEra[] {
   // A server that named no versions may still accept any other era.
   const modern = supported?.includes(MODERN_PROTOCOL_VERSION) ?? true;
-  const legacy = supported?.some((v) => !isModernVersion(v)) ?? true;
+  // The SDK's list is the versions its `initialize` handshake accepts.
+  const legacy =
+    supported?.some((v) => SUPPORTED_PROTOCOL_VERSIONS.includes(v)) ?? true;
   const eras: ServerProtocolEra[] = [];
   if (modern && configuredEra !== "modern") eras.push("modern");
   if (legacy && configuredEra !== "legacy") eras.push("legacy");
