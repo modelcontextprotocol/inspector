@@ -47,7 +47,7 @@ A missing **writable** catalog is created on first use, but **what gets written 
         "command": "npx",
         "args": ["-y", "@modelcontextprotocol/server-everything"]
       },
-      "example-server-default": {
+      "remote-example-with-oauth-default": {
         "type": "streamable-http",
         "url": "https://example-server.modelcontextprotocol.io/mcp"
       }
@@ -57,7 +57,7 @@ A missing **writable** catalog is created on first use, but **what gets written 
 
   The filesystem seed is scoped to the platform temp directory — Node's `os.tmpdir()`, so `/tmp` on Linux, the per-user `/var/folders/…` directory on macOS and `%TEMP%` on Windows — written into the file as a literal path.
 
-  `example-server-default` is the feature-reference server the MCP org hosts, and it is the one seed that needs no local process. It is protected by OAuth, but its authorization server supports Dynamic Client Registration and sits in front of a *mock* upstream identity provider — so connecting takes no account, no API key and no client registration of your own: press **Connect**, approve the consent screen, and the flow completes. Everything it serves is synthetic reference data. It is a legacy-era server — it answers the plain `initialize` handshake and does not implement `server/discover` — so the seed carries no `protocolEra` and connects under the [`"legacy"` default](#inspector-specific-per-server-fields).
+  `remote-example-with-oauth-default` is the feature-reference server the MCP org hosts (catalogs seeded before this name keep the older key, `example-server-default`), and it is the one seed that needs no local process. It is protected by OAuth, but its authorization server supports Dynamic Client Registration and sits in front of a *mock* upstream identity provider — so connecting takes no account, no API key and no client registration of your own: press **Connect**, approve the consent screen, and the flow completes. Everything it serves is synthetic reference data. It is a legacy-era server — it answers the plain `initialize` handshake and does not implement `server/discover` — so the seed carries no `protocolEra` and connects under the [`"legacy"` default](#inspector-specific-per-server-fields).
 
 - **CLI and TUI** seed an empty `{ "mcpServers": {} }` (`seedEmptyCatalog` in `core/mcp/node/config.ts`). They are non-interactive or list-driven, so sample entries would be noise rather than a starting point.
 
