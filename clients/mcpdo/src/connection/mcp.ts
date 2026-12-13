@@ -27,6 +27,7 @@ import {
   parseKeyValuePair as parseEnvPair,
   resolveCatalogPath,
   selectServerEntry,
+  type ServerLoadOptions,
 } from "@inspector/core/mcp/node/index.js";
 import { type LoggingLevel } from "@modelcontextprotocol/client";
 import { getDefaultEnvironment } from "@modelcontextprotocol/client/stdio";
@@ -54,6 +55,7 @@ import {
 import type {
   ConnectionInfo,
   ConnectionShowResult,
+  DisconnectResult,
   ElicitationRespondParams,
   ElicitationRespondResult,
 } from "../daemon/protocol.js";
@@ -113,11 +115,19 @@ import {
 import {
   clearAllStoredAuth,
   clearStoredAuth,
-  clearStoredAuthForRelogin,
   listStoredAuth,
   normalizeServerUrl,
   showStoredAuth,
 } from "./stored-auth.js";
+import {
+  clearAndRevokeStoredAuth,
+  formatRevocationWarning,
+} from "@inspector/core/cli/clear-stored-auth.js";
+import type { TokenRevocationOutcome } from "@inspector/core/auth/revocation.js";
+import {
+  loadRevocationSettings,
+  revocationSettingsFrom,
+} from "./revocation-settings.js";
 import {
   type AuthNameIndex,
   buildAuthNameIndex,
@@ -584,7 +594,7 @@ function registerConnect(program: CommandType): void {
     )
     .option(
       "-r, --relogin",
-      "Ignore stored OAuth for this connect (HTTP/SSE URL keys only); interactive login runs only if the server requires auth. No-op for stdio / servers with no stored entry",
+      "Ignore stored OAuth for this connect (HTTP/SSE URL keys only): delete it and revoke it at the authorization server; interactive login runs only if the server requires auth. No-op for stdio / servers with no stored entry",
     )
     .option(
       "--elicit <mode>",
@@ -731,7 +741,12 @@ function registerConnect(program: CommandType): void {
       const name = stripAt(connectionName)!;
 
       if (relogin && "url" in serverConfig && serverConfig.url) {
-        await clearStoredAuthForRelogin(serverConfig.url);
+        warnIfNotRevoked(
+          await clearAndRevokeStoredAuth(
+            serverConfig.url,
+            revocationSettingsFrom(serverSettings),
+          ),
+        );
       }
 
       // `--oauth-debug` (#2844): sign in here, before the daemon dials. The
@@ -835,6 +850,30 @@ function registerConnect(program: CommandType): void {
     });
 }
 
+/** The catalog/config this shell's global options select. */
+function catalogOptions(opts: GlobalOpts): ServerLoadOptions {
+  return {
+    catalogPath: resolveCatalogPath({
+      catalog: opts.catalog?.trim(),
+      config: opts.config,
+    }),
+    configPath: opts.config?.trim() || undefined,
+  };
+}
+
+/**
+ * Print the one-shot CLI's warning for a grant that was cleared here but may
+ * still be live at its authorization server. Always on stderr, in both output
+ * formats: the clear itself succeeded, so the exit code stays 0.
+ */
+function warnIfNotRevoked(
+  outcome: TokenRevocationOutcome | undefined,
+  serverUrl?: string,
+): void {
+  const warning = formatRevocationWarning(outcome, serverUrl);
+  if (warning !== undefined) process.stderr.write(warning);
+}
+
 /**
  * Build the friendly-name index for the auth commands: catalog entries
  * (per-shell) joined with the daemon's live connections (daemon-global). The
@@ -842,14 +881,7 @@ function registerConnect(program: CommandType): void {
  * live marker, so `auth/list` / `auth/clear` keep working with the daemon down.
  */
 async function collectAuthNameIndex(opts: GlobalOpts): Promise<AuthNameIndex> {
-  const serverOptions = {
-    catalogPath: resolveCatalogPath({
-      catalog: opts.catalog?.trim(),
-      config: opts.config,
-    }),
-    configPath: opts.config?.trim() || undefined,
-  };
-  const entries = await listServerEntries(serverOptions);
+  const entries = await listServerEntries(catalogOptions(opts));
   let connections: ConnectionInfo[] = [];
   try {
     const result = await callDaemon<{ connections: ConnectionInfo[] }>(
@@ -970,7 +1002,7 @@ function registerAuthCommands(program: CommandType): void {
   program
     .command("auth/clear")
     .description(
-      "Clear stored OAuth state for one server (URL or catalog/connection name from auth/list) or all entries",
+      "Clear stored OAuth state for one server (URL or catalog/connection name from auth/list) or all entries, and revoke it at the authorization server",
     )
     .argument("[key]", "Server URL or catalog/connection name from auth/list")
     .option("--all", "Clear every stored OAuth server entry")
@@ -1024,19 +1056,29 @@ function registerAuthCommands(program: CommandType): void {
             rl.close();
           }
         }
-        const result = await clearAllStoredAuth();
+        const result = await clearAllStoredAuth(
+          await loadRevocationSettings(catalogOptions(opts)),
+        );
+        for (const { url, revocation } of result.servers) {
+          warnIfNotRevoked(revocation, url);
+        }
         await writeConnectionOutput(outOpts(opts), {
           kind: "auth/clear",
-          result: { all: true, cleared: result.cleared },
+          result: { all: true, ...result },
         });
         return;
       }
       const target = await resolveAuthKeyArgument(key!.trim(), opts, "clear");
-      const result = await clearStoredAuth(target.key);
+      const result = await clearStoredAuth(
+        target.key,
+        await loadRevocationSettings(catalogOptions(opts)),
+        target.byName,
+      );
+      warnIfNotRevoked(result.revocation);
       await writeConnectionOutput(outOpts(opts), {
         kind: "auth/clear",
         result: {
-          url: result.url,
+          ...result,
           ...(target.byName !== undefined && { clearedByName: target.byName }),
         },
       });
@@ -1134,13 +1176,13 @@ function registerConnectionAdmin(program: CommandType): void {
     .argument("[connection]", "Optional @name / name to disconnect")
     .option(
       "-c, --clear-auth",
-      "Also clear this server's stored OAuth tokens so the next connect re-triggers sign-in (HTTP/SSE URL keys only; no-op for stdio / no stored entry)",
+      "Also clear and revoke this server's stored OAuth tokens so the next connect re-triggers sign-in (HTTP/SSE URL keys only; no-op for stdio / no stored entry)",
     )
     .action(async (connectionArg: string | undefined, cmdOpts) => {
       const opts = program.opts<GlobalOpts>();
       const name = stripAt(opts.connection) ?? stripAt(connectionArg);
       const { socketPath } = await ensureDaemon();
-      const result = await callDaemon<{ name: string; serverUrl?: string }>(
+      const result = await callDaemon<DisconnectResult>(
         "disconnect",
         {
           name,
@@ -1152,14 +1194,27 @@ function registerConnectionAdmin(program: CommandType): void {
       // the live client's in-memory tokens can't linger against a cleared
       // store. No-op when the server has no URL key (stdio / no stored entry).
       let clearedAuthUrl: string | undefined;
+      let revocation: TokenRevocationOutcome | undefined;
       if (cmdOpts.clearAuth === true && result.serverUrl) {
-        await clearStoredAuthForRelogin(result.serverUrl);
+        const settingsFor = await loadRevocationSettings(catalogOptions(opts));
+        const fromCatalog = settingsFor(result.serverUrl, result.name);
+        // The connection's own settings win: it may have been opened with
+        // `--header`, or under a name that is not its catalog entry's. A
+        // catalog opt-out still applies.
+        revocation = await clearAndRevokeStoredAuth(result.serverUrl, {
+          ...fromCatalog,
+          ...result.clearAuth,
+          revoke:
+            fromCatalog.revoke !== false && result.clearAuth?.revoke !== false,
+        });
+        warnIfNotRevoked(revocation);
         clearedAuthUrl = result.serverUrl;
       }
       await writeConnectionOutput(outOpts(opts), {
         kind: "disconnect",
         name: result.name,
         ...(clearedAuthUrl && { clearedAuthUrl }),
+        ...(revocation && { revocation }),
       });
     });
 
