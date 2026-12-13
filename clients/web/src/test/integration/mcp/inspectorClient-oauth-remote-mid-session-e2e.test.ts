@@ -208,88 +208,97 @@ describe("InspectorClient remote mid-session OAuth", () => {
     await client.disconnect();
   });
 
-  it("recovers on reconnect when stored access token was invalidated before connect", async () => {
-    await setupRemoteServer();
+  // Over SSE (#3292) the backend's own connect is what the server refuses.
+  it.each([
+    { serverType: "streamable-http" as const, path: "/mcp" },
+    { serverType: "sse" as const, path: "/sse" },
+  ])(
+    "recovers on reconnect over $serverType when stored access token was invalidated before connect",
+    async ({ serverType, path }) => {
+      await setupRemoteServer();
 
-    const staticClientId = "test-remote-reconnect-mid-session";
-    const staticClientSecret = "test-secret-reconnect-mid-session";
+      const staticClientId = "test-remote-reconnect-mid-session";
+      const staticClientSecret = "test-secret-reconnect-mid-session";
 
-    const serverConfig = {
-      ...getDefaultServerConfig(),
-      serverType: "streamable-http" as const,
-      ...createOAuthTestServerConfig({
-        requireAuth: true,
-        supportRefreshTokens: true,
-        staticClients: [
-          {
-            clientId: staticClientId,
-            clientSecret: staticClientSecret,
-            redirectUris: [testRedirectUrl],
+      const serverConfig = {
+        ...getDefaultServerConfig(),
+        serverType,
+        ...createOAuthTestServerConfig({
+          requireAuth: true,
+          supportRefreshTokens: true,
+          staticClients: [
+            {
+              clientId: staticClientId,
+              clientSecret: staticClientSecret,
+              redirectUris: [testRedirectUrl],
+            },
+          ],
+        }),
+      };
+
+      mcpServer = new TestServerHttp(serverConfig);
+      const port = await mcpServer.start();
+      const serverUrl = `http://localhost:${port}`;
+      await waitForOAuthWellKnown(serverUrl);
+
+      const oauthConfig = createTestOAuthConfig({
+        mode: "static",
+        clientId: staticClientId,
+        clientSecret: staticClientSecret,
+        redirectUrl: testRedirectUrl,
+      });
+
+      const clientConfig: InspectorClientOptions = {
+        environment: {
+          transport: createRemoteTransport({
+            baseUrl: remoteBaseUrl!,
+            authToken: remoteAuthToken!,
+          }),
+          fetch: createRemoteFetch({
+            baseUrl: remoteBaseUrl!,
+            authToken: remoteAuthToken!,
+          }),
+          oauth: {
+            storage: oauthConfig.storage,
+            navigation: new ConsoleNavigation(),
+            redirectUrlProvider: oauthConfig.redirectUrlProvider,
           },
-        ],
-      }),
-    };
-
-    mcpServer = new TestServerHttp(serverConfig);
-    const port = await mcpServer.start();
-    const serverUrl = `http://localhost:${port}`;
-    await waitForOAuthWellKnown(serverUrl);
-
-    const oauthConfig = createTestOAuthConfig({
-      mode: "static",
-      clientId: staticClientId,
-      clientSecret: staticClientSecret,
-      redirectUrl: testRedirectUrl,
-    });
-
-    const clientConfig: InspectorClientOptions = {
-      environment: {
-        transport: createRemoteTransport({
-          baseUrl: remoteBaseUrl!,
-          authToken: remoteAuthToken!,
-        }),
-        fetch: createRemoteFetch({
-          baseUrl: remoteBaseUrl!,
-          authToken: remoteAuthToken!,
-        }),
-        oauth: {
-          storage: oauthConfig.storage,
-          navigation: new ConsoleNavigation(),
-          redirectUrlProvider: oauthConfig.redirectUrlProvider,
         },
-      },
-      oauth: {
-        clientId: oauthConfig.clientId,
-        clientSecret: oauthConfig.clientSecret,
-        clientMetadataUrl: oauthConfig.clientMetadataUrl,
-        scope: oauthConfig.scope,
-      },
-    };
+        oauth: {
+          clientId: oauthConfig.clientId,
+          clientSecret: oauthConfig.clientSecret,
+          clientMetadataUrl: oauthConfig.clientMetadataUrl,
+          scope: oauthConfig.scope,
+        },
+      };
 
-    const client = new InspectorClient(
+      const client = new InspectorClient(
+        {
+          type: serverType,
+          url: `${serverUrl}${path}`,
+        } as MCPServerConfig,
+        clientConfig,
+      );
+
+      const authUrl = await client.authenticate();
+      if (!authUrl) throw new Error("Expected authorization URL");
       {
-        type: "streamable-http",
-        url: `${serverUrl}/mcp`,
-      } as MCPServerConfig,
-      clientConfig,
-    );
+        const { code, iss } = await completeOAuthAuthorization(authUrl);
+        await client.completeOAuthFlow(code, iss);
+      }
+      await client.connect();
 
-    const authUrl = await client.authenticate();
-    if (!authUrl) throw new Error("Expected authorization URL");
-    {
-      const { code, iss } = await completeOAuthAuthorization(authUrl);
-      await client.completeOAuthFlow(code, iss);
-    }
-    await client.connect();
+      const tokens = await client.getOAuthTokens();
+      invalidateAccessToken(tokens!.access_token);
 
-    const tokens = await client.getOAuthTokens();
-    invalidateAccessToken(tokens!.access_token);
+      await client.disconnect();
+      await client.connect();
 
-    await client.connect();
-
-    expect(client.getStatus()).toBe("connected");
-    await client.disconnect();
-  });
+      expect(client.getStatus()).toBe("connected");
+      expect((await client.listTools()).tools.length).toBeGreaterThan(0);
+      await client.disconnect();
+    },
+  );
 
   it("step-up re-auth after insufficient_scope lets scoped tool succeed", async () => {
     await setupRemoteServer();

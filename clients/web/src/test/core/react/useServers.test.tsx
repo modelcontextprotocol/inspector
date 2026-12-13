@@ -15,7 +15,10 @@ import {
   useServers,
 } from "@inspector/core/react/useServers";
 import { createRemoteApp } from "@inspector/core/mcp/remote/node/server";
-import { defaultSeedConfig } from "@inspector/core/mcp/serverList";
+import {
+  defaultSeedConfig,
+  storedFieldsToInspectorSettings,
+} from "@inspector/core/mcp/serverList";
 import { InMemorySecretStore } from "@inspector/core/auth/node/secret-store";
 import type { MCPConfig } from "@inspector/core/mcp/types";
 
@@ -537,6 +540,53 @@ describe("useServers", () => {
         });
       }),
     ).rejects.toThrow(/not found/);
+  });
+
+  it("addServer and updateServer persist the settings they are given (#3277)", async () => {
+    const { result } = renderHook(() =>
+      useServers({ baseUrl: "http://test.local", fetchFn: h.fetchFn }),
+    );
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    const config = {
+      type: "streamable-http",
+      url: "https://x.test/mcp",
+    } as const;
+    const stored = () => readConfig(h.configPath).mcpServers.imported;
+
+    // The secret goes where one typed into Server Settings goes: out of
+    // mcp.json. Headers are saved as written, as Server Settings saves them.
+    await act(() =>
+      result.current.addServer(
+        "imported",
+        config,
+        storedFieldsToInspectorSettings({
+          headers: { "X-A": "1" },
+          oauth: { clientId: "id", clientSecret: "shh" },
+        }),
+      ),
+    );
+    expect(stored()).toEqual({
+      ...config,
+      headers: { "X-A": "1" },
+      oauth: { clientId: "id" },
+    });
+
+    await act(() =>
+      result.current.updateServer(
+        "imported",
+        "imported",
+        config,
+        storedFieldsToInspectorSettings({
+          headers: { "X-B": "2" },
+          elicitCapability: "url",
+        }),
+      ),
+    );
+    expect(stored()).toEqual({
+      ...config,
+      headers: { "X-B": "2" },
+      elicitCapability: "url",
+    });
   });
 
   it("updateServer preserves the existing settings node across a config update", async () => {

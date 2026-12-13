@@ -4158,7 +4158,11 @@ describe("App config submit with a failed list reload (#1914)", () => {
     await user.click(screen.getByRole("button", { name: "Add" }));
 
     await waitFor(() =>
-      expect(addServerSpy).toHaveBeenCalledWith("brand-new", expect.anything()),
+      expect(addServerSpy).toHaveBeenCalledWith(
+        "brand-new",
+        expect.anything(),
+        undefined,
+      ),
     );
     expect(
       await screen.findByText(/could not be reloaded: disk full/),
