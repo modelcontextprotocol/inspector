@@ -23,6 +23,7 @@ import type {
   FetchRequestEntryBase,
   FetchStreamState,
 } from "@inspector/core/mcp/types.js";
+import { malformed } from "@inspector/core/__tests__/malformed.js";
 
 // The tracker fires `trackRequest` synchronously with an entry whose
 // responseBody is always undefined, then reads the body in the background
@@ -120,7 +121,7 @@ describe("createFetchTracker", () => {
     };
     await fetcher("https://example.com/x", {
       method: "POST",
-      body: throwingBody as unknown as BodyInit,
+      body: malformed<BodyInit>(throwingBody),
     });
     expect(tracked[0]?.requestBody).toBeUndefined();
   });

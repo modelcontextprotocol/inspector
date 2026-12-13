@@ -64,6 +64,10 @@ function createMockBridge(): MockBridge {
 }
 
 function asBridge(mock: MockBridge): AppBridge {
+  // Double cast, not `partialMock`: `MockBridge` keeps every member an untyped
+  // `vi.fn()` so tests can read `.mock` off it, and types the `on*` handlers
+  // without the SDK's second argument so tests can call them with one. Neither
+  // relates to `AppBridge`'s own signatures, which also has private state.
   return mock as unknown as AppBridge;
 }
 
@@ -678,8 +682,9 @@ describe("AppRenderer", () => {
       observedEl = undefined;
       originalResizeObserver = globalThis.ResizeObserver;
       globalThis.ResizeObserver = class {
-        constructor(cb: () => void) {
-          resizeCallback = cb;
+        constructor(cb: ResizeObserverCallback) {
+          // The renderer re-measures the element itself and reads no entries.
+          resizeCallback = () => cb([], this);
         }
         observe(el: Element) {
           observedEl = el as HTMLElement;
@@ -688,7 +693,7 @@ describe("AppRenderer", () => {
         disconnect() {
           resizeCallback = undefined;
         }
-      } as unknown as typeof ResizeObserver;
+      };
     });
     afterEach(() => {
       if (originalResizeObserver) {

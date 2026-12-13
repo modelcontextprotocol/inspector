@@ -39,6 +39,7 @@ import type {
   StoredMCPServer,
 } from "@inspector/core/mcp/types.js";
 import type { Root } from "@modelcontextprotocol/client";
+import { malformed } from "@inspector/core/__tests__/malformed.js";
 
 describe("normalizeServerType", () => {
   it("defaults missing type to stdio", () => {
@@ -160,17 +161,19 @@ describe("cleanRoots", () => {
     it("keeps a root whose name is not a string, dropping just the name", () => {
       // `name` is optional, so a bad one costs the name, not the root.
       expect(
-        cleanRoots([
-          { uri: "file:///a", name: 42 },
-          { uri: "file:///b", name: { x: 1 } },
-        ] as unknown as Root[]),
+        cleanRoots(
+          malformed<Root[]>([
+            { uri: "file:///a", name: 42 },
+            { uri: "file:///b", name: { x: 1 } },
+          ]),
+        ),
       ).toEqual([{ uri: "file:///a" }, { uri: "file:///b" }]);
       expect(warn).toHaveBeenCalledTimes(2);
     });
 
     it("bails to an empty list when roots is not an array", () => {
       // A hand-edited `"roots": "file:///work"`.
-      expect(cleanRoots("file:///work" as unknown as Root[])).toEqual([]);
+      expect(cleanRoots(malformed<Root[]>("file:///work"))).toEqual([]);
       expect(warn).toHaveBeenCalled();
     });
   });
@@ -795,9 +798,7 @@ describe("serverEntriesToMcpConfig", () => {
     });
     // None of the Inspector-extension keys leak back into config —
     // the SDK transport must see a clean MCPServerConfig.
-    const configKeys = Object.keys(
-      entry?.config as unknown as Record<string, unknown>,
-    );
+    const configKeys = Object.keys(entry!.config);
     expect(configKeys).not.toContain("headers");
     expect(configKeys).not.toContain("metadata");
     expect(configKeys).not.toContain("oauth");
@@ -1963,7 +1964,7 @@ describe("oauthOnInsufficientScope (SEP-2350)", () => {
       oauth: {
         clientId: "cid",
         // Types the field as a string; disk does not honor that.
-        authorizationUrl: 42 as unknown as string,
+        authorizationUrl: malformed<string>(42),
         tokenUrl: "https://staging.example.com/token",
       },
     });
@@ -2361,21 +2362,21 @@ describe("cleanAuthorizationParams", () => {
   // without this guard the Inspector would send four invented parameters.
   it("rejects a string with a warning instead of enumerating its characters", () => {
     expect(
-      cleanAuthorizationParams("oops" as unknown as Record<string, string>),
+      cleanAuthorizationParams(malformed<Record<string, string>>("oops")),
     ).toBeUndefined();
     expect(warnSpy).toHaveBeenCalledTimes(1);
   });
 
   it("rejects an array with a warning", () => {
     expect(
-      cleanAuthorizationParams(["a"] as unknown as Record<string, string>),
+      cleanAuthorizationParams(malformed<Record<string, string>>(["a"])),
     ).toBeUndefined();
     expect(warnSpy.mock.calls[0]?.[1]).toBe("array");
   });
 
   it("rejects null with a warning", () => {
     expect(
-      cleanAuthorizationParams(null as unknown as Record<string, string>),
+      cleanAuthorizationParams(malformed<Record<string, string>>(null)),
     ).toBeUndefined();
     expect(warnSpy).toHaveBeenCalledTimes(1);
   });
@@ -2384,20 +2385,21 @@ describe("cleanAuthorizationParams", () => {
   // otherwise reach the authorize URL as "5".
   it("drops a non-string value with a warning and keeps the rest", () => {
     expect(
-      cleanAuthorizationParams({
-        audience: 5,
-        kc_idp_hint: "corp",
-      } as unknown as Record<string, string>),
+      cleanAuthorizationParams(
+        malformed<Record<string, string>>({
+          audience: 5,
+          kc_idp_hint: "corp",
+        }),
+      ),
     ).toEqual({ kc_idp_hint: "corp" });
     expect(warnSpy).toHaveBeenCalledTimes(1);
   });
 
   it("returns undefined when every value was dropped", () => {
     expect(
-      cleanAuthorizationParams({ audience: 5 } as unknown as Record<
-        string,
-        string
-      >),
+      cleanAuthorizationParams(
+        malformed<Record<string, string>>({ audience: 5 }),
+      ),
     ).toBeUndefined();
   });
 
@@ -2408,13 +2410,15 @@ describe("cleanAuthorizationParams", () => {
   });
 
   it("is applied when lifting stored fields into settings", () => {
-    const settings = storedFieldsToInspectorSettings({
-      type: "streamable-http",
-      url: "https://x.test",
-      oauth: {
-        authorizationParams: { audience: 5, kc_idp_hint: "corp" },
-      },
-    } as unknown as StoredMCPServer);
+    const settings = storedFieldsToInspectorSettings(
+      malformed<StoredMCPServer>({
+        type: "streamable-http",
+        url: "https://x.test",
+        oauth: {
+          authorizationParams: { audience: 5, kc_idp_hint: "corp" },
+        },
+      }),
+    );
     expect(settings?.oauthAuthorizationParams).toEqual([
       { key: "kc_idp_hint", value: "corp" },
     ]);

@@ -12,6 +12,7 @@ import type {
 } from "@inspector/core/mcp/index.js";
 import { headersToServerSettings } from "@inspector/core/mcp/node/servers.js";
 import { InfoTab } from "../src/components/InfoTab.js";
+import { malformed } from "@inspector/core/__tests__/malformed.js";
 
 // Ink processes stdin keypresses asynchronously — await this after stdin.write
 // and after rerender() before asserting.
@@ -424,13 +425,11 @@ describe("InfoTab", () => {
 
   it("renders no config details for an unrecognized server type", () => {
     // type is none of stdio / sse / streamable-http → the final `: null`
-    // ternary branch in the config block. Double cast, not a partial mock:
-    // the value is deliberately outside `MCPServerConfig`'s `type` union, so
-    // no single cast relates it.
-    const config = {
+    // ternary branch in the config block.
+    const config = malformed<MCPServerConfig>({
       type: "websocket",
       url: "ws://example.com",
-    } as unknown as MCPServerConfig;
+    });
     const { lastFrame } = render(
       <InfoTab
         serverName="my-server"

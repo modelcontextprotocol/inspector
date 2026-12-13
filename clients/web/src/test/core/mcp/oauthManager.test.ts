@@ -18,6 +18,7 @@ import * as emaFlow from "@inspector/core/auth/ema/emaFlow.js";
 import { EmaTransportOAuthProvider } from "@inspector/core/auth/ema/transportProvider.js";
 import { mcpAuth } from "@inspector/core/auth/mcpAuth.js";
 import type { OAuthTokens } from "@modelcontextprotocol/client";
+import type { CompleteDpopKey } from "@inspector/core/auth/dpop.js";
 
 // Mock mcpAuth so OAuthManager tests do not hit the network.
 vi.mock("@inspector/core/auth/mcpAuth.js", async (importOriginal) => {
@@ -106,12 +107,9 @@ function createMockParams(
   };
 }
 
-/**
- * Storage typed accessor for casting the mock storage's methods in tests.
- */
-type MockStorage = Record<string, ReturnType<typeof vi.fn>>;
-function storageOf(params: OAuthManagerParams): MockStorage {
-  return params.initialConfig.storage as unknown as MockStorage;
+/** The mock storage `createMockParams` built, typed as the `vi.fn`s it holds. */
+function storageOf(params: OAuthManagerParams) {
+  return vi.mocked(params.initialConfig.storage!);
 }
 
 describe("OAuthManager", () => {
@@ -351,11 +349,7 @@ describe("OAuthManager", () => {
 
     it("returns connection state from storage", async () => {
       const params = createMockParams();
-      (
-        params.initialConfig.storage as unknown as {
-          getTokens: ReturnType<typeof vi.fn>;
-        }
-      ).getTokens.mockResolvedValue({
+      storageOf(params).getTokens.mockResolvedValue({
         access_token: "tok",
         token_type: "Bearer",
       });
@@ -392,11 +386,7 @@ describe("OAuthManager", () => {
   describe("getOAuthTokens", () => {
     it("returns undefined when not authorized", async () => {
       const params = createMockParams();
-      (
-        params.initialConfig.storage as unknown as {
-          getTokens: ReturnType<typeof vi.fn>;
-        }
-      ).getTokens.mockResolvedValue(undefined);
+      storageOf(params).getTokens.mockResolvedValue(undefined);
       const manager = new OAuthManager(params);
       const tokens = await manager.getOAuthTokens();
       expect(tokens).toBeUndefined();
@@ -408,11 +398,7 @@ describe("OAuthManager", () => {
         access_token: "stored-token",
         token_type: "Bearer",
       };
-      (
-        params.initialConfig.storage as unknown as {
-          getTokens: ReturnType<typeof vi.fn>;
-        }
-      ).getTokens.mockResolvedValue(storedTokens);
+      storageOf(params).getTokens.mockResolvedValue(storedTokens);
       const manager = new OAuthManager(params);
       const tokens = await manager.getOAuthTokens();
       expect(tokens).toEqual(storedTokens);
@@ -447,22 +433,14 @@ describe("OAuthManager", () => {
   describe("isOAuthAuthorized", () => {
     it("returns false when getOAuthTokens returns undefined", async () => {
       const params = createMockParams();
-      (
-        params.initialConfig.storage as unknown as {
-          getTokens: ReturnType<typeof vi.fn>;
-        }
-      ).getTokens.mockResolvedValue(undefined);
+      storageOf(params).getTokens.mockResolvedValue(undefined);
       const manager = new OAuthManager(params);
       expect(await manager.isOAuthAuthorized()).toBe(false);
     });
 
     it("returns true when getOAuthTokens returns tokens", async () => {
       const params = createMockParams();
-      (
-        params.initialConfig.storage as unknown as {
-          getTokens: ReturnType<typeof vi.fn>;
-        }
-      ).getTokens.mockResolvedValue({
+      storageOf(params).getTokens.mockResolvedValue({
         access_token: "x",
         token_type: "Bearer",
       });
@@ -602,12 +580,12 @@ describe("OAuthManager", () => {
       });
       // A storage that keeps the key it is given, so every provider built
       // for this server resolves the same one.
-      let storedKey: unknown;
+      let storedKey: CompleteDpopKey | undefined;
       const storage = storageOf(params);
-      storage.saveDpopKey!.mockImplementation(async (_url, key) => {
+      storage.saveDpopKey.mockImplementation(async (_url, key) => {
         storedKey = key;
       });
-      storage.getDpopKey!.mockImplementation(async () => storedKey);
+      storage.getDpopKey.mockImplementation(async () => storedKey);
       const manager = new OAuthManager(params);
       manager.setOAuthConfig({ enterpriseManaged: true, dpop });
       return manager;
@@ -876,10 +854,7 @@ describe("OAuthManager", () => {
       const provider = await manager["createOAuthProvider"]();
       // The provider keeps the option in a protected field; reading it is the
       // only way to observe it short of serving it cached metadata.
-      expect(
-        (provider as unknown as { skipIssuerMetadataValidation: boolean })
-          .skipIssuerMetadataValidation,
-      ).toBe(false);
+      expect(provider["skipIssuerMetadataValidation"]).toBe(false);
     });
 
     it("leaves the SDK's check on unless the setting is exactly true", async () => {
@@ -998,9 +973,7 @@ describe("OAuthManager", () => {
         client_id: "cid",
       });
       const manager = new OAuthManager(params);
-      (
-        manager as unknown as { pendingAuthorizationScope: string | undefined }
-      ).pendingAuthorizationScope = "mcp weather:read";
+      manager["pendingAuthorizationScope"] = "mcp weather:read";
 
       await manager.completeOAuthFlow("code");
 
@@ -1021,9 +994,7 @@ describe("OAuthManager", () => {
         client_id: "cid",
       });
       const manager = new OAuthManager(params);
-      (
-        manager as unknown as { pendingAuthorizationScope: string | undefined }
-      ).pendingAuthorizationScope = "mcp weather:read";
+      manager["pendingAuthorizationScope"] = "mcp weather:read";
 
       await manager.completeOAuthFlow("code");
 
@@ -2380,8 +2351,8 @@ describe("OAuthManager", () => {
           },
         },
       });
-      let storedScope = "mcp";
-      storageOf(params).getScope.mockImplementation(() => storedScope);
+      let storedScope: string | undefined = "mcp";
+      storageOf(params).getScope.mockImplementation(async () => storedScope);
       storageOf(params).saveScope.mockImplementation(async (_url, scope) => {
         storedScope = scope;
       });

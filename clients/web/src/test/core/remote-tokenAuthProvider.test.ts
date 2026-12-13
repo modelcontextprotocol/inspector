@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
+import type { OAuthClientProvider } from "@modelcontextprotocol/client";
 import { createRemoteAuthProvider } from "@inspector/core/mcp/remote/node/tokenAuthProvider.js";
 import {
   createStoredDpopKey,
@@ -51,16 +52,8 @@ describe("createRemoteAuthProvider", () => {
     const handle = createRemoteAuthProvider({
       oauthTokens: { access_token: "abc", token_type: "Bearer" },
     });
-    const p = handle!.provider as unknown as {
-      clientInformation: () => Promise<undefined>;
-      saveTokens: (t: {
-        access_token: string;
-        token_type: string;
-      }) => Promise<void>;
-      codeVerifier: () => string | undefined;
-      saveCodeVerifier: (v: string) => Promise<void>;
+    const p = handle!.provider as OAuthClientProvider & {
       clear: () => void;
-      redirectToAuthorization: (url: URL) => Promise<void>;
       state: () => string;
     };
 

@@ -505,8 +505,10 @@ describe("useServers", () => {
         roots: [],
       });
     });
-    const stored = readConfig(h.configPath).mcpServers
-      .alpha as unknown as Record<string, unknown>;
+    // Spread into a plain record: the entry's type is a union of transports.
+    const stored: Record<string, unknown> = {
+      ...readConfig(h.configPath).mcpServers.alpha,
+    };
     // Post-#1358: settings round-trip onto top-level keys on disk, no
     // nested `settings` wrapper. Each non-zero/non-empty field surfaces
     // as a sibling of `type` / `url`.

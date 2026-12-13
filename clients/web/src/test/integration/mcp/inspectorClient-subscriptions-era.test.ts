@@ -146,35 +146,6 @@ describe("resource subscriptions era fork (#1630)", () => {
     return params.notifications as Record<string, unknown> | undefined;
   }
 
-  /**
-   * The private members these tests drive directly. `InspectorClient` declares
-   * every one of them, so the shape below is a faithful mirror rather than a
-   * reinterpretation — the double cast is only to reach past `private`, which no
-   * single `as` can do (the two types share no public overlap). It is confined to
-   * `internals()` so there is one such cast in the file, and it is unavoidable:
-   * these are lifecycle branches no public API can reach against a healthy server
-   * (there is no way to ask for a *remote* stream close, or for a `listen()` that
-   * fails).
-   */
-  interface StreamInternals {
-    client: { listen: (...args: unknown[]) => Promise<McpSubscription> };
-    modernSubscription: McpSubscription | null;
-    modernListenGeneration: number;
-    modernReconnectAttempts: number;
-    modernNeverAcknowledged: boolean;
-    subscribedResources: Set<string>;
-    refreshModernSubscription(fromReconnect?: boolean): Promise<void>;
-    onModernSubscriptionClosed(
-      subscription: McpSubscription,
-      reason: "local" | "graceful" | "remote",
-      generation: number,
-    ): void;
-  }
-
-  function internals(c: InspectorClient): StreamInternals {
-    return c as unknown as StreamInternals;
-  }
-
   describe("modern era", () => {
     it("opens an acknowledged listen stream on subscribe (no resources/subscribe)", async () => {
       const started = await startServer({});
@@ -415,15 +386,14 @@ describe("resource subscriptions era fork (#1630)", () => {
       const started = await startToolsOnlyServer({ tools: true });
       const { connected } = await connect(started.url, "modern");
 
-      const int = internals(connected);
-      const dropped = int.modernSubscription;
+      const dropped = connected["modernSubscription"];
       expect(dropped).not.toBeNull();
       if (!dropped) return;
 
-      int.onModernSubscriptionClosed(
+      connected["onModernSubscriptionClosed"](
         dropped,
         "remote",
-        int.modernListenGeneration,
+        connected["modernListenGeneration"],
       );
       // Reconnect-by-re-listen runs on the filter, not on the subscribed set —
       // which is empty here, and used to be the reason to give up.
@@ -431,7 +401,7 @@ describe("resource subscriptions era fork (#1630)", () => {
         "reconnecting",
       );
       await vi.waitFor(() => {
-        expect(int.modernSubscription).not.toBeNull();
+        expect(connected["modernSubscription"]).not.toBeNull();
       });
       expect(connected.getResourceSubscriptionStreamState().status).toBe(
         "acknowledged",
@@ -454,7 +424,7 @@ describe("resource subscriptions era fork (#1630)", () => {
       );
       let streamAtConnectEvent: boolean | undefined;
       connected.addEventListener("connect", () => {
-        streamAtConnectEvent = internals(connected).modernSubscription !== null;
+        streamAtConnectEvent = connected["modernSubscription"] !== null;
       });
       await connected.connect();
       client = connected;
@@ -485,13 +455,12 @@ describe("resource subscriptions era fork (#1630)", () => {
       // `openStarted` is what makes the race deterministic: the stub is only
       // reached after the handshake, so disconnecting before it runs would leave
       // `releaseOpen` unset and hang the connect.
-      const int = internals(connected);
       let releaseOpen: () => void = () => {};
       let markOpenStarted: () => void = () => {};
       const openStarted = new Promise<void>((resolve) => {
         markOpenStarted = resolve;
       });
-      int.refreshModernSubscription = () => {
+      connected["refreshModernSubscription"] = () => {
         markOpenStarted();
         return new Promise<void>((resolve) => {
           releaseOpen = resolve;
@@ -526,9 +495,8 @@ describe("resource subscriptions era fork (#1630)", () => {
       // it claims the generation synchronously before it can fail — which is
       // what the caller's guard reads to tell "our refresh failed" from "a newer
       // one took over".
-      const int = internals(connected);
-      int.refreshModernSubscription = () => {
-        int.modernListenGeneration++;
+      connected["refreshModernSubscription"] = () => {
+        connected["modernListenGeneration"]++;
         return Promise.reject(new Error("listen boom"));
       };
 
@@ -559,11 +527,10 @@ describe("resource subscriptions era fork (#1630)", () => {
           versionNegotiation: eraToVersionNegotiation("modern"),
         },
       );
-      const int = internals(connected);
       // Two bumps: this call's own, plus the newer refresh that superseded it
       // before its failure landed.
-      int.refreshModernSubscription = () => {
-        int.modernListenGeneration += 2;
+      connected["refreshModernSubscription"] = () => {
+        connected["modernListenGeneration"] += 2;
         return Promise.reject(new Error("listen boom"));
       };
 
@@ -649,11 +616,11 @@ describe("resource subscriptions era fork (#1630)", () => {
      * teardown). Returns the installed fake.
      */
     async function installFakeSubscription(
-      int: StreamInternals,
+      connected: InspectorClient,
     ): Promise<ReturnType<typeof makeFakeSub>> {
-      const real = int.modernSubscription;
+      const real = connected["modernSubscription"];
       const fake = makeFakeSub();
-      int.modernSubscription = fake.sub;
+      connected["modernSubscription"] = fake.sub;
       // real.closed fires onModernSubscriptionClosed, but modernSubscription is
       // now the fake, so it's a no-op guard-wise; this just tears down the wire.
       await real?.close().catch(() => {});
@@ -684,11 +651,12 @@ describe("resource subscriptions era fork (#1630)", () => {
         const { connected } = await connect(started.url, "modern");
         await connected.subscribeToResource(RESOURCE_URI);
 
-        const int = internals(connected);
         // Swap the live stream for a poisoned one, closing the real stream so
         // the wire is torn down (as `installFakeSubscription` does).
-        const real = int.modernSubscription;
-        int.modernSubscription = partialMock<McpSubscription>({ close });
+        const real = connected["modernSubscription"];
+        connected["modernSubscription"] = partialMock<McpSubscription>({
+          close,
+        });
         await real?.close().catch(() => {});
 
         // A second URI changes the filter, so this re-lists over the poisoned
@@ -704,7 +672,7 @@ describe("resource subscriptions era fork (#1630)", () => {
         const state = connected.getResourceSubscriptionStreamState();
         expect(state.active).toBe(true);
         expect(state.status).toBe("acknowledged");
-        expect(int.modernSubscription).not.toBeNull();
+        expect(connected["modernSubscription"]).not.toBeNull();
       });
     }
 
@@ -729,12 +697,11 @@ describe("resource subscriptions era fork (#1630)", () => {
         "modern",
         NO_LIST_CHANGED,
       );
-      const int = internals(connected);
 
-      const real = int.client.listen;
+      const real = connected["client"]!.listen;
       // The first listen hangs, so the second can supersede it before it fails.
       let failFirst: (error: Error) => void = () => {};
-      int.client.listen = () =>
+      connected["client"]!.listen = () =>
         new Promise<McpSubscription>((_, reject) => {
           failFirst = reject;
         });
@@ -743,7 +710,7 @@ describe("resource subscriptions era fork (#1630)", () => {
       const firstSettled = expect(first).rejects.toThrow(/listen boom/);
 
       // A newer refresh starts and acknowledges, carrying both URIs.
-      int.client.listen = real;
+      connected["client"]!.listen = real;
       await connected.subscribeToResource(RESOURCE_URI_2);
 
       failFirst(new Error("listen boom"));
@@ -770,10 +737,9 @@ describe("resource subscriptions era fork (#1630)", () => {
       // ran). The reconcile hands it to the reconnect machinery instead.
       const started = await startServer({});
       const { connected } = await connect(started.url, "modern");
-      const int = internals(connected);
 
       let failFirst: (error: Error) => void = () => {};
-      int.client.listen = () =>
+      connected["client"]!.listen = () =>
         new Promise<McpSubscription>((_, reject) => {
           failFirst = reject;
         });
@@ -781,7 +747,8 @@ describe("resource subscriptions era fork (#1630)", () => {
       const firstSettled = expect(first).rejects.toThrow(/listen boom/);
 
       // The superseding call fails on its own listen.
-      int.client.listen = () => Promise.reject(new Error("listen boom 2"));
+      connected["client"]!.listen = () =>
+        Promise.reject(new Error("listen boom 2"));
       await expect(
         connected.subscribeToResource(RESOURCE_URI_2),
       ).rejects.toThrow(/listen boom 2/);
@@ -797,7 +764,7 @@ describe("resource subscriptions era fork (#1630)", () => {
       );
 
       // And the retry makes the state true: the next re-listen acknowledges.
-      int.client.listen = () => Promise.resolve(makeFakeSub().sub);
+      connected["client"]!.listen = () => Promise.resolve(makeFakeSub().sub);
       await vi.waitFor(() => {
         expect(connected.getResourceSubscriptionStreamState().status).toBe(
           "acknowledged",
@@ -818,8 +785,8 @@ describe("resource subscriptions era fork (#1630)", () => {
         "acknowledged",
       );
 
-      const int = internals(connected);
-      int.client.listen = () => Promise.reject(new Error("re-listen boom"));
+      connected["client"]!.listen = () =>
+        Promise.reject(new Error("re-listen boom"));
       await expect(
         connected.unsubscribeFromResource(RESOURCE_URI_2),
       ).rejects.toThrow(/re-listen boom/);
@@ -849,8 +816,8 @@ describe("resource subscriptions era fork (#1630)", () => {
       await connected.subscribeToResource(RESOURCE_URI);
       await connected.unsubscribeFromResource(RESOURCE_URI);
 
-      const int = internals(connected);
-      int.client.listen = () => Promise.reject(new Error("listen boom"));
+      connected["client"]!.listen = () =>
+        Promise.reject(new Error("listen boom"));
       await expect(connected.subscribeToResource(RESOURCE_URI)).rejects.toThrow(
         /listen boom/,
       );
@@ -862,8 +829,8 @@ describe("resource subscriptions era fork (#1630)", () => {
     it("rolls back the optimistic add when listen() fails", async () => {
       const started = await startServer({});
       const { connected } = await connect(started.url, "modern");
-      const real = internals(connected).client.listen;
-      internals(connected).client.listen = () =>
+      const real = connected["client"]!.listen;
+      connected["client"]!.listen = () =>
         Promise.reject(new Error("listen boom"));
 
       await expect(connected.subscribeToResource(RESOURCE_URI)).rejects.toThrow(
@@ -872,7 +839,7 @@ describe("resource subscriptions era fork (#1630)", () => {
       expect(connected.getSubscribedResources()).toEqual([]);
       expect(connected.getResourceSubscriptionStreamState().active).toBe(false);
 
-      internals(connected).client.listen = real;
+      connected["client"]!.listen = real;
     });
 
     it("reflects the subscription optimistically as 'connecting' before the ack", async () => {
@@ -885,11 +852,10 @@ describe("resource subscriptions era fork (#1630)", () => {
         "modern",
         NO_LIST_CHANGED,
       );
-      const int = internals(connected);
 
       // Hold the listen ack so we can observe the pre-ack (optimistic) state.
       let ack: (sub: McpSubscription) => void = () => {};
-      int.client.listen = () =>
+      connected["client"]!.listen = () =>
         new Promise<McpSubscription>((resolve) => {
           ack = resolve;
         });
@@ -915,12 +881,11 @@ describe("resource subscriptions era fork (#1630)", () => {
       const { connected } = await connect(started.url, "modern");
       await connected.subscribeToResource(RESOURCE_URI);
 
-      const int = internals(connected);
-      const fake = await installFakeSubscription(int);
-      int.onModernSubscriptionClosed(
+      const fake = await installFakeSubscription(connected);
+      connected["onModernSubscriptionClosed"](
         fake.sub,
         "remote",
-        int.modernListenGeneration,
+        connected["modernListenGeneration"],
       );
 
       // Synchronously flips to reconnecting, then re-lists and re-acknowledges.
@@ -938,18 +903,18 @@ describe("resource subscriptions era fork (#1630)", () => {
       const started = await startServer({});
       const { connected } = await connect(started.url, "modern");
       await connected.subscribeToResource(RESOURCE_URI);
-      const int = internals(connected);
-      const fake = await installFakeSubscription(int);
+      const fake = await installFakeSubscription(connected);
 
       vi.useFakeTimers();
       try {
         // Every re-listen fails, so the failure count climbs each retry.
-        int.client.listen = () => Promise.reject(new Error("re-listen boom"));
+        connected["client"]!.listen = () =>
+          Promise.reject(new Error("re-listen boom"));
 
-        int.onModernSubscriptionClosed(
+        connected["onModernSubscriptionClosed"](
           fake.sub,
           "remote",
-          int.modernListenGeneration,
+          connected["modernListenGeneration"],
         );
         // A single failure retries (not ended yet).
         await vi.advanceTimersByTimeAsync(20_000);
@@ -976,14 +941,13 @@ describe("resource subscriptions era fork (#1630)", () => {
       const started = await startServer({});
       const { connected } = await connect(started.url, "modern");
       await connected.subscribeToResource(RESOURCE_URI);
-      const int = internals(connected);
-      const fake = await installFakeSubscription(int);
+      const fake = await installFakeSubscription(connected);
 
       vi.useFakeTimers();
       try {
         // The first two re-lists fail (count climbs), the third acknowledges.
         let failures = 0;
-        int.client.listen = () => {
+        connected["client"]!.listen = () => {
           if (failures < 2) {
             failures += 1;
             return Promise.reject(new Error("re-listen boom"));
@@ -991,17 +955,17 @@ describe("resource subscriptions era fork (#1630)", () => {
           return Promise.resolve(makeFakeSub().sub);
         };
 
-        int.onModernSubscriptionClosed(
+        connected["onModernSubscriptionClosed"](
           fake.sub,
           "remote",
-          int.modernListenGeneration,
+          connected["modernListenGeneration"],
         );
         // Advance through the two failures and the successful ack.
         for (let i = 0; i < 4; i++) {
           await vi.advanceTimersByTimeAsync(20_000);
         }
         // A successful ack resets the run, so a subsequent drop starts fresh.
-        expect(int.modernReconnectAttempts).toBe(0);
+        expect(connected["modernReconnectAttempts"]).toBe(0);
         expect(connected.getResourceSubscriptionStreamState().status).toBe(
           "acknowledged",
         );
@@ -1020,27 +984,26 @@ describe("resource subscriptions era fork (#1630)", () => {
         NO_LIST_CHANGED,
       );
       await connected.subscribeToResource(RESOURCE_URI);
-      const int = internals(connected);
-      const fake = await installFakeSubscription(int);
+      const fake = await installFakeSubscription(connected);
 
       vi.useFakeTimers();
       try {
-        int.client.listen = () => {
+        connected["client"]!.listen = () => {
           throw new Error("re-listen should not run once the set is empty");
         };
-        int.onModernSubscriptionClosed(
+        connected["onModernSubscriptionClosed"](
           fake.sub,
           "remote",
-          int.modernListenGeneration,
+          connected["modernListenGeneration"],
         );
         expect(connected.getResourceSubscriptionStreamState().status).toBe(
           "reconnecting",
         );
         // Empty the set without going through unsubscribe (which would clear the
         // timer), then fire it: the guard bails instead of re-listing.
-        int.subscribedResources.clear();
+        connected["subscribedResources"].clear();
         await vi.advanceTimersByTimeAsync(20_000);
-        expect(int.modernSubscription).toBeNull();
+        expect(connected["modernSubscription"]).toBeNull();
       } finally {
         vi.useRealTimers();
       }
@@ -1051,12 +1014,11 @@ describe("resource subscriptions era fork (#1630)", () => {
       const { connected } = await connect(started.url, "modern");
       await connected.subscribeToResource(RESOURCE_URI);
 
-      const int = internals(connected);
-      const fake = await installFakeSubscription(int);
-      int.onModernSubscriptionClosed(
+      const fake = await installFakeSubscription(connected);
+      connected["onModernSubscriptionClosed"](
         fake.sub,
         "graceful",
-        int.modernListenGeneration,
+        connected["modernListenGeneration"],
       );
       const state = connected.getResourceSubscriptionStreamState();
       expect(state.status).toBe("ended");
@@ -1070,14 +1032,13 @@ describe("resource subscriptions era fork (#1630)", () => {
       const { connected } = await connect(started.url, "modern");
       await connected.subscribeToResource(RESOURCE_URI);
 
-      const int = internals(connected);
-      const fake = await installFakeSubscription(int);
+      const fake = await installFakeSubscription(connected);
       // No URIs left → the ended state is inactive (no badge).
-      int.subscribedResources.clear();
-      int.onModernSubscriptionClosed(
+      connected["subscribedResources"].clear();
+      connected["onModernSubscriptionClosed"](
         fake.sub,
         "graceful",
-        int.modernListenGeneration,
+        connected["modernListenGeneration"],
       );
       expect(connected.getResourceSubscriptionStreamState().active).toBe(false);
     });
@@ -1117,12 +1078,11 @@ describe("resource subscriptions era fork (#1630)", () => {
       it("reports the never-acknowledged status while a subscription remains", async () => {
         const started = await startServer(NEVER_ACK);
         const { connected } = await connect(started.url, "modern");
-        const int = internals(connected);
         // A URI already in the set stands in for a first subscription this
         // server would never have honored: the failing subscribe below rolls
         // back only its own URI, so the stream state stays `active` and the
         // badge — the surface the reason has to reach — is rendered.
-        int.subscribedResources.add(RESOURCE_URI_2);
+        connected["subscribedResources"].add(RESOURCE_URI_2);
 
         await expect(
           connected.subscribeToResource(RESOURCE_URI),
@@ -1140,18 +1100,17 @@ describe("resource subscriptions era fork (#1630)", () => {
         // of exhausting the eight-attempt cap — the behavior #2063 observed.
         const started = await startServer(NEVER_ACK);
         const { connected, messages } = await connect(started.url, "modern");
-        const int = internals(connected);
         // Stand in for the state a dropped stream leaves behind: a subscribed
         // URI (so the filter still wants a stream) and a live subscription
         // object to close.
-        int.subscribedResources.add(RESOURCE_URI);
-        const fake = await installFakeSubscription(int);
+        connected["subscribedResources"].add(RESOURCE_URI);
+        const fake = await installFakeSubscription(connected);
 
         messages.length = 0;
-        int.onModernSubscriptionClosed(
+        connected["onModernSubscriptionClosed"](
           fake.sub,
           "remote",
-          int.modernListenGeneration,
+          connected["modernListenGeneration"],
         );
         await vi.waitFor(
           () => {
@@ -1166,7 +1125,7 @@ describe("resource subscriptions era fork (#1630)", () => {
         expect(
           methodsSent(messages).filter((m) => m === "subscriptions/listen"),
         ).toHaveLength(1);
-        expect(int.modernReconnectAttempts).toBe(0);
+        expect(connected["modernReconnectAttempts"]).toBe(0);
       });
 
       /**
@@ -1225,14 +1184,14 @@ describe("resource subscriptions era fork (#1630)", () => {
         await expect(
           connected.subscribeToResource(RESOURCE_URI),
         ).rejects.toThrow();
-        expect(internals(connected).modernNeverAcknowledged).toBe(true);
+        expect(connected["modernNeverAcknowledged"]).toBe(true);
 
         await expect(
           connected.subscribeToResource(RESOURCE_URI_2),
         ).rejects.toThrow();
         // Reset at the start of the second attempt and set again by its own
         // rejection — i.e. the second listen really went out.
-        expect(internals(connected).modernNeverAcknowledged).toBe(true);
+        expect(connected["modernNeverAcknowledged"]).toBe(true);
       });
     });
 
@@ -1275,7 +1234,7 @@ describe("resource subscriptions era fork (#1630)", () => {
           honoredUris: [],
           refusal: { status: 403, statusText: "Forbidden" },
         });
-        expect(internals(connected).modernReconnectAttempts).toBe(0);
+        expect(connected["modernReconnectAttempts"]).toBe(0);
         // The Node transport reports the refused POST through `onerror` too;
         // a refused request is not a failed connection (#2776).
         expect(connected.getStatus()).toBe("connected");
@@ -1361,9 +1320,9 @@ describe("resource subscriptions era fork (#1630)", () => {
         );
       }
 
-      function stubListen(int: StreamInternals, error: SdkHttpError) {
+      function stubListen(connected: InspectorClient, error: SdkHttpError) {
         let calls = 0;
-        int.client.listen = () => {
+        connected["client"]!.listen = () => {
           calls += 1;
           return Promise.reject(error);
         };
@@ -1373,10 +1332,7 @@ describe("resource subscriptions era fork (#1630)", () => {
       it("does not retry a refusal while the session stays connected", async () => {
         const started = await startServer({});
         const { connected } = await connect(started.url, "modern");
-        const calls = stubListen(
-          internals(connected),
-          httpError(403, "Forbidden"),
-        );
+        const calls = stubListen(connected, httpError(403, "Forbidden"));
 
         await expect(
           connected.subscribeToResource(RESOURCE_URI),
@@ -1399,7 +1355,7 @@ describe("resource subscriptions era fork (#1630)", () => {
         const started = await startServer({});
         const { connected } = await connect(started.url, "modern");
         const calls = stubListen(
-          internals(connected),
+          connected,
           httpError(503, "Service Unavailable"),
         );
 
@@ -1427,14 +1383,13 @@ describe("resource subscriptions era fork (#1630)", () => {
           NO_LIST_CHANGED,
         );
         await connected.subscribeToResource(RESOURCE_URI);
-        const int = internals(connected);
-        const fake = await installFakeSubscription(int);
-        const calls = stubListen(int, httpError(403, "Forbidden"));
+        const fake = await installFakeSubscription(connected);
+        const calls = stubListen(connected, httpError(403, "Forbidden"));
 
-        int.onModernSubscriptionClosed(
+        connected["onModernSubscriptionClosed"](
           fake.sub,
           "remote",
-          int.modernListenGeneration,
+          connected["modernListenGeneration"],
         );
         await vi.waitFor(
           () => {
@@ -1450,7 +1405,7 @@ describe("resource subscriptions era fork (#1630)", () => {
         );
         await settle();
         expect(calls()).toBe(1);
-        expect(int.modernReconnectAttempts).toBe(0);
+        expect(connected["modernReconnectAttempts"]).toBe(0);
       });
 
       it("tries again when the user re-subscribes, and clears on disconnect", async () => {
@@ -1481,14 +1436,13 @@ describe("resource subscriptions era fork (#1630)", () => {
       const { connected } = await connect(started.url, "modern");
       await connected.subscribeToResource(RESOURCE_URI);
 
-      const int = internals(connected);
-      const fake = await installFakeSubscription(int);
+      const fake = await installFakeSubscription(connected);
       const before = connected.getResourceSubscriptionStreamState();
       // A stale generation → the callback is a no-op (no reconnect, no change).
-      int.onModernSubscriptionClosed(
+      connected["onModernSubscriptionClosed"](
         fake.sub,
         "remote",
-        int.modernListenGeneration - 1,
+        connected["modernListenGeneration"] - 1,
       );
       expect(connected.getResourceSubscriptionStreamState()).toEqual(before);
     });

@@ -438,14 +438,14 @@ describe("runMethod (mocked client)", () => {
       const lines: unknown[] = [];
       const stop = tail.start((o) => lines.push(o));
       const logMod = await import("@inspector/core/mcp/state/index.js");
-      // Double cast, not a partial mock: the module is mocked above, so this
-      // reads the fake class's test-only static `last`, which the real
-      // `MessageLogState` type has no member for.
-      const FakeLog = logMod.MessageLogState as unknown as {
-        last?: {
-          addEventListener: ReturnType<typeof vi.fn>;
+      // The module is mocked above, so the class also carries the fake's
+      // test-only static `last`, which the real `MessageLogState` type lacks.
+      const FakeLog =
+        logMod.MessageLogState as typeof logMod.MessageLogState & {
+          last?: {
+            addEventListener: ReturnType<typeof vi.fn>;
+          };
         };
-      };
       const listener = FakeLog.last?.addEventListener.mock.calls[0]?.[1] as
         | ((ev: Event) => void)
         | undefined;

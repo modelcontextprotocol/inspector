@@ -9,6 +9,7 @@ vi.mock("ink-scroll-view", () => import("./helpers/inkScrollViewMock.js"));
 
 import { AuthTab } from "../src/components/AuthTab.js";
 import { buildOsc52Sequence } from "../src/utils/clipboard.js";
+import { partialMock } from "@inspector/core/__tests__/partialMock.js";
 
 const tick = async () => {
   for (let i = 0; i < 8; i++)
@@ -53,20 +54,22 @@ function makeClient(
   // per-event revisions for the `fetchRefused` subscription (#2846).
   const target = new InspectorClientEventTarget();
   let refusals = initialRefusals;
-  const client = {
+  const client = partialMock<InspectorClient>({
     getOAuthState,
     getFetchRefusals: () => [...refusals],
     getEventRevision: (event: "fetchRefused") => target.getEventRevision(event),
-    addEventListener: (event: string, fn: () => void) => {
+    // `fire` calls a listener with no event, which is narrower than the
+    // client's overloads declare, hence a cast on each.
+    addEventListener: ((event: string, fn: () => void) => {
       if (!listeners.has(event)) listeners.set(event, new Set());
       listeners.get(event)!.add(fn);
       target.addEventListener(event, fn);
-    },
-    removeEventListener: (event: string, fn: () => void) => {
+    }) as InspectorClient["addEventListener"],
+    removeEventListener: ((event: string, fn: () => void) => {
       listeners.get(event)?.delete(fn);
       target.removeEventListener(event, fn);
-    },
-  };
+    }) as InspectorClient["removeEventListener"],
+  });
   const fire = (event: string) => {
     listeners.get(event)?.forEach((fn) => fn());
   };
@@ -75,7 +78,7 @@ function makeClient(
     target.dispatchTypedEvent("fetchRefused", refusal);
   };
   return {
-    client: client as unknown as InspectorClient,
+    client,
     getOAuthState,
     fire,
     refuse,
@@ -896,16 +899,13 @@ describe("AuthTab", () => {
       const pending = new Promise<OAuthConnectionState>((r) => {
         resolve = r;
       });
-      const client = {
+      const client = partialMock<InspectorClient>({
         getOAuthState: vi.fn(() => pending),
         getFetchRefusals: () => [],
         getEventRevision: () => 0,
         addEventListener: () => {},
         removeEventListener: () => {},
-        // Double cast: a partial test double covering only the members
-        // AuthTab calls, same as makeClient above; InspectorClient is a class
-        // with private state, so no structural single cast can reach it.
-      } as unknown as InspectorClient;
+      });
       return { client, resolve };
     }
     const tab = (client: InspectorClient, serverName: string) => (

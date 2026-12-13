@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from "vitest";
 import { SdkErrorCode, SdkHttpError } from "@modelcontextprotocol/client";
 import type {
   JSONRPCMessage,
+  McpSubscription,
   Root,
   Transport,
 } from "@modelcontextprotocol/client";
@@ -11,6 +12,7 @@ import {
 } from "@inspector/core/auth/challenge.js";
 import { InspectorClient } from "@inspector/core/mcp/inspectorClient.js";
 import { GetTaskResultV2Schema as ModernGetTaskResultSchema } from "@modelcontextprotocol/ext-tasks/core/v2";
+import { partialMock } from "@inspector/core/__tests__/partialMock.js";
 
 /**
  * Regression coverage for #1797: a server may talk to us the instant it is
@@ -719,17 +721,12 @@ describe("InspectorClient peer-handler timing (#1797)", () => {
     // (`getRequestorTask` / `updateRequestorTask` / `cancelRequestorTask`) is
     // gated on `isTasksExtensionNegotiated()`, which needs a modern-era
     // handshake this fixture doesn't perform — so driving the channel directly
-    // is the only way to exercise it. The cast asserts only the method's real
-    // signature.
-    const pending = (
-      client as unknown as {
-        rawWireRequest: (
-          method: string,
-          params: Record<string, unknown>,
-          schema: { parse: (v: unknown) => unknown },
-        ) => Promise<unknown>;
-      }
-    ).rawWireRequest("tasks/get", { taskId: "t1" }, ModernGetTaskResultSchema);
+    // is the only way to exercise it.
+    const pending = client["rawWireRequest"](
+      "tasks/get",
+      { taskId: "t1" },
+      ModernGetTaskResultSchema,
+    );
     // Attach the rejection handler before the crash so it is never unhandled.
     // No tick in between: `rawWireRequest` registers its pending entry
     // synchronously (the promise executor runs during the call), so the entry
@@ -795,17 +792,9 @@ describe("InspectorClient peer-handler timing (#1797)", () => {
     );
     await client.connect();
 
-    const internals = client as unknown as {
-      subscribedResources: Set<string>;
-      modernStreamState: {
-        active: boolean;
-        status: string;
-        honoredUris: string[];
-      };
-    };
-    internals.subscribedResources.add("file:///watched");
+    client["subscribedResources"].add("file:///watched");
     // The stream state a live modern subscription would have left behind.
-    internals.modernStreamState = {
+    client["modernStreamState"] = {
       active: true,
       status: "ended",
       honoredUris: ["file:///watched"],
@@ -906,16 +895,12 @@ describe("InspectorClient peer-handler timing (#1797)", () => {
     let closed = false;
     // Seeded directly: establishing a real listen stream needs a modern server
     // answering `subscriptions/listen`, which adds nothing to what is tested.
-    // No public writer, hence the cast.
-    (
-      client as unknown as {
-        modernSubscription: { close: () => Promise<void> } | null;
-      }
-    ).modernSubscription = {
+    // No public writer, hence the bracket access.
+    client["modernSubscription"] = partialMock<McpSubscription>({
       close: async () => {
         closed = true;
       },
-    };
+    });
 
     transport.onerror?.(new Error("stream broke, transport still up"));
     await client.connect();
@@ -971,11 +956,7 @@ describe("InspectorClient peer-handler timing (#1797)", () => {
         await client.connect();
 
         // Seed the live subscription directly; it has no public writer.
-        (
-          client as unknown as {
-            modernSubscription: { close: () => Promise<void> } | null;
-          }
-        ).modernSubscription = { close };
+        client["modernSubscription"] = partialMock<McpSubscription>({ close });
 
         await expect(client.disconnect()).resolves.toBeUndefined();
         expect(client.getStatus()).toBe("disconnected");
@@ -1100,15 +1081,11 @@ describe("InspectorClient peer-handler timing (#1797)", () => {
     );
     await client.connect();
 
-    const pending = (
-      client as unknown as {
-        rawWireRequest: (
-          method: string,
-          params: Record<string, unknown>,
-          schema: { parse: (v: unknown) => unknown },
-        ) => Promise<unknown>;
-      }
-    ).rawWireRequest("tasks/get", { taskId: "t1" }, ModernGetTaskResultSchema);
+    const pending = client["rawWireRequest"](
+      "tasks/get",
+      { taskId: "t1" },
+      ModernGetTaskResultSchema,
+    );
     const settled = expect(pending).rejects.toThrow(/Connection ended/);
 
     // No `onclose`, so nothing settles it on the way out.
