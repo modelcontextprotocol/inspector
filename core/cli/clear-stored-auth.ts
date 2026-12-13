@@ -52,9 +52,14 @@ export interface ClearStoredAuthOptions {
   headers?: readonly CustomHeaderRow[];
 }
 
-/** One store entry to clear. */
+/** One store entry to clear, named by its exact key in the store. */
 export interface ClearStoredAuthTarget extends ClearStoredAuthOptions {
   serverUrl: string;
+}
+
+/** A server to clear, with every store key its state may sit under. */
+interface ClearRequest extends ClearStoredAuthTarget {
+  keys: readonly string[];
 }
 
 /**
@@ -72,27 +77,44 @@ export async function clearAndRevokeStoredAuth(
   options: ClearStoredAuthOptions = {},
 ): Promise<TokenRevocationOutcome | undefined> {
   if (!serverUrl?.trim()) return undefined;
-  const [outcome] = await clearAndRevokeStoredAuthEntries([
-    { ...options, serverUrl },
+  const [outcome] = await clearAndRevoke([
+    { ...options, serverUrl, keys: storeKeys(serverUrl) },
   ]);
   return outcome;
 }
 
 /**
- * {@link clearAndRevokeStoredAuth} for several entries, with one outcome per
- * target in the same order.
+ * {@link clearAndRevokeStoredAuth} for several store entries, with one outcome
+ * per target in the same order.
+ *
+ * Each target is cleared under exactly the key given, with no other spelling
+ * tried: the caller is working from a listing of the store, where two spellings
+ * of one URL are two entries. Trying both for each would let the first target
+ * consume the second one's grant, and the second would then report "no tokens"
+ * for a grant whose revocation may have failed.
+ */
+export async function clearAndRevokeStoredAuthEntries(
+  targets: readonly ClearStoredAuthTarget[],
+): Promise<(TokenRevocationOutcome | undefined)[]> {
+  return clearAndRevoke(
+    targets.map((target) => ({ ...target, keys: [target.serverUrl] })),
+  );
+}
+
+/**
+ * Clear and revoke each request, with one outcome per request in order.
  *
  * Every entry is deleted before any request goes out, and each target then has
  * its own budget, spent concurrently: the targets usually name unrelated
  * authorization servers, so one that hangs must neither use up another's time
  * nor add its timeout to the total.
  */
-export async function clearAndRevokeStoredAuthEntries(
-  targets: readonly ClearStoredAuthTarget[],
+async function clearAndRevoke(
+  targets: readonly ClearRequest[],
 ): Promise<(TokenRevocationOutcome | undefined)[]> {
   const storage = new NodeOAuthStorage();
   const planned: {
-    target: ClearStoredAuthTarget;
+    target: ClearRequest;
     plans: OAuthRevocationPlan[];
   }[] = [];
   let clearError: { cause: unknown } | undefined;
@@ -102,7 +124,7 @@ export async function clearAndRevokeStoredAuthEntries(
       // leaves the grants already taken in `planned`, to be revoked below.
       const plans: OAuthRevocationPlan[] = [];
       planned.push({ target, plans });
-      for (const key of storeKeys(target.serverUrl)) {
+      for (const key of target.keys) {
         plans.push(
           await clearAndPlanRevocation({
             serverUrl: key,
@@ -146,7 +168,9 @@ export async function clearAndRevokeStoredAuthEntries(
  * The store keys to clear for a server URL: the `new URL().href`-normalised
  * form and the raw one. Runtime OAuth storage is keyed by the transport's raw
  * `url` string, while some writers use the normalised key — mirroring
- * `findStoredServerState` in the one-shot CLI, which tries both on read.
+ * `findStoredServerState` in the one-shot CLI, which tries both on read. The
+ * raw form is tried trimmed and as given, since a transport keys its state by
+ * the configured string, surrounding whitespace included.
  *
  * Both spellings are cleared, so both are planned from — a stale entry under
  * the other key is a live grant at the authorization server, and deleting it
@@ -164,9 +188,8 @@ export async function clearAndRevokeStoredAuthEntries(
  * followed.
  */
 function storeKeys(serverUrl: string): string[] {
-  const raw = serverUrl.trim();
-  const normalized = normalizeServerUrl(raw);
-  return normalized === raw ? [raw] : [normalized, raw];
+  const trimmed = serverUrl.trim();
+  return [...new Set([normalizeServerUrl(trimmed), trimmed, serverUrl])];
 }
 
 /**

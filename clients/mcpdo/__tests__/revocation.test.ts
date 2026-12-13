@@ -224,6 +224,37 @@ describe("auth/clear", () => {
     expect(spy).not.toHaveBeenCalled();
   });
 
+  // One URL can be two catalog entries told apart only by a routing header.
+  it.each([
+    ["auth/clear, by name", ["auth/clear", "prod"], "prod"],
+    ["auth/clear, by the other name", ["auth/clear", "staging"], "staging"],
+    ["auth/clear, by URL: the first entry's", ["auth/clear", URL_A], "staging"],
+    ["disconnect", ["disconnect", "prod", "--clear-auth"], "prod"],
+  ])("sends the named entry's headers (%s)", async (_label, args, expected) => {
+    const remote = (environment: string) => ({
+      type: "streamable-http",
+      url: URL_A,
+      headers: { "X-Environment": environment },
+    });
+    fs.writeFileSync(
+      env.MCP_CATALOG_PATH!,
+      JSON.stringify({
+        mcpServers: { staging: remote("staging"), prod: remote("prod") },
+      }),
+    );
+    seed({ [URL_A]: entry(URL_A) });
+    callDaemon.mockResolvedValue({
+      connections: [],
+      name: "prod",
+      serverUrl: URL_A,
+    });
+    const spy = stubRevocation();
+    await runMcp(args, { env });
+    expect(spy).toHaveBeenCalledTimes(1);
+    const headers = new Headers(spy.mock.calls[0]![1]?.headers);
+    expect(headers.get("x-environment")).toBe(expected);
+  });
+
   it("clears and revokes when the catalog cannot be read", async () => {
     fs.writeFileSync(env.MCP_CATALOG_PATH!, "{ not json");
     seed({ [URL_A]: entry(URL_A) });

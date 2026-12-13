@@ -1071,6 +1071,7 @@ function registerAuthCommands(program: CommandType): void {
       const result = await clearStoredAuth(
         target.key,
         await loadRevocationSettings(catalogOptions(opts)),
+        target.byName,
       );
       warnIfNotRevoked(result.revocation);
       await writeConnectionOutput(outOpts(opts), {
@@ -1197,7 +1198,7 @@ function registerConnectionAdmin(program: CommandType): void {
         const settingsFor = await loadRevocationSettings(catalogOptions(opts));
         revocation = await clearAndRevokeStoredAuth(
           result.serverUrl,
-          settingsFor(result.serverUrl),
+          settingsFor(result.serverUrl, result.name),
         );
         warnIfNotRevoked(revocation);
         clearedAuthUrl = result.serverUrl;

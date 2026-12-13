@@ -155,7 +155,11 @@ describe("auth/clear by friendly name", () => {
     ]);
 
     const result = await runMcp(["auth/clear", "hosted", "--format", "json"]);
-    expect(clearStoredAuth).toHaveBeenCalledWith(URL_A, expect.any(Function));
+    expect(clearStoredAuth).toHaveBeenCalledWith(
+      URL_A,
+      expect.any(Function),
+      "hosted",
+    );
     expect(JSON.parse(result.stdout.trim())).toEqual({
       url: URL_A,
       clearedByName: "hosted",
@@ -164,7 +168,11 @@ describe("auth/clear by friendly name", () => {
 
   it("keeps the URL argument path unchanged", async () => {
     const result = await runMcp(["auth/clear", URL_A, "--format", "json"]);
-    expect(clearStoredAuth).toHaveBeenCalledWith(URL_A, expect.any(Function));
+    expect(clearStoredAuth).toHaveBeenCalledWith(
+      URL_A,
+      expect.any(Function),
+      undefined,
+    );
     expect(JSON.parse(result.stdout.trim())).toEqual({ url: URL_A });
   });
 
@@ -179,7 +187,11 @@ describe("auth/clear by friendly name", () => {
     });
 
     const result = await runMcp(["auth/clear", idpKey, "--format", "json"]);
-    expect(clearStoredAuth).toHaveBeenCalledWith(idpKey, expect.any(Function));
+    expect(clearStoredAuth).toHaveBeenCalledWith(
+      idpKey,
+      expect.any(Function),
+      undefined,
+    );
     expect(JSON.parse(result.stdout.trim())).toEqual({ url: idpKey });
   });
 
@@ -198,7 +210,11 @@ describe("auth/clear by friendly name", () => {
       "--format",
       "json",
     ]);
-    expect(clearStoredAuth).toHaveBeenCalledWith(idpKey, expect.any(Function));
+    expect(clearStoredAuth).toHaveBeenCalledWith(
+      idpKey,
+      expect.any(Function),
+      undefined,
+    );
     expect(JSON.parse(result.stdout.trim())).toEqual({ url: idpKey });
   });
 

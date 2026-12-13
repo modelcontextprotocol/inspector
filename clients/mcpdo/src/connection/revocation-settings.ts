@@ -14,8 +14,14 @@ import {
 } from "@inspector/core/mcp/node/index.js";
 import { normalizeServerUrl } from "./stored-auth.js";
 
-/** Revocation settings for one store URL. */
-export type RevocationSettingsLookup = (url: string) => ClearStoredAuthOptions;
+/**
+ * Revocation settings for one store URL. `name` is the catalog entry the user
+ * picked, when they picked one; it decides whose headers are sent.
+ */
+export type RevocationSettingsLookup = (
+  url: string,
+  name?: string,
+) => ClearStoredAuthOptions;
 
 /** What a server's settings say about revoking its grant. */
 export function revocationSettingsFrom(
@@ -29,7 +35,9 @@ export function revocationSettingsFrom(
 
 /**
  * Index the catalog/config by server URL. When several entries share a URL they
- * share its one stored grant, so an opt-out on any of them wins.
+ * share its one stored grant, so an opt-out on any of them wins. Their headers
+ * can differ, and then the named entry's are used. With no name, nothing in the
+ * store says which entry signed in, so the first one's are.
  *
  * Best-effort: the OAuth store does not depend on the catalog, so an unreadable
  * one must not stop a clear. Every URL then gets the default, which revokes.
@@ -37,18 +45,24 @@ export function revocationSettingsFrom(
 export async function loadRevocationSettings(
   serverOptions: ServerLoadOptions,
 ): Promise<RevocationSettingsLookup> {
-  const byUrl = new Map<string, ClearStoredAuthOptions>();
+  const byUrl = new Map<string, Map<string, ClearStoredAuthOptions>>();
   try {
     const entries = await loadServerEntries(serverOptions);
-    for (const { config, settings } of Object.values(entries)) {
+    for (const [name, { config, settings }] of Object.entries(entries)) {
       if (!("url" in config) || !config.url) continue;
       const url = normalizeServerUrl(config.url);
-      if (byUrl.get(url)?.revoke === false) continue;
-      byUrl.set(url, revocationSettingsFrom(settings));
+      const byName =
+        byUrl.get(url) ?? new Map<string, ClearStoredAuthOptions>();
+      byUrl.set(url, byName.set(name, revocationSettingsFrom(settings)));
     }
   } catch {
     byUrl.clear();
   }
-  return (url) =>
-    byUrl.get(normalizeServerUrl(url)) ?? revocationSettingsFrom(undefined);
+  return (url, name) => {
+    const byName = byUrl.get(normalizeServerUrl(url));
+    if (!byName) return revocationSettingsFrom(undefined);
+    const all = [...byName.values()];
+    const chosen = (name !== undefined && byName.get(name)) || all[0];
+    return { ...chosen, revoke: all.every(({ revoke }) => revoke !== false) };
+  };
 }

@@ -165,13 +165,20 @@ export type ClearedStoredAuth = {
   revocation?: TokenRevocationOutcome;
 };
 
-/** Clear one server's OAuth state from the shared store and revoke its grant. */
+/**
+ * Clear one server's OAuth state from the shared store and revoke its grant.
+ * `name` is the friendly name `key` was resolved from, if any.
+ */
 export async function clearStoredAuth(
   key: string,
-  settingsFor: (url: string) => ClearStoredAuthOptions,
+  settingsFor: (url: string, name?: string) => ClearStoredAuthOptions,
+  name?: string,
 ): Promise<ClearedStoredAuth> {
   const url = await resolveStoredAuthKey(key);
-  const revocation = await clearAndRevokeStoredAuth(url, settingsFor(url));
+  const revocation = await clearAndRevokeStoredAuth(
+    url,
+    settingsFor(url, name),
+  );
   return { url, ...(revocation && { revocation }) };
 }
 

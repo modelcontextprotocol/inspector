@@ -513,7 +513,7 @@ describe("clearAndRevokeStoredAuth", () => {
     const A = "https://a.example/mcp";
     const B = "https://b.example/mcp";
 
-    function seedServers(): string {
+    function seedServers(keyA = A, keyB = B): string {
       dir = fs.mkdtempSync(path.join(os.tmpdir(), "cli-clear-entries-"));
       const file = path.join(dir, "oauth.json");
       const entry = (issuer: string, refresh: string) => ({
@@ -539,8 +539,8 @@ describe("clearAndRevokeStoredAuth", () => {
         file,
         JSON.stringify({
           servers: {
-            [A]: entry("https://as-a.example", "r-a"),
-            [B]: entry("https://as-b.example", "r-b"),
+            [keyA]: entry("https://as-a.example", "r-a"),
+            [keyB]: entry("https://as-b.example", "r-b"),
           },
           idpSessions: {},
         }),
@@ -585,6 +585,48 @@ describe("clearAndRevokeStoredAuth", () => {
         { status: "revoked" },
       ]);
       expect(leftAtRequestTime).toEqual([[], []]);
+    });
+
+    // Callers list the store and pass its keys back, so each one is its own
+    // entry: the first must not consume the second's grant and hide its failure.
+    it("reports each spelling of one URL separately", async () => {
+      const bare = "https://example.com";
+      const file = seedServers(bare, `${bare}/`);
+      vi.spyOn(globalThis, "fetch").mockImplementation((input) =>
+        Promise.resolve(
+          new Response(null, {
+            status: String(input).startsWith("https://as-b.example")
+              ? 500
+              : 200,
+          }),
+        ),
+      );
+      const outcomes = await clearAndRevokeStoredAuthEntries([
+        { serverUrl: bare },
+        { serverUrl: `${bare}/` },
+      ]);
+      expect(outcomes).toMatchObject([
+        { status: "revoked" },
+        { status: "failed" },
+      ]);
+      expect(serversIn(file)).toEqual([]);
+    });
+
+    it("clears a key stored with surrounding whitespace", async () => {
+      const padded = `${A} `;
+      const file = seedServers(padded);
+      vi.spyOn(globalThis, "fetch").mockImplementation(() =>
+        Promise.resolve(new Response(null, { status: 200 })),
+      );
+      await expect(
+        clearAndRevokeStoredAuthEntries([{ serverUrl: padded }]),
+      ).resolves.toMatchObject([{ status: "revoked" }]);
+      expect(serversIn(file)).toEqual([B]);
+
+      seedServers(padded);
+      await expect(clearAndRevokeStoredAuth(padded)).resolves.toMatchObject({
+        status: "revoked",
+      });
     });
 
     it("sends nothing for the entries that opted out", async () => {
