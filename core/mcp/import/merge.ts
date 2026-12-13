@@ -66,6 +66,15 @@ function isStringRecord(value: unknown): value is Record<string, string> {
   );
 }
 
+/**
+ * Whether `value` is a `metadata` the conversion reads in full: an object, or
+ * the `{ key, value }` rows it was before #1910.
+ */
+function isMetadata(value: unknown): boolean {
+  if (!Array.isArray(value)) return isRecord(value);
+  return value.every((row) => isRecord(row) && typeof row.key === "string");
+}
+
 /** An imported entry in the two parts `/api/servers` takes. */
 export interface ImportedServer {
   config: MCPServerConfig;
@@ -105,12 +114,7 @@ export function splitImportedServer(
   if (fields.oauth !== undefined && !isRecord(fields.oauth)) {
     throw new Error("`oauth` must be an object");
   }
-  // An array is the pre-#1910 shape, which the conversion still reads.
-  if (
-    fields.metadata !== undefined &&
-    !isRecord(fields.metadata) &&
-    !Array.isArray(fields.metadata)
-  ) {
+  if (fields.metadata !== undefined && !isMetadata(fields.metadata)) {
     throw new Error("`metadata` must be an object");
   }
   return {

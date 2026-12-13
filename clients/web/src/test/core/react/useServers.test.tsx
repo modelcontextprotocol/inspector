@@ -576,10 +576,17 @@ describe("useServers", () => {
         "imported",
         "imported",
         config,
-        storedFieldsToInspectorSettings({ headers: { "X-B": "2" } }),
+        storedFieldsToInspectorSettings({
+          headers: { "X-B": "2" },
+          elicitCapability: "url",
+        }),
       ),
     );
-    expect(stored()).toEqual({ ...config, headers: { "X-B": "2" } });
+    expect(stored()).toEqual({
+      ...config,
+      headers: { "X-B": "2" },
+      elicitCapability: "url",
+    });
   });
 
   it("updateServer preserves the existing settings node across a config update", async () => {

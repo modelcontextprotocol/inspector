@@ -219,11 +219,11 @@ export function useImportClientConfig({
     await onAddServer(id, config, settings);
   }
 
-  async function overwriteImported({ id, config: entry }: ImportConflict) {
-    const { config, settings } = splitImportedServer(
-      entry,
-      persistedSettings.resolve(id),
-    );
+  async function overwriteImported(
+    { id, config: entry }: ImportConflict,
+    existing: InspectorServerSettings | undefined,
+  ) {
+    const { config, settings } = splitImportedServer(entry, existing);
     if (!settings) return onUpdateServer(id, id, config);
     // Announced like every other settings write, so that if the list reload
     // fails, a later save starts from these settings and not the stale entry.
@@ -264,6 +264,12 @@ export function useImportClientConfig({
   async function runImport() {
     if (!plan) return;
     setPhase("loading");
+    // Read before the first write. `resolve` answers from this render's server
+    // list, and each write below reloads the list, which drops the record of a
+    // save the list has not caught up with.
+    const existing = new Map(
+      plan.conflicts.map(({ id }) => [id, persistedSettings.resolve(id)]),
+    );
     const results: ImportOutcome[] = [];
     for (const add of plan.additions) {
       if ((additionActions[add.id] ?? "import") === "skip") {
@@ -286,7 +292,7 @@ export function useImportClientConfig({
       } else if (res.action === "overwrite") {
         results.push(
           await applyEntry(conflict.id, "overwritten", () =>
-            overwriteImported(conflict),
+            overwriteImported(conflict, existing.get(conflict.id)),
           ),
         );
       } else {

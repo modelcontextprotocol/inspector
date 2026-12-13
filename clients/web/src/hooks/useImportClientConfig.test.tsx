@@ -4,10 +4,12 @@ import {
   useImportClientConfig,
   type UseImportClientConfigOptions,
 } from "./useImportClientConfig";
+import { useLastPersistedSettings } from "./useLastPersistedSettings";
 import type { ImportSourceResult } from "@inspector/core/mcp/import/index.js";
 import type {
   InspectorServerSettings,
   MCPConfig,
+  ServerEntry,
 } from "@inspector/core/mcp/types.js";
 import { ServerListReloadError } from "@inspector/core/react/useServers.js";
 import { EMPTY_SETTINGS } from "../utils/serverSettingsDefaults";
@@ -398,6 +400,61 @@ describe("useImportClientConfig", () => {
         headers: [{ key: "A", value: "1" }],
         requestTimeout: 0,
       }),
+    );
+  });
+
+  it("overwrites from the tracked settings after the batch has reloaded the list", async () => {
+    // An earlier save landed but its reload failed, so only the real tracker
+    // knows its `requestTimeout`. The addition reloads the list, which drops
+    // that record before the overwrite runs.
+    const stale = { ...EMPTY_SETTINGS, requestTimeout: 1 };
+    const saved = { ...EMPTY_SETTINGS, requestTimeout: 2 };
+    const entry = (settings: InspectorServerSettings): ServerEntry => ({
+      id: "alpha",
+      name: "alpha",
+      config: REMOTE,
+      settings,
+      connection: { status: "disconnected" },
+    });
+    const onUpdateServer = vi.fn(async () => {});
+    let finishAdd = () => {};
+    const added = new Promise<void>((resolve) => (finishAdd = resolve));
+    const incoming = remote("alpha", { A: "1" });
+    incoming.mcpServers.fresh = REMOTE;
+    const { result, rerender } = renderHook(
+      ({ servers }: { servers: ServerEntry[] }) => {
+        const persistedSettings = useLastPersistedSettings(servers);
+        const vm = useImportClientConfig({
+          opened: true,
+          existingIds: ["alpha"],
+          onFetchSource: async () => foundSource(incoming),
+          persistedSettings,
+          onAddServer: () => added,
+          onUpdateServer,
+        });
+        return { vm, persistedSettings };
+      },
+      { initialProps: { servers: [entry(stale)] } },
+    );
+    act(() => {
+      result.current.persistedSettings.begin("alpha").landed(saved);
+    });
+    await act(() => result.current.vm.pickSource("cursor"));
+    act(() => result.current.vm.setResolution("alpha", "overwrite"));
+    let run = Promise.resolve();
+    act(() => {
+      run = result.current.vm.runImport();
+    });
+    rerender({ servers: [entry(saved)] });
+    await act(async () => {
+      finishAdd();
+      await run;
+    });
+    expect(onUpdateServer).toHaveBeenCalledWith(
+      "alpha",
+      "alpha",
+      REMOTE,
+      expect.objectContaining({ requestTimeout: 2 }),
     );
   });
 

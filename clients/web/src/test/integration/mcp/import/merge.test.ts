@@ -103,9 +103,14 @@ describe("splitImportedServer (#3277)", () => {
     });
   });
 
-  it.each(["oauth", "metadata"])("refuses a malformed %s", (field) => {
+  it.each([
+    ["oauth", "oops"],
+    ["metadata", "oops"],
+    ["metadata", ["oops"]],
+    ["metadata", [{ value: "v" }]],
+  ])("refuses a malformed %s: %j", (field, value) => {
     const { mcpServers } = parseClientConfig(
-      JSON.stringify({ mcpServers: { a: { url, [field]: "oops" } } }),
+      JSON.stringify({ mcpServers: { a: { url, [field]: value } } }),
     );
     expect(() => splitImportedServer(mcpServers.a)).toThrow(
       `\`${field}\` must be an object`,
