@@ -2,7 +2,7 @@
  * The TUI's Info tab: the selected server's configuration, the connected
  * server's information and the roots the client advertises, with `e` opening
  * the roots editor. Like the rest of the TUI it has no Reveal control, so
- * credential header values are only ever shown masked.
+ * credential header values and env values are only ever shown masked.
  */
 
 import { useRef } from "react";
@@ -19,6 +19,7 @@ import {
   REDACTED_HEADER_VALUE,
   redactUrlQuery,
 } from "@inspector/core/mcp/fetchTracking.js";
+import { redactEnv } from "@inspector/core/mcp/redactEnv.js";
 import { isSensitiveHeaderName } from "@inspector/core/mcp/sensitiveNames.js";
 import type { Root } from "@modelcontextprotocol/client";
 
@@ -142,7 +143,7 @@ export function InfoTab({
                           <Box marginTop={1}>
                             <Text dimColor>
                               Env:{" "}
-                              {Object.entries(serverConfig.env)
+                              {Object.entries(redactEnv(serverConfig.env))
                                 .map(([k, v]) => `${k}=${v}`)
                                 .join(", ")}
                             </Text>
