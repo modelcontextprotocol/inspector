@@ -29,6 +29,7 @@ import {
   MutableRedirectUrlProvider,
   protocolFromOAuthConfig,
 } from "@inspector/core/auth/index.js";
+import { findNestedAuthError } from "@inspector/core/auth/challenge.js";
 import type { OAuthConnectionState } from "@inspector/core/auth/types.js";
 import { NodeOAuthStorage } from "@inspector/core/auth/node/index.js";
 import { resetNodeOAuthStorageCache } from "@inspector/core/auth/node/storage-node.js";
@@ -433,6 +434,66 @@ export class ConnectionRegistry {
       `Connection '${name}' needs re-authentication — stored credentials could not be refreshed ` +
         `(${cause.message}). To sign in again, run:\n  mcpdo connect ${name}`,
       { code: "auth_required" },
+    );
+  }
+
+  /**
+   * The error to report when a live connection's server challenged a request
+   * for authorization the daemon cannot run, or `undefined` when `error` is
+   * something else (#3258). Core's own message (`Interactive auth recovery
+   * required`) names neither what is missing nor what to do about it.
+   *
+   * - **The token lacks a scope** (`insufficient_scope`): its own code, since
+   *   signing in again with the same `oauth.scopes` would not fix it.
+   * - **The token was refused** and could not be refreshed: `auth_required`,
+   *   as when a revive runs out of credentials.
+   *
+   * Both remedies go through `mcpdo connect`, which replaces this connection
+   * and re-reads the stored tokens. Retrying the op instead is not enough: a
+   * client left `connected` by the challenge keeps the tokens it has.
+   */
+  midSessionAuthError(
+    client: InspectorClient,
+    error: unknown,
+  ): CliExitCodeError | undefined {
+    const authError = findNestedAuthError(error);
+    if (!authError) return undefined;
+    const connection = [...this.connections.values()].find(
+      (candidate) => candidate.client === client,
+    );
+    // Disconnected or replaced while the call ran: there is no name to give.
+    if (!connection) return undefined;
+    const { name } = connection;
+    const challenge = authError.authChallenge;
+    const status = challenge.raw?.httpStatus;
+    if (challenge.reason !== "insufficient_scope") {
+      return new CliExitCodeError(
+        EXIT_CODES.AUTH_REQUIRED,
+        `Connection '${name}' needs re-authentication — the server refused its ` +
+          `credentials (${challenge.message ?? challenge.reason}). To sign in ` +
+          `again, run:\n  mcpdo connect ${name}`,
+        { code: "auth_required", ...(status !== undefined && { status }) },
+      );
+    }
+    const missing = challenge.requiredScopes ?? [];
+    // What to request next time: the connection's scopes plus the missing ones.
+    const wanted = challenge.authorizationScopes ?? missing;
+    const need =
+      missing.length === 0
+        ? "OAuth scopes the server did not name"
+        : `${missing.length === 1 ? "scope" : "scopes"}: ${missing.join(", ")}`;
+    const setting =
+      wanted.length === 0
+        ? "Add them to oauth.scopes in"
+        : `Set oauth.scopes to "${wanted.join(" ")}" in`;
+    return new CliExitCodeError(
+      EXIT_CODES.AUTH_REQUIRED,
+      `This operation needs additional ${need}. ${setting} the server's ` +
+        `catalog entry, then run:\n  mcpdo connect ${name} --relogin`,
+      {
+        code: "insufficient_scope",
+        ...(status !== undefined && { status }),
+      },
     );
   }
 

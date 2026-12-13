@@ -67,14 +67,15 @@ npm run validate          # format:check && lint && typecheck && test
 
 ## Helpers
 
-| Helper                             | Role                                                           |
-| ---------------------------------- | -------------------------------------------------------------- |
-| `helpers/cli-runner.ts`            | In-process `runCli` with stdout/stderr capture                 |
-| `helpers/mock-open-url.ts`         | Suite-wide `openUrl` mock (vitest `setupFiles`)                |
-| `helpers/oauth-state-isolation.ts` | Suite-wide temp OAuth state path + guard (vitest `setupFiles`) |
-| `helpers/home-isolation.ts`        | Suite-wide temp `HOME` + catalog guard (vitest `setupFiles`)   |
-| `helpers/assertions.ts`            | `expectCliSuccess` / `expectCliFailure` / output matchers      |
-| `helpers/fixtures.ts`              | Temp config / client.json factories                            |
+| Helper                                    | Role                                                           |
+| ----------------------------------------- | -------------------------------------------------------------- |
+| `helpers/cli-runner.ts`                   | In-process `runCli` with stdout/stderr capture                 |
+| `helpers/mock-open-url.ts`                | Suite-wide `openUrl` mock (vitest `setupFiles`)                |
+| `helpers/oauth-state-isolation.ts`        | Suite-wide temp OAuth state path + guard (vitest `setupFiles`) |
+| `helpers/home-isolation.ts`               | Suite-wide temp `HOME` + catalog guard (vitest `setupFiles`)   |
+| `helpers/assertions.ts`                   | `expectCliSuccess` / `expectCliFailure` / output matchers      |
+| `helpers/fixtures.ts`                     | Temp config / client.json factories                            |
+| `helpers/complete-oauth-authorization.ts` | Approves the test server's consent page (also used by mcpdo)   |
 
 OAuth interactive tests stub or drive the loopback callback in-process rather
 than requiring a real browser.

@@ -18,7 +18,10 @@ import {
   type RunMethodOptions,
 } from "@inspector/core/cli/handlers/run-method.js";
 import { MCPDO_SKILL_BUDGET_HINT } from "@inspector/core/cli/handlers/skills-verify.js";
-import type { MethodArgs } from "@inspector/core/cli/handlers/method-types.js";
+import type {
+  MethodArgs,
+  MethodOutcome,
+} from "@inspector/core/cli/handlers/method-types.js";
 import { runLoadOrFanout } from "@inspector/core/cli/handlers/load-fanout.js";
 import {
   type LoadOptions,
@@ -90,13 +93,16 @@ const DAEMON_VERSION = readInspectorVersionSafe(import.meta.url);
 /**
  * What every `runMethod` call from the daemon contributes on mcpdo's behalf:
  * its own remedies for a skill `--verify` left unread under the catalog
- * budget, rather than the one-shot CLI's flags and syntax (#2633).
+ * budget (#2633) and for a `tools/call` with no tool (#3258), rather than the
+ * one-shot CLI's flags and syntax.
  */
 const MCPDO_RUN_OPTIONS: RunMethodOptions = {
   skillBudgetHint: MCPDO_SKILL_BUDGET_HINT,
   // `key:=value` / `--tool-arg` values the tool's schema does not declare a
   // string parse exactly as mcpdo always parsed them (#3075).
   parseToolArgValue,
+  toolNameHint:
+    "Pass it as the first argument: mcpdo tools/call <tool> [key:=value …].",
 };
 
 /**
@@ -759,6 +765,22 @@ export class DaemonServer {
     return run;
   }
 
+  /**
+   * {@link runMethod} on a live connection's client. A mid-session auth
+   * challenge has no terminal here to sign in on, so it is rewritten into an
+   * error that says what to run (#3258); every other failure passes through.
+   */
+  private async runMethodOn(
+    client: InspectorClient,
+    methodArgs: Parameters<typeof runMethod>[1],
+  ): Promise<MethodOutcome> {
+    try {
+      return await runMethod(client, methodArgs, MCPDO_RUN_OPTIONS);
+    } catch (error) {
+      throw this.registry.midSessionAuthError(client, error) ?? error;
+    }
+  }
+
   private async runRpcOnClient(
     client: InspectorClient,
     requestId: string,
@@ -801,7 +823,7 @@ export class DaemonServer {
     const clearAmbientSignal = client.setAmbientRequestSignal(signal);
     let outcome;
     try {
-      outcome = await runMethod(client, methodArgs, MCPDO_RUN_OPTIONS);
+      outcome = await this.runMethodOn(client, methodArgs);
     } finally {
       clearAmbientSignal();
       signal?.removeEventListener("abort", onAbort);
@@ -1027,7 +1049,7 @@ export class DaemonServer {
     const outcome: Promise<RpcResult> = (async () => {
       try {
         return toRpcResult(
-          await runMethod(client, methodArgs, MCPDO_RUN_OPTIONS),
+          await this.runMethodOn(client, methodArgs),
           params.method,
         );
       } finally {
@@ -1164,7 +1186,7 @@ export class DaemonServer {
       params.interactive,
     );
     const methodArgs = stripConnectionFields(params);
-    const outcome = await runMethod(client, methodArgs, MCPDO_RUN_OPTIONS);
+    const outcome = await this.runMethodOn(client, methodArgs);
     if (outcome.kind !== "stream") {
       throw new CliExitCodeError(
         EXIT_CODES.USAGE,
