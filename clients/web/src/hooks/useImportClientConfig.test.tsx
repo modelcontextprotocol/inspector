@@ -4,9 +4,15 @@ import {
   useImportClientConfig,
   type UseImportClientConfigOptions,
 } from "./useImportClientConfig";
+import { useLastPersistedSettings } from "./useLastPersistedSettings";
 import type { ImportSourceResult } from "@inspector/core/mcp/import/index.js";
-import type { MCPConfig } from "@inspector/core/mcp/types.js";
+import type {
+  InspectorServerSettings,
+  MCPConfig,
+  ServerEntry,
+} from "@inspector/core/mcp/types.js";
 import { ServerListReloadError } from "@inspector/core/react/useServers.js";
+import { EMPTY_SETTINGS } from "../utils/serverSettingsDefaults";
 
 function config(...ids: string[]): MCPConfig {
   const mcpServers: MCPConfig["mcpServers"] = {};
@@ -18,6 +24,20 @@ function foundSource(cfg: MCPConfig): ImportSourceResult {
   return { type: "claude", found: true, config: cfg, searched: ["/path"] };
 }
 
+const REMOTE = { type: "streamable-http", url: "https://x.test/mcp" } as const;
+
+function remote(id: string, headers: Record<string, string>): MCPConfig {
+  return { mcpServers: { [id]: { ...REMOTE, headers } } };
+}
+
+/** A `persistedSettings` whose writes report to spies. */
+function persisted(existing?: InspectorServerSettings) {
+  const landed = vi.fn(() => true);
+  const failed = vi.fn();
+  const begin = vi.fn(() => ({ landed, failed }));
+  return { resolve: () => existing, begin, landed, failed };
+}
+
 function setup(over: Partial<UseImportClientConfigOptions> = {}) {
   const onFetchSource =
     over.onFetchSource ?? vi.fn(async () => foundSource(config("alpha")));
@@ -27,6 +47,7 @@ function setup(over: Partial<UseImportClientConfigOptions> = {}) {
     opened: true,
     existingIds: [],
     onFetchSource,
+    persistedSettings: persisted(),
     onAddServer,
     onUpdateServer,
     ...over,
@@ -260,7 +281,11 @@ describe("useImportClientConfig", () => {
       "alpha",
       expect.any(Object),
     );
-    expect(onAddServer).toHaveBeenCalledWith("gamma-new", expect.any(Object));
+    expect(onAddServer).toHaveBeenCalledWith(
+      "gamma-new",
+      expect.any(Object),
+      undefined,
+    );
     const statuses = Object.fromEntries(
       result.current.outcomes.map((o) => [o.id, o.status]),
     );
@@ -330,8 +355,164 @@ describe("useImportClientConfig", () => {
       await result.current.runImport();
     });
     // A blank rename target falls back to the original id.
-    expect(onAddServer).toHaveBeenCalledWith("alpha", expect.any(Object));
+    expect(onAddServer).toHaveBeenCalledWith(
+      "alpha",
+      expect.any(Object),
+      undefined,
+    );
     expect(result.current.outcomes[0].status).toBe("renamed");
+  });
+
+  it("sends an added server's headers as settings, not inside config (#3277)", async () => {
+    const onAddServer = vi.fn(async () => {});
+    const { result } = setup({
+      onFetchSource: vi.fn(async () =>
+        foundSource(remote("alpha", { A: "1" })),
+      ),
+      onAddServer,
+    });
+    await act(() => result.current.pickSource("cursor"));
+    await act(() => result.current.runImport());
+    expect(onAddServer).toHaveBeenCalledWith(
+      "alpha",
+      REMOTE,
+      expect.objectContaining({ headers: [{ key: "A", value: "1" }] }),
+    );
+  });
+
+  it("sends a renamed server's headers without the existing server's settings", async () => {
+    const onAddServer = vi.fn(async () => {});
+    const { result } = setup({
+      existingIds: ["alpha"],
+      onFetchSource: vi.fn(async () =>
+        foundSource(remote("alpha", { A: "1" })),
+      ),
+      persistedSettings: persisted({ ...EMPTY_SETTINGS, requestTimeout: 5 }),
+      onAddServer,
+    });
+    await act(() => result.current.pickSource("cursor"));
+    act(() => result.current.setResolution("alpha", "rename"));
+    await act(() => result.current.runImport());
+    expect(onAddServer).toHaveBeenCalledWith(
+      "alpha-2",
+      REMOTE,
+      expect.objectContaining({
+        headers: [{ key: "A", value: "1" }],
+        requestTimeout: 0,
+      }),
+    );
+  });
+
+  it("overwrites from the tracked settings after the batch has reloaded the list", async () => {
+    // An earlier save landed but its reload failed, so only the real tracker
+    // knows its `requestTimeout`. The addition reloads the list, which drops
+    // that record before the overwrite runs.
+    const stale = { ...EMPTY_SETTINGS, requestTimeout: 1 };
+    const saved = { ...EMPTY_SETTINGS, requestTimeout: 2 };
+    const entry = (settings: InspectorServerSettings): ServerEntry => ({
+      id: "alpha",
+      name: "alpha",
+      config: REMOTE,
+      settings,
+      connection: { status: "disconnected" },
+    });
+    const onUpdateServer = vi.fn(async () => {});
+    let finishAdd = () => {};
+    const added = new Promise<void>((resolve) => (finishAdd = resolve));
+    const incoming = remote("alpha", { A: "1" });
+    incoming.mcpServers.fresh = REMOTE;
+    const { result, rerender } = renderHook(
+      ({ servers }: { servers: ServerEntry[] }) => {
+        const persistedSettings = useLastPersistedSettings(servers);
+        const vm = useImportClientConfig({
+          opened: true,
+          existingIds: ["alpha"],
+          onFetchSource: async () => foundSource(incoming),
+          persistedSettings,
+          onAddServer: () => added,
+          onUpdateServer,
+        });
+        return { vm, persistedSettings };
+      },
+      { initialProps: { servers: [entry(stale)] } },
+    );
+    act(() => {
+      result.current.persistedSettings.begin("alpha").landed(saved);
+    });
+    await act(() => result.current.vm.pickSource("cursor"));
+    act(() => result.current.vm.setResolution("alpha", "overwrite"));
+    let run = Promise.resolve();
+    act(() => {
+      run = result.current.vm.runImport();
+    });
+    rerender({ servers: [entry(saved)] });
+    await act(async () => {
+      finishAdd();
+      await run;
+    });
+    expect(onUpdateServer).toHaveBeenCalledWith(
+      "alpha",
+      "alpha",
+      REMOTE,
+      expect.objectContaining({ requestTimeout: 2 }),
+    );
+  });
+
+  describe("overwriting with a source that has headers (#3277)", () => {
+    async function overwrite(onUpdateServer: () => Promise<void>) {
+      const persistedSettings = persisted({
+        ...EMPTY_SETTINGS,
+        headers: [{ key: "Old", value: "0" }],
+        requestTimeout: 5,
+      });
+      const view = setup({
+        existingIds: ["alpha"],
+        onFetchSource: vi.fn(async () =>
+          foundSource(remote("alpha", { A: "1" })),
+        ),
+        persistedSettings,
+        onUpdateServer,
+      });
+      await act(() => view.result.current.pickSource("cursor"));
+      act(() => view.result.current.setResolution("alpha", "overwrite"));
+      await act(() => view.result.current.runImport());
+      return { ...view, persistedSettings };
+    }
+    const expected = expect.objectContaining({
+      headers: [{ key: "A", value: "1" }],
+      requestTimeout: 5,
+    });
+
+    it("replaces the headers and keeps the other settings", async () => {
+      const onUpdateServer = vi.fn(async () => {});
+      const { persistedSettings } = await overwrite(onUpdateServer);
+      expect(onUpdateServer).toHaveBeenCalledWith(
+        "alpha",
+        "alpha",
+        REMOTE,
+        expected,
+      );
+      expect(persistedSettings.begin).toHaveBeenCalledWith("alpha");
+      expect(persistedSettings.landed).toHaveBeenCalledWith(expected);
+    });
+
+    it("records the settings as landed when only the reload failed", async () => {
+      const { result, persistedSettings } = await overwrite(async () => {
+        throw new ServerListReloadError("reload failed");
+      });
+      expect(persistedSettings.landed).toHaveBeenCalledWith(expected);
+      expect(persistedSettings.failed).not.toHaveBeenCalled();
+      expect(result.current.outcomes[0].status).toBe("overwritten");
+    });
+
+    it("records the settings as failed when the write failed", async () => {
+      const { result, persistedSettings } = await overwrite(async () => {
+        throw new Error("nope");
+      });
+      expect(persistedSettings.landed).not.toHaveBeenCalled();
+      expect(persistedSettings.failed).toHaveBeenCalled();
+      expect(result.current.outcomes[0].status).toBe("failed");
+    });
   });
 
   it("back returns to the select phase", async () => {
@@ -350,6 +531,7 @@ describe("useImportClientConfig", () => {
       opened,
       existingIds: [],
       onFetchSource: vi.fn(async () => foundSource(config("alpha"))),
+      persistedSettings: persisted(),
       onAddServer: vi.fn(async () => {}),
       onUpdateServer: vi.fn(async () => {}),
     });
