@@ -69,6 +69,8 @@ interface SetupOptions {
   /** Seed an IdP session, so EMA runs silently (legs 2–3 only). */
   idpSession: boolean;
   versionNegotiation?: VersionNegotiationOptions;
+  /** The MCP server's transport; Streamable HTTP unless said otherwise. */
+  serverType?: "streamable-http" | "sse";
 }
 
 describe("InspectorClient EMA mint count E2E (#3256)", () => {
@@ -115,7 +117,7 @@ describe("InspectorClient EMA mint count E2E (#3256)", () => {
   });
 
   async function setup(options: SetupOptions): Promise<InspectorClient> {
-    const { dpop } = options;
+    const { dpop, serverType = "streamable-http" } = options;
     mockAs = await startMockResourceAsServer({
       keys: await createEmaMockKeyMaterial(),
       ...(dpop && { dpop: { requireNonce: true } }),
@@ -123,7 +125,7 @@ describe("InspectorClient EMA mint count E2E (#3256)", () => {
     mockIdp = await startMockIdpServer();
     mcpServer = new TestServerHttp({
       ...getDefaultServerConfig(),
-      serverType: "streamable-http",
+      serverType,
       ...createExternalResourceOAuthTestServerConfig({
         authorizationServers: [mockAs.baseUrl],
         requireAuth: true,
@@ -145,7 +147,10 @@ describe("InspectorClient EMA mint count E2E (#3256)", () => {
     }
 
     client = new InspectorClient(
-      { type: "streamable-http", url: `${serverBase}/mcp` },
+      {
+        type: serverType,
+        url: `${serverBase}/${serverType === "sse" ? "sse" : "mcp"}`,
+      },
       {
         environment,
         // What `core/client/runner.ts` sets for every OAuth-configured server.
@@ -246,6 +251,42 @@ describe("InspectorClient EMA mint count E2E (#3256)", () => {
           expect(mints()).toEqual({ exchanges: 2, redemptions: 2 });
         },
       );
+
+      // #3292: over SSE the refusal reaches the client through an EventSource,
+      // which keeps only its text.
+      it("re-mints once for an SSE connect whose token is refused", async () => {
+        const session = await setup({
+          topology,
+          dpop,
+          idpSession: true,
+          serverType: "sse",
+        });
+        let refused: string | undefined;
+        refuses = (token) => token === (refused ??= token);
+
+        await session.connect();
+
+        expect(session.getStatus()).toBe("connected");
+        expect((await session.listTools()).tools.length).toBeGreaterThan(0);
+        expect(mints()).toEqual({ exchanges: 2, redemptions: 2 });
+      });
+
+      it("re-mints once, then names the rejection, when an SSE server refuses every token", async () => {
+        refuses = () => true;
+        const rejected = await setup({
+          topology,
+          dpop,
+          idpSession: true,
+          serverType: "sse",
+        });
+
+        const err = await connectFailure(rejected);
+
+        expect(err).toBeInstanceOf(AccessTokenRejectedError);
+        expect((err as Error).message).toContain(named);
+        expect(rejected.getStatus()).toBe("error");
+        expect(mints()).toEqual({ exchanges: 2, redemptions: 2 });
+      });
 
       it("re-mints once, every time, when the server revokes the token mid-session", async () => {
         const session = await setup({ topology, dpop, idpSession: true });
