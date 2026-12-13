@@ -1112,7 +1112,7 @@ describe("defaultSeedConfig", () => {
     expect(Object.keys(DEFAULT_SEED_CONFIG.mcpServers)).toEqual([
       "filesystem-server-default",
       "everything-server-default",
-      "example-server-default",
+      "remote-example-with-oauth-default",
     ]);
   });
 
@@ -1140,7 +1140,8 @@ describe("defaultSeedConfig", () => {
   });
 
   it("seeds the MCP org example server over streamable-http", () => {
-    const example = DEFAULT_SEED_CONFIG.mcpServers["example-server-default"];
+    const example =
+      DEFAULT_SEED_CONFIG.mcpServers["remote-example-with-oauth-default"];
     expect(example?.type).toBe("streamable-http");
     if (example?.type === "streamable-http") {
       expect(example.url).toBe(EXAMPLE_SERVER_URL);
@@ -1154,7 +1155,8 @@ describe("defaultSeedConfig", () => {
     // Omitted rather than written as "legacy": `serverEntriesToMcpConfig`
     // strips the field when it equals DEFAULT_PROTOCOL_ERA, so a seed that
     // spelled it out would round-trip into a different file than it seeded.
-    const example = DEFAULT_SEED_CONFIG.mcpServers["example-server-default"];
+    const example =
+      DEFAULT_SEED_CONFIG.mcpServers["remote-example-with-oauth-default"];
     expect(example).not.toHaveProperty("protocolEra");
   });
 });
