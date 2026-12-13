@@ -5,8 +5,10 @@
 // silently stopped being enforced. That is the same "a gate that stops gating"
 // failure the cycle exists to prevent, one level up.
 //
-// The vouch runs before any file enumeration, so the fixture needs only a
-// `package.json` and the script. Run via `npm run test:scripts`.
+// The vouch runs before any file enumeration, so its fixture needs only a
+// `package.json` and the script. The file-coverage half has a fixture with
+// every client manifest, for the untracked-file case (#3262).
+// Run via `npm run test:scripts`.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -48,9 +50,16 @@ function runWithGuards(guards) {
 }
 
 /** Same, for a fixture whose `scripts` are built by hand. */
-function runWithScripts(scripts) {
+function runWithScripts(scripts, { tracked = {}, untracked = {} } = {}) {
   const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "format-cov-")));
+  const write = (files) => {
+    for (const [file, text] of Object.entries(files)) {
+      mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+      writeFileSync(path.join(dir, file), text);
+    }
+  };
   try {
+    write(tracked);
     writeFileSync(
       path.join(dir, "package.json"),
       JSON.stringify({ name: "fixture", scripts }, null, 2),
@@ -59,10 +68,12 @@ function runWithScripts(scripts) {
     for (const rel of [
       "verify-format-coverage.mjs",
       path.join("lib", "npm-scripts.mjs"),
+      path.join("lib", "working-tree-files.mjs"),
     ])
       cpSync(path.join(scriptsDir, rel), path.join(dir, "scripts", rel));
     execFileSync("git", ["init", "-q"], { cwd: dir });
     execFileSync("git", ["add", "-A"], { cwd: dir });
+    write(untracked);
 
     const r = spawnSync(
       process.execPath,
@@ -111,4 +122,35 @@ test("vouch: passes when every sibling is still wired", () => {
   // sibling may be reported missing.
   const { out } = runWithGuards(ALL_SIBLINGS);
   assert.doesNotMatch(out, /no longer runs/);
+});
+
+test("a new file outside every glob fails before it is staged (#3262)", () => {
+  const clients = ["web", "cli", "mcpdo", "tui", "launcher"];
+  const scripts = scriptsRunning(ALL_SIBLINGS);
+  scripts["format:check"] = "prettier --check scripts";
+  scripts.validate = [
+    scripts.validate,
+    "npm run format:check",
+    ...clients.map((c) => `npm --prefix clients/${c} run validate`),
+  ].join(" && ");
+  const tracked = Object.fromEntries(
+    clients.map((c) => [
+      `clients/${c}/package.json`,
+      JSON.stringify({ scripts: { validate: "prettier --check src" } }),
+    ]),
+  );
+
+  const clean = runWithScripts(scripts, {
+    tracked,
+    untracked: { "clients/web/src/gated.ts": "export {};\n" },
+  });
+  assert.equal(clean.status, 0, clean.out);
+
+  const dirty = runWithScripts(scripts, {
+    tracked,
+    untracked: { "clients/web/extra/ungated.ts": "export {};\n" },
+  });
+  assert.equal(dirty.status, 1, dirty.out);
+  assert.match(dirty.out, /1 source file\(s\) are not covered/);
+  assert.match(dirty.out, /clients\/web\/extra\/ungated\.ts/);
 });

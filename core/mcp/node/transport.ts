@@ -6,7 +6,11 @@
  * browser reaches servers through the web backend instead.
  */
 
-import { assertServerUrlScheme, getServerType } from "../config.js";
+import {
+  assertServerUrlScheme,
+  assertStdioCommand,
+  getServerType,
+} from "../config.js";
 import type {
   MCPServerConfig,
   StdioServerConfig,
@@ -174,6 +178,7 @@ export function createTransportNode(
 
   if (serverType === "stdio") {
     const stdioConfig = config as StdioServerConfig;
+    assertStdioCommand(stdioConfig);
     const transport = new StdioClientTransport({
       command: stdioConfig.command,
       args: stdioConfig.args || [],

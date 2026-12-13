@@ -336,6 +336,34 @@ describe("CLI Tests", () => {
       }
     });
 
+    it("names the fix for a url entry with no type (#3273)", async () => {
+      const dir = mkdtempSync(join(tmpdir(), "cli-url-only-"));
+      const configPath = join(dir, "mcp.json");
+      writeFileSync(
+        configPath,
+        JSON.stringify({
+          mcpServers: { remote: { url: "http://127.0.0.1:9/mcp" } },
+        }),
+      );
+      try {
+        const result = await runCli([
+          "--cli",
+          "--config",
+          configPath,
+          "--server",
+          "remote",
+          "--method",
+          "tools/list",
+        ]);
+
+        expect(result.exitCode).toBe(1);
+        expect(result.stderr).toContain('"code":"usage"');
+        expect(result.stderr).toContain("is configured as stdio");
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
     it("should fail when using config file without server name", async () => {
       const configPath = createSampleTestConfig();
       try {
