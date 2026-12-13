@@ -115,14 +115,17 @@ as satisfied.
   on the v2 core hook layer effort** — the wrapper type was deferred from
   Phase 0.2 and was not added to `core/mcp/types.ts` because URL-mode
   elicitation has no dedicated handler in this repo yet.
-- **InlineElicitationRequest** — accepts only `ElicitRequest['params']`
+- **InlineElicitationRequest** — _(no longer open: the unmounted component was
+  deleted in #3230)_ accepts only `ElicitRequest['params']`
   (form variant). Spec target is a discriminated union over
   `ElicitRequest | InspectorUrlElicitRequest`. **Same blocker as above.**
-- **InlineSamplingRequest** — exposes a flat `responseText: string` prop.
+- **InlineSamplingRequest** — _(no longer open: the unmounted component was
+  deleted in #3230)_ exposes a flat `responseText: string` prop.
   Spec target is `draftResult?: CreateMessageResult`. In-scope to fix
   without the hook layer; deferred to a follow-up because the inline card's
   draft-editing UX is co-evolving with `SamplingRequestPanel`.
-- **ExperimentalFeaturesPanel** — accepts a local
+- **ExperimentalFeaturesPanel** — _(no longer open: the unmounted component was
+  deleted in #3230)_ accepts a local
   `clientToggles: ClientExperimentalToggle[]` prop. Spec target is the
   freeform `clientExperimental: ClientCapabilities['experimental']` record
   iterated in-component. The local-toggle shape was retained because the
