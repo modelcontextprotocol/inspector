@@ -109,7 +109,12 @@ more).
   stdio server) or to more than one URL is rejected with guidance. EMA IdP
   login records lead with their bare issuer URL and carry a trailing
   `enterprise IdP login` marker, and clear by that bare issuer URL
-  (`mcpdo auth/clear https://idp.example.com`). To diagnose a 401/403 —
+  (`mcpdo auth/clear https://idp.example.com`). Clearing also revokes the grant
+  at the authorization server (so do `connect --relogin` and `disconnect
+  --clear-auth`), so a connection still open on it stops working. The clear
+  succeeds even when the revocation does not: a stderr `Warning: could not
+  revoke the OAuth grant …` means the old token may still be valid there, not
+  that the command failed; tell the user rather than retrying. To diagnose a 401/403 —
   wrong audience, missing scope, expired token — run `mcpdo auth/show <url or
   name>`: it prints the stored access token's decoded claims (unverified) and
   expiry relative to now, never the token itself. Run `connect` as its **own

@@ -7,7 +7,6 @@ import { writeOAuthSections } from "@inspector/core/auth/node/oauth-persist-file
 import {
   clearAllStoredAuth,
   clearStoredAuth,
-  clearStoredAuthForRelogin,
   listStoredAuth,
   resolveStoredAuthKey,
   showStoredAuth,
@@ -198,14 +197,17 @@ describe("connection stored-auth helpers", () => {
 
   it("clears one key and all keys", async () => {
     useFixture();
-    const cleared = await clearStoredAuth("https://example.com/mcp");
+    const cleared = await clearStoredAuth(
+      "https://example.com/mcp",
+      () => ({}),
+    );
     expect(cleared.url).toBe("https://example.com/mcp");
     let list = await listStoredAuth();
     expect(list.servers.map((s) => s.url)).not.toContain(
       "https://example.com/mcp",
     );
 
-    const all = await clearAllStoredAuth();
+    const all = await clearAllStoredAuth(() => ({}));
     expect(all.cleared).toBe(4);
     list = await listStoredAuth();
     expect(list.servers).toEqual([]);
@@ -216,17 +218,6 @@ describe("connection stored-auth helpers", () => {
     await expect(resolveStoredAuthKey("nope")).rejects.toBeInstanceOf(
       CliExitCodeError,
     );
-  });
-
-  it("clearStoredAuthForRelogin clears by URL", async () => {
-    useFixture();
-    await clearStoredAuthForRelogin("https://other.example/mcp");
-    const list = await listStoredAuth();
-    expect(list.servers.map((s) => s.url)).not.toContain(
-      "https://other.example/mcp",
-    );
-    await clearStoredAuthForRelogin(undefined);
-    await clearStoredAuthForRelogin("   ");
   });
 
   it("lists an empty store when the file is missing", async () => {
@@ -286,8 +277,11 @@ describe("mcp auth/list and auth/clear", () => {
       { env: { MCP_INSPECTOR_OAUTH_STATE_PATH: file } },
     );
     expectCliSuccess(cleared);
-    expect(JSON.parse(cleared.stdout)).toEqual({
+    // The fixture stores no authorization-server metadata, so this grant is
+    // cleared without revocation and says so (#3257).
+    expect(JSON.parse(cleared.stdout)).toMatchObject({
       url: "https://example.com/mcp",
+      revocation: { status: "failed" },
     });
 
     const all = await runMcp(

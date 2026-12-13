@@ -22,6 +22,13 @@ describe("parseMcpServersConfig", () => {
     expect(config.mcpServers.sse.type).toBe("sse");
   });
 
+  it("leaves a url-only entry stdio when the client has no such entry", () => {
+    const raw = JSON.stringify({
+      mcpServers: { remote: { url: "https://example.com/mcp" } },
+    });
+    expect(parseMcpServersConfig(raw).mcpServers.remote.type).toBe("stdio");
+  });
+
   it("preserves extension fields (env, cwd, headers) on entries", () => {
     const raw = JSON.stringify({
       mcpServers: {
@@ -102,6 +109,16 @@ describe("parseClientConfig (unknown shape)", () => {
       JSON.stringify({ mcpServers: { a: { command: "node" } } }),
     );
     expect(config.mcpServers.a.type).toBe("stdio");
+  });
+
+  it("reads a url-only mcpServers entry as Streamable HTTP (#3273)", () => {
+    const config = parseClientConfig(
+      JSON.stringify({ mcpServers: { a: { url: "https://example.com/mcp" } } }),
+    );
+    expect(config.mcpServers.a).toEqual({
+      type: "streamable-http",
+      url: "https://example.com/mcp",
+    });
   });
 
   it("falls back to the VS Code { servers } shape", () => {

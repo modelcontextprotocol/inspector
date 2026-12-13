@@ -7,7 +7,12 @@ import {
   resetNodeOAuthStorageCache,
 } from "@inspector/core/auth/node/storage-node.js";
 import { MIN_REVOCATION_REQUEST_BUDGET_MS } from "@inspector/core/auth/revocation.js";
-import { clearStoredAuthForRelogin } from "../src/clear-stored-auth-for-relogin.js";
+import {
+  clearAndRevokeStoredAuth,
+  clearAndRevokeStoredAuthEntries,
+  formatRevocationWarning,
+} from "@inspector/core/cli/clear-stored-auth.js";
+import { NodeOAuthStorage } from "@inspector/core/auth/node/storage-node.js";
 
 // The OAuth destination guard (#2749) calls undici directly, past the
 // `globalThis.fetch` spy these tests fake the authorization server with, so
@@ -22,7 +27,7 @@ vi.mock("@inspector/core/mcp/node/fetchGuard.js", async (importOriginal) => ({
 
 const AS_ISSUER = "https://as.example.com";
 
-describe("clearStoredAuthForRelogin", () => {
+describe("clearAndRevokeStoredAuth", () => {
   let dir: string | undefined;
   let prevPath: string | undefined;
 
@@ -45,8 +50,8 @@ describe("clearStoredAuthForRelogin", () => {
   });
 
   it("no-ops when serverUrl is missing or blank", async () => {
-    await clearStoredAuthForRelogin(undefined);
-    await clearStoredAuthForRelogin("   ");
+    await clearAndRevokeStoredAuth(undefined);
+    await clearAndRevokeStoredAuth("   ");
   });
 
   it("clears a URL-keyed entry and tolerates non-URL keys", async () => {
@@ -72,7 +77,7 @@ describe("clearStoredAuthForRelogin", () => {
     resetNodeOAuthStorageCache();
     expect(getStateFilePath()).toBe(file);
 
-    await clearStoredAuthForRelogin("https://example.com/mcp");
+    await clearAndRevokeStoredAuth("https://example.com/mcp");
     let blob = JSON.parse(fs.readFileSync(file, "utf8")) as {
       servers: Record<string, unknown>;
     };
@@ -80,7 +85,7 @@ describe("clearStoredAuthForRelogin", () => {
     expect(blob.servers["not a url"]).toBeDefined();
 
     // normalizeServerUrl catch path — clears under the raw key
-    await clearStoredAuthForRelogin("not a url");
+    await clearAndRevokeStoredAuth("not a url");
     blob = JSON.parse(fs.readFileSync(file, "utf8")) as {
       servers: Record<string, unknown>;
     };
@@ -182,7 +187,7 @@ describe("clearStoredAuthForRelogin", () => {
         .mockResolvedValue(new Response(null, { status: 200 }));
       try {
         await expect(
-          clearStoredAuthForRelogin("https://example.com/mcp"),
+          clearAndRevokeStoredAuth("https://example.com/mcp"),
         ).resolves.toMatchObject({
           status: "revoked",
           tokenTypeHint: "refresh_token",
@@ -211,7 +216,7 @@ describe("clearStoredAuthForRelogin", () => {
       try {
         // Normalises to the stored `https://example.com/mcp`.
         await expect(
-          clearStoredAuthForRelogin("https://Example.com/mcp"),
+          clearAndRevokeStoredAuth("https://Example.com/mcp"),
         ).resolves.toMatchObject({ status: "revoked" });
         expect(fetchSpy).toHaveBeenCalledTimes(1);
       } finally {
@@ -280,7 +285,7 @@ describe("clearStoredAuthForRelogin", () => {
         .mockResolvedValue(new Response(null, { status: 200 }));
       try {
         await expect(
-          clearStoredAuthForRelogin("https://example.com"),
+          clearAndRevokeStoredAuth("https://example.com"),
         ).resolves.toMatchObject({ status: "revoked" });
         const tokens = fetchSpy.mock.calls.map((call) =>
           new URLSearchParams(String(call[1]?.body)).get("token"),
@@ -305,7 +310,7 @@ describe("clearStoredAuthForRelogin", () => {
         .mockRejectedValue(new Error("unreachable"));
       try {
         await expect(
-          clearStoredAuthForRelogin("https://example.com/mcp"),
+          clearAndRevokeStoredAuth("https://example.com/mcp"),
         ).resolves.toMatchObject({ status: "failed" });
       } finally {
         fetchSpy.mockRestore();
@@ -321,7 +326,7 @@ describe("clearStoredAuthForRelogin", () => {
       const fetchSpy = vi.spyOn(globalThis, "fetch");
       try {
         await expect(
-          clearStoredAuthForRelogin("https://example.com/mcp", {
+          clearAndRevokeStoredAuth("https://example.com/mcp", {
             revoke: false,
           }),
         ).resolves.toBeUndefined();
@@ -342,7 +347,7 @@ describe("clearStoredAuthForRelogin", () => {
         .mockResolvedValue(new Response(null, { status: 500 }));
       try {
         await expect(
-          clearStoredAuthForRelogin("https://example.com"),
+          clearAndRevokeStoredAuth("https://example.com"),
         ).resolves.toMatchObject({ status: "failed" });
         expect(fetchSpy).toHaveBeenCalledTimes(2);
       } finally {
@@ -364,7 +369,7 @@ describe("clearStoredAuthForRelogin", () => {
           return new Response(null, { status: 200 });
         });
       try {
-        const outcome = await clearStoredAuthForRelogin("https://example.com", {
+        const outcome = await clearAndRevokeStoredAuth("https://example.com", {
           budgetMs: 20,
         });
         expect(outcome).toMatchObject({ status: "failed" });
@@ -385,7 +390,7 @@ describe("clearStoredAuthForRelogin", () => {
         .spyOn(globalThis, "fetch")
         .mockResolvedValue(new Response(null, { status: 200 }));
       try {
-        const outcome = await clearStoredAuthForRelogin("https://example.com", {
+        const outcome = await clearAndRevokeStoredAuth("https://example.com", {
           budgetMs: 0,
         });
         expect(fetchSpy).not.toHaveBeenCalled();
@@ -415,7 +420,7 @@ describe("clearStoredAuthForRelogin", () => {
       // the same message — passing without the floor (Copilot).
       const nowSpy = vi.spyOn(performance, "now").mockReturnValue(1_000);
       try {
-        const outcome = await clearStoredAuthForRelogin("https://example.com", {
+        const outcome = await clearAndRevokeStoredAuth("https://example.com", {
           budgetMs: MIN_REVOCATION_REQUEST_BUDGET_MS - 1,
         });
         expect(fetchSpy).not.toHaveBeenCalled();
@@ -442,7 +447,7 @@ describe("clearStoredAuthForRelogin", () => {
         .mockResolvedValue(new Response(null, { status: 500 }));
       try {
         await expect(
-          clearStoredAuthForRelogin("https://example.com"),
+          clearAndRevokeStoredAuth("https://example.com"),
         ).resolves.toMatchObject({ status: "failed" });
       } finally {
         fetchSpy.mockRestore();
@@ -476,7 +481,7 @@ describe("clearStoredAuthForRelogin", () => {
       resetNodeOAuthStorageCache();
 
       await expect(
-        clearStoredAuthForRelogin("https://example.com/mcp"),
+        clearAndRevokeStoredAuth("https://example.com/mcp"),
       ).resolves.toMatchObject({ status: "failed" });
 
       const blob = JSON.parse(fs.readFileSync(file, "utf8")) as {
@@ -498,8 +503,198 @@ describe("clearStoredAuthForRelogin", () => {
       resetNodeOAuthStorageCache();
 
       await expect(
-        clearStoredAuthForRelogin("https://example.com/mcp"),
+        clearAndRevokeStoredAuth("https://example.com/mcp"),
       ).resolves.toEqual({ status: "skipped", reason: "no_tokens" });
+    });
+  });
+
+  // mcpdo's `auth/clear --all` (#3257).
+  describe("several entries", () => {
+    const A = "https://a.example/mcp";
+    const B = "https://b.example/mcp";
+
+    function seedServers(keyA = A, keyB = B): string {
+      dir = fs.mkdtempSync(path.join(os.tmpdir(), "cli-clear-entries-"));
+      const file = path.join(dir, "oauth.json");
+      const entry = (issuer: string, refresh: string) => ({
+        activeIssuer: issuer,
+        byIssuer: {
+          [issuer]: {
+            tokens: {
+              access_token: `a-${refresh}`,
+              token_type: "Bearer",
+              refresh_token: refresh,
+            },
+          },
+        },
+        serverMetadata: {
+          issuer,
+          authorization_endpoint: `${issuer}/authorize`,
+          token_endpoint: `${issuer}/token`,
+          revocation_endpoint: `${issuer}/revoke`,
+          response_types_supported: ["code"],
+        },
+      });
+      fs.writeFileSync(
+        file,
+        JSON.stringify({
+          servers: {
+            [keyA]: entry("https://as-a.example", "r-a"),
+            [keyB]: entry("https://as-b.example", "r-b"),
+          },
+          idpSessions: {},
+        }),
+        "utf8",
+      );
+      process.env.MCP_INSPECTOR_OAUTH_STATE_PATH = file;
+      resetNodeOAuthStorageCache();
+      return file;
+    }
+
+    const serversIn = (file: string): string[] =>
+      Object.keys(
+        (
+          JSON.parse(fs.readFileSync(file, "utf8")) as {
+            servers: Record<string, unknown>;
+          }
+        ).servers,
+      );
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it("deletes every entry first, then revokes each on its own budget", async () => {
+      const file = seedServers();
+      const leftAtRequestTime: string[][] = [];
+      vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+        leftAtRequestTime.push(serversIn(file));
+        // A's authorization server never answers; B's grant must not pay.
+        return String(input).startsWith("https://as-a.example")
+          ? new Promise<Response>(() => {})
+          : Promise.resolve(new Response(null, { status: 200 }));
+      });
+
+      const outcomes = await clearAndRevokeStoredAuthEntries([
+        { serverUrl: A, budgetMs: 50 },
+        { serverUrl: B },
+      ]);
+
+      expect(outcomes).toMatchObject([
+        { status: "failed" },
+        { status: "revoked" },
+      ]);
+      expect(leftAtRequestTime).toEqual([[], []]);
+    });
+
+    // Callers list the store and pass its keys back, so each one is its own
+    // entry: the first must not consume the second's grant and hide its failure.
+    it("reports each spelling of one URL separately", async () => {
+      const bare = "https://example.com";
+      const file = seedServers(bare, `${bare}/`);
+      vi.spyOn(globalThis, "fetch").mockImplementation((input) =>
+        Promise.resolve(
+          new Response(null, {
+            status: String(input).startsWith("https://as-b.example")
+              ? 500
+              : 200,
+          }),
+        ),
+      );
+      const outcomes = await clearAndRevokeStoredAuthEntries([
+        { serverUrl: bare },
+        { serverUrl: `${bare}/` },
+      ]);
+      expect(outcomes).toMatchObject([
+        { status: "revoked" },
+        { status: "failed" },
+      ]);
+      expect(serversIn(file)).toEqual([]);
+    });
+
+    it("clears a key stored with surrounding whitespace", async () => {
+      const padded = `${A} `;
+      const file = seedServers(padded);
+      vi.spyOn(globalThis, "fetch").mockImplementation(() =>
+        Promise.resolve(new Response(null, { status: 200 })),
+      );
+      await expect(
+        clearAndRevokeStoredAuthEntries([{ serverUrl: padded }]),
+      ).resolves.toMatchObject([{ status: "revoked" }]);
+      expect(serversIn(file)).toEqual([B]);
+
+      seedServers(padded);
+      await expect(clearAndRevokeStoredAuth(padded)).resolves.toMatchObject({
+        status: "revoked",
+      });
+    });
+
+    it("sends nothing for the entries that opted out", async () => {
+      const file = seedServers();
+      const fetchSpy = vi
+        .spyOn(globalThis, "fetch")
+        .mockResolvedValue(new Response(null, { status: 200 }));
+
+      const outcomes = await clearAndRevokeStoredAuthEntries([
+        { serverUrl: A, revoke: false },
+        { serverUrl: B },
+      ]);
+
+      expect(outcomes).toMatchObject([undefined, { status: "revoked" }]);
+      expect(fetchSpy.mock.calls.map((call) => String(call[0]))).toEqual([
+        "https://as-b.example/revoke",
+      ]);
+      expect(serversIn(file)).toEqual([]);
+    });
+
+    // A delete that fails part-way has already taken the earlier grants out of
+    // the store, so nothing could ever revoke them if it just threw.
+    it("revokes what it already deleted before reporting a failed delete", async () => {
+      const file = seedServers();
+      const take = NodeOAuthStorage.prototype.takeRevocationSnapshot;
+      vi.spyOn(
+        NodeOAuthStorage.prototype,
+        "takeRevocationSnapshot",
+      ).mockImplementation(function (this: NodeOAuthStorage, url) {
+        return url === B
+          ? Promise.reject(new Error("store is locked"))
+          : take.call(this, url);
+      });
+      const fetchSpy = vi
+        .spyOn(globalThis, "fetch")
+        .mockResolvedValue(new Response(null, { status: 200 }));
+
+      await expect(
+        clearAndRevokeStoredAuthEntries([{ serverUrl: A }, { serverUrl: B }]),
+      ).rejects.toThrow("store is locked");
+
+      expect(fetchSpy.mock.calls.map((call) => String(call[0]))).toEqual([
+        "https://as-a.example/revoke",
+      ]);
+      expect(serversIn(file)).toEqual([B]);
+    });
+  });
+
+  describe("formatRevocationWarning", () => {
+    it("says nothing unless the grant may still be live", () => {
+      expect(formatRevocationWarning(undefined)).toBeUndefined();
+      expect(
+        formatRevocationWarning({ status: "skipped", reason: "no_endpoint" }),
+      ).toBeUndefined();
+    });
+
+    it("names the entry when asked, and neutralizes control characters", () => {
+      expect(
+        formatRevocationWarning({ status: "failed", detail: "500 \u001b[2J" }),
+      ).toBe(
+        "Warning: could not revoke the OAuth grant at the authorization server (500 ␛[2J); it may still be valid there.\n",
+      );
+      expect(
+        formatRevocationWarning(
+          { status: "failed", detail: "x" },
+          "https://a.example/mcp",
+        ),
+      ).toContain("grant for https://a.example/mcp at");
     });
   });
 
@@ -530,7 +725,7 @@ describe("clearStoredAuthForRelogin", () => {
     process.env.MCP_INSPECTOR_OAUTH_STATE_PATH = file;
     resetNodeOAuthStorageCache();
 
-    await clearStoredAuthForRelogin("https://example.com");
+    await clearAndRevokeStoredAuth("https://example.com");
     let blob = JSON.parse(fs.readFileSync(file, "utf8")) as {
       servers: Record<string, unknown>;
     };
@@ -538,7 +733,7 @@ describe("clearStoredAuthForRelogin", () => {
     expect(blob.servers["https://example.com/"]).toBeUndefined();
     expect(blob.servers["https://Example.com/mcp"]).toBeDefined();
 
-    await clearStoredAuthForRelogin("https://Example.com/mcp");
+    await clearAndRevokeStoredAuth("https://Example.com/mcp");
     blob = JSON.parse(fs.readFileSync(file, "utf8")) as {
       servers: Record<string, unknown>;
     };

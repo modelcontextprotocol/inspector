@@ -18,13 +18,15 @@ describe("ThemeCode variants", () => {
     expect(getByText("default")).toBeTruthy();
   });
 
-  it("wraps long values in both wrapping variants", () => {
+  // `wordBreak` must stay unset: `break-all` cut short words in half (#3261).
+  it("wraps at word boundaries in both wrapping variants", () => {
     for (const variant of ["wrapping", "wrapping-plain"] as const) {
       const { getByText } = renderWithMantine(
         <Code variant={variant}>{variant}</Code>,
       );
       const style = getByText(variant).style;
-      expect(style.wordBreak).toBe("break-all");
+      expect(style.overflowWrap).toBe("anywhere");
+      expect(style.wordBreak).toBe("");
       expect(style.whiteSpace).toBe("pre-wrap");
     }
   });

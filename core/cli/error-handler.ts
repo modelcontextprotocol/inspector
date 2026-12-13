@@ -14,7 +14,10 @@ import { SecretStoreUnavailableError } from "../auth/node/secret-store.js";
 import { OAuthStateFileUnrecognizedError } from "../auth/node/oauth-persist-file.js";
 import { HTTP_TOO_MANY_REQUESTS } from "../mcp/rateLimit.js";
 import { findFetchTargetError } from "../auth/fetchRefusal.js";
-import { UnsupportedServerUrlSchemeError } from "../mcp/config.js";
+import {
+  MissingStdioCommandError,
+  UnsupportedServerUrlSchemeError,
+} from "../mcp/config.js";
 import { isToolOutputValidationError } from "../mcp/toolOutputValidation.js";
 import {
   OAuthCallbackError,
@@ -339,8 +342,11 @@ function classifyUnredacted(
   // value, so `usage` like every other refusal of the command line (#3138).
   // Checked before the unreachable pattern, which the scheme itself could
   // match (`aborted://`) and turn into the retryable exit 4 this check exists
-  // to avoid.
-  if (error instanceof UnsupportedServerUrlSchemeError) {
+  // to avoid. A stdio entry with no command (#3273) is refused the same way.
+  if (
+    error instanceof UnsupportedServerUrlSchemeError ||
+    error instanceof MissingStdioCommandError
+  ) {
     return {
       exitCode: EXIT_CODES.USAGE,
       envelope: {
