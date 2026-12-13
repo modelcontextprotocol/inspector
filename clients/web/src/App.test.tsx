@@ -134,6 +134,7 @@ vi.mock("@inspector/core/mcp/index.js", async (importOriginal) => {
     getRoots = vi.fn().mockReturnValue([]);
     setRoots = vi.fn().mockResolvedValue(undefined);
     setServerSettings = vi.fn();
+    getServerSettings = vi.fn(() => undefined);
     // #2460: closing Server Settings compares the edited headers against the
     // ones the open transport was built with.
     getStatus = vi.fn().mockReturnValue("connected");

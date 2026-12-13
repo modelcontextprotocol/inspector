@@ -5,6 +5,7 @@ import type {
   MCPServerConfig,
 } from "@inspector/core/mcp/types.js";
 import { renderWithMantine, screen } from "../../../test/renderWithMantine";
+import type { ProtocolEraMismatch } from "../../../utils/protocolEraMismatch";
 import { ServerCard } from "./ServerCard";
 
 const stdioConfig: MCPServerConfig = {
@@ -533,6 +534,52 @@ describe("ServerCard", () => {
         <ServerCard {...baseProps} connection={disconnected} errored />,
       );
       expect(screen.queryByRole("alert")).toBeNull();
+    });
+  });
+
+  describe("protocol era guidance (#3274)", () => {
+    const reason = "Unsupported protocol version 2025-11-25";
+    const eraMismatch: ProtocolEraMismatch = {
+      configuredEra: "legacy",
+      supported: ["2026-07-28"],
+      suggestedEras: ["modern", "auto"],
+    };
+    const failedProps = {
+      ...baseProps,
+      connection: disconnected,
+      errored: true,
+      errorMessage: reason,
+      eraMismatch,
+    };
+
+    it("says which era to use and links to Server Settings, keeping the error", async () => {
+      const user = userEvent.setup();
+      const onSettings = vi.fn();
+      renderWithMantine(
+        <ServerCard {...failedProps} compact onSettings={onSettings} />,
+      );
+      expect(screen.getByRole("alert")).toHaveTextContent(reason);
+      const link = screen.getByRole("button", { name: "Server Settings" });
+      expect(link.parentElement).toHaveTextContent(
+        "It supports 2026-07-28. Set Protocol Era to Modern or Auto in Server Settings, then reconnect.",
+      );
+      await user.click(link);
+      expect(onSettings).toHaveBeenCalledWith(baseProps.id);
+    });
+
+    it("names the config field and launch flag in a read-only session", () => {
+      renderWithMantine(<ServerCard {...failedProps} writable={false} />);
+      expect(
+        screen.queryByRole("button", { name: "Server Settings" }),
+      ).toBeNull();
+      expect(screen.getByText("protocolEra").parentElement).toHaveTextContent(
+        "Set Protocol Era to Modern or Auto with protocolEra in the config file, or --protocol-era for an ad-hoc server, then relaunch.",
+      );
+    });
+
+    it("hides the guidance once the card is no longer errored", () => {
+      renderWithMantine(<ServerCard {...failedProps} errored={false} />);
+      expect(screen.queryByText(/Set Protocol Era/)).toBeNull();
     });
   });
 
