@@ -21,6 +21,7 @@ import {
   OAuthCallbackTimeoutError,
 } from "@inspector/core/auth/node/runner-interactive-oauth.js";
 import { AccessTokenRejectedError } from "@inspector/core/auth/challenge.js";
+import { prefixedFailure } from "@inspector/core/mcp/prefixedFailure.js";
 import { FetchTargetError } from "@inspector/core/auth/fetchRefusal.js";
 import {
   MissingStdioCommandError,
@@ -626,6 +627,21 @@ describe("OAuth and fetch-guard classification (#2842)", () => {
       message: expect.stringContaining("(invalid_token)"),
       url: "http://127.0.0.1:8083/mcp",
     });
+  });
+
+  it("classifies a refused fresh EMA token under a prefix as token_rejected (#3256)", () => {
+    const rejected = new AccessTokenRejectedError({
+      reason: "invalid_token",
+      message: "Token validation failed (401): untrusted issuer",
+    });
+    const { exitCode, envelope } = classifyError(
+      prefixedFailure(
+        `Failed to get completions: ${rejected.message}`,
+        rejected,
+      ),
+    );
+    expect(exitCode).toBe(EXIT_CODES.AUTH_REQUIRED);
+    expect(envelope.code).toBe("token_rejected");
   });
 
   it("classifies a thrown FetchTargetError as fetch_refused, exit 12", () => {

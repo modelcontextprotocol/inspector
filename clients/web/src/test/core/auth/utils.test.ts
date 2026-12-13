@@ -259,6 +259,25 @@ describe("isUnauthorizedError", () => {
     });
     expect(rejected.message).toMatch(/failed \(401\)/);
     expect(isUnauthorizedError(rejected)).toBe(false);
+    // A wrapper repeats the wording in its own message (`getCompletions`), and
+    // the SDK's negotiation probe carries the error on `data.cause`.
+    const message = `Failed to get completions: ${rejected.message}`;
+    expect(isUnauthorizedError(new Error(message, { cause: rejected }))).toBe(
+      false,
+    );
+    expect(
+      isUnauthorizedError(
+        new SdkError(SdkErrorCode.EraNegotiationFailed, message, {
+          cause: rejected,
+        }),
+      ),
+    ).toBe(false);
+  });
+
+  it("stops on a cause cycle that holds no token rejection", () => {
+    const looped = new Error("outer");
+    looped.cause = looped;
+    expect(isUnauthorizedError(looped)).toBe(false);
   });
 
   it("returns true when a non-error value stringifies to matching wording", () => {

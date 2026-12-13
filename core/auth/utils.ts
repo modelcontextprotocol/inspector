@@ -189,7 +189,36 @@ export const generateOAuthErrorDescription = (
  * OAuth recovery still starts.
  */
 export function isUnauthorizedError(err: unknown): boolean {
-  return isUnauthorizedErrorDeep(err, new Set());
+  return (
+    !carriesAccessTokenRejection(err) && isUnauthorizedErrorDeep(err, new Set())
+  );
+}
+
+/**
+ * True when `err` is an `AccessTokenRejectedError`, or wraps one on the same
+ * `cause` / `data.cause` links {@link isUnauthorizedError} follows. That error
+ * is terminal, but its message quotes the server's own words, and a wrapper's
+ * message repeats them, so the wording fallback could read either as
+ * "authorize again" (#3256). Matched by name because `challenge.ts`, which
+ * declares the class, imports this module.
+ */
+export function carriesAccessTokenRejection(
+  err: unknown,
+  seen: Set<unknown> = new Set(),
+): boolean {
+  if (err === null || typeof err !== "object" || seen.has(err)) return false;
+  seen.add(err);
+  if (err instanceof Error && err.name === "AccessTokenRejectedError") {
+    return true;
+  }
+  const { cause, data } = err as {
+    cause?: unknown;
+    data?: { cause?: unknown } | null;
+  };
+  return (
+    carriesAccessTokenRejection(cause, seen) ||
+    carriesAccessTokenRejection(data?.cause, seen)
+  );
 }
 
 function isUnauthorizedErrorDeep(err: unknown, seen: Set<unknown>): boolean {
@@ -199,13 +228,6 @@ function isUnauthorizedErrorDeep(err: unknown, seen: Set<unknown>): boolean {
   }
   if (seen.has(err)) return false;
   seen.add(err);
-
-  // An `AccessTokenRejectedError` is terminal, but its message quotes the
-  // server's own words, which the wording fallback below could match (#3256).
-  // Matched by name: `challenge.ts` imports this module.
-  if (err instanceof Error && err.name === "AccessTokenRejectedError") {
-    return false;
-  }
 
   if (UnauthorizedError.isInstance(err)) return true;
 
