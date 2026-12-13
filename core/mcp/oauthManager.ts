@@ -114,14 +114,19 @@ export class OAuthManager {
   private authChallengeMutex: Promise<void> = Promise.resolve();
 
   /**
-   * EMA: storage holds a token this manager minted and nothing has presented
-   * yet, so the connect that follows uses it instead of minting its own
-   * (#3256). Set by the mints that precede a connect — the IdP callback, a
-   * silent {@link authenticate}, a challenge recovery — and cleared by
-   * {@link noteTokensPresented}. A connect with no such token still mints, so
-   * it picks up the settings it is made with.
+   * EMA: the settings behind a stored token that this manager minted and
+   * nothing has presented yet, so the connect that follows uses it instead of
+   * minting its own (#3256). Set by the mints that precede a connect — the IdP
+   * callback, a silent {@link authenticate}, a challenge recovery — and cleared
+   * by {@link noteTokensPresented}. A connect with no such token still mints,
+   * so it picks up the settings it is made with.
+   *
+   * Held as the settings object the mint *started* from:
+   * {@link setOAuthConfig} installs a new one, so a token minted under earlier
+   * settings never matches, even when its mint was still in flight at the
+   * change.
    */
-  private hasUnpresentedMint = false;
+  private unpresentedMintConfig: OAuthManagerConfig | undefined;
   /** EMA re-mints completed for a challenge, so one that waited can tell. */
   private challengeReMints = 0;
 
@@ -157,8 +162,6 @@ export class OAuthManager {
       ...this.oauthConfig,
       ...config,
     } as OAuthManagerConfig;
-    // A token minted under the previous settings may not match these.
-    this.hasUnpresentedMint = false;
   }
 
   private getServerUrl(): string {
@@ -343,16 +346,16 @@ export class OAuthManager {
    */
   async trySilentEnterpriseManagedAuth(): Promise<boolean> {
     if (!this.isEnterpriseManaged()) return false;
-    if (this.hasUnpresentedMint) return true;
+    if (this.unpresentedMintConfig === this.oauthConfig) return true;
     const result = await trySilentEmaAuth(await this.getEmaFlowConfig());
     if (result.status === "success") return true;
     if (result.status === "mint_failed") throw result.error;
     return false;
   }
 
-  /** The stored tokens are on their way to the MCP server. */
+  /** The stored tokens have been sent to the MCP server. */
   noteTokensPresented(): void {
-    this.hasUnpresentedMint = false;
+    this.unpresentedMintConfig = undefined;
   }
 
   /**
@@ -380,10 +383,11 @@ export class OAuthManager {
   private async authenticateEnterpriseManaged(
     navigate: boolean,
   ): Promise<URL | undefined> {
+    const mintConfig = this.oauthConfig;
     const config = await this.getEmaFlowConfig();
     const silent = await trySilentEmaAuth(config);
     if (silent.status === "success") {
-      this.hasUnpresentedMint = true;
+      this.unpresentedMintConfig = mintConfig;
       return undefined;
     }
     if (silent.status === "mint_failed") {
@@ -550,6 +554,7 @@ export class OAuthManager {
   ): Promise<void> {
     try {
       if (this.isEnterpriseManaged()) {
+        const mintConfig = this.oauthConfig;
         const emaConfig = await this.getEmaFlowConfig();
         const scopeForMint = this.pendingAuthorizationScope ?? emaConfig.scope;
         const config = scopeForMint
@@ -562,7 +567,7 @@ export class OAuthManager {
           authorizationCode,
           iss,
         );
-        this.hasUnpresentedMint = true;
+        this.unpresentedMintConfig = mintConfig;
         this.pendingAuthorizationScope = undefined;
         const completedAt = Date.now();
         this.oauthFlowState = {
@@ -968,12 +973,13 @@ export class OAuthManager {
       return { kind: "step_up_confirm", challenge: enriched };
     }
 
+    const mintConfig = this.oauthConfig;
     const config = await this.emaFlowConfigForChallenge(enriched);
 
     if (enriched.reason === "insufficient_scope") {
       const silent = await trySilentEmaAuth(config);
       if (silent.status === "success") {
-        this.hasUnpresentedMint = true;
+        this.unpresentedMintConfig = mintConfig;
         if (
           await this.checkAuthChallengeSatisfied(enriched, { scopeOnly: true })
         ) {
@@ -999,7 +1005,7 @@ export class OAuthManager {
     } else {
       const tokens = await refreshEmaResourceTokens(config);
       if (tokens) {
-        this.hasUnpresentedMint = true;
+        this.unpresentedMintConfig = mintConfig;
         this.challengeReMints += 1;
         return { kind: "satisfied" };
       }

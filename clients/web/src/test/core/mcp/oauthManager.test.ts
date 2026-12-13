@@ -1346,6 +1346,21 @@ describe("OAuthManager", () => {
       expect(mint).toHaveBeenCalledTimes(2);
     });
 
+    it("mints again when the settings changed while the token was being minted", async () => {
+      const manager = emaManager();
+      const mint = vi
+        .spyOn(emaFlow, "trySilentEmaAuth")
+        .mockImplementationOnce(async () => {
+          manager.setOAuthConfig({ scope: "wider" });
+          return { status: "success" };
+        })
+        .mockResolvedValue({ status: "success" });
+      await manager.authenticate();
+
+      await manager.trySilentEnterpriseManagedAuth();
+      expect(mint).toHaveBeenCalledTimes(2);
+    });
+
     it("re-mints once for challenges that arrive together", async () => {
       const refresh = spyOnRefresh();
       const manager = emaManager();

@@ -2165,9 +2165,6 @@ export class InspectorClient extends InspectorClientEventTarget {
         );
         this.attachTransportListeners(this.baseTransport);
       }
-      // The handshake below presents the stored token, so a mint made for this
-      // connect has served its purpose (#3256).
-      oauthManager?.noteTokensPresented();
 
       if (!this.transport) {
         throw new Error("Transport not initialized");
@@ -2218,7 +2215,11 @@ export class InspectorClient extends InspectorClientEventTarget {
         .connect(this.transport)
         .catch((err: unknown) => {
           throw findNestedAuthError(err) ?? err;
-        });
+        })
+        // Either way the handshake presented the stored token, so a mint made
+        // for this connect has served its purpose (#3256). On settling rather
+        // than up front: the remote transport re-mints and retries inside it.
+        .finally(() => oauthManager?.noteTokensPresented());
       // Set when a satisfied auth recovery already completed a full connect()
       // underneath us — see the short-circuit in `runConnect`.
       let recoveredByNestedConnect = false;
@@ -2274,7 +2275,13 @@ export class InspectorClient extends InspectorClientEventTarget {
       };
 
       try {
-        await this.invokeMcpClient(runConnect);
+        await this.invokeMcpClient(
+          runConnect,
+          undefined,
+          // A connect made while a recovery is running is the reconnect that
+          // recovery runs, on the credentials it just obtained.
+          this.authRecoveryDepth >= 1,
+        );
       } catch (err) {
         if (connectTimedOut) {
           await this.disconnect().catch(() => {});
@@ -7113,10 +7120,19 @@ export class InspectorClient extends InspectorClientEventTarget {
     return mode !== undefined && mode !== "legacy";
   }
 
+  /**
+   * Run `operation`, recovering once from an auth challenge.
+   *
+   * `onRecoveredCredentials` says this leg presents credentials a recovery just
+   * obtained: the retry after one, or the reconnect underneath one. It is
+   * passed per call because {@link authRecoveryDepth} is shared — another
+   * request whose old token is refused meanwhile is not such a leg.
+   */
   private async withDirectAuthRecovery<T>(
     operation: (attempt: number) => Promise<T>,
     context?: { method?: string; toolName?: string },
     attempt = 0,
+    onRecoveredCredentials = false,
   ): Promise<T> {
     try {
       // `attempt` is passed through so an operation can tell the first leg from
@@ -7132,14 +7148,11 @@ export class InspectorClient extends InspectorClientEventTarget {
       if (!challenge) {
         throw err;
       }
-      // This leg ran on credentials a recovery just obtained: either it is the
-      // retry, or it is the reconnect underneath one. Under EMA, where another
-      // token can always be minted, a refusal here ends the recovery rather
-      // than starting the next one (#3256).
-      const rejection =
-        attempt >= 1 || this.authRecoveryDepth >= 1
-          ? this.oauthManager?.freshTokenRejection(challenge)
-          : undefined;
+      // Under EMA, where another token can always be minted, a refusal of the
+      // one just minted ends the recovery instead of starting the next (#3256).
+      const rejection = onRecoveredCredentials
+        ? this.oauthManager?.freshTokenRejection(challenge)
+        : undefined;
       if (rejection) {
         throw rejection;
       }
@@ -7173,7 +7186,12 @@ export class InspectorClient extends InspectorClientEventTarget {
           this.authRecoveryDepth -= 1;
         }
         this.dispatchTypedEvent("authChallengeRecovered", { challenge });
-        return this.withDirectAuthRecovery(operation, context, attempt + 1);
+        return this.withDirectAuthRecovery(
+          operation,
+          context,
+          attempt + 1,
+          true,
+        );
       }
       if (outcome.kind === "step_up_confirm") {
         throw new AuthRecoveryRequiredError(
@@ -7196,11 +7214,17 @@ export class InspectorClient extends InspectorClientEventTarget {
   private async invokeMcpClient<T>(
     operation: (attempt: number) => Promise<T>,
     context?: { method?: string; toolName?: string },
+    onRecoveredCredentials = false,
   ): Promise<T> {
     if (!this.usesDirectAuthRecovery()) {
       return operation(0);
     }
-    return this.withDirectAuthRecovery(operation, context);
+    return this.withDirectAuthRecovery(
+      operation,
+      context,
+      0,
+      onRecoveredCredentials,
+    );
   }
 
   /**

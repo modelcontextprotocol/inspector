@@ -267,6 +267,19 @@ describe("InspectorClient EMA mint count E2E (#3256)", () => {
         }
       });
 
+      it("mints for a new connect after one that had to re-mint", async () => {
+        const session = await setup({ topology, dpop, idpSession: true });
+        let refused: string | undefined;
+        refuses = (token) => token === (refused ??= token);
+
+        await session.connect();
+        expect(mints()).toEqual({ exchanges: 2, redemptions: 2 });
+
+        await session.disconnect();
+        await session.connect();
+        expect(mints()).toEqual({ exchanges: 3, redemptions: 3 });
+      });
+
       it("names the rejection when the server starts refusing every token mid-session", async () => {
         const session = await setup({ topology, dpop, idpSession: true });
         await session.connect();
