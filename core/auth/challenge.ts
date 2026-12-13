@@ -93,13 +93,40 @@ export interface ParseAuthChallengeContext {
 export class AuthChallengeError extends Error {
   readonly authChallenge: AuthChallenge;
   readonly status: number;
+  /**
+   * HTTP method of the challenged request, when the thrower knows it. A POST's
+   * challenge rejects to whoever sent the message; a GET's (the standalone SSE
+   * stream) has no caller to reject to (#3259).
+   */
+  readonly httpMethod?: string;
 
-  constructor(authChallenge: AuthChallenge, status: number, message?: string) {
+  constructor(
+    authChallenge: AuthChallenge,
+    status: number,
+    message?: string,
+    httpMethod?: string,
+  ) {
     super(message ?? `Auth challenge: ${authChallenge.reason}`);
     this.name = "AuthChallengeError";
     this.authChallenge = authChallenge;
     this.status = status;
+    this.httpMethod = httpMethod;
   }
+}
+
+/**
+ * Whether `error` is a server's 403 `insufficient_scope` answer to a message we
+ * POSTed: a step-up challenge. The session and its token are still good; only
+ * that request needed a wider scope, and its sender gets the rejection (#3259).
+ * A 401 refuses the token itself, whatever error it names.
+ */
+export function isRequestStepUpChallenge(error: unknown): boolean {
+  return (
+    error instanceof AuthChallengeError &&
+    error.authChallenge.reason === "insufficient_scope" &&
+    error.status === 403 &&
+    error.httpMethod === "POST"
+  );
 }
 
 /**
