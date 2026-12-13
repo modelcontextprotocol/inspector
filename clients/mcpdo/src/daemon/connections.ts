@@ -29,7 +29,10 @@ import {
   MutableRedirectUrlProvider,
   protocolFromOAuthConfig,
 } from "@inspector/core/auth/index.js";
-import { findNestedAuthError } from "@inspector/core/auth/challenge.js";
+import {
+  AccessTokenRejectedError,
+  findNestedAuthError,
+} from "@inspector/core/auth/challenge.js";
 import type { OAuthConnectionState } from "@inspector/core/auth/types.js";
 import { NodeOAuthStorage } from "@inspector/core/auth/node/index.js";
 import { resetNodeOAuthStorageCache } from "@inspector/core/auth/node/storage-node.js";
@@ -458,7 +461,11 @@ export class ConnectionRegistry {
     error: unknown,
   ): CliExitCodeError | undefined {
     const authError = findNestedAuthError(error);
-    if (!authError) return undefined;
+    // A refused enterprise token keeps its own error (#3256): it already says
+    // what is wrong, and no reconnect would fix it.
+    if (!authError || authError instanceof AccessTokenRejectedError) {
+      return undefined;
+    }
     const connection = [...this.connections.values()].find(
       (candidate) => candidate.client === client,
     );

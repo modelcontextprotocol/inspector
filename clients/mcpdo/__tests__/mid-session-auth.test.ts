@@ -22,6 +22,7 @@ import {
   MutableRedirectUrlProvider,
 } from "@inspector/core/auth/index.js";
 import {
+  AccessTokenRejectedError,
   AuthChallengeError,
   AuthRecoveryRequiredError,
   type AuthChallenge,
@@ -217,6 +218,23 @@ describe("a mid-session auth challenge", () => {
           "  mcpdo connect demo",
       },
     });
+  });
+
+  it("leaves a rejected enterprise token its own code", async () => {
+    await signIn("mcp");
+    await connect("mcp");
+    failNextCall(
+      new AccessTokenRejectedError({
+        reason: "invalid_token",
+        raw: { httpStatus: 401 },
+      }),
+    );
+    const response = await call("echo");
+    expect(response).toMatchObject({
+      ok: false,
+      error: { code: "token_rejected", exitCode: EXIT_CODES.AUTH_REQUIRED },
+    });
+    expect(JSON.stringify(response)).not.toContain("mcpdo connect");
   });
 
   describe("midSessionAuthError", () => {
