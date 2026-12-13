@@ -76,6 +76,42 @@ describe("splitImportedServer (#3277)", () => {
     });
   });
 
+  it("mirrors a stdio entry's env and cwd into its settings", () => {
+    const { config, settings } = splitImportedServer({
+      type: "stdio",
+      command: "a",
+      env: { K: "v" },
+      cwd: "/w",
+      requestTimeout: 5,
+    });
+    expect(config).toMatchObject({ env: { K: "v" }, cwd: "/w" });
+    expect(settings).toMatchObject({
+      env: [{ key: "K", value: "v" }],
+      cwd: "/w",
+      requestTimeout: 5,
+    });
+  });
+
+  it("accepts metadata in the older pair-array shape", () => {
+    const { mcpServers } = parseClientConfig(
+      JSON.stringify({
+        mcpServers: { a: { url, metadata: [{ key: "k", value: "v" }] } },
+      }),
+    );
+    expect(splitImportedServer(mcpServers.a).settings?.metadata).toEqual({
+      k: "v",
+    });
+  });
+
+  it.each(["oauth", "metadata"])("refuses a malformed %s", (field) => {
+    const { mcpServers } = parseClientConfig(
+      JSON.stringify({ mcpServers: { a: { url, [field]: "oops" } } }),
+    );
+    expect(() => splitImportedServer(mcpServers.a)).toThrow(
+      `\`${field}\` must be an object`,
+    );
+  });
+
   it.each([["Bearer x"], [{ Authorization: ["Bearer x"] }]])(
     "refuses malformed headers without quoting them",
     (headers) => {

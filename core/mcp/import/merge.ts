@@ -83,9 +83,10 @@ export interface ImportedServer {
  * replaced as a whole on write, so each field the source lacks is taken from
  * there; a field the source has wins outright.
  *
- * Throws when `headers` is not an object of strings, naming the field the
- * source file uses. The message leaves the value out, since it may be a
- * credential. The route validates everything else.
+ * Throws when `headers`, `oauth` or `metadata` has the wrong shape. Converting
+ * one would drop it, so the route could not reject it and an overwrite would
+ * clear the existing value. The message leaves the value out, since it may be a
+ * credential.
  */
 export function splitImportedServer(
   entry: StoredMCPServer,
@@ -101,11 +102,25 @@ export function splitImportedServer(
   if (fields.headers !== undefined && !isStringRecord(fields.headers)) {
     throw new Error("`headers` must be an object whose values are all strings");
   }
+  if (fields.oauth !== undefined && !isRecord(fields.oauth)) {
+    throw new Error("`oauth` must be an object");
+  }
+  // An array is the pre-#1910 shape, which the conversion still reads.
+  if (
+    fields.metadata !== undefined &&
+    !isRecord(fields.metadata) &&
+    !Array.isArray(fields.metadata)
+  ) {
+    throw new Error("`metadata` must be an object");
+  }
   return {
     config,
     settings: storedFieldsToInspectorSettings({
       ...(existing && inspectorSettingsToStoredFields(existing)),
       ...fields,
+      // Settings mirror a stdio server's `env` and `cwd`, and a later settings
+      // save writes the mirror back, so it has to hold the imported values.
+      ...("command" in config && { env: config.env, cwd: config.cwd }),
     }),
   };
 }
