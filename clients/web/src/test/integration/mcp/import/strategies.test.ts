@@ -36,6 +36,53 @@ describe("import strategy registry", () => {
   });
 });
 
+describe("remote entries per client (#3273)", () => {
+  const parse = (id: string, entry: Record<string, unknown>) =>
+    getImportStrategy(id)!.parse(JSON.stringify({ mcpServers: { s: entry } }))
+      .mcpServers.s;
+  const url = "https://mcp.example.com/mcp";
+
+  it("imports Cursor's { url, headers } entry as Streamable HTTP", () => {
+    expect(
+      parse("cursor", { url, headers: { Authorization: "Bearer x" } }),
+    ).toEqual({
+      type: "streamable-http",
+      url,
+      headers: { Authorization: "Bearer x" },
+    });
+  });
+
+  it("imports Cline's url-only entry as SSE", () => {
+    expect(parse("cline", { url })).toEqual({ type: "sse", url });
+  });
+
+  it("imports Cline's streamableHttp entry as Streamable HTTP", () => {
+    expect(
+      parse("cline", { type: "streamableHttp", url, disabled: false }),
+    ).toEqual({ type: "streamable-http", url, disabled: false });
+  });
+
+  it.each([
+    ["cursor", "streamable-http"],
+    ["cline", "sse"],
+  ])(
+    "gives a %s url entry with an unrecognized type the client's default",
+    (id, expected) => {
+      expect(parse(id, { type: "remote", url }).type).toBe(expected);
+    },
+  );
+
+  it.each(["cursor", "cline"])("keeps an explicit remote type (%s)", (id) => {
+    expect(parse(id, { type: "sse", url }).type).toBe("sse");
+    expect(parse(id, { type: "http", url }).type).toBe("streamable-http");
+  });
+
+  it.each(["cursor", "cline"])("keeps a command entry stdio (%s)", (id) => {
+    expect(parse(id, { command: "node" }).type).toBe("stdio");
+    expect(parse(id, { command: "node", url }).type).toBe("stdio");
+  });
+});
+
 describe("platform-aware default paths", () => {
   it("Claude Desktop per platform", () => {
     expect(
