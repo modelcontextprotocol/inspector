@@ -15,7 +15,7 @@ import { SSEClientTransport, SseError } from "@modelcontextprotocol/client";
 import type { SSEClientTransportOptions } from "@modelcontextprotocol/client";
 import { AuthChallengeError } from "../../auth/challenge.js";
 
-export interface ChallengeAwareSseTransportOptions extends Omit<
+interface ChallengeAwareSseTransportOptions extends Omit<
   SSEClientTransportOptions,
   "eventSourceInit"
 > {
