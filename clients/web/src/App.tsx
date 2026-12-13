@@ -1305,13 +1305,17 @@ function App() {
   // each id), deduped. The batch is reset to empty when an add/import modal
   // opens (see the menu handlers).
   const addServerHighlighted = useCallback(
-    async (id: string, config: MCPServerConfig) => {
+    async (
+      id: string,
+      config: MCPServerConfig,
+      settings?: InspectorServerSettings,
+    ) => {
       const markAdded = () =>
         setHighlightedServerIds((ids) =>
           ids.includes(id) ? ids : [...ids, id],
         );
       try {
-        await addServer(id, config);
+        await addServer(id, config, settings);
       } catch (err) {
         // A failed list reload still means the row is on disk, so it belongs
         // in the highlight batch — the next successful refresh is what
@@ -2428,6 +2432,7 @@ function App() {
         // covers a partially-failed batch (#1950 review r26).
         onClose={onImportConfigClose}
         onFetchSource={importSource}
+        persistedSettings={lastPersistedSettings}
         onAddServer={addServerHighlighted}
         onUpdateServer={updateServer}
       />

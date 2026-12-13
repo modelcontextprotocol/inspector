@@ -5,7 +5,19 @@
  * conflict-free additions vs. id collisions, then drives the per-conflict
  * resolution (overwrite / skip / rename) and calls the add/update endpoints.
  */
-import type { MCPConfig, StoredMCPServer } from "../types.js";
+import { isRecord } from "../../json/isRecord.js";
+import {
+  INSPECTOR_FIELD_KEYS,
+  inspectorSettingsToStoredFields,
+  storedFieldsToInspectorSettings,
+  stripInspectorFields,
+} from "../serverList.js";
+import type {
+  InspectorServerSettings,
+  MCPConfig,
+  MCPServerConfig,
+  StoredMCPServer,
+} from "../types.js";
 
 /** How the user chose to resolve a single id collision. */
 export type ConflictResolution = "overwrite" | "skip" | "rename";
@@ -45,6 +57,57 @@ export function planImport(
     else additions.push({ id, config });
   }
   return { additions, conflicts };
+}
+
+/** Whether `value` is an object whose values are all strings. */
+function isStringRecord(value: unknown): value is Record<string, string> {
+  return (
+    isRecord(value) && Object.values(value).every((v) => typeof v === "string")
+  );
+}
+
+/** An imported entry in the two parts `/api/servers` takes. */
+export interface ImportedServer {
+  config: MCPServerConfig;
+  /** Absent when the source entry carried no Inspector field. */
+  settings?: InspectorServerSettings;
+}
+
+/**
+ * Split an imported entry into its transport `config` and the `settings` that
+ * carry its Inspector fields (`headers`, `oauth`, timeouts, …). The route
+ * strips those fields from a `config`, because only `settings` is validated, so
+ * an entry sent whole loses them (#3277).
+ *
+ * `existing` is the settings of the server being overwritten. Settings are
+ * replaced as a whole on write, so each field the source lacks is taken from
+ * there; a field the source has wins outright.
+ *
+ * Throws when `headers` is not an object of strings, naming the field the
+ * source file uses. The message leaves the value out, since it may be a
+ * credential. The route validates everything else.
+ */
+export function splitImportedServer(
+  entry: StoredMCPServer,
+  existing?: InspectorServerSettings,
+): ImportedServer {
+  const config = stripInspectorFields(entry);
+  const fields = Object.fromEntries(
+    Object.entries(entry).filter(([key]) =>
+      (INSPECTOR_FIELD_KEYS as ReadonlySet<string>).has(key),
+    ),
+  );
+  if (Object.keys(fields).length === 0) return { config };
+  if (fields.headers !== undefined && !isStringRecord(fields.headers)) {
+    throw new Error("`headers` must be an object whose values are all strings");
+  }
+  return {
+    config,
+    settings: storedFieldsToInspectorSettings({
+      ...(existing && inspectorSettingsToStoredFields(existing)),
+      ...fields,
+    }),
+  };
 }
 
 /**

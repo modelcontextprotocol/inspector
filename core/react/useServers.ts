@@ -46,11 +46,18 @@ export interface UseServersResult {
   loading: boolean;
   error: string | undefined;
   refresh: () => Promise<void>;
-  addServer: (id: string, config: MCPServerConfig) => Promise<void>;
+  /** `settings` carries the fields an import brings along (`headers`, …). */
+  addServer: (
+    id: string,
+    config: MCPServerConfig,
+    settings?: InspectorServerSettings,
+  ) => Promise<void>;
+  /** Omitting `settings` keeps what is on disk; passing it replaces them all. */
   updateServer: (
     originalId: string,
     newId: string,
     config: MCPServerConfig,
+    settings?: InspectorServerSettings,
   ) => Promise<void>;
   /**
    * Patch only the `settings` node on an existing server entry, leaving the
@@ -327,11 +334,15 @@ export function useServers(opts: UseServersOptions): UseServersResult {
   }, [base, authToken, doFetch, refreshInternal, subscribeServerChanges]);
 
   const addServer = useCallback(
-    async (id: string, config: MCPServerConfig): Promise<void> => {
+    async (
+      id: string,
+      config: MCPServerConfig,
+      settings?: InspectorServerSettings,
+    ): Promise<void> => {
       const res = await doFetch(`${base}/api/servers`, {
         method: "POST",
         headers: buildHeaders(authToken, true),
-        body: JSON.stringify({ id, config }),
+        body: JSON.stringify({ id, config, settings }),
       });
       if (!res.ok) {
         throw new Error(await readErrorMessage(res));
@@ -360,8 +371,9 @@ export function useServers(opts: UseServersOptions): UseServersResult {
       originalId: string,
       newId: string,
       config: MCPServerConfig,
+      settings?: InspectorServerSettings,
     ): Promise<void> => {
-      // `settings` is intentionally omitted from the body. The backend route
+      // An `undefined` `settings` is left out of the body. The backend route
       // treats omission as "preserve the existing settings node on disk", so
       // a config-only save (e.g. ServerConfigModal) cannot silently wipe
       // persisted headers / metadata / OAuth credentials. To explicitly
@@ -371,7 +383,7 @@ export function useServers(opts: UseServersOptions): UseServersResult {
         {
           method: "PUT",
           headers: buildHeaders(authToken, true),
-          body: JSON.stringify({ id: newId, config }),
+          body: JSON.stringify({ id: newId, config, settings }),
         },
       );
       if (!res.ok) {

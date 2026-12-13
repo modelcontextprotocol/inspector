@@ -14,5 +14,9 @@ export {
 export type { ParsedServerJson } from "./serverJson.js";
 export { isRuntimeControlEnvVar } from "./runtimeControlEnv.js";
 export { IMPORT_STRATEGY_LIST } from "./strategies.js";
-export { planImport, uniqueId } from "./merge.js";
-export type { ImportPlan, ConflictResolution } from "./merge.js";
+export { planImport, splitImportedServer, uniqueId } from "./merge.js";
+export type {
+  ConflictResolution,
+  ImportConflict,
+  ImportPlan,
+} from "./merge.js";
