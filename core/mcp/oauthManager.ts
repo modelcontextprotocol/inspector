@@ -48,6 +48,7 @@ import type {
   HandleAuthChallengeOptions,
 } from "../auth/challenge.js";
 import {
+  AccessTokenRejectedError,
   challengeResourceMetadataUrl,
   parseScopeString,
   unionAuthorizationScopes,
@@ -111,6 +112,23 @@ export class OAuthManager {
    */
   private observedResourceMetadataUrl: URL | undefined;
   private authChallengeMutex: Promise<void> = Promise.resolve();
+
+  /**
+   * EMA: the settings behind a stored token that this manager minted and
+   * nothing has presented yet, so the connect that follows uses it instead of
+   * minting its own (#3256). Set by the mints that precede a connect — the IdP
+   * callback, a silent {@link authenticate}, a challenge recovery — and cleared
+   * by {@link noteTokensPresented}. A connect with no such token still mints,
+   * so it picks up the settings it is made with.
+   *
+   * Held as the settings object the mint *started* from:
+   * {@link setOAuthConfig} installs a new one, so a token minted under earlier
+   * settings never matches, even when its mint was still in flight at the
+   * change.
+   */
+  private unpresentedMintConfig: OAuthManagerConfig | undefined;
+  /** EMA re-mints completed for a challenge, so one that waited can tell. */
+  private challengeReMints = 0;
 
   constructor(params: OAuthManagerParams) {
     this.params = params;
@@ -322,21 +340,54 @@ export class OAuthManager {
     };
   }
 
-  /** Attempt silent EMA (cached IdP session + legs 2–3). */
+  /**
+   * Attempt silent EMA (cached IdP session + legs 2–3) for a connect. A token
+   * just minted and not yet presented is that connect's token already.
+   */
   async trySilentEnterpriseManagedAuth(): Promise<boolean> {
     if (!this.isEnterpriseManaged()) return false;
+    if (this.unpresentedMintConfig === this.oauthConfig) return true;
     const result = await trySilentEmaAuth(await this.getEmaFlowConfig());
     if (result.status === "success") return true;
     if (result.status === "mint_failed") throw result.error;
     return false;
   }
 
+  /** The stored tokens have been sent to the MCP server. */
+  noteTokensPresented(): void {
+    this.unpresentedMintConfig = undefined;
+  }
+
+  /**
+   * The terminal error for a `challenge` that answered a token minted to
+   * recover from the previous one, or `undefined` where recovery may continue.
+   *
+   * Only EMA has one (#3256). A refresh token runs out and an interactive
+   * sign-in asks the user, but an EMA re-mint keeps succeeding for as long as
+   * the IdP session lives, so nothing else stops a client from minting against
+   * a server that will never accept the result. `insufficient_scope` is not a
+   * refusal of the token: it goes on to the step-up flow.
+   */
+  freshTokenRejection(
+    challenge: AuthChallenge,
+  ): AccessTokenRejectedError | undefined {
+    if (
+      !this.isEnterpriseManaged() ||
+      challenge.reason === "insufficient_scope"
+    ) {
+      return undefined;
+    }
+    return new AccessTokenRejectedError(challenge);
+  }
+
   private async authenticateEnterpriseManaged(
     navigate: boolean,
   ): Promise<URL | undefined> {
+    const mintConfig = this.oauthConfig;
     const config = await this.getEmaFlowConfig();
     const silent = await trySilentEmaAuth(config);
     if (silent.status === "success") {
+      this.unpresentedMintConfig = mintConfig;
       return undefined;
     }
     if (silent.status === "mint_failed") {
@@ -503,6 +554,7 @@ export class OAuthManager {
   ): Promise<void> {
     try {
       if (this.isEnterpriseManaged()) {
+        const mintConfig = this.oauthConfig;
         const emaConfig = await this.getEmaFlowConfig();
         const scopeForMint = this.pendingAuthorizationScope ?? emaConfig.scope;
         const config = scopeForMint
@@ -515,6 +567,7 @@ export class OAuthManager {
           authorizationCode,
           iss,
         );
+        this.unpresentedMintConfig = mintConfig;
         this.pendingAuthorizationScope = undefined;
         const completedAt = Date.now();
         this.oauthFlowState = {
@@ -784,7 +837,9 @@ export class OAuthManager {
    * Callers use {@link checkAuthChallengeSatisfied} directly before visible OAuth.
    *
    * Recovery is serialized per server so parallel challenges cannot race on
-   * `pendingAuthorizationScope` or OAuth provider state.
+   * `pendingAuthorizationScope` or OAuth provider state. Under EMA a challenge
+   * that was waiting while another one re-minted is about the token that mint
+   * replaced, so it is satisfied without a mint of its own (#3256).
    */
   async handleAuthChallenge(
     challenge: AuthChallenge,
@@ -797,6 +852,7 @@ export class OAuthManager {
       return { kind: "satisfied" };
     }
 
+    const reMintsWhenRaised = this.challengeReMints;
     const prior = this.authChallengeMutex;
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
@@ -808,6 +864,12 @@ export class OAuthManager {
       if (
         challenge.reason === "insufficient_scope" &&
         (await this.checkAuthChallengeSatisfied(challenge))
+      ) {
+        return { kind: "satisfied" };
+      }
+      if (
+        challenge.reason !== "insufficient_scope" &&
+        this.challengeReMints > reMintsWhenRaised
       ) {
         return { kind: "satisfied" };
       }
@@ -911,11 +973,13 @@ export class OAuthManager {
       return { kind: "step_up_confirm", challenge: enriched };
     }
 
+    const mintConfig = this.oauthConfig;
     const config = await this.emaFlowConfigForChallenge(enriched);
 
     if (enriched.reason === "insufficient_scope") {
       const silent = await trySilentEmaAuth(config);
       if (silent.status === "success") {
+        this.unpresentedMintConfig = mintConfig;
         if (
           await this.checkAuthChallengeSatisfied(enriched, { scopeOnly: true })
         ) {
@@ -941,6 +1005,8 @@ export class OAuthManager {
     } else {
       const tokens = await refreshEmaResourceTokens(config);
       if (tokens) {
+        this.unpresentedMintConfig = mintConfig;
+        this.challengeReMints += 1;
         return { kind: "satisfied" };
       }
     }
