@@ -143,6 +143,32 @@ test("main exits 0 on a clean tree and 1 on a finding", (t) => {
   }
 });
 
+test("main checks a new file before it is staged, and skips a deleted one (#3262)", (t) => {
+  t.mock.method(console, "log", () => {});
+  const loud = t.mock.method(console, "error", () => {});
+  const headed = "/** Header. */\nexport {};\n";
+  const root = gitRepo({
+    ".gitignore": "build\n",
+    "core/a.ts": headed,
+    "core/gone.ts": headed,
+  });
+  try {
+    // Deleted without `git rm`: still in the index, with nothing to read.
+    rmSync(path.join(root, "core/gone.ts"));
+    mkdirSync(path.join(root, "build"));
+    writeFileSync(path.join(root, "build/out.js"), "export {};\n");
+    assert.equal(main(root), 0);
+    writeFileSync(path.join(root, "core/new.ts"), "export {};\n");
+    assert.equal(main(root), 1);
+    assert.match(
+      loud.mock.calls[0].arguments[0],
+      /header: 1 finding[^]*core\/new\.ts/,
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("a // inside a string on the void's line is not a comment", () => {
   const text = src(
     'void fetch("https://example.com");',

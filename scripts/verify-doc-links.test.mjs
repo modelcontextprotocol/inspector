@@ -110,6 +110,19 @@ test("main exits 0 on a clean tree and 1 on a broken link", (t) => {
   }
 });
 
+test("main checks a new document before it is staged (#3262)", (t) => {
+  t.mock.method(console, "log", () => {});
+  const loud = t.mock.method(console, "error", () => {});
+  const root = gitRepo({ "a.md": "# A\n" });
+  try {
+    writeFileSync(path.join(root, "new.md"), "[x](gone.md)\n");
+    assert.equal(main(root), 1);
+    assert.match(loud.mock.calls[0].arguments[0], /new\.md:1: gone\.md/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("a repeated heading takes the first free suffix, as GitHub's slugger does", () => {
   const doc = md("## Setup", "## Setup", "## Setup-1");
   assert.deepEqual([...anchorsOf(doc)], ["setup", "setup-1", "setup-1-1"]);

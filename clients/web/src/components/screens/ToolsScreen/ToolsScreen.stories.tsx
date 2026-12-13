@@ -11,8 +11,6 @@ import { EMPTY_TOOLS_UI } from "../screenUiState";
 import { SamplingRequestPanel } from "../../groups/SamplingRequestPanel/SamplingRequestPanel";
 import { ElicitationFormPanel } from "../../groups/ElicitationFormPanel/ElicitationFormPanel";
 import { PendingClientRequests } from "../../groups/PendingClientRequests/PendingClientRequests";
-import { InlineSamplingRequest } from "../../groups/InlineSamplingRequest/InlineSamplingRequest";
-import { InlineElicitationRequest } from "../../groups/InlineElicitationRequest/InlineElicitationRequest";
 
 // ToolsScreen is controlled (selection + form values live in the parent as one
 // `ui` object — see #1414). This wrapper holds that state so the play-driven
@@ -329,7 +327,7 @@ export const WithPendingRequests: Story = {
         size="lg"
       >
         <PendingClientRequests count={2}>
-          <InlineSamplingRequest
+          <SamplingRequestPanel
             request={{
               messages: [
                 {
@@ -342,18 +340,22 @@ export const WithPendingRequests: Story = {
               ],
               maxTokens: 1024,
             }}
-            queuePosition="1 of 2"
-            onAutoRespond={fn()}
-            onEditAndSend={fn()}
+            draftResult={{
+              role: "assistant",
+              content: { type: "text", text: "" },
+              model: "claude-sonnet-4-20250514",
+            }}
+            onResultChange={fn()}
+            onSend={fn()}
             onReject={fn()}
-            onViewDetails={fn()}
           />
-          <InlineElicitationRequest
+          <ElicitationFormPanel
             request={elicitFormRequest}
-            queuePosition="2 of 2"
+            serverName="postgres-server"
             values={{}}
             onChange={fn()}
             onSubmit={fn()}
+            onDecline={fn()}
             onCancel={fn()}
           />
         </PendingClientRequests>

@@ -1,11 +1,16 @@
 /**
  * Small environment-neutral helpers over an `MCPServerConfig`: its transport
  * type, whether OAuth applies to it, the URL OAuth state is keyed by, and the
- * server-URL scheme check. Kept free of Node imports so the browser can use
- * them; the file-backed config loading lives in core/mcp/node/config.ts.
+ * server-URL scheme and stdio-command checks. Kept free of Node imports so the
+ * browser can use them; the file-backed config loading lives in
+ * core/mcp/node/config.ts.
  */
 
-import type { MCPServerConfig, ServerType } from "./types.js";
+import type {
+  MCPServerConfig,
+  ServerType,
+  StdioServerConfig,
+} from "./types.js";
 
 /**
  * Returns the transport type for an MCP server configuration.
@@ -89,4 +94,32 @@ export function assertServerUrlScheme(url: string): void {
   if (!SERVER_URL_SCHEMES.has(protocol)) {
     throw new UnsupportedServerUrlSchemeError(protocol);
   }
+}
+
+/**
+ * Thrown by {@link assertStdioCommand}. Its own type so the CLI's classifier
+ * can report it as a usage error, like {@link UnsupportedServerUrlSchemeError}.
+ */
+export class MissingStdioCommandError extends Error {
+  constructor(hasUrl: boolean) {
+    super(
+      hasUrl
+        ? 'Server entry has a "url" but is configured as stdio, which needs a "command". Set its "type" to "streamable-http" or "sse".'
+        : 'Server entry is configured as stdio but has no "command" to run.',
+    );
+    this.name = "MissingStdioCommandError";
+  }
+}
+
+/**
+ * Refuse a stdio entry with no command (#3273) before it reaches spawn, which
+ * reports it as `The "file" argument must be of type string`. The usual cause
+ * is a remote entry with no `type`, which `mcp.json` reads as stdio, so that
+ * case names the fix. The URL itself is left out of the message because it can
+ * carry a secret.
+ */
+export function assertStdioCommand(config: StdioServerConfig): void {
+  // `command` is required by the type, but the entry is hand-editable JSON.
+  if (typeof config.command === "string" && config.command !== "") return;
+  throw new MissingStdioCommandError("url" in config);
 }

@@ -21,7 +21,10 @@ import {
   OAuthCallbackTimeoutError,
 } from "@inspector/core/auth/node/runner-interactive-oauth.js";
 import { FetchTargetError } from "@inspector/core/auth/fetchRefusal.js";
-import { UnsupportedServerUrlSchemeError } from "@inspector/core/mcp/config.js";
+import {
+  MissingStdioCommandError,
+  UnsupportedServerUrlSchemeError,
+} from "@inspector/core/mcp/config.js";
 import { ToolOutputValidationError } from "@inspector/core/mcp/toolOutputValidation.js";
 import { annotateRateLimit } from "@inspector/core/mcp/rateLimit.js";
 import {
@@ -845,6 +848,20 @@ describe("unsupported URL scheme classification (#3070)", () => {
       message:
         "Unsupported server URL scheme: aborted:. Use an http:// or https:// URL.",
       url: "aborted://x/mcp",
+    });
+  });
+});
+
+describe("stdio entry with no command classification (#3273)", () => {
+  it("is a usage error", () => {
+    const { exitCode, envelope } = classifyError(
+      new MissingStdioCommandError(false),
+    );
+    expect(exitCode).toBe(EXIT_CODES.USAGE);
+    expect(envelope).toEqual({
+      code: "usage",
+      message:
+        'Server entry is configured as stdio but has no "command" to run.',
     });
   });
 });
