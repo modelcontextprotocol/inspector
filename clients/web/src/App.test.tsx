@@ -725,8 +725,35 @@ const DEFAULT_USE_INSPECTOR_CLIENT: ReturnType<typeof useInspectorClient> = {
   disconnect: vi.fn().mockResolvedValue(undefined),
 };
 
+/**
+ * The `InspectorClient` method spies the mocked `core/mcp` module's fake carries
+ * that these tests drive or assert on. The fake class is declared inside the
+ * `vi.mock` factory, which cannot export a type.
+ */
+type FakeClient = EventTarget &
+  Record<
+    | "callTool"
+    | "callToolStream"
+    | "cancelRequestorTask"
+    | "cancelToolCall"
+    | "clearOAuthTokens"
+    | "disconnect"
+    | "getPrompt"
+    | "getRoots"
+    | "getTransportSettings"
+    | "listRequestorTasks"
+    | "listTools"
+    | "readResource"
+    | "resumeAfterOAuth"
+    | "setLoggingLevel"
+    | "setRoots"
+    | "setServerSettings",
+    ReturnType<typeof vi.fn>
+  >;
+
+// Intersecting with `typeof McpIndex` keeps this to a single cast.
 const clientInstances = (
-  McpIndex as unknown as { __clientInstances: EventTarget[] }
+  McpIndex as typeof McpIndex & { __clientInstances: FakeClient[] }
 ).__clientInstances;
 
 /**
@@ -775,8 +802,7 @@ const enqueuePendingElicitations = (
 
 // The mock factory adds four test-only arming hooks to the module namespace.
 // Intersecting with `typeof McpIndex` keeps the real module's shape checked and
-// narrows this to a single cast — `as unknown as` would discard the former and
-// is what AGENTS.md rules out.
+// narrows this to a single cast.
 type ArmingHooks = typeof McpIndex & {
   __rejectNextConnect: (err: unknown) => void;
   __rejectNextResumeAfterOAuth: (err: unknown) => void;
@@ -793,7 +819,9 @@ const { __rejectNextChallengeCheck: rejectNextChallengeCheck } =
   McpIndex as ArmingHooks;
 
 const fetchLogInstances = (
-  FetchLogModule as unknown as { __fetchLogInstances: EventTarget[] }
+  FetchLogModule as typeof FetchLogModule & {
+    __fetchLogInstances: EventTarget[];
+  }
 ).__fetchLogInstances;
 
 // #2068 — the web connection seam for the refresh-token opt-out. The provider
@@ -1019,9 +1047,7 @@ describe("App failed-connection card border (#1621)", () => {
     // And the attempt was ended. The outer connect rejected with an
     // auth-recovery error, which holds the status at "connecting", so without
     // an explicit teardown here the toggle would spin forever.
-    const client = clientInstances[0] as EventTarget & {
-      disconnect: ReturnType<typeof vi.fn>;
-    };
+    const client = clientInstances[0];
     expect(client.disconnect).toHaveBeenCalled();
   });
 
@@ -1667,11 +1693,9 @@ describe("App pending-request settle failures (#3190)", () => {
       const user = await connectWithElicitation(
         elicitationWith({ origin: "task-input-required", taskId: "task-9" }),
       );
-      (
-        clientInstances[0] as EventTarget & {
-          cancelRequestorTask: ReturnType<typeof vi.fn>;
-        }
-      ).cancelRequestorTask.mockRejectedValueOnce(new Error("cancel refused"));
+      clientInstances[0].cancelRequestorTask.mockRejectedValueOnce(
+        new Error("cancel refused"),
+      );
       await user.click(screen.getByRole("button", { name: "Cancel" }));
       await waitFor(() =>
         expect(notificationsMock.show).toHaveBeenCalledWith(
@@ -1718,10 +1742,7 @@ describe("App task wiring", () => {
 
     await user.click(screen.getByText("call-as-task"));
 
-    const client = clientInstances[0] as unknown as {
-      callToolStream: ReturnType<typeof vi.fn>;
-      callTool: ReturnType<typeof vi.fn>;
-    };
+    const client = clientInstances[0];
     await waitFor(() => expect(client.callToolStream).toHaveBeenCalledTimes(1));
     expect(client.callTool).not.toHaveBeenCalled();
     // 5th arg is the task options; TTL falls back to the 60000 default since
@@ -1739,10 +1760,7 @@ describe("App task wiring", () => {
 
     await user.click(screen.getByText("call-as-task"));
 
-    const client = clientInstances[0] as unknown as {
-      callToolStream: ReturnType<typeof vi.fn>;
-      callTool: ReturnType<typeof vi.fn>;
-    };
+    const client = clientInstances[0];
     await waitFor(() => expect(client.callTool).toHaveBeenCalledTimes(1));
     expect(client.callToolStream).not.toHaveBeenCalled();
   });
@@ -1753,11 +1771,9 @@ describe("App task wiring", () => {
     await user.click(screen.getByText("connect"));
     await waitFor(() => expect(clientInstances).toHaveLength(1));
 
-    (
-      clientInstances[0] as unknown as {
-        cancelRequestorTask: ReturnType<typeof vi.fn>;
-      }
-    ).cancelRequestorTask.mockRejectedValueOnce(new Error("nope"));
+    clientInstances[0].cancelRequestorTask.mockRejectedValueOnce(
+      new Error("nope"),
+    );
 
     await user.click(screen.getByText("cancel-task"));
 
@@ -1777,9 +1793,7 @@ describe("App task wiring", () => {
     await user.click(screen.getByText("connect"));
     await waitFor(() => expect(clientInstances).toHaveLength(1));
 
-    const client = clientInstances[0] as unknown as {
-      cancelRequestorTask: ReturnType<typeof vi.fn>;
-    };
+    const client = clientInstances[0];
 
     // callToolStream surfaces the created task's id via `toolCallTaskUpdated`
     // mid-call; App stashes it so Cancel knows which task to cancel (#1455).
@@ -1806,9 +1820,7 @@ describe("App task wiring", () => {
     await user.click(screen.getByText("connect"));
     await waitFor(() => expect(clientInstances).toHaveLength(1));
 
-    const client = clientInstances[0] as unknown as {
-      cancelRequestorTask: ReturnType<typeof vi.fn>;
-    };
+    const client = clientInstances[0];
 
     const respond = vi.fn().mockResolvedValue(undefined);
     const elicitation = {
@@ -1849,9 +1861,7 @@ describe("App task wiring", () => {
     await user.click(screen.getByText("connect"));
     await waitFor(() => expect(clientInstances).toHaveLength(1));
 
-    const client = clientInstances[0] as unknown as {
-      cancelRequestorTask: ReturnType<typeof vi.fn>;
-    };
+    const client = clientInstances[0];
 
     act(() => {
       clientInstances[0].dispatchEvent(
@@ -1876,10 +1886,7 @@ describe("App task wiring", () => {
     await user.click(screen.getByText("connect"));
     await waitFor(() => expect(clientInstances).toHaveLength(1));
 
-    const client = clientInstances[0] as unknown as {
-      cancelRequestorTask: ReturnType<typeof vi.fn>;
-      cancelToolCall: ReturnType<typeof vi.fn>;
-    };
+    const client = clientInstances[0];
 
     // A stale task id from an earlier task call...
     act(() => {
@@ -1910,11 +1917,9 @@ describe("App task wiring", () => {
 
     // The aborted call rejects with ToolCallCancelledError (the SDK already sent
     // notifications/cancelled). App treats that as a clean cancel, not a failure.
-    (
-      clientInstances[0] as unknown as {
-        callTool: ReturnType<typeof vi.fn>;
-      }
-    ).callTool.mockRejectedValueOnce(new ToolCallCancelledError("get_acts"));
+    clientInstances[0].callTool.mockRejectedValueOnce(
+      new ToolCallCancelledError("get_acts"),
+    );
 
     await user.click(screen.getByText("call"));
 
@@ -1934,11 +1939,7 @@ describe("App task wiring", () => {
     await user.click(screen.getByText("connect"));
     await waitFor(() => expect(clientInstances).toHaveLength(1));
 
-    (
-      clientInstances[0] as unknown as {
-        callTool: ReturnType<typeof vi.fn>;
-      }
-    ).callTool.mockRejectedValueOnce(
+    clientInstances[0].callTool.mockRejectedValueOnce(
       new ProtocolError(
         ProtocolErrorCode.UrlElicitationRequired,
         "This request requires browser-based authorization.",
@@ -1963,11 +1964,7 @@ describe("App task wiring", () => {
     await user.click(screen.getByText("connect"));
     await waitFor(() => expect(clientInstances).toHaveLength(1));
 
-    (
-      clientInstances[0] as unknown as {
-        callTool: ReturnType<typeof vi.fn>;
-      }
-    ).callTool.mockRejectedValueOnce(
+    clientInstances[0].callTool.mockRejectedValueOnce(
       new UrlElicitationLoopError("https://example.com/authorize"),
     );
 
@@ -2172,15 +2169,6 @@ describe("App task wiring", () => {
 // excluded from the coverage gate, but the acceptance criterion ("editing
 // roots on a live connection notifies the server on dialog close") lives
 // here, so it's worth a direct test of the gate/diff/notify path.
-type RootsFakeClient = EventTarget & {
-  setRoots: ReturnType<typeof vi.fn>;
-  getRoots: ReturnType<typeof vi.fn>;
-  // Close also pushes the settings it decided to apply, which is what the
-  // failed-save case asserts on (#2089).
-  setServerSettings: ReturnType<typeof vi.fn>;
-  getTransportSettings: ReturnType<typeof vi.fn>;
-  disconnect: ReturnType<typeof vi.fn>;
-};
 
 const settingsWithRoots = (
   roots: InspectorServerSettings["roots"],
@@ -2212,7 +2200,7 @@ describe("App roots live-apply on settings-dialog close", () => {
 
   async function openSettingsForConnectedServer(
     draft: InspectorServerSettings,
-  ): Promise<RootsFakeClient> {
+  ): Promise<FakeClient> {
     vi.mocked(useSettingsDraft).mockReturnValue({
       draft,
       onChange: vi.fn(),
@@ -2226,7 +2214,7 @@ describe("App roots live-apply on settings-dialog close", () => {
     await waitFor(() =>
       expect(screen.getByText("Server Settings")).toBeInTheDocument(),
     );
-    return clientInstances[0] as RootsFakeClient;
+    return clientInstances[0];
   }
 
   async function closeModal(user: ReturnType<typeof userEvent.setup>) {
@@ -2616,9 +2604,7 @@ describe("App history pin/replay", () => {
 
     await user.click(screen.getByText("replay-history"));
 
-    const client = clientInstances[0] as unknown as {
-      callTool: ReturnType<typeof vi.fn>;
-    };
+    const client = clientInstances[0];
     await waitFor(() => expect(client.callTool).toHaveBeenCalledTimes(1));
     expect(client.callTool.mock.calls[0][1]).toEqual({ city: "SF" });
   });
@@ -2644,9 +2630,7 @@ describe("App history pin/replay", () => {
 
     await user.click(screen.getByText("replay-history"));
 
-    const client = clientInstances[0] as unknown as {
-      listTools: ReturnType<typeof vi.fn>;
-    };
+    const client = clientInstances[0];
     await waitFor(() =>
       expect(client.listTools).toHaveBeenCalledWith("page-2"),
     );
@@ -2668,9 +2652,7 @@ describe("App history pin/replay", () => {
 
     await user.click(screen.getByText("replay-history"));
 
-    const client = clientInstances[0] as unknown as {
-      listRequestorTasks: ReturnType<typeof vi.fn>;
-    };
+    const client = clientInstances[0];
     await waitFor(() =>
       expect(client.listRequestorTasks).toHaveBeenCalledTimes(1),
     );
@@ -2725,9 +2707,7 @@ describe("App history pin/replay", () => {
 
     await user.click(screen.getByText("replay-history"));
 
-    const client = clientInstances[0] as unknown as {
-      getPrompt: ReturnType<typeof vi.fn>;
-    };
+    const client = clientInstances[0];
     await waitFor(() =>
       expect(client.getPrompt).toHaveBeenCalledWith("greet", { who: "x" }),
     );
@@ -2754,9 +2734,7 @@ describe("App history pin/replay", () => {
 
     await user.click(screen.getByText("replay-history"));
 
-    const client = clientInstances[0] as unknown as {
-      readResource: ReturnType<typeof vi.fn>;
-    };
+    const client = clientInstances[0];
     await waitFor(() =>
       expect(client.readResource).toHaveBeenCalledWith("res://x"),
     );
@@ -2959,9 +2937,7 @@ describe("App OAuth resume lifecycle", () => {
     renderWithMantine(<App />);
 
     await waitFor(() => expect(clientInstances).toHaveLength(1));
-    const client = clientInstances[0] as unknown as {
-      resumeAfterOAuth: ReturnType<typeof vi.fn>;
-    };
+    const client = clientInstances[0];
     await waitFor(() =>
       expect(client.resumeAfterOAuth).toHaveBeenCalledWith(
         "test",
@@ -3137,9 +3113,7 @@ describe("App OAuth callback issuer-binding failures (#1808)", () => {
     expect(screen.getByTestId("active-server")).toHaveTextContent("A");
     // The teardown still runs, for the case where the reconnect is what
     // rejected and the status really is left at "connecting".
-    const client = clientInstances[0] as EventTarget & {
-      disconnect: ReturnType<typeof vi.fn>;
-    };
+    const client = clientInstances[0];
     await waitFor(() => expect(client.disconnect).toHaveBeenCalled());
   });
 
@@ -3217,9 +3191,7 @@ describe("App OAuth callback issuer-binding failures (#1808)", () => {
       name: "Authorize again",
     });
     await waitFor(() => expect(clientInstances).toHaveLength(1));
-    const callbackClient = clientInstances[0] as unknown as {
-      clearOAuthTokens: ReturnType<typeof vi.fn>;
-    };
+    const callbackClient = clientInstances[0];
 
     await user.click(button);
 
@@ -3284,9 +3256,7 @@ describe("App paginated list pagination toggle (#1721)", () => {
       expect.objectContaining({ paginatedLists: true }),
     );
     // Live-pushed to the client so the managed state's gating reads it now.
-    const client = clientInstances[0] as unknown as {
-      setServerSettings: ReturnType<typeof vi.fn>;
-    };
+    const client = clientInstances[0];
     expect(client.setServerSettings).toHaveBeenCalledWith(
       expect.objectContaining({ paginatedLists: true }),
     );
@@ -3336,9 +3306,7 @@ describe("App paginated list pagination toggle (#1721)", () => {
       expect(screen.getByTestId("tools-paginated")).toHaveTextContent("false"),
     );
     // The live client setting was rolled back too (last call reverts it).
-    const client = clientInstances[0] as unknown as {
-      setServerSettings: ReturnType<typeof vi.fn>;
-    };
+    const client = clientInstances[0];
     const lastPush = client.setServerSettings.mock.calls.at(-1)?.[0] as {
       paginatedLists?: boolean;
     };
@@ -3378,9 +3346,7 @@ describe("App paginated list pagination toggle (#1721)", () => {
     await waitFor(() =>
       expect(screen.getByTestId("tools-paginated")).toHaveTextContent("true"),
     );
-    const client = clientInstances[0] as EventTarget & {
-      setServerSettings: ReturnType<typeof vi.fn>;
-    };
+    const client = clientInstances[0];
     const lastPush = client.setServerSettings.mock.calls.at(-1)?.[0] as {
       paginatedLists?: boolean;
     };
@@ -3434,9 +3400,7 @@ describe("App paginated list pagination toggle (#1721)", () => {
     await waitFor(() =>
       expect(screen.getByTestId("tools-paginated")).toHaveTextContent("true"),
     );
-    const client = clientInstances[0] as EventTarget & {
-      setServerSettings: ReturnType<typeof vi.fn>;
-    };
+    const client = clientInstances[0];
     const lastPush = client.setServerSettings.mock.calls.at(-1)?.[0] as {
       paginatedLists?: boolean;
     };
@@ -3489,9 +3453,7 @@ describe("App paginated list pagination toggle (#1721)", () => {
     await waitFor(() =>
       expect(screen.getByTestId("tools-paginated")).toHaveTextContent("true"),
     );
-    const client = clientInstances[0] as EventTarget & {
-      setServerSettings: ReturnType<typeof vi.fn>;
-    };
+    const client = clientInstances[0];
     const lastPush = client.setServerSettings.mock.calls.at(-1)?.[0] as {
       paginatedLists?: boolean;
     };
@@ -3536,9 +3498,7 @@ describe("App paginated list pagination toggle (#1721)", () => {
     await waitFor(() =>
       expect(screen.getByTestId("tools-paginated")).toHaveTextContent("true"),
     );
-    const client = clientInstances[0] as EventTarget & {
-      setServerSettings: ReturnType<typeof vi.fn>;
-    };
+    const client = clientInstances[0];
     const lastPush = client.setServerSettings.mock.calls.at(-1)?.[0] as {
       paginatedLists?: boolean;
     };
@@ -3609,9 +3569,7 @@ describe("App paginated list pagination toggle (#1721)", () => {
     await waitFor(() =>
       expect(updateServerSettingsSpy).toHaveBeenCalledTimes(2),
     );
-    const client = clientInstances[0] as EventTarget & {
-      setServerSettings: ReturnType<typeof vi.fn>;
-    };
+    const client = clientInstances[0];
     client.setServerSettings.mockClear();
 
     await act(async () => {
@@ -3862,9 +3820,7 @@ describe("App paginated list pagination toggle (#1721)", () => {
     await waitFor(() =>
       expect(screen.getByTestId("tools-paginated")).toHaveTextContent("true"),
     );
-    const client = clientInstances[0] as EventTarget & {
-      setServerSettings: ReturnType<typeof vi.fn>;
-    };
+    const client = clientInstances[0];
     const lastPush = client.setServerSettings.mock.calls.at(-1)?.[0] as {
       paginatedLists?: boolean;
     };
@@ -3931,12 +3887,7 @@ describe("App paginated list pagination toggle (#1721)", () => {
       await Promise.resolve();
     });
     expect(screen.getByTestId("tools-paginated")).toHaveTextContent("true");
-    // Single intersection assertion rather than the `as unknown as` this file
-    // uses elsewhere: the fake client really is an EventTarget, and widening
-    // it keeps that relationship instead of erasing it (#1914 r2).
-    const client = clientInstances[0] as EventTarget & {
-      setServerSettings: ReturnType<typeof vi.fn>;
-    };
+    const client = clientInstances[0];
     const lastPush = client.setServerSettings.mock.calls.at(-1)?.[0] as {
       paginatedLists?: boolean;
     };
@@ -4328,11 +4279,7 @@ describe("App background command rejections (#2049)", () => {
     const rejections = captureUnhandledRejections();
     try {
       const user = await connect();
-      // Single assertion: the fake client IS an EventTarget, so narrowing it
-      // to that intersection needs no `as unknown as` detour.
-      const client = clientInstances[0] as EventTarget & {
-        setLoggingLevel: ReturnType<typeof vi.fn>;
-      };
+      const client = clientInstances[0];
       client.setLoggingLevel.mockRejectedValueOnce(new Error("no logging"));
 
       await user.click(screen.getByText("set-level"));
@@ -4365,9 +4312,7 @@ describe("App background command rejections (#2049)", () => {
     const rejections = captureUnhandledRejections();
     try {
       const user = await connect();
-      const client = clientInstances[0] as EventTarget & {
-        disconnect: ReturnType<typeof vi.fn>;
-      };
+      const client = clientInstances[0];
       client.disconnect.mockRejectedValueOnce(CLOSE_FAILURE);
 
       // Second click on the same, now-connected server takes the disconnect
@@ -4400,9 +4345,7 @@ describe("App background command rejections (#2049)", () => {
     const rejections = captureUnhandledRejections();
     try {
       const user = await connect();
-      const client = clientInstances[0] as EventTarget & {
-        callTool: ReturnType<typeof vi.fn>;
-      };
+      const client = clientInstances[0];
       client.callTool.mockRejectedValueOnce(
         new AuthRecoveryRequiredError(
           new URL("https://as.example.com/authorize"),
@@ -4480,9 +4423,7 @@ describe("App background command rejections (#2049)", () => {
     const rejections = captureUnhandledRejections();
     try {
       const user = await connect();
-      const client = clientInstances[0] as EventTarget & {
-        disconnect: ReturnType<typeof vi.fn>;
-      };
+      const client = clientInstances[0];
       client.disconnect.mockRejectedValueOnce(CLOSE_FAILURE);
 
       await user.click(screen.getByText("disconnect"));
@@ -4686,11 +4627,7 @@ describe("App dedupes concurrent OAuth clears that share a storage key (#2217)",
 
       await user.click(screen.getByText("connect"));
       await waitFor(() => expect(clientInstances).toHaveLength(1));
-      // The instances are typed `EventTarget`; an intersection names the
-      // test-only spy without erasing that (Copilot).
-      const client = clientInstances[0] as EventTarget & {
-        clearOAuthTokens: ReturnType<typeof vi.fn>;
-      };
+      const client = clientInstances[0];
 
       // Hold the first clear open, as a pending RFC 7009 request would.
       let settle: (v: { status: string; reason: string }) => void = () => {};
