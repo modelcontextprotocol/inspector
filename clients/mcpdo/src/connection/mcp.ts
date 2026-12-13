@@ -55,6 +55,7 @@ import {
 import type {
   ConnectionInfo,
   ConnectionShowResult,
+  DisconnectResult,
   ElicitationRespondParams,
   ElicitationRespondResult,
 } from "../daemon/protocol.js";
@@ -1181,7 +1182,7 @@ function registerConnectionAdmin(program: CommandType): void {
       const opts = program.opts<GlobalOpts>();
       const name = stripAt(opts.connection) ?? stripAt(connectionArg);
       const { socketPath } = await ensureDaemon();
-      const result = await callDaemon<{ name: string; serverUrl?: string }>(
+      const result = await callDaemon<DisconnectResult>(
         "disconnect",
         {
           name,
@@ -1196,10 +1197,16 @@ function registerConnectionAdmin(program: CommandType): void {
       let revocation: TokenRevocationOutcome | undefined;
       if (cmdOpts.clearAuth === true && result.serverUrl) {
         const settingsFor = await loadRevocationSettings(catalogOptions(opts));
-        revocation = await clearAndRevokeStoredAuth(
-          result.serverUrl,
-          settingsFor(result.serverUrl, result.name),
-        );
+        const fromCatalog = settingsFor(result.serverUrl, result.name);
+        // The connection's own settings win: it may have been opened with
+        // `--header`, or under a name that is not its catalog entry's. A
+        // catalog opt-out still applies.
+        revocation = await clearAndRevokeStoredAuth(result.serverUrl, {
+          ...fromCatalog,
+          ...result.clearAuth,
+          revoke:
+            fromCatalog.revoke !== false && result.clearAuth?.revoke !== false,
+        });
         warnIfNotRevoked(revocation);
         clearedAuthUrl = result.serverUrl;
       }

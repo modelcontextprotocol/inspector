@@ -56,6 +56,7 @@ import {
   EXIT_CODES,
 } from "@inspector/core/cli/error-handler.js";
 import type {
+  DisconnectResult,
   ConnectionAuthInfo,
   ConnectionInfo,
   ConnectParams,
@@ -649,7 +650,7 @@ export class ConnectionRegistry {
   async disconnect(
     name: string | undefined,
     requireExplicit: boolean | undefined,
-  ): Promise<{ name: string; serverUrl?: string }> {
+  ): Promise<DisconnectResult> {
     const connectionName = this.resolve(name, requireExplicit).name;
     return this.withNameLock(connectionName, () =>
       this.disconnectLocked(connectionName),
@@ -658,7 +659,7 @@ export class ConnectionRegistry {
 
   private async disconnectLocked(
     connectionName: string,
-  ): Promise<{ name: string; serverUrl?: string }> {
+  ): Promise<DisconnectResult> {
     // Re-resolve under the lock: a queued duplicate disconnect must fail
     // with connection_not_found, not tear down a successor's connection.
     const connection = this.resolve(connectionName, true);
@@ -680,7 +681,16 @@ export class ConnectionRegistry {
     }
     await safeDisconnect(connection.client);
     this.armIdleTimerIfEmpty();
-    return { name: connectionName, ...(serverUrl && { serverUrl }) };
+    return {
+      name: connectionName,
+      ...(serverUrl && {
+        serverUrl,
+        clearAuth: {
+          revoke: connection.serverSettings?.oauthRevokeOnClear !== false,
+          headers: connection.serverSettings?.headers ?? [],
+        },
+      }),
+    };
   }
 
   async disconnectAll(): Promise<void> {

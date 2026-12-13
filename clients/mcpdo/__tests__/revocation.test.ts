@@ -385,4 +385,42 @@ describe("disconnect --clear-auth", () => {
     });
     expect(storedUrls()).toEqual([]);
   });
+
+  // A connection can be opened with `--header`, or under a name of its own.
+  it("sends the headers the connection ran with, not the catalog's", async () => {
+    seed({ [URL_A]: entry(URL_A) });
+    const spy = stubRevocation();
+    callDaemon.mockResolvedValue({
+      name: "alias",
+      serverUrl: URL_A,
+      clearAuth: {
+        revoke: true,
+        headers: [{ key: "X-Environment", value: "override" }],
+      },
+    });
+    const result = await runMcp(
+      ["disconnect", "alias", "--clear-auth", "--format", "json"],
+      { env },
+    );
+    const headers = new Headers(spy.mock.calls[0]![1]?.headers);
+    expect(headers.get("x-environment")).toBe("override");
+    expect(result.stdout).not.toContain("override");
+  });
+
+  it.each([
+    ["the connection", {}, false],
+    ["the catalog entry", { revokeOnClear: false }, true],
+  ])("honors an opt-out from %s", async (_label, oauth, revoke) => {
+    writeCatalog(oauth);
+    seed({ [URL_A]: entry(URL_A) });
+    const spy = stubRevocation();
+    callDaemon.mockResolvedValue({
+      name: "a",
+      serverUrl: URL_A,
+      clearAuth: { revoke, headers: [] },
+    });
+    await runMcp(["disconnect", "a", "--clear-auth"], { env });
+    expect(spy).not.toHaveBeenCalled();
+    expect(storedUrls()).toEqual([]);
+  });
 });
