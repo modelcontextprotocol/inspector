@@ -13,6 +13,7 @@ import {
   EmaClientNotConfiguredError,
   emaClientNotConfiguredMessage,
 } from "@inspector/core/auth/ema/clientConfigError.js";
+import { AccessTokenRejectedError } from "@inspector/core/auth/challenge.js";
 import * as emaFlow from "@inspector/core/auth/ema/emaFlow.js";
 import { EmaTransportOAuthProvider } from "@inspector/core/auth/ema/transportProvider.js";
 import { mcpAuth } from "@inspector/core/auth/mcpAuth.js";
@@ -1267,6 +1268,128 @@ describe("OAuthManager", () => {
         emaManager().trySilentEnterpriseManagedAuth(),
       ).rejects.toThrow("mint failed");
       spy.mockRestore();
+    });
+  });
+
+  describe("one mint per need (#3256)", () => {
+    const REFRESHED = { access_token: "R", token_type: "Bearer" };
+
+    function emaManager(): OAuthManager {
+      const manager = new OAuthManager(
+        createMockParams({
+          enterpriseManagedAuth: {
+            idp: {
+              issuer: "https://idp.example.com",
+              clientId: "app-client",
+              clientSecret: "secret",
+            },
+          },
+        }),
+      );
+      manager.setOAuthConfig({ enterpriseManaged: true });
+      return manager;
+    }
+
+    function spyOnSilentMint() {
+      return vi
+        .spyOn(emaFlow, "trySilentEmaAuth")
+        .mockResolvedValue({ status: "success" });
+    }
+
+    function spyOnRefresh() {
+      return vi
+        .spyOn(emaFlow, "refreshEmaResourceTokens")
+        .mockResolvedValue(REFRESHED);
+    }
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it("lets the connect after a silent authenticate() use its token", async () => {
+      const mint = spyOnSilentMint();
+      const manager = emaManager();
+      await manager.authenticate();
+
+      expect(await manager.trySilentEnterpriseManagedAuth()).toBe(true);
+      expect(mint).toHaveBeenCalledTimes(1);
+    });
+
+    it("lets the connect after a challenge re-mint use its token", async () => {
+      const mint = spyOnSilentMint();
+      const refresh = spyOnRefresh();
+      const manager = emaManager();
+      await manager.handleAuthChallenge({ reason: "invalid_token" });
+
+      expect(await manager.trySilentEnterpriseManagedAuth()).toBe(true);
+      expect(refresh).toHaveBeenCalledTimes(1);
+      expect(mint).not.toHaveBeenCalled();
+    });
+
+    it("mints again once that token has been presented", async () => {
+      const mint = spyOnSilentMint();
+      const manager = emaManager();
+      await manager.authenticate();
+      manager.noteTokensPresented();
+
+      await manager.trySilentEnterpriseManagedAuth();
+      expect(mint).toHaveBeenCalledTimes(2);
+    });
+
+    it("mints again when the OAuth settings changed since", async () => {
+      const mint = spyOnSilentMint();
+      const manager = emaManager();
+      await manager.authenticate();
+      manager.setOAuthConfig({ scope: "wider" });
+
+      await manager.trySilentEnterpriseManagedAuth();
+      expect(mint).toHaveBeenCalledTimes(2);
+    });
+
+    it("mints again when the settings changed while the token was being minted", async () => {
+      const manager = emaManager();
+      const mint = vi
+        .spyOn(emaFlow, "trySilentEmaAuth")
+        .mockImplementationOnce(async () => {
+          manager.setOAuthConfig({ scope: "wider" });
+          return { status: "success" };
+        })
+        .mockResolvedValue({ status: "success" });
+      await manager.authenticate();
+
+      await manager.trySilentEnterpriseManagedAuth();
+      expect(mint).toHaveBeenCalledTimes(2);
+    });
+
+    it("re-mints once for challenges that arrive together", async () => {
+      const refresh = spyOnRefresh();
+      const manager = emaManager();
+
+      const outcomes = await Promise.all([
+        manager.handleAuthChallenge({ reason: "invalid_token" }),
+        manager.handleAuthChallenge({ reason: "token_expired" }),
+      ]);
+      expect(outcomes).toEqual([{ kind: "satisfied" }, { kind: "satisfied" }]);
+      expect(refresh).toHaveBeenCalledTimes(1);
+
+      // A later one is about the token that mint produced.
+      await manager.handleAuthChallenge({ reason: "invalid_token" });
+      expect(refresh).toHaveBeenCalledTimes(2);
+    });
+
+    it("ends recovery on a refused fresh token, but not on a step-up or outside EMA", () => {
+      const manager = emaManager();
+      expect(
+        manager.freshTokenRejection({ reason: "invalid_token" }),
+      ).toBeInstanceOf(AccessTokenRejectedError);
+      expect(
+        manager.freshTokenRejection({ reason: "insufficient_scope" }),
+      ).toBeUndefined();
+      expect(
+        new OAuthManager(createMockParams()).freshTokenRejection({
+          reason: "invalid_token",
+        }),
+      ).toBeUndefined();
     });
   });
 

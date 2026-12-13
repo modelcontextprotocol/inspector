@@ -324,6 +324,7 @@ import {
   findNestedAuthError,
   isAuthChallengeError,
   isConnectAuthRecoveryError,
+  isRequestStepUpChallenge,
   parseAuthChallengeFromError,
   type AuthChallenge,
   type AuthChallengeOutcome,
@@ -912,6 +913,9 @@ export class InspectorClient extends InspectorClientEventTarget {
    * refresh → reconnect); a couple more absorb a legitimately re-challenged
    * reconnect. Beyond that the credentials are not fixing the challenge, so the
    * challenge is surfaced to the caller instead of recovered again.
+   *
+   * Enterprise-managed authorization stops sooner, after one re-mint — see
+   * {@link OAuthManager.freshTokenRejection}.
    */
   private static readonly MAX_NESTED_AUTH_RECOVERIES = 3;
   /**
@@ -1542,8 +1546,14 @@ export class InspectorClient extends InspectorClientEventTarget {
       // that status unreachable on the Node transport. The classifier matches
       // only the code the SDK throws from its POST path, so a failure with no
       // other surface (an SSE GET stream, a dropped connection, a 5xx) and
-      // every auth failure still land below.
+      // every other auth failure still land below.
       if (subscriptionListenRefusal(error) !== undefined) return;
+      // So is a step-up challenge (#3259): the token is live and covers the
+      // rest of the session, and the request's own rejection carries the
+      // challenge into `withDirectAuthRecovery`. "error" here cleared every
+      // managed list while the user was still deciding, and a declined step-up
+      // left a working connection marked broken.
+      if (isRequestStepUpChallenge(error)) return;
       this.status = "error";
       this.dispatchTypedEvent("statusChange", this.status);
       this.dispatchTypedEvent("error", error);
@@ -2142,6 +2152,8 @@ export class InspectorClient extends InspectorClientEventTarget {
             handleAuthChallenge: (challenge, options) =>
               oauthManager.handleAuthChallenge(challenge, options),
             pushAuthState: () => this.pushRemoteAuthState(),
+            rejectedAfterRecovery: (challenge) =>
+              oauthManager.freshTokenRejection(challenge),
           });
           baseTransport.setOnAuthChallenge((challenge) => {
             // void: a transport callback cannot await; the handler owns its failures.
@@ -2210,7 +2222,11 @@ export class InspectorClient extends InspectorClientEventTarget {
         .connect(this.transport)
         .catch((err: unknown) => {
           throw findNestedAuthError(err) ?? err;
-        });
+        })
+        // Either way the handshake presented the stored token, so a mint made
+        // for this connect has served its purpose (#3256). On settling rather
+        // than up front: the remote transport re-mints and retries inside it.
+        .finally(() => oauthManager?.noteTokensPresented());
       // Set when a satisfied auth recovery already completed a full connect()
       // underneath us — see the short-circuit in `runConnect`.
       let recoveredByNestedConnect = false;
@@ -2266,7 +2282,13 @@ export class InspectorClient extends InspectorClientEventTarget {
       };
 
       try {
-        await this.invokeMcpClient(runConnect);
+        await this.invokeMcpClient(
+          runConnect,
+          undefined,
+          // A connect made while a recovery is running is the reconnect that
+          // recovery runs, on the credentials it just obtained.
+          this.authRecoveryDepth >= 1,
+        );
       } catch (err) {
         if (connectTimedOut) {
           await this.disconnect().catch(() => {});
@@ -7000,6 +7022,7 @@ export class InspectorClient extends InspectorClientEventTarget {
       return;
     }
     await this.baseTransport.pushAuthState();
+    this.oauthManager?.noteTokensPresented();
   }
 
   /**
@@ -7104,10 +7127,19 @@ export class InspectorClient extends InspectorClientEventTarget {
     return mode !== undefined && mode !== "legacy";
   }
 
+  /**
+   * Run `operation`, recovering once from an auth challenge.
+   *
+   * `onRecoveredCredentials` says this leg presents credentials a recovery just
+   * obtained: the retry after one, or the reconnect underneath one. It is
+   * passed per call because {@link authRecoveryDepth} is shared — another
+   * request whose old token is refused meanwhile is not such a leg.
+   */
   private async withDirectAuthRecovery<T>(
     operation: (attempt: number) => Promise<T>,
     context?: { method?: string; toolName?: string },
     attempt = 0,
+    onRecoveredCredentials = false,
   ): Promise<T> {
     try {
       // `attempt` is passed through so an operation can tell the first leg from
@@ -7115,10 +7147,23 @@ export class InspectorClient extends InspectorClientEventTarget {
       // live connection status is a racy proxy for it.
       return await operation(attempt);
     } catch (err) {
-      if (attempt >= 1 || !this.usesDirectAuthRecovery()) {
+      if (!this.usesDirectAuthRecovery() || !isAuthChallengeError(err)) {
         throw err;
       }
-      if (!isAuthChallengeError(err)) {
+      const challenge = parseAuthChallengeFromError(err, context);
+      /* v8 ignore next 3 -- defensive: parseAuthChallengeFromError shares isAuthChallengeError's checks, so it always returns a truthy challenge once that guard passes */
+      if (!challenge) {
+        throw err;
+      }
+      // Under EMA, where another token can always be minted, a refusal of the
+      // one just minted ends the recovery instead of starting the next (#3256).
+      const rejection = onRecoveredCredentials
+        ? this.oauthManager?.freshTokenRejection(challenge)
+        : undefined;
+      if (rejection) {
+        throw rejection;
+      }
+      if (attempt >= 1) {
         throw err;
       }
       if (
@@ -7126,11 +7171,6 @@ export class InspectorClient extends InspectorClientEventTarget {
       ) {
         // Refreshed credentials are not satisfying the server: recovering again
         // would just re-enter the nested connect() below. Surface the challenge.
-        throw err;
-      }
-      const challenge = parseAuthChallengeFromError(err, context);
-      /* v8 ignore next 3 -- defensive: parseAuthChallengeFromError shares isAuthChallengeError's checks, so it always returns a truthy challenge once that guard passes */
-      if (!challenge) {
         throw err;
       }
 
@@ -7153,7 +7193,12 @@ export class InspectorClient extends InspectorClientEventTarget {
           this.authRecoveryDepth -= 1;
         }
         this.dispatchTypedEvent("authChallengeRecovered", { challenge });
-        return this.withDirectAuthRecovery(operation, context, attempt + 1);
+        return this.withDirectAuthRecovery(
+          operation,
+          context,
+          attempt + 1,
+          true,
+        );
       }
       if (outcome.kind === "step_up_confirm") {
         throw new AuthRecoveryRequiredError(
@@ -7176,11 +7221,17 @@ export class InspectorClient extends InspectorClientEventTarget {
   private async invokeMcpClient<T>(
     operation: (attempt: number) => Promise<T>,
     context?: { method?: string; toolName?: string },
+    onRecoveredCredentials = false,
   ): Promise<T> {
     if (!this.usesDirectAuthRecovery()) {
       return operation(0);
     }
-    return this.withDirectAuthRecovery(operation, context);
+    return this.withDirectAuthRecovery(
+      operation,
+      context,
+      0,
+      onRecoveredCredentials,
+    );
   }
 
   /**

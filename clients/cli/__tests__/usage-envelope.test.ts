@@ -570,7 +570,7 @@ describe("one-shot CLI command-line refusals carry code usage (#3138)", () => {
     [
       "tools/call without --tool-name",
       ["--method", "tools/call"],
-      "Tool name is required",
+      "Use --tool-name to specify the tool name.",
     ],
     [
       "resources/read without --uri",

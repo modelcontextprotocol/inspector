@@ -138,8 +138,8 @@ Anything else (e.g. `logging/tail`, `resources/subscribe`, `tasks/*`, `roots/*`)
 
 - Same `oauth.json` store as other Inspector clients.
 - **Connect-time:** daemon connect → on `auth_required`, front-end `authorizeInFrontend()` (unless `--stored-auth-only`) → retry connect.
-- **`--relogin`:** clear any stored OAuth for the server URL before connect; interactive login still runs only if auth is required afterward. No-op for stdio / targets with no URL-keyed store entry (do not reject — same semantics, nothing to clear).
-- **Mid-session** step-up during `rpc` / `stream`: **not implemented** (see To-do). Use one-shot, or disconnect / re-auth / reconnect.
+- **`--relogin`:** clear any stored OAuth for the server URL before connect, and revoke it at the authorization server (RFC 7009, best-effort, #3257); interactive login still runs only if auth is required afterward. No-op for stdio / targets with no URL-keyed store entry (do not reject — same semantics, nothing to clear).
+- **Mid-session** step-up during `rpc` / `stream`: **not implemented** (see To-do). The daemon reports the challenge as `insufficient_scope` (missing scope, `oauth.scopes` value and the `connect --relogin` to run) or `auth_required` (#3258); one-shot runs the step-up itself.
 - Connection `connect` does not expose one-shot OAuth flags (`--client-id`, `--callback-url`, …); env / defaults / `MCP_OAUTH_CALLBACK_URL` only.
 
 #### One-shot ↔ connection mapping

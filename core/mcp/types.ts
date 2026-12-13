@@ -692,7 +692,7 @@ export const INACTIVE_SUBSCRIPTION_STREAM_STATE: ResourceSubscriptionStreamState
 /**
  * Wraps a URL-based elicit request from the server. v1.5 only supports
  * form elicitation; v2 introduces URL elicitation as a discriminated variant
- * of the inline elicitation panel. The wrapper carries the request payload
+ * of the elicitation panel. The wrapper carries the request payload
  * plus the URL the user must visit to satisfy it.
  *
  * @public Staged: specification/v2_ux_interfaces.md names this as a target
