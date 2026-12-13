@@ -1,5 +1,8 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
-import { AuthRecoveryRequiredError } from "@inspector/core/auth/challenge.js";
+import {
+  AccessTokenRejectedError,
+  AuthRecoveryRequiredError,
+} from "@inspector/core/auth/challenge.js";
 import { MutableRedirectUrlProvider } from "@inspector/core/auth/index.js";
 import * as runnerInteractive from "@inspector/core/auth/node/runner-interactive-oauth.js";
 import {
@@ -720,6 +723,29 @@ describe("cliOAuth", () => {
 
       expect(connect).toHaveBeenCalledTimes(2);
       expect(runSpy).toHaveBeenCalled();
+    });
+
+    it("rethrows a refused fresh EMA token without starting OAuth (#3256)", async () => {
+      const runSpy = vi.spyOn(runnerInteractive, "runRunnerInteractiveOAuth");
+      const rejected = new AccessTokenRejectedError({
+        reason: "invalid_token",
+      });
+      const connect = vi.fn().mockRejectedValue(rejected);
+
+      await expect(
+        connectInspectorWithOAuth(
+          makeFakeCliOAuthClient({ connect }),
+          oauthServerConfig,
+          new MutableRedirectUrlProvider(),
+          CALLBACK_URL_CONFIG,
+          undefined,
+          INTERACTIVE,
+        ),
+      ).rejects.toBe(rejected);
+
+      // Another attempt would mint another token for the server to refuse.
+      expect(connect).toHaveBeenCalledTimes(1);
+      expect(runSpy).not.toHaveBeenCalled();
     });
 
     it("runs interactive OAuth on a plain unauthorized error (disconnect failure is swallowed)", async () => {

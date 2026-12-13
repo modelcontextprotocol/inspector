@@ -570,7 +570,7 @@ describe("clearAndRevokeStoredAuth", () => {
       vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
         leftAtRequestTime.push(serversIn(file));
         // A's authorization server never answers; B's grant must not pay.
-        return String(input).startsWith("https://as-a.example")
+        return String(input) === "https://as-a.example/revoke"
           ? new Promise<Response>(() => {})
           : Promise.resolve(new Response(null, { status: 200 }));
       });
@@ -595,9 +595,7 @@ describe("clearAndRevokeStoredAuth", () => {
       vi.spyOn(globalThis, "fetch").mockImplementation((input) =>
         Promise.resolve(
           new Response(null, {
-            status: String(input).startsWith("https://as-b.example")
-              ? 500
-              : 200,
+            status: String(input) === "https://as-b.example/revoke" ? 500 : 200,
           }),
         ),
       );

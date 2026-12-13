@@ -91,7 +91,10 @@ more).
   set in the server's catalog entry before `connect <name> --relogin` — plain
   retries and reconnects fail the same way), `oauth_error` (the authorization server refused — its
   `oauthError` / `oauthErrorDescription` say why), or `oauth_timeout` (the
-  sign-in was not completed in time).
+  sign-in was not completed in time). `token_rejected` is the exception:
+  the server refused an enterprise-managed token fresh from the authorization
+  server, so re-running `connect` repeats it — the server's token validation
+  (issuer, audience, signing keys) needs fixing.
   `mcpdo disconnect` ends one connection; `mcpdo daemon stop` resets
   everything.
 - The `[legacy]` / `[modern]` era tag on `connections/list` is the negotiated

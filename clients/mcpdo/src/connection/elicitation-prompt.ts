@@ -4,7 +4,7 @@
  * MRTR round) and both modes:
  *
  * - **URL mode** mirrors the web client's convention
- *   (`InlineElicitationRequest`/`PendingClientRequestModal`): the actual
+ *   (`ElicitationUrlPanel` in `PendingClientRequestModal`): the actual
  *   out-of-band completion can't be observed here, so the user self-reports
  *   it by answering a confirm prompt — there is no "decline" for URL mode,
  *   only accept (they say they finished) or cancel.
