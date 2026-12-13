@@ -111,6 +111,18 @@ async function writeWebResponse(
   res.on("close", () => {
     nodeStream.destroy();
   });
+  // Node holds the headers back until the first body byte, which on the
+  // standalone `GET` stream is the first notification. Real servers (the SDK's
+  // own Node adapters included) send them when the stream opens, and that is
+  // how a client knows it is open (#3302). A `POST` reply is left alone: its
+  // headers travel with its answer, so stopping the server mid-call still fails
+  // the call instead of leaving it on an open stream that will never answer.
+  if (
+    res.req.method === "GET" &&
+    webResponse.headers.get("content-type") === "text/event-stream"
+  ) {
+    res.flushHeaders();
+  }
   nodeStream.pipe(res);
 }
 

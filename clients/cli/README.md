@@ -664,6 +664,11 @@ mcp-inspector --cli https://example.com/mcp --method tools/call --load \
   count), and delivery latency runs from the **first** subscriber's receipt
   of each update, so it measures the spread of the fan-out rather than its
   absolute cost.
+- Either way the run starts once every subscriber's notification stream is
+  open, so an update sent while the sessions were still being set up is not
+  counted. On a legacy-era Streamable HTTP server that stream is a separate
+  `GET`: one the server refuses (a `405`) is not waited for, and one it leaves
+  unanswered is waited for up to 5 s.
 - After the run, subscribers get `--load-subscribe-wait` seconds (default
   `2`) to catch up; whatever has not arrived by then is **missed**. The
   `fanout` block reports `updates` (expected per subscriber), `delivered`,

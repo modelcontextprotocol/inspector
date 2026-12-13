@@ -40,6 +40,13 @@ import {
  *   measured from the first subscriber's receipt of each update — the spread
  *   of the fan-out rather than its absolute cost.
  *
+ * Neither starts until every subscriber's notification stream is open
+ * (#3302). On legacy Streamable HTTP that is a `GET` the SDK sends on its own,
+ * so a session can be subscribed before it can receive, and an update sent in
+ * between is gone: counting it would report the Inspector's own setup as the
+ * server's miss. A server that refuses the stream is not waited for, and one
+ * that leaves it unanswered is waited for {@link STREAM_OPEN_WAIT_MS} at most.
+ *
  * After the run, sessions get `settleMs` to catch up before a missing
  * notification is counted as missed. Session opening and subscribing happen
  * before the clock starts and are reported on their own (`connectMs`,
@@ -96,8 +103,16 @@ export type LoadFanoutSummary = {
   deliveryMs: LoadLatency | null;
 };
 
-/** Poll step while waiting for subscribers to settle. */
-const SETTLE_STEP_MS = 10;
+/** Poll step while waiting for subscribers' streams to open, or to settle. */
+const POLL_STEP_MS = 10;
+
+/**
+ * Longest a run waits for its subscribers' notification streams to open. A
+ * cap, not a delay: the run starts as soon as they are. It has to expire
+ * because some servers send the stream's response headers only with its first
+ * event, which here is the update the run has yet to trigger.
+ */
+export const STREAM_OPEN_WAIT_MS = 5_000;
 
 /**
  * A session the fan-out run can subscribe and listen on. An
@@ -108,6 +123,8 @@ export type LoadSubscriber = LoadConnection & {
   subscribeToResource: (uri: string) => Promise<void>;
   unsubscribeFromResource: (uri: string) => Promise<void>;
   isSubscribedToResource: (uri: string) => boolean;
+  /** The stream its notifications arrive on is not open yet, but may be. */
+  isNotificationStreamPending: () => boolean;
   /** Listen for `notifications/resources/updated`; returns the remover. */
   onResourceUpdated: (listener: (uri: string) => void) => () => void;
 };
@@ -130,6 +147,7 @@ function subscriberOf(client: InspectorClient): LoadSubscriber {
       }
     },
     isSubscribedToResource: (uri) => client.isSubscribedToResource(uri),
+    isNotificationStreamPending: () => client.isNotificationStreamPending(),
     onResourceUpdated: (listener) => {
       const handler = (event: CustomEvent<{ uri: string }>): void =>
         listener(event.detail.uri);
@@ -295,6 +313,12 @@ export async function runFanout<S extends LoadSubscriber>(
     // classifier still see a 401 for what it is.
     if (listening.length === 0) throw primaryFailure!.error;
 
+    await waitForStreams(
+      listening.map((l) => l.subscriber),
+      clock,
+      signal,
+    );
+
     // The run: the triggers, or a passive listen.
     let summary: LoadSummary;
     if (triggers) {
@@ -319,7 +343,7 @@ export async function runFanout<S extends LoadSubscriber>(
     while (!signal?.aborted && !tally.done() && clock.now() < settleUntil) {
       await sleepUnlessAborted(
         clock,
-        Math.min(SETTLE_STEP_MS, settleUntil - clock.now()),
+        Math.min(POLL_STEP_MS, settleUntil - clock.now()),
         signal,
       );
     }
@@ -349,6 +373,26 @@ export async function runFanout<S extends LoadSubscriber>(
     await Promise.allSettled(
       extras.map((s) => s.disconnect().finally(() => onClosed?.(s))),
     );
+  }
+}
+
+/**
+ * Wait until each subscriber's notification stream has been open, or is known
+ * not to be coming, for {@link STREAM_OPEN_WAIT_MS} at most. One that opened
+ * and dropped again is not waited for a second time: what it misses from then
+ * on is a real miss.
+ */
+async function waitForStreams(
+  subscribers: LoadSubscriber[],
+  clock: LoadClock,
+  signal: AbortSignal | undefined,
+): Promise<void> {
+  const until = clock.now() + STREAM_OPEN_WAIT_MS;
+  let pending = subscribers;
+  for (;;) {
+    pending = pending.filter((s) => s.isNotificationStreamPending());
+    if (pending.length === 0 || signal?.aborted || clock.now() >= until) return;
+    await sleepUnlessAborted(clock, POLL_STEP_MS, signal);
   }
 }
 

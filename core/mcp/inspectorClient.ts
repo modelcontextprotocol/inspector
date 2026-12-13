@@ -654,6 +654,11 @@ export class InspectorClient extends InspectorClientEventTarget {
   // `GET` on Streamable HTTP). Both per-session, reset with the maps above.
   private lastResponse: LastResponse | undefined;
   private notificationStream: TrackedNotificationStream | undefined;
+  /**
+   * The server answered the latest standalone `GET` with something other than
+   * a stream (a 405, typically), or it failed outright: none is coming.
+   */
+  private notificationStreamRefused = false;
   // Each tracked `429`'s `Retry-After`, by the JSON-RPC id that drew it, until
   // that id's failed send claims it (#2442). Per-session, reset with the
   // diagnostics above.
@@ -1908,6 +1913,7 @@ export class InspectorClient extends InspectorClientEventTarget {
     this.taskProgress.clear();
     this.lastResponse = undefined;
     this.notificationStream = undefined;
+    this.notificationStreamRefused = false;
     this.rateLimits.clear();
     this.dispatchConnectionDiagnosticsChange();
     // Per-session for the same reason: both name entries of the PREVIOUS
@@ -6149,13 +6155,17 @@ export class InspectorClient extends InspectorClientEventTarget {
    */
   private noteTransportStream(entry: FetchRequestEntryBase): void {
     if (
+      // An error status is no stream, whatever content type it came with.
+      (entry.responseStatus !== undefined && entry.responseStatus >= 400) ||
       !isLongLivedStreamResponse(
         entry.method,
         findHeader(entry.responseHeaders, "content-type"),
       )
     ) {
+      this.noteRefusedStream(entry);
       return;
     }
+    this.notificationStreamRefused = false;
     this.notificationStream = {
       id: entry.id,
       url: entry.url,
@@ -6165,6 +6175,54 @@ export class InspectorClient extends InspectorClientEventTarget {
       eventCount: 0,
     };
     this.dispatchConnectionDiagnosticsChange();
+  }
+
+  /**
+   * Record that a stream `GET` got no stream (#3302). The `Accept` header tells
+   * it from the OAuth metadata `GET`s the transport sends through the same
+   * fetch. A 401 or 403 is left out: the transport may authorize and send the
+   * `GET` again, and that answer is the one that counts.
+   */
+  private noteRefusedStream(entry: FetchRequestEntryBase): void {
+    if (
+      entry.method === "GET" &&
+      findHeader(entry.requestHeaders, "accept")?.includes(
+        "text/event-stream",
+      ) &&
+      entry.responseStatus !== 401 &&
+      entry.responseStatus !== 403
+    ) {
+      this.notificationStreamRefused = true;
+    }
+  }
+
+  /**
+   * Whether the standalone notification stream is still on its way: the client
+   * is connected, but the `GET` that carries server-initiated notifications has
+   * been neither opened nor refused yet, or its stream dropped and the SDK is
+   * reopening it. A notification the server sends meanwhile may never arrive
+   * (#3302).
+   *
+   * Only legacy-era Streamable HTTP has the gap: the SDK sends that `GET`
+   * after `initialize` without waiting for it, so `connect()` resolves first.
+   * stdio and legacy SSE have their one channel before they connect, and a
+   * modern `subscribeToResource` resolves on the server's acknowledgement,
+   * which arrives on the stream itself.
+   */
+  isNotificationStreamPending(): boolean {
+    if (
+      this.status !== "connected" ||
+      this.isModernEra() ||
+      this.getServerType() !== "streamable-http" ||
+      this.serverSettings?.suppressNotificationStream === true ||
+      this.notificationStreamRefused
+    ) {
+      return false;
+    }
+    return (
+      this.notificationStream === undefined ||
+      this.notificationStream.closedAt !== undefined
+    );
   }
 
   /**
