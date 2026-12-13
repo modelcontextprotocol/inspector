@@ -20,6 +20,7 @@ import {
   OAuthCallbackError,
   OAuthCallbackTimeoutError,
 } from "@inspector/core/auth/node/runner-interactive-oauth.js";
+import { AccessTokenRejectedError } from "@inspector/core/auth/challenge.js";
 import { FetchTargetError } from "@inspector/core/auth/fetchRefusal.js";
 import { UnsupportedServerUrlSchemeError } from "@inspector/core/mcp/config.js";
 import { ToolOutputValidationError } from "@inspector/core/mcp/toolOutputValidation.js";
@@ -600,6 +601,26 @@ describe("OAuth and fetch-guard classification (#2842)", () => {
     expect(envelope).toEqual({
       code: "oauth_timeout",
       message: "OAuth callback timed out after 900s",
+      url: "http://127.0.0.1:8083/mcp",
+    });
+  });
+
+  it("classifies a refused fresh EMA token as token_rejected, exit 3 (#3256)", () => {
+    const { exitCode, envelope } = classifyError(
+      new AccessTokenRejectedError({
+        reason: "invalid_token",
+        raw: {
+          httpStatus: 401,
+          wwwAuthenticate: 'DPoP error="invalid_token", algs="ES256"',
+        },
+      }),
+      { url: "http://127.0.0.1:8083/mcp" },
+    );
+    expect(exitCode).toBe(EXIT_CODES.AUTH_REQUIRED);
+    // Not `auth_required`, which mcpdo and scripts answer with a sign-in.
+    expect(envelope).toEqual({
+      code: "token_rejected",
+      message: expect.stringContaining("(invalid_token)"),
       url: "http://127.0.0.1:8083/mcp",
     });
   });
