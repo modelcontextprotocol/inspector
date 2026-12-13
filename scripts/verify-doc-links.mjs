@@ -17,10 +17,10 @@
 // spans and fenced blocks are skipped on both sides, so an example link inside
 // a code sample is not read as a real one.
 
-import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { workingTreeFiles } from "./lib/working-tree-files.mjs";
 
 const repoRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -217,12 +217,7 @@ export function check(files, read, exists) {
 }
 
 export function main(root = repoRoot) {
-  const files = execFileSync("git", ["ls-files", "-z", "*.md"], {
-    cwd: root,
-    encoding: "utf8",
-  })
-    .split("\0")
-    .filter(Boolean);
+  const files = workingTreeFiles(root, ["*.md"]);
   const problems = check(
     files,
     (f) => readFileSync(path.join(root, f), "utf8"),

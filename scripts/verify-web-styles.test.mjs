@@ -140,6 +140,28 @@ test("main exits 0 on a clean tree and 1 on a finding", (t) => {
   }
 });
 
+test("main checks a new file before it is staged (#3262)", (t) => {
+  t.mock.method(console, "log", () => {});
+  const loud = t.mock.method(console, "error", () => {});
+  const root = gitRepo({
+    [APP_CSS]: ":root { --inspector-a: red; }",
+    "clients/web/src/A.tsx": 'const a = "var(--inspector-a)";',
+  });
+  try {
+    writeFileSync(
+      path.join(root, "clients/web/src/New.tsx"),
+      'const c = "var(--mantine-color-body)";',
+    );
+    assert.equal(main(root), 1);
+    assert.match(
+      loud.mock.calls[0].arguments[0],
+      /mantine: 1 finding[^]*New\.tsx/,
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("a destructured classNames parameter does not hide the classes it assigns", () => {
   const theme = src(
     "export const ThemeX = X.extend({",

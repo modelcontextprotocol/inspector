@@ -159,10 +159,10 @@ test("testScriptProblems: all three axes (r33 finding 2)", () => {
     /no longer runs `test:scripts`/,
   );
 
-  // Axis 2 — no tracked test files at all.
+  // Axis 2 — no test files at all.
   assert.match(
     only(testScriptProblems(WIRED, [])),
-    /no `scripts\/\*\*\/\*\.test\.\*` files are tracked/,
+    /no `scripts\/\*\*\/\*\.test\.\*` files exist/,
   );
 
   // Axis 3 — a file `node --test` would skip (the probe-B rename).
