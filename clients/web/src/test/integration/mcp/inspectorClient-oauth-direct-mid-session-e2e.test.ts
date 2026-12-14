@@ -142,6 +142,13 @@ describe("InspectorClient direct mid-session OAuth", () => {
     expect(toolsResult.tools.length).toBeGreaterThan(0);
     expect(client.getStatus()).toBe("connected");
 
+    // #3304: the client reports the refreshed token, not the sign-in's.
+    const stored = await oauthConfig.storage.getTokens(`${serverUrl}/mcp`);
+    expect(stored?.access_token).toBeDefined();
+    expect(stored?.access_token).not.toBe(tokens!.access_token);
+    expect(await client.getOAuthTokens()).toEqual(stored);
+    expect((await client.getOAuthState())?.tokens).toEqual(stored);
+
     await client.disconnect();
   });
 
