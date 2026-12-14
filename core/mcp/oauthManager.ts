@@ -645,11 +645,12 @@ export class OAuthManager {
     }
   }
 
+  /**
+   * The tokens in use, read from storage: every grant, refresh and mint writes
+   * there, while `oauthFlowState` keeps only what the last interactive flow
+   * completed with (#3304).
+   */
   async getOAuthTokens(): Promise<OAuthTokens | undefined> {
-    if (this.oauthFlowState?.oauthTokens) {
-      return this.oauthFlowState.oauthTokens;
-    }
-
     const provider = await this.createOAuthProvider();
     try {
       return await provider.tokens();
@@ -740,7 +741,6 @@ export class OAuthManager {
       configuredScope: this.oauthConfig.scope,
       enterpriseManagedAuth: this.params.enterpriseManagedAuth,
       storage,
-      flowState: this.oauthFlowState ?? undefined,
     });
   }
 

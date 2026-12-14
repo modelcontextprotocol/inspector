@@ -220,6 +220,27 @@ describe("InspectorClient EMA mint count E2E (#3256)", () => {
         expect(mints()).toEqual({ exchanges: 1, redemptions: 1 });
       });
 
+      // #3304: the tokens the IdP callback completed with are not the ones in
+      // use once the server has made the client mint again.
+      it("reports the re-minted token after an interactive IdP login", async () => {
+        const session = await setup({ topology, dpop, idpSession: false });
+        const authUrl = await session.authenticate();
+        const { code, iss } = await completeOAuthAuthorization(authUrl!);
+        await session.resumeAfterOAuth(code, { iss });
+        const signedIn = (await session.getOAuthTokens())!.access_token;
+        const presented: string[] = [];
+        refuses = (token) => {
+          presented.push(token);
+          return token === signedIn;
+        };
+
+        await session.listTools();
+
+        const current = (await session.getOAuthTokens())!.access_token;
+        expect(current).not.toBe(signedIn);
+        expect(presented.at(-1)).toBe(current);
+      });
+
       it("mints once for a connect over a stored IdP session", async () => {
         const connecting = await setup({ topology, dpop, idpSession: true });
         await connecting.connect();

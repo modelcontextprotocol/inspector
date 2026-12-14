@@ -411,22 +411,26 @@ describe("OAuthManager", () => {
       expect(await manager.getOAuthTokens()).toBeUndefined();
     });
 
-    it("returns tokens from in-memory flow state without querying storage", async () => {
+    // #3304 — a silent refresh, an EMA re-mint and an external clear all write
+    // storage without touching the completed flow's snapshot.
+    it("follows storage after an interactive sign-in", async () => {
       mockedMcpAuth.mockResolvedValue("AUTHORIZED");
       const params = createMockParams();
-      const tokens = { access_token: "cached", token_type: "Bearer" };
-      storageOf(params).getTokens.mockResolvedValue(tokens);
-      storageOf(params).getClientInformation.mockResolvedValue({
-        client_id: "cid",
-      });
+      const signedIn = { access_token: "signed-in", token_type: "Bearer" };
+      const refreshed = { access_token: "refreshed", token_type: "Bearer" };
+      storageOf(params).getTokens.mockResolvedValue(signedIn);
       const manager = new OAuthManager(params);
       await manager.completeOAuthFlow("code");
-      storageOf(params).getTokens.mockClear();
+      expect(await manager.getOAuthTokens()).toEqual(signedIn);
 
-      const result = await manager.getOAuthTokens();
+      storageOf(params).getTokens.mockResolvedValue(refreshed);
+      expect(await manager.getOAuthTokens()).toEqual(refreshed);
+      expect((await manager.getOAuthState())?.tokens).toEqual(refreshed);
 
-      expect(result).toEqual(tokens);
-      expect(storageOf(params).getTokens).not.toHaveBeenCalled();
+      storageOf(params).getTokens.mockResolvedValue(undefined);
+      expect(await manager.getOAuthTokens()).toBeUndefined();
+      expect(await manager.isOAuthAuthorized()).toBe(false);
+      expect((await manager.getOAuthState())?.authorized).toBe(false);
     });
   });
 
