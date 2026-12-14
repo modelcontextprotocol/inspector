@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isSameTokenIdentity } from "@inspector/core/auth/tokenIdentity.js";
+import { accessTokenIdentity } from "@inspector/core/auth/tokenIdentity.js";
 
 const jwt = (payload: unknown): string =>
   ["{}", JSON.stringify(payload)]
@@ -9,10 +9,13 @@ const jwt = (payload: unknown): string =>
 
 const ALICE = { iss: "https://as.example", sub: "alice", client_id: "app" };
 
-describe("isSameTokenIdentity", () => {
+const isSame = (a: string, b: string) =>
+  accessTokenIdentity(a) === accessTokenIdentity(b);
+
+describe("accessTokenIdentity", () => {
   it("matches on issuer, subject and client, whatever else changed", () => {
     expect(
-      isSameTokenIdentity(
+      isSame(
         jwt({ ...ALICE, scope: "read", exp: 1 }),
         jwt({ ...ALICE, scope: "read write", exp: 2 }),
       ),
@@ -24,8 +27,8 @@ describe("isSameTokenIdentity", () => {
     (claim) => {
       const token = (client: string) =>
         jwt({ iss: "i", sub: "s", [claim]: client });
-      expect(isSameTokenIdentity(token("app"), token("app"))).toBe(true);
-      expect(isSameTokenIdentity(token("app"), token("other"))).toBe(false);
+      expect(isSame(token("app"), token("app"))).toBe(true);
+      expect(isSame(token("app"), token("other"))).toBe(false);
     },
   );
 
@@ -34,9 +37,7 @@ describe("isSameTokenIdentity", () => {
     ["subject", { sub: "bob" }],
     ["client", { client_id: "other" }],
   ])("does not match a different %s", (_what, change) => {
-    expect(isSameTokenIdentity(jwt(ALICE), jwt({ ...ALICE, ...change }))).toBe(
-      false,
-    );
+    expect(isSame(jwt(ALICE), jwt({ ...ALICE, ...change }))).toBe(false);
   });
 
   it.each([
@@ -46,7 +47,7 @@ describe("isSameTokenIdentity", () => {
     ["an empty subject", jwt({ ...ALICE, sub: "" })],
     ["a subject that is not a string", jwt({ ...ALICE, sub: 7 })],
     ["no client", jwt({ ...ALICE, client_id: undefined })],
-  ])("does not match %s, even with itself", (_what, token) => {
-    expect(isSameTokenIdentity(token, token)).toBe(false);
+  ])("gives none for %s", (_what, token) => {
+    expect(accessTokenIdentity(token)).toBeUndefined();
   });
 });

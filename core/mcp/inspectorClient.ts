@@ -333,7 +333,7 @@ import {
   type CheckAuthChallengeSatisfiedOptions,
   type HandleAuthChallengeOptions,
 } from "../auth/challenge.js";
-import { isSameTokenIdentity } from "../auth/tokenIdentity.js";
+import { accessTokenIdentity } from "../auth/tokenIdentity.js";
 import { withOAuthEndpointOverrides } from "../auth/endpointOverrides.js";
 import { routeOAuthRequests } from "../auth/routeOAuthRequests.js";
 import { withServerOriginHeaders } from "../auth/serverOriginHeaders.js";
@@ -668,6 +668,13 @@ export class InspectorClient extends InspectorClientEventTarget {
   private readonly rateLimits = new RateLimitLedger();
   /** True when the cached transport was built with an OAuth authProvider attached. */
   private transportHasAuthProvider = false;
+  /**
+   * Whose token the running session was opened with, if it says. Read as the
+   * session starts and not at the next sign-in: the token store is shared, and
+   * another client may have signed in as someone else by then (#3322).
+   */
+  private sessionIdentity: Promise<string | undefined> =
+    Promise.resolve(undefined);
   /** Dedupes concurrent ambient auth challenges (reason + scopes). */
   private ambientAuthChallengeInFlight = new Map<string, Promise<void>>();
   private pipeStderr: boolean;
@@ -2362,6 +2369,9 @@ export class InspectorClient extends InspectorClientEventTarget {
         return;
       }
       this.status = "connected";
+      if (this.usesDirectAuthRecovery()) {
+        this.sessionIdentity = this.storedTokenIdentity();
+      }
       this.dispatchTypedEvent("statusChange", this.status);
 
       // Always fetch server info (capabilities, serverInfo, instructions) - this is just cached data from initialize.
@@ -7438,17 +7448,13 @@ export class InspectorClient extends InspectorClientEventTarget {
     state?: string,
   ): Promise<void> {
     const oauthManager = this.ensureOAuthManager();
-    // Read first: the exchange replaces it.
-    const before = this.usesDirectAuthRecovery()
-      ? await oauthManager.getOAuthTokens()
-      : undefined;
     await oauthManager.completeOAuthFlow(authorizationCode, iss, state);
     if (!this.usesDirectAuthRecovery()) return;
-    const after = await oauthManager.getOAuthTokens();
+    const signedIn = await this.storedTokenIdentity();
+    const opened = await this.sessionIdentity;
     if (
-      before &&
-      after &&
-      isSameTokenIdentity(before.access_token, after.access_token) &&
+      signedIn !== undefined &&
+      signedIn === opened &&
       this.canKeepSession()
     ) {
       oauthManager.noteTokensPresented();
@@ -7456,6 +7462,11 @@ export class InspectorClient extends InspectorClientEventTarget {
       return;
     }
     await this.reconnectAfterAuthRecovery();
+  }
+
+  private async storedTokenIdentity(): Promise<string | undefined> {
+    const tokens = await this.getOAuthTokens().catch(() => undefined);
+    return tokens && accessTokenIdentity(tokens.access_token);
   }
 
   /**

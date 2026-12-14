@@ -127,6 +127,9 @@ export abstract class ManagedListState<
   // of firing another concurrent paginated fetch.
   private running = false;
   private runQueued = false;
+  // Counts sign-ins the session outlived (#3322). A fetch begun before one
+  // lists what the old scopes showed, so it must not land on the reload.
+  private grant = 0;
 
   constructor(
     client: InspectorClientProtocol,
@@ -157,7 +160,10 @@ export abstract class ManagedListState<
     const onConnect = (): void => load();
     // Not a `list_changed`, which by default only lights an indicator: the user
     // has just signed in for what the new list may hold (#3322).
-    const onReauthorized = (): void => load("refresh");
+    const onReauthorized = (): void => {
+      this.grant += 1;
+      load("refresh");
+    };
     const onListChanged = (): void => {
       // Debounce: collapse a burst of notifications into one settled action
       // (indicator light when off, fetch when on) instead of one per
@@ -333,9 +339,11 @@ export abstract class ManagedListState<
     cacheMode?: CacheMode,
   ): Promise<T[]> {
     let next: T[] | null;
+    const grant = this.grant;
     try {
       next = await this.fetchItems(metadata, cacheMode);
     } catch (err) {
+      if (grant !== this.grant) throw err;
       const error = err instanceof Error ? err : new Error(String(err));
       this.setError(error);
       // Attribute the failure to the response it came from, so the Protocol
@@ -351,6 +359,7 @@ export abstract class ManagedListState<
       }
       throw err;
     }
+    if (grant !== this.grant) return this.getItems();
     this.setError(null);
     // `null` means not connected — leave the current list untouched.
     if (next === null) return this.getItems();

@@ -109,18 +109,24 @@ export class ManagedSkillsState extends TypedEventTarget<ManagedSkillsStateEvent
       // panel renders it.
       void this.refresh().catch(() => {});
     };
+    const onReauthorized = (): void => {
+      // A walk under way lists what the old scopes showed (#3322). Advancing
+      // past it lets this load start, and keeps that one's result out.
+      this.generation += 1;
+      load();
+    };
     const onStatusChange = (): void => {
       if (isTerminalStatus(this.client?.getStatus())) {
         this.reset();
       }
     };
     this.client.addEventListener("connect", load);
-    this.client.addEventListener("sessionReauthorized", load);
+    this.client.addEventListener("sessionReauthorized", onReauthorized);
     this.client.addEventListener("statusChange", onStatusChange);
     this.unsubscribe = () => {
       if (this.client) {
         this.client.removeEventListener("connect", load);
-        this.client.removeEventListener("sessionReauthorized", load);
+        this.client.removeEventListener("sessionReauthorized", onReauthorized);
         this.client.removeEventListener("statusChange", onStatusChange);
       }
       this.client = null;

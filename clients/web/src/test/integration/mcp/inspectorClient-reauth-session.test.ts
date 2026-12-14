@@ -49,6 +49,7 @@ describe.each(["legacy", "modern"] as const)(
   (era) => {
     let dir: string;
     let server: TestServerHttp;
+    let origin: string;
     let client: InspectorClient;
     let log: MessageLogState;
     let toolsState: ManagedToolsState;
@@ -84,44 +85,9 @@ describe.each(["legacy", "modern"] as const)(
     const call = (name: string, args = {}) =>
       client.callTool(tools.find((tool) => tool.name === name)!, args);
 
-    /** Connect, and give the session something of every kind to lose. */
-    async function setup(options: { opaqueTokens?: boolean } = {}) {
-      const released = new Promise<void>((resolve) => (release = resolve));
-      server = new TestServerHttp({
-        serverInfo: { name: "reauth-session", version: "1.0.0" },
-        serverType: "streamable-http",
-        ...(era === "modern" && { modern: {}, events: true }),
-        resources: createNumberedResources(1),
-        subscriptions: true,
-        tools: [
-          { ...createGetTempTool(), requiredScopes: [SCOPE] },
-          createUpdateResourceTool(),
-          {
-            name: "hold",
-            description: "Answers once released",
-            handler: async () => {
-              held = true;
-              await released;
-              return { content: [{ type: "text", text: "held" }] };
-            },
-          },
-        ],
-        ...createOAuthTestServerConfig({
-          requireAuth: true,
-          scopesSupported: ["mcp", SCOPE],
-          staticClients: [
-            {
-              clientId: CLIENT_ID,
-              clientSecret: CLIENT_SECRET,
-              redirectUris: [REDIRECT_URL],
-            },
-          ],
-          ...(!options.opaqueTokens && { accessTokenClaims: () => claims }),
-        }),
-      });
-      const origin = `http://localhost:${await server.start()}`;
-      await waitForOAuthWellKnown(origin);
-      client = new InspectorClient(
+    /** A client of the server; all of them share one token store. */
+    function newClient(): InspectorClient {
+      return new InspectorClient(
         { type: "streamable-http", url: `${origin}/mcp` },
         {
           environment: {
@@ -146,6 +112,49 @@ describe.each(["legacy", "modern"] as const)(
           },
         },
       );
+    }
+
+    /** Connect, and give the session something of every kind to lose. */
+    async function setup(
+      options: { opaqueTokens?: boolean; refreshTokens?: boolean } = {},
+    ) {
+      const released = new Promise<void>((resolve) => (release = resolve));
+      server = new TestServerHttp({
+        serverInfo: { name: "reauth-session", version: "1.0.0" },
+        serverType: "streamable-http",
+        ...(era === "modern" && { modern: {}, events: true }),
+        resources: createNumberedResources(1),
+        subscriptions: true,
+        tools: [
+          { ...createGetTempTool(), requiredScopes: [SCOPE] },
+          createUpdateResourceTool(),
+          {
+            name: "hold",
+            description: "Answers once released",
+            handler: async () => {
+              held = true;
+              await released;
+              return { content: [{ type: "text", text: "held" }] };
+            },
+          },
+        ],
+        ...createOAuthTestServerConfig({
+          requireAuth: true,
+          supportRefreshTokens: options.refreshTokens ?? true,
+          scopesSupported: ["mcp", SCOPE],
+          staticClients: [
+            {
+              clientId: CLIENT_ID,
+              clientSecret: CLIENT_SECRET,
+              redirectUris: [REDIRECT_URL],
+            },
+          ],
+          ...(!options.opaqueTokens && { accessTokenClaims: () => claims }),
+        }),
+      });
+      origin = `http://localhost:${await server.start()}`;
+      await waitForOAuthWellKnown(origin);
+      client = newClient();
       log = new MessageLogState(client);
       toolsState = new ManagedToolsState(client);
       resources = new ResourceSubscriptionsState(client);
@@ -183,9 +192,9 @@ describe.each(["legacy", "modern"] as const)(
       return { inFlight, logged: log.getMessages() };
     }
 
-    async function signIn(authorizationUrl: URL) {
+    async function signIn(authorizationUrl: URL, as = client) {
       const { code, iss } = await completeOAuthAuthorization(authorizationUrl);
-      await client.completeOAuthFlow(code, iss);
+      await as.completeOAuthFlow(code, iss);
     }
 
     /** Call the tool the token lacks a scope for. */
@@ -291,6 +300,21 @@ describe.each(["legacy", "modern"] as const)(
       claims = { ...claims, ...next };
 
       await signIn(authorizationUrl);
+
+      await expectReconnected(held);
+    });
+
+    it("reconnects when another client had already switched the stored user", async () => {
+      // Without refresh tokens, so the other client has to ask for a sign-in.
+      const held = await setup({ refreshTokens: false });
+      const alices = (await client.getOAuthTokens())!.access_token;
+      claims = { ...claims, sub: "bob" };
+      const other = newClient();
+      await signIn((await other.authenticate())!, other);
+      expect((await client.getOAuthTokens())!.access_token).not.toBe(alices);
+
+      // Bob's token before and after, on the session Alice's opened.
+      await signIn((await refusedForScope()).authorizationUrl);
 
       await expectReconnected(held);
     });

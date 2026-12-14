@@ -196,6 +196,46 @@ describe("ManagedToolsState", () => {
     expect(next.map((t) => t.name)).toEqual(["a"]);
   });
 
+  describe("a sign-in that gives the session a new grant (#3322)", () => {
+    /** A fetch under the old grant, still out when the reload has landed. */
+    async function reloadPastSlowFetch() {
+      client.setStatus("connected");
+      let settle!: { resolve: (tools: Tool[]) => void; reject: () => void };
+      client.listAllTools.mockImplementationOnce(
+        () =>
+          new Promise((resolve, reject) => {
+            settle = {
+              resolve: (tools) => resolve({ tools }),
+              reject: () => reject(new Error("old grant")),
+            };
+          }),
+      );
+      const slow = state.refresh();
+      client.listAllTools.mockResolvedValueOnce({ tools: [tool("granted")] });
+      const reloaded = waitForToolsChange(state);
+      client.dispatchTypedEvent("sessionReauthorized");
+      expect(await reloaded).toEqual([tool("granted")]);
+      return { slow, settle };
+    }
+
+    it("reloads, past the cache, and keeps an older fetch's list out", async () => {
+      const { slow, settle } = await reloadPastSlowFetch();
+      expect(client.listAllTools).toHaveBeenLastCalledWith(
+        expect.objectContaining({ cacheMode: "refresh" }),
+      );
+      settle.resolve([tool("stale")]);
+      expect(await slow).toEqual([tool("granted")]);
+      expect(state.getTools()).toEqual([tool("granted")]);
+    });
+
+    it("keeps an older fetch's failure out too", async () => {
+      const { slow, settle } = await reloadPastSlowFetch();
+      settle.reject();
+      await expect(slow).rejects.toThrow("old grant");
+      expect(state.getError()).toBeNull();
+    });
+  });
+
   it("toolsListChanged lights the indicator without fetching by default (#1444)", async () => {
     // Auto-refresh off: a list_changed lights the indicator with NO list call;
     // the user pulls the new list via Refresh.
