@@ -56,6 +56,11 @@ import {
 import { isEmaClientNotConfiguredError } from "@inspector/core/auth/ema/clientConfigError.js";
 import { readLivePendingAuthMarker } from "../connection/auth-helper.js";
 import {
+  formatReconnectCommand,
+  redactUrls,
+  type ReopenRecord,
+} from "../connection/reconnect-command.js";
+import {
   CliExitCodeError,
   EXIT_CODES,
 } from "@inspector/core/cli/error-handler.js";
@@ -95,6 +100,12 @@ type LiveConnection = {
  */
 export class ConnectionRegistry {
   private readonly connections = new Map<string, LiveConnection>();
+  /**
+   * How each name was last opened, for {@link reconnectCommand}. Kept apart
+   * from {@link connections} and not cleared on disconnect, so "isn't
+   * connected" can still name the right command.
+   */
+  private readonly reopenRecords = new Map<string, ReopenRecord | undefined>();
   private mruName: string | null = null;
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
   /** Absolute deadline for idle shutdown while the timer is armed. */
@@ -254,11 +265,22 @@ export class ConnectionRegistry {
     if (!connection) {
       throw new CliExitCodeError(
         EXIT_CODES.USAGE,
-        `Connection '${name}' isn't connected. Before using it you must connect using:\n  mcpdo connect ${name}`,
+        `Connection '${redactUrls(name)}' isn't connected. Before using it you must connect using:\n${this.reconnectCommand(name)}`,
         { code: "connection_not_found" },
       );
     }
     return connection;
+  }
+
+  /**
+   * The `mcpdo connect` command line that reopens connection `name`. Every
+   * message that tells the user to reconnect gets it here.
+   */
+  private reconnectCommand(
+    name: string,
+    options?: { relogin?: boolean },
+  ): string {
+    return formatReconnectCommand(name, this.reopenRecords.get(name), options);
   }
 
   touch(name: string): void {
@@ -435,8 +457,8 @@ export class ConnectionRegistry {
     // interactive flow.
     return new CliExitCodeError(
       EXIT_CODES.AUTH_REQUIRED,
-      `Connection '${name}' needs re-authentication — stored credentials could not be refreshed ` +
-        `(${cause.message}). To sign in again, run:\n  mcpdo connect ${name}`,
+      `Connection '${redactUrls(name)}' needs re-authentication — stored credentials could not be refreshed ` +
+        `(${cause.message}). To sign in again, run:\n${this.reconnectCommand(name)}`,
       { code: "auth_required" },
     );
   }
@@ -477,9 +499,9 @@ export class ConnectionRegistry {
     if (challenge.reason !== "insufficient_scope") {
       return new CliExitCodeError(
         EXIT_CODES.AUTH_REQUIRED,
-        `Connection '${name}' needs re-authentication — the server refused its ` +
+        `Connection '${redactUrls(name)}' needs re-authentication — the server refused its ` +
           `credentials (${challenge.message ?? challenge.reason}). To sign in ` +
-          `again, run:\n  mcpdo connect ${name}`,
+          `again, run:\n${this.reconnectCommand(name)}`,
         { code: "auth_required", ...(status !== undefined && { status }) },
       );
     }
@@ -499,7 +521,7 @@ export class ConnectionRegistry {
     return new CliExitCodeError(
       EXIT_CODES.AUTH_REQUIRED,
       `This operation needs additional ${need}. ${setting} the server's ` +
-        `catalog entry, then run:\n  mcpdo connect ${name} --relogin`,
+        `catalog entry, then run:\n${this.reconnectCommand(name, { relogin: true })}`,
       {
         code: "insufficient_scope",
         ...(status !== undefined && { status }),
@@ -695,6 +717,7 @@ export class ConnectionRegistry {
         ...(auth && { auth }),
         ...(pendingAuth && { pendingAuth: true }),
       });
+      this.reopenRecords.set(params.name, params.reopen);
       this.mruName = params.name;
 
       return {
