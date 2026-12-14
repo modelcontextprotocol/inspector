@@ -1,6 +1,9 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { setOAuthCallbackPath } from "../lib/oauthCallbackPath";
-import { AuthorizationServerMismatchError } from "@modelcontextprotocol/client";
+import {
+  AuthorizationServerMismatchError,
+  UnsupportedProtocolVersionError,
+} from "@modelcontextprotocol/client";
 import { InspectorClient } from "@inspector/core/mcp/index.js";
 import type {
   ConnectionStatus,
@@ -210,6 +213,7 @@ interface Harness {
   spies: {
     setActiveServerId: ReturnType<typeof vi.fn>;
     setFailedServerId: ReturnType<typeof vi.fn>;
+    setConnectError: ReturnType<typeof vi.fn>;
     clearResultPanels: ReturnType<typeof vi.fn>;
     setSourceScopedError: ReturnType<typeof vi.fn>;
     setupClient: ReturnType<typeof vi.fn>;
@@ -222,6 +226,7 @@ function harness(initial: HarnessProps = {}): Harness {
   const spies = {
     setActiveServerId: vi.fn(),
     setFailedServerId: vi.fn(),
+    setConnectError: vi.fn(),
     clearResultPanels: vi.fn(),
     setSourceScopedError: vi.fn(),
     setupClient: vi.fn(),
@@ -269,6 +274,7 @@ function harness(initial: HarnessProps = {}): Harness {
       setupClientForServerRef,
       setActiveServerId: spies.setActiveServerId,
       setFailedServerId: spies.setFailedServerId,
+      setConnectError: spies.setConnectError,
       clearResultPanels: spies.clearResultPanels,
       setSourceScopedError: spies.setSourceScopedError,
     });
@@ -2034,7 +2040,42 @@ describe("useOAuthRecovery", () => {
       });
       const h = callbackHarness(`?code=abc&state=${AUTH_ID}`, {}, client);
       await waitFor(() => expect(h.api().reAuthBanner?.serverId).toBe("a"));
+      expect(h.spies.setConnectError).not.toHaveBeenCalled();
     });
+
+    it.each([
+      // A server on a version no era reaches still gets no offer to authorize.
+      ["with the era to use", ["2026-07-28"], ["modern", "auto"]],
+      ["with no advice when no era would help", ["2099-01-01"], undefined],
+    ])(
+      "puts a protocol version refusal on the card, %s (#3305)",
+      async (_label, supported, suggestedEras) => {
+        snapshot();
+        const refusal = new UnsupportedProtocolVersionError({
+          supported,
+          requested: "2025-11-25",
+        });
+        const client = fakeClient({
+          resumeAfterOAuth: vi.fn().mockRejectedValue(refusal),
+        });
+        const h = callbackHarness(`?code=abc&state=${AUTH_ID}`, {}, client);
+        await waitFor(() =>
+          expect(toastTitles()).toContain('Failed to connect to "Server a"'),
+        );
+        expect(h.spies.setFailedServerId).toHaveBeenCalledWith("a");
+        expect(h.spies.setConnectError).toHaveBeenCalledWith({
+          message: refusal.message,
+          eraMismatch: suggestedEras && {
+            configuredEra: "legacy",
+            supported,
+            suggestedEras,
+          },
+        });
+        // The banner is raised in a microtask, so let one pass first.
+        await act(async () => {});
+        expect(h.api().reAuthBanner).toBeNull();
+      },
+    );
 
     it("reports a step-up whose extra scopes were not granted", async () => {
       snapshot({

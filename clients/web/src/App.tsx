@@ -162,6 +162,7 @@ import { FetchBodyDroppedToastMessage } from "./components/elements/Toasts/Fetch
 import { HeadersReconnectToastMessage } from "./components/elements/Toasts/HeadersReconnectToastMessage";
 import { OutputValidationToastMessage } from "./components/elements/Toasts/OutputValidationToastMessage";
 import { ReAuthBannerBar } from "./components/groups/ReAuthBanner/ReAuthBannerBar";
+import type { ConnectError } from "./utils/connectError";
 import { errorMessage } from "./utils/errorFormat";
 import { runWebLoadTest, type RunLoadTest } from "./lib/loadTest";
 import { generateWebhookSecret } from "@inspector/core/extension/events/webhookSecret.js";
@@ -294,6 +295,13 @@ function App() {
   // cleared when a new connection attempt starts, and re-set if that attempt
   // also fails.
   const [failedServerId, setFailedServerId] = useState<string | undefined>(
+    undefined,
+  );
+  // Why it failed: shown on that card, and surfaced as `data-error-message` on
+  // the InspectorView header so an automated driver can read the reason without
+  // scraping a transient toast. Held here because two hooks record it, the
+  // connect path and the reconnect after an OAuth callback (#3305).
+  const [connectError, setConnectError] = useState<ConnectError | undefined>(
     undefined,
   );
 
@@ -622,6 +630,7 @@ function App() {
     setupClientForServerRef,
     setActiveServerId,
     setFailedServerId,
+    setConnectError,
     clearResultPanels,
     setSourceScopedError,
   });
@@ -695,8 +704,6 @@ function App() {
   // (#2154).
   const {
     connectedServerId,
-    connectErrorMessage,
-    connectEraMismatch,
     onToggleConnection,
     onDisconnect,
     onReconnect,
@@ -711,6 +718,7 @@ function App() {
     updateServer,
     setActiveServerId,
     setFailedServerId,
+    setConnectError,
     setInspectorClient,
     createStores,
     destroyStores,
@@ -2125,8 +2133,8 @@ function App() {
     erroredServerId: failedServerId,
     connectedServerId,
     connectionStatus,
-    connectErrorMessage,
-    connectEraMismatch,
+    connectErrorMessage: connectError?.message,
+    connectEraMismatch: connectError?.eraMismatch,
     initializeResult,
     latencyMs,
     protocolEra,
