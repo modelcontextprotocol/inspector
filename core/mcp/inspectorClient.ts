@@ -675,6 +675,13 @@ export class InspectorClient extends InspectorClientEventTarget {
    */
   private sessionIdentity: Promise<string | undefined> =
     Promise.resolve(undefined);
+  /**
+   * The transport a sign-in kept, until a request on it has got through with
+   * the new token (#3322).
+   */
+  private keptBySignIn: Transport | null = null;
+  /** The reconnect in progress for requests a kept session refused. */
+  private keptSessionReplacement: Promise<void> | null = null;
   /** Dedupes concurrent ambient auth challenges (reason + scopes). */
   private ambientAuthChallengeInFlight = new Map<string, Promise<void>>();
   private pipeStderr: boolean;
@@ -2281,6 +2288,9 @@ export class InspectorClient extends InspectorClientEventTarget {
       // held open and whose status must stay at "connecting" (see the outer
       // catch and `transportHasAuthProvider`).
       let connectTimedOut = false;
+      const identityBefore = this.usesDirectAuthRecovery()
+        ? this.storedTokenIdentity()
+        : undefined;
       // Unwrap here — the earliest point — so an auth error the SDK's
       // era-negotiation probe buried in its cause chain is surfaced before
       // anything downstream inspects it: `withDirectAuthRecovery` (whose
@@ -2369,8 +2379,13 @@ export class InspectorClient extends InspectorClientEventTarget {
         return;
       }
       this.status = "connected";
-      if (this.usesDirectAuthRecovery()) {
-        this.sessionIdentity = this.storedTokenIdentity();
+      if (identityBefore) {
+        // Another client may have replaced the token during the handshake, and
+        // then there is no telling which one it presented.
+        this.sessionIdentity = Promise.all([
+          identityBefore,
+          this.storedTokenIdentity(),
+        ]).then(([before, after]) => (before === after ? after : undefined));
       }
       this.dispatchTypedEvent("statusChange", this.status);
 
@@ -7281,16 +7296,19 @@ export class InspectorClient extends InspectorClientEventTarget {
    * obtained: the retry after one, or the reconnect underneath one. It is
    * passed per call because {@link authRecoveryDepth} is shared — another
    * request whose old token is refused meanwhile is not such a leg.
-   * `onKeptSession` says the retry runs on a session older than its token
-   * ({@link canKeepSession}).
+   * `keptTransport` is the one the retry runs on when its session is older than
+   * its token ({@link canKeepSession}).
    */
   private async withDirectAuthRecovery<T>(
     operation: (attempt: number) => Promise<T>,
     context?: { method?: string; toolName?: string },
     attempt = 0,
     onRecoveredCredentials = false,
-    onKeptSession = false,
+    keptTransport: Transport | null = null,
   ): Promise<T> {
+    const kept =
+      keptTransport ??
+      (this.keptBySignIn === this.baseTransport ? this.keptBySignIn : null);
     try {
       // `attempt` is passed through so an operation can tell the first leg from
       // the post-recovery retry leg — `connect()` needs that distinction, and
@@ -7298,7 +7316,10 @@ export class InspectorClient extends InspectorClientEventTarget {
       const result = await operation(attempt);
       // Not before: should the kept session refuse it, the reconnect that
       // follows still has this token to present and must not mint another.
-      if (onKeptSession) this.oauthManager?.noteTokensPresented();
+      if (kept) {
+        this.oauthManager?.noteTokensPresented();
+        if (this.keptBySignIn === kept) this.keptBySignIn = null;
+      }
       return result;
     } catch (err) {
       if (!this.usesDirectAuthRecovery() || !isAuthChallengeError(err)) {
@@ -7310,9 +7331,26 @@ export class InspectorClient extends InspectorClientEventTarget {
         context,
         attempt,
         onRecoveredCredentials,
-        onKeptSession,
+        kept,
       );
     }
+  }
+
+  /**
+   * Open a new session in place of the one on `refused`, which would not take
+   * the new token. Requests refused together share one reconnect: a second
+   * would end the session the first has just opened.
+   */
+  private async replaceKeptSession(refused: Transport): Promise<void> {
+    if (!this.keptSessionReplacement) {
+      if (this.baseTransport !== refused) return;
+      this.keptSessionReplacement = this.reconnectUnderRecovery().finally(
+        () => {
+          this.keptSessionReplacement = null;
+        },
+      );
+    }
+    await this.keptSessionReplacement;
   }
 
   /** {@link reconnectAfterAuthRecovery} on behalf of a request that will retry. */
@@ -7335,14 +7373,14 @@ export class InspectorClient extends InspectorClientEventTarget {
     context: { method?: string; toolName?: string } | undefined,
     attempt: number,
     onRecoveredCredentials: boolean,
-    onKeptSession: boolean,
+    kept: Transport | null,
   ): Promise<T> {
     this.claimTokenRefusal(err);
     try {
       // A server may tie a session to the token that opened it, and then only a
       // new session can tell whether the new token is any good.
-      if (onKeptSession && isRequestTokenRefusal(err)) {
-        await this.reconnectUnderRecovery();
+      if (kept && isRequestTokenRefusal(err)) {
+        await this.replaceKeptSession(kept);
         this.settleTokenRefusal(err, true);
         return await this.withDirectAuthRecovery(
           operation,
@@ -7392,7 +7430,7 @@ export class InspectorClient extends InspectorClientEventTarget {
           context,
           attempt + 1,
           true,
-          keptSession,
+          keptSession ? this.baseTransport : null,
         );
       }
       if (outcome.kind === "step_up_confirm") {
@@ -7457,7 +7495,7 @@ export class InspectorClient extends InspectorClientEventTarget {
       signedIn === opened &&
       this.canKeepSession()
     ) {
-      oauthManager.noteTokensPresented();
+      this.keptBySignIn = this.baseTransport;
       this.dispatchTypedEvent("sessionReauthorized");
       return;
     }

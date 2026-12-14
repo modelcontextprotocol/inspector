@@ -359,7 +359,9 @@ export abstract class ManagedListState<
       }
       throw err;
     }
-    if (grant !== this.grant) return this.getItems();
+    // Asked for again rather than dropped: the SDK has cached this result, and
+    // would serve the old scopes' list to the next refresh.
+    if (grant !== this.grant) return this.refresh(metadata, "refresh");
     this.setError(null);
     // `null` means not connected — leave the current list untouched.
     if (next === null) return this.getItems();

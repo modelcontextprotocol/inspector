@@ -359,6 +359,34 @@ describe("InspectorClient recovery on a running session", () => {
     expect(events).not.toContain("error");
   });
 
+  // #3322: the lists reload together after a sign-in, so they are refused
+  // together, and one may hear of it only once the others have reconnected.
+  it("shares one reconnect between requests a kept session refuses", async () => {
+    const { client, transport, reconnect, handleAuthChallenge } =
+      runningClient();
+    client["keptBySignIn"] = transport;
+    reconnect.mockImplementation(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      client["baseTransport"] = partialMock<Transport>({});
+    });
+    const refusedAfter = (ms: number) =>
+      vi
+        .fn()
+        .mockImplementationOnce(async () => {
+          await new Promise((resolve) => setTimeout(resolve, ms));
+          throw refusal();
+        })
+        .mockResolvedValue("ok");
+    const requests = [0, 5, 50].map((ms) =>
+      client["withDirectAuthRecovery"](refusedAfter(ms)),
+    );
+    await vi.runAllTimersAsync();
+
+    await expect(Promise.all(requests)).resolves.toEqual(["ok", "ok", "ok"]);
+    expect(reconnect).toHaveBeenCalledTimes(1);
+    expect(handleAuthChallenge).not.toHaveBeenCalled();
+  });
+
   it("gives up when the new session refuses it as well", async () => {
     const { client, transport, events, reconnect } = runningClient();
     const operation = vi.fn(async () => {

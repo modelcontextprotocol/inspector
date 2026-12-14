@@ -28,6 +28,7 @@ import { ConsoleNavigation } from "@inspector/core/auth/providers.js";
 import { InspectorClient } from "@inspector/core/mcp/inspectorClient.js";
 import { createTransportNode } from "@inspector/core/mcp/node/transport.js";
 import { EventSubscriptionsState } from "@inspector/core/mcp/state/eventSubscriptionsState.js";
+import { ManagedResourcesState } from "@inspector/core/mcp/state/managedResourcesState.js";
 import { ManagedToolsState } from "@inspector/core/mcp/state/managedToolsState.js";
 import { MessageLogState } from "@inspector/core/mcp/state/messageLogState.js";
 import { ResourceSubscriptionsState } from "@inspector/core/mcp/state/resourceSubscriptionsState.js";
@@ -62,6 +63,8 @@ describe.each(["legacy", "modern"] as const)(
     let release: () => void;
     let held: boolean;
     let sessionEvents: string[];
+    /** Stands between the clients and the server's MCP endpoint. */
+    let onMcpRequest: typeof fetch;
 
     beforeEach(() => {
       clearOAuthTestData();
@@ -69,6 +72,7 @@ describe.each(["legacy", "modern"] as const)(
       claims = { iss: "https://as.example", sub: "alice" };
       held = false;
       sessionEvents = [];
+      onMcpRequest = fetch;
     });
 
     afterEach(async () => {
@@ -92,6 +96,10 @@ describe.each(["legacy", "modern"] as const)(
         {
           environment: {
             transport: createTransportNode,
+            fetch: (input, init) =>
+              String(input).endsWith("/mcp")
+                ? onMcpRequest(input, init)
+                : fetch(input, init),
             oauth: {
               storage: new NodeOAuthStorage(join(dir, "oauth.json")),
               navigation: new ConsoleNavigation(),
@@ -318,6 +326,72 @@ describe.each(["legacy", "modern"] as const)(
 
       await expectReconnected(held);
     });
+
+    it("reconnects when the stored user changed during the handshake", async () => {
+      let switched = false;
+      onMcpRequest = async (input, init) => {
+        const response = await fetch(input, init);
+        if (!switched && response.ok) {
+          switched = true;
+          claims = { ...claims, sub: "bob" };
+          const other = newClient();
+          await signIn((await other.authenticate())!, other);
+        }
+        return response;
+      };
+      const held = await setup({ refreshTokens: false });
+      expect(switched).toBe(true);
+
+      await signIn((await refusedForScope()).authorizationUrl);
+
+      await expectReconnected(held);
+    });
+
+    // A modern server has no session to tie to a token.
+    it.runIf(era === "legacy")(
+      "reconnects once, with no further sign-in, when the server ties the session to its first token",
+      async () => {
+        const firstToken = new Map<string, string | null>();
+        onMcpRequest = async (input, init) => {
+          const headers = new Headers(init?.headers);
+          const session = headers.get("mcp-session-id");
+          const token = headers.get("authorization");
+          if (session && init?.method === "POST") {
+            if (!firstToken.has(session)) firstToken.set(session, token);
+            if (firstToken.get(session) !== token)
+              return new Response(null, {
+                status: 401,
+                headers: { "WWW-Authenticate": 'Bearer error="invalid_token"' },
+              });
+          }
+          return fetch(input, init);
+        };
+        await setup({ refreshTokens: false });
+        // So that more than one reload is refused.
+        const resourcesState = new ManagedResourcesState(client);
+        const signInAsked = vi.fn();
+        client.addEventListener("oauthAuthorizationRequired", signInAsked);
+        const { authorizationUrl } = await refusedForScope();
+        signInAsked.mockClear();
+
+        await signIn(authorizationUrl);
+        await vi.waitFor(
+          () => expect(sessionEvents).toContain("connect"),
+          WAIT,
+        );
+        await vi.waitFor(
+          () => expect(resourcesState.getResources()).toHaveLength(1),
+          WAIT,
+        );
+
+        await expect(
+          call("get_temp", { city: "Paris" }),
+        ).resolves.toMatchObject({ success: true });
+        expect(sessionEvents.filter((e) => e === "connect")).toHaveLength(1);
+        expect(signInAsked).not.toHaveBeenCalled();
+        resourcesState.destroy();
+      },
+    );
 
     it("reconnects when the tokens do not say whose they are", async () => {
       const held = await setup({ opaqueTokens: true });

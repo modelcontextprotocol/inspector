@@ -223,8 +223,14 @@ describe("ManagedToolsState", () => {
       expect(client.listAllTools).toHaveBeenLastCalledWith(
         expect.objectContaining({ cacheMode: "refresh" }),
       );
+      client.listAllTools.mockClear();
+      client.listAllTools.mockResolvedValueOnce({ tools: [tool("granted")] });
       settle.resolve([tool("stale")]);
       expect(await slow).toEqual([tool("granted")]);
+      // The SDK cached the stale list, so it is fetched over.
+      expect(client.listAllTools).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ cacheMode: "refresh" }),
+      );
       expect(state.getTools()).toEqual([tool("granted")]);
     });
 
