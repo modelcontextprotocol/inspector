@@ -1,8 +1,8 @@
 /**
  * Shared Vite config (build externals + optimizeDeps). Consumed by `vite.config.ts`
  * and by `start-vite-dev-server.ts` so the in-process Vite starter can apply the
- * same node-only exclusions without re-loading `vite.config.ts` (Node can't
- * import .ts directly).
+ * same node-only exclusions without re-loading `vite.config.ts` (which is not in
+ * the published package).
  *
  * Aliases and the vitest project setup live in `vite.config.ts` itself — only
  * the parts needed by both the CLI runner and `vite dev` belong here.
