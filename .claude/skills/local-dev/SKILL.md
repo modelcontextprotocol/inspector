@@ -120,13 +120,12 @@ Keep two distinctions straight, because AGENTS.md's rules split on them:
   is genuinely ambiguous, which is two different situations: the importer is
   `core/`, which has no manifest to resolve from, **or** a copy still sits in
   the client install and would win. The second case is the one that is easy to
-  get wrong — `chokidar` (under `vite`), `zod` (under
-  `eslint-plugin-react-hooks`), `open` (under Storybook) and `react` (a peer of
-  `react-dom` and `ink`) are all present in a client's `node_modules` without
-  being declared there, so "we deleted the declaration" is not the same as "it
-  resolves from the root now". **Check the install, don't reason from the
-  manifest.** `ajv`, `commander` and `undici` carry no pin because no client
-  install has a copy of them at all.
+  get wrong — `zod` (under `eslint-plugin-react-hooks`), `open` (under
+  Storybook) and `react` (a peer of `react-dom` and `ink`) are all present in a
+  client's `node_modules` without being declared there, so "we deleted the
+  declaration" is not the same as "it resolves from the root now". **Check the
+  install, don't reason from the manifest.** `ajv`, `commander` and `undici`
+  carry no pin because no client install has a copy of them at all.
 
 The point of deleting the client-side copies rather than merely keeping them in
 step is that **a package installs only into an install root that declares it**.
@@ -141,9 +140,10 @@ Two consequences that read as bugs and are not:
   manifests carry `devDependencies` only. Everything they import at runtime is
   root-declared and resolves by walking up from the client directory.
 - **A client's `node_modules` still contains some of these names.** They arrive
-  transitively (`chokidar` under `vite`, `react` as a peer of `react-dom` and
-  `ink`). That is why the `vitest.shared.mts` pins matter: an unpinned specifier
-  would resolve the nearest copy, which is the transitive one, not the root's.
+  transitively (`zod` under `eslint-plugin-react-hooks`, `react` as a peer of
+  `react-dom` and `ink`). That is why the `vitest.shared.mts` pins matter: an
+  unpinned specifier would resolve the nearest copy, which is the transitive
+  one, not the root's.
 
 When a package moves to the root, its `vitest.shared.mts` pin has to move with
 it — a `path.resolve(dirname, …)` pin left behind points at a directory that no
