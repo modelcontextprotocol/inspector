@@ -96,6 +96,35 @@ describe("ManagedSkillsState", () => {
     expect(await skillsEvent).toHaveLength(1);
   });
 
+  it("loads again when a sign-in gives the session a new grant (#3322)", async () => {
+    client.setStatus("connected");
+    client.skillPages = [{ skills: [skill("a")] }];
+    const skillsEvent = waitFor<SkillEntry[]>(state, "skillsChange");
+    client.dispatchTypedEvent("sessionReauthorized");
+    expect(await skillsEvent).toHaveLength(1);
+  });
+
+  it("does not let a walk begun before the sign-in hold up or replace that load", async () => {
+    client.setStatus("connected");
+    let release: ((value: { skills: SkillEntry[] }) => void) | undefined;
+    client.listSkills.mockImplementationOnce(
+      async () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+    );
+    const stale = state.refresh();
+    client.skillPages = [{ skills: [skill("granted")] }];
+    const loaded = waitFor<SkillEntry[]>(state, "skillsChange");
+    client.dispatchTypedEvent("sessionReauthorized");
+    await loaded;
+    release?.({ skills: [skill("stale")] });
+    await stale;
+    expect(state.getSkills().map((s) => s.frontmatter.name)).toEqual([
+      "granted",
+    ]);
+  });
+
   it("stops and reports when the server repeats a cursor", async () => {
     client.setStatus("connected");
     // A server stuck on one cursor would otherwise walk forever, so the guard
