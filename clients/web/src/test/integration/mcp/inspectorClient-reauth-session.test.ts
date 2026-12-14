@@ -339,12 +339,45 @@ describe.each(["legacy", "modern"] as const)(
         }
         return response;
       };
+      // Slower than the switch, should the handshake not wait for it.
+      const getTokens = vi.spyOn(InspectorClient.prototype, "getOAuthTokens");
+      getTokens.mockImplementationOnce(async function (this: InspectorClient) {
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        return this.getOAuthTokens();
+      });
       const held = await setup({ refreshTokens: false });
+      getTokens.mockRestore();
       expect(switched).toBe(true);
 
       await signIn((await refusedForScope()).authorizationUrl);
 
       await expectReconnected(held);
+    });
+
+    it("retries a request the old token was refused for only after the sign-in", async () => {
+      const held = await setup({ refreshTokens: false });
+      const { authorizationUrl } = await refusedForScope();
+      let refuse!: () => void;
+      const signedIn = new Promise<void>((resolve) => (refuse = resolve));
+      let caught = false;
+      onMcpRequest = async (input, init) => {
+        if (caught || !String(init?.body).includes('"tools/list"'))
+          return fetch(input, init);
+        caught = true;
+        await signedIn;
+        return new Response(null, {
+          status: 401,
+          headers: { "WWW-Authenticate": 'Bearer error="invalid_token"' },
+        });
+      };
+      const listed = client.listTools();
+      await vi.waitFor(() => expect(caught).toBe(true), WAIT);
+
+      await signIn(authorizationUrl);
+      refuse();
+
+      expect((await listed).tools.length).toBeGreaterThan(0);
+      await expectSessionKept(held);
     });
 
     // A modern server has no session to tie to a token.

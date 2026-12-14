@@ -680,6 +680,8 @@ export class InspectorClient extends InspectorClientEventTarget {
    * the new token (#3322).
    */
   private keptBySignIn: Transport | null = null;
+  /** Sign-ins that kept their session, so a request can tell it spans one. */
+  private keptSignIns = 0;
   /** The reconnect in progress for requests a kept session refused. */
   private keptSessionReplacement: Promise<void> | null = null;
   /** Dedupes concurrent ambient auth challenges (reason + scopes). */
@@ -2289,7 +2291,7 @@ export class InspectorClient extends InspectorClientEventTarget {
       // catch and `transportHasAuthProvider`).
       let connectTimedOut = false;
       const identityBefore = this.usesDirectAuthRecovery()
-        ? this.storedTokenIdentity()
+        ? { identity: await this.storedTokenIdentity() }
         : undefined;
       // Unwrap here — the earliest point — so an auth error the SDK's
       // era-negotiation probe buried in its cause chain is surfaced before
@@ -2382,10 +2384,9 @@ export class InspectorClient extends InspectorClientEventTarget {
       if (identityBefore) {
         // Another client may have replaced the token during the handshake, and
         // then there is no telling which one it presented.
-        this.sessionIdentity = Promise.all([
-          identityBefore,
-          this.storedTokenIdentity(),
-        ]).then(([before, after]) => (before === after ? after : undefined));
+        this.sessionIdentity = this.storedTokenIdentity().then((after) =>
+          after === identityBefore.identity ? after : undefined,
+        );
       }
       this.dispatchTypedEvent("statusChange", this.status);
 
@@ -7309,6 +7310,7 @@ export class InspectorClient extends InspectorClientEventTarget {
     const kept =
       keptTransport ??
       (this.keptBySignIn === this.baseTransport ? this.keptBySignIn : null);
+    const signIns = this.keptSignIns;
     try {
       // `attempt` is passed through so an operation can tell the first leg from
       // the post-recovery retry leg — `connect()` needs that distinction, and
@@ -7324,6 +7326,22 @@ export class InspectorClient extends InspectorClientEventTarget {
     } catch (err) {
       if (!this.usesDirectAuthRecovery() || !isAuthChallengeError(err)) {
         throw err;
+      }
+      // Sent with the token a sign-in has replaced since, which the server may
+      // have revoked. The new one has not been refused.
+      if (
+        signIns !== this.keptSignIns &&
+        isRequestTokenRefusal(err) &&
+        this.canKeepSession()
+      ) {
+        this.settleTokenRefusal(err, true);
+        return await this.withDirectAuthRecovery(
+          operation,
+          context,
+          attempt + 1,
+          true,
+          this.baseTransport,
+        );
       }
       return await this.recoverFromAuthChallenge(
         err,
@@ -7496,6 +7514,7 @@ export class InspectorClient extends InspectorClientEventTarget {
       this.canKeepSession()
     ) {
       this.keptBySignIn = this.baseTransport;
+      this.keptSignIns += 1;
       this.dispatchTypedEvent("sessionReauthorized");
       return;
     }
