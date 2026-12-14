@@ -754,7 +754,9 @@ describe("OAuthNavigation", () => {
           false,
           issuer,
         );
-        expect(storage.getTokens).toHaveBeenCalledWith(SERVER, issuer);
+        expect(storage.getTokens).toHaveBeenCalledWith(SERVER, issuer, {
+          enterpriseManaged: undefined,
+        });
       });
 
       it("keys saves by ctx.issuer and defaults registration kind to dcr", async () => {

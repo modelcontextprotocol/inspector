@@ -384,6 +384,8 @@ TUI/CLI still use their existing confirm prompts (Auth tab **A**/**C**, CLI **y/
 
 **EMA resource token tagging + sign-out:** per-server `oauth.enterpriseManaged` in `mcp.json` is **config** (routing); the OAuth store does not read the catalog on sign-out. Instead, when EMA legs 2–3 persist a resource access token, the store tags that entry (`ServerOAuthState.enterpriseManaged: true` via `SaveTokensOptions`). Sign-out uses that tag to find and clear EMA resource state inside the same `OAuthStorage` blob without the client enumerating MCP servers. This avoids clearing standard OAuth servers and avoids clearing EMA catalog entries that were never connected.
 
+**Changing a server's EMA setting:** the tag also keeps the two grants apart. A server signed in to with ordinary OAuth and later switched to EMA holds both, and each connection reads only its own kind (`getTokens(serverUrl, issuer, { enterpriseManaged })`, #3307). An EMA connection never presents the ordinary token, and turning EMA off goes back to the ordinary grant if there is one, or asks for sign-in.
+
 ## Inspector mapping
 
 When connecting to an HTTP server with `oauth.enterpriseManaged: true`:

@@ -121,7 +121,9 @@ export async function buildOAuthConnectionState(
   const { serverUrl, storage } = params;
   const protocol = params.protocol;
 
-  const tokens = await storage.getTokens(serverUrl);
+  const tokens = await storage.getTokens(serverUrl, undefined, {
+    enterpriseManaged: protocol === "ema",
+  });
 
   const preregistered = await storage.getClientInformation(serverUrl, true);
   const dynamic = await storage.getClientInformation(serverUrl);

@@ -195,6 +195,46 @@ describe("BrowserOAuthStorage", () => {
       expect(result).toEqual(tokens);
     });
 
+    // #3307: a server whose EMA setting was changed holds both kinds of grant.
+    it("reads the requested kind of grant when both are stored", async () => {
+      const token = (access_token: string): OAuthTokens => ({
+        access_token,
+        token_type: "Bearer",
+      });
+      const read = async (enterpriseManaged?: boolean) =>
+        (
+          await storage.getTokens(testServerUrl, undefined, {
+            enterpriseManaged,
+          })
+        )?.access_token;
+
+      await storage.saveTokens(testServerUrl, token("ema"), {
+        enterpriseManaged: true,
+      });
+      expect(await read(true)).toBe("ema");
+      expect(await read(false)).toBeUndefined();
+      expect(await read()).toBe("ema");
+
+      await storage.saveTokens(testServerUrl, token("ordinary"), {
+        issuer: "https://as.example.com",
+      });
+      expect(await read(true)).toBeUndefined();
+      expect(await read(false)).toBe("ordinary");
+
+      await storage.saveTokens(testServerUrl, token("ema-2"), {
+        enterpriseManaged: true,
+      });
+      expect(await read(true)).toBe("ema-2");
+      expect(await read(false)).toBe("ordinary");
+      expect(await read()).toBe("ordinary");
+
+      // An unkeyed ordinary save replaces the EMA tokens and their flag.
+      await storage.saveTokens(testServerUrl, token("unkeyed"));
+      expect(await read(true)).toBeUndefined();
+      await storage.clearTokens(testServerUrl, "https://as.example.com");
+      expect(await read(false)).toBe("unkeyed");
+    });
+
     it("should tag EMA resource tokens", async () => {
       const emaUrl = "https://mcp.test/mcp";
       const standardUrl = "https://other.test/sse";

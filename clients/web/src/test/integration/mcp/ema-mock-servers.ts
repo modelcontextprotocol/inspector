@@ -408,9 +408,24 @@ export async function startMockResourceAsServer(
       return;
     }
 
+    // The ordinary authorization-code grant, auto-approved, for a server that
+    // is used both with and without EMA (#3307).
+    const redirectUri = url.searchParams.get("redirect_uri");
+    if (req.method === "GET" && url.pathname === "/authorize" && redirectUri) {
+      const location = new URL(redirectUri);
+      location.searchParams.set("code", "mock-as-auth-code");
+      location.searchParams.set("iss", baseUrl);
+      const state = url.searchParams.get("state");
+      if (state) location.searchParams.set("state", state);
+      res.writeHead(302, { Location: location.href });
+      res.end();
+      return;
+    }
+
     if (req.method === "POST" && url.pathname === "/token") {
       const body = await readFormBody(req);
-      if (body.get("grant_type") !== GRANT_TYPE_JWT_BEARER) {
+      const ordinary = body.get("grant_type") === "authorization_code";
+      if (!ordinary && body.get("grant_type") !== GRANT_TYPE_JWT_BEARER) {
         sendJson(res, 400, {
           error: "unsupported_grant_type",
           error_description: `expected ${GRANT_TYPE_JWT_BEARER}`,
@@ -424,7 +439,7 @@ export async function startMockResourceAsServer(
         sendJson(res, 401, { error: "invalid_client" });
         return;
       }
-      if (!body.get("assertion")) {
+      if (!body.get(ordinary ? "code" : "assertion")) {
         sendJson(res, 400, { error: "invalid_request" });
         return;
       }
@@ -453,7 +468,7 @@ export async function startMockResourceAsServer(
         .setExpirationTime(exp)
         .sign(keys.privateKey);
 
-      redemptions += 1;
+      if (!ordinary) redemptions += 1;
       sendJson(res, 200, {
         access_token: accessToken,
         token_type: jkt !== null ? "DPoP" : "Bearer",

@@ -230,6 +230,15 @@ export class OAuthManager {
     return storage;
   }
 
+  /** This server's stored tokens, of the kind this connection uses (#3307). */
+  private readStoredTokens(
+    storage: OAuthStorage,
+  ): Promise<OAuthTokens | undefined> {
+    return storage.getTokens(this.getServerUrl(), undefined, {
+      enterpriseManaged: this.isEnterpriseManaged(),
+    });
+  }
+
   private async createOAuthProvider(): Promise<BaseOAuthClientProvider> {
     if (
       !this.oauthConfig.storage ||
@@ -273,6 +282,7 @@ export class OAuthManager {
       // (`EmaFlowConfig.dpop`), and the EMA transport provider presents the
       // bound token through this provider's session.
       dpop: this.oauthConfig.dpop === true,
+      enterpriseManaged: this.isEnterpriseManaged(),
     });
 
     provider.setEventTarget(this.params.getEventTarget());
@@ -782,8 +792,7 @@ export class OAuthManager {
       return false;
     }
 
-    const serverUrl = this.getServerUrl();
-    const tokens = await storage.getTokens(serverUrl);
+    const tokens = await this.readStoredTokens(storage);
     if (!tokens?.access_token) {
       return false;
     }
@@ -901,7 +910,7 @@ export class OAuthManager {
     const serverUrl = this.getServerUrl();
 
     if (grantedTokenScope === undefined && storage) {
-      const tokens = await storage.getTokens(serverUrl);
+      const tokens = await this.readStoredTokens(storage);
       grantedTokenScope = tokens?.scope;
     }
 
@@ -983,9 +992,7 @@ export class OAuthManager {
         if (
           await this.checkAuthChallengeSatisfied(enriched, { scopeOnly: true })
         ) {
-          const minted = await this.requireStorage().getTokens(
-            this.getServerUrl(),
-          );
+          const minted = await this.readStoredTokens(this.requireStorage());
           const scopeToPersist = resolvePersistedScopeAfterGrant(
             minted?.scope,
             enriched.authorizationScopes?.join(" "),

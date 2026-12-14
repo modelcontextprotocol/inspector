@@ -244,7 +244,7 @@ describe("InspectorClient connect() after a silently satisfied auth challenge", 
       .mockResolvedValue(tokens);
     const oauth = oauthEnvironment();
     const url = "https://mcp.example/ema";
-    await oauth.storage.saveTokens(url, tokens);
+    await oauth.storage.saveTokens(url, tokens, { enterpriseManaged: true });
 
     /** Recovers in `start()` and presents the result, as the web transport does. */
     class SelfRecoveringTransport extends HandshakingTransport {
