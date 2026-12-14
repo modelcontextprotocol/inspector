@@ -130,6 +130,21 @@ export function isRequestStepUpChallenge(error: unknown): boolean {
 }
 
 /**
+ * Whether `error` is a server's 401 to a message we POSTed. It refuses the
+ * token, so the whole session is in question, but a silent refresh may settle
+ * it without the session noticing (#3317).
+ */
+export function isRequestTokenRefusal(
+  error: unknown,
+): error is AuthChallengeError {
+  return (
+    error instanceof AuthChallengeError &&
+    error.status === 401 &&
+    error.httpMethod === "POST"
+  );
+}
+
+/**
  * The MCP server refused an access token that had just been minted in answer to
  * its previous refusal (#3256).
  *

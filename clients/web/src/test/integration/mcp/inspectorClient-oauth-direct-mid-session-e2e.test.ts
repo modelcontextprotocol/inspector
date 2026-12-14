@@ -136,11 +136,16 @@ describe("InspectorClient direct mid-session OAuth", () => {
 
     const tokens = await client.getOAuthTokens();
     expect(tokens?.refresh_token).toBeDefined();
+    const sessionEvents: string[] = [];
+    for (const type of ["statusChange", "disconnect", "connect"] as const)
+      client.addEventListener(type, () => sessionEvents.push(type));
     invalidateAccessToken(tokens!.access_token);
 
     const toolsResult = await client.listTools();
     expect(toolsResult.tools.length).toBeGreaterThan(0);
     expect(client.getStatus()).toBe("connected");
+    // #3317: the session carried on, so nothing it holds was dropped.
+    expect(sessionEvents).toEqual([]);
 
     // #3304: the client reports the refreshed token, not the sign-in's.
     const stored = await oauthConfig.storage.getTokens(`${serverUrl}/mcp`);

@@ -324,7 +324,9 @@ import {
   findNestedAuthError,
   isAuthChallengeError,
   isConnectAuthRecoveryError,
+  type AuthChallengeError,
   isRequestStepUpChallenge,
+  isRequestTokenRefusal,
   parseAuthChallengeFromError,
   type AuthChallenge,
   type AuthChallengeOutcome,
@@ -913,6 +915,11 @@ export class InspectorClient extends InspectorClientEventTarget {
    * capped at {@link InspectorClient.MAX_NESTED_AUTH_RECOVERIES}.
    */
   private authRecoveryDepth = 0;
+  /** 401s waiting on their request's recovery — see {@link holdTokenRefusal}. */
+  private heldTokenRefusals = new Map<
+    unknown,
+    { report: () => void; timer: ReturnType<typeof setTimeout> }
+  >();
   /**
    * Cap on nested silent recoveries. One is the normal case (challenge →
    * refresh → reconnect); a couple more absorb a legitimately re-challenged
@@ -1559,10 +1566,58 @@ export class InspectorClient extends InspectorClientEventTarget {
       // managed list while the user was still deciding, and a declined step-up
       // left a working connection marked broken.
       if (isRequestStepUpChallenge(error)) return;
-      this.status = "error";
-      this.dispatchTypedEvent("statusChange", this.status);
-      this.dispatchTypedEvent("error", error);
+      const fail = (): void => {
+        this.status = "error";
+        this.dispatchTypedEvent("statusChange", this.status);
+        this.dispatchTypedEvent("error", error);
+      };
+      // A 401 to a request whose sender can refresh the token is not a failure
+      // until that has been tried (#3317).
+      if (this.usesDirectAuthRecovery() && isRequestTokenRefusal(error)) {
+        this.holdTokenRefusal(error, () => {
+          // The session may have ended while the recovery ran.
+          if (
+            this.status === "connected" &&
+            !this.disconnecting &&
+            this.baseTransport === baseTransport
+          )
+            fail();
+        });
+        return;
+      }
+      fail();
     };
+  }
+
+  /**
+   * Keep a refused request's 401 from failing the connection until the request
+   * has had its recovery: `report` runs when {@link withDirectAuthRecovery}
+   * settles it unrecovered, and never runs when the recovery worked.
+   *
+   * The SDK reports the 401 here and then rejects the request with it, so a
+   * request that recovers claims it within the same task. One that does not
+   * (a notification, `subscriptions/listen`) leaves it unclaimed, and it is
+   * reported on the next.
+   */
+  private holdTokenRefusal(
+    error: AuthChallengeError,
+    report: () => void,
+  ): void {
+    const timer = setTimeout(() => this.settleTokenRefusal(error, false), 0);
+    this.heldTokenRefusals.set(error, { report, timer });
+  }
+
+  /** The rejected request that carried `error` is recovering from it. */
+  private claimTokenRefusal(error: unknown): void {
+    clearTimeout(this.heldTokenRefusals.get(error)?.timer);
+  }
+
+  private settleTokenRefusal(error: unknown, recovered: boolean): void {
+    const held = this.heldTokenRefusals.get(error);
+    if (!held) return;
+    this.heldTokenRefusals.delete(error);
+    clearTimeout(held.timer);
+    if (!recovered) held.report();
   }
 
   /**
@@ -7119,6 +7174,8 @@ export class InspectorClient extends InspectorClientEventTarget {
       if (outcome.kind === "satisfied") {
         if (this.baseTransport instanceof RemoteClientTransport) {
           await this.pushRemoteAuthState();
+        } else if (this.canKeepSession()) {
+          this.oauthManager?.noteTokensPresented();
         } else {
           await this.reconnectAfterAuthRecovery();
         }
@@ -7154,7 +7211,28 @@ export class InspectorClient extends InspectorClientEventTarget {
   }
 
   /**
-   * Full disconnect + reconnect after ambient auth recovery on direct transports.
+   * Whether a silent recovery can carry on with the running session. The
+   * transport asks its auth provider for the token on every request, so the
+   * recovered one goes out with the next; reconnecting would only end what the
+   * session holds: event and resource subscriptions, the log, other requests in
+   * flight (#3317).
+   *
+   * `false` when there is no such session and it takes a reconnect: the
+   * handshake itself was refused, the connection failed meanwhile, or the
+   * transport was built before there was a token and so has no auth provider.
+   */
+  private canKeepSession(): boolean {
+    return (
+      this.status === "connected" &&
+      !this.disconnecting &&
+      this.baseTransport !== null &&
+      this.transportHasAuthProvider
+    );
+  }
+
+  /**
+   * Full disconnect + reconnect, for an auth recovery on a direct transport
+   * that has no running session to carry on with.
    */
   private async reconnectAfterAuthRecovery(): Promise<void> {
     await this.disconnect().catch(() => {});
@@ -7192,21 +7270,75 @@ export class InspectorClient extends InspectorClientEventTarget {
    * obtained: the retry after one, or the reconnect underneath one. It is
    * passed per call because {@link authRecoveryDepth} is shared — another
    * request whose old token is refused meanwhile is not such a leg.
+   * `onKeptSession` says the retry runs on a session older than its token
+   * ({@link canKeepSession}).
    */
   private async withDirectAuthRecovery<T>(
     operation: (attempt: number) => Promise<T>,
     context?: { method?: string; toolName?: string },
     attempt = 0,
     onRecoveredCredentials = false,
+    onKeptSession = false,
   ): Promise<T> {
     try {
       // `attempt` is passed through so an operation can tell the first leg from
       // the post-recovery retry leg — `connect()` needs that distinction, and
       // live connection status is a racy proxy for it.
-      return await operation(attempt);
+      const result = await operation(attempt);
+      // Not before: should the kept session refuse it, the reconnect that
+      // follows still has this token to present and must not mint another.
+      if (onKeptSession) this.oauthManager?.noteTokensPresented();
+      return result;
     } catch (err) {
       if (!this.usesDirectAuthRecovery() || !isAuthChallengeError(err)) {
         throw err;
+      }
+      return await this.recoverFromAuthChallenge(
+        err,
+        operation,
+        context,
+        attempt,
+        onRecoveredCredentials,
+        onKeptSession,
+      );
+    }
+  }
+
+  /** {@link reconnectAfterAuthRecovery} on behalf of a request that will retry. */
+  private async reconnectUnderRecovery(): Promise<void> {
+    // Reconnect aborts activeToolCallAbortController; clear it so callTool
+    // retries are not immediately rejected with "Disconnected".
+    this.activeToolCallAbortController = undefined;
+    this.authRecoveryDepth += 1;
+    try {
+      await this.reconnectAfterAuthRecovery();
+    } finally {
+      this.authRecoveryDepth -= 1;
+    }
+  }
+
+  /** The recovery half of {@link withDirectAuthRecovery}: `err` is a challenge. */
+  private async recoverFromAuthChallenge<T>(
+    err: unknown,
+    operation: (attempt: number) => Promise<T>,
+    context: { method?: string; toolName?: string } | undefined,
+    attempt: number,
+    onRecoveredCredentials: boolean,
+    onKeptSession: boolean,
+  ): Promise<T> {
+    this.claimTokenRefusal(err);
+    try {
+      // A server may tie a session to the token that opened it, and then only a
+      // new session can tell whether the new token is any good.
+      if (onKeptSession && isRequestTokenRefusal(err)) {
+        await this.reconnectUnderRecovery();
+        this.settleTokenRefusal(err, true);
+        return await this.withDirectAuthRecovery(
+          operation,
+          context,
+          attempt + 1,
+          true,
+        );
       }
       const challenge = parseAuthChallengeFromError(err, context);
       /* v8 ignore next 3 -- defensive: parseAuthChallengeFromError shares isAuthChallengeError's checks, so it always returns a truthy challenge once that guard passes */
@@ -7239,23 +7371,17 @@ export class InspectorClient extends InspectorClientEventTarget {
       }
       const outcome = await this.handleAuthChallenge(challenge);
       if (outcome.kind === "satisfied") {
-        // Reconnect aborts activeToolCallAbortController; clear it so callTool
-        // retries are not immediately rejected with "Disconnected".
-        if (this.activeToolCallAbortController) {
-          this.activeToolCallAbortController = undefined;
-        }
-        this.authRecoveryDepth += 1;
-        try {
-          await this.reconnectAfterAuthRecovery();
-        } finally {
-          this.authRecoveryDepth -= 1;
-        }
+        const keptSession = this.canKeepSession();
+        if (!keptSession) await this.reconnectUnderRecovery();
+        // Before the retry, whose own 401 is a new refusal.
+        this.settleTokenRefusal(err, true);
         this.dispatchTypedEvent("authChallengeRecovered", { challenge });
         return this.withDirectAuthRecovery(
           operation,
           context,
           attempt + 1,
           true,
+          keptSession,
         );
       }
       if (outcome.kind === "step_up_confirm") {
@@ -7273,6 +7399,9 @@ export class InspectorClient extends InspectorClientEventTarget {
       }
       this.dispatchTypedEvent("oauthError", { error: outcome.error });
       throw outcome.error;
+    } finally {
+      // A no-op when the recovery worked, which settled it above.
+      this.settleTokenRefusal(err, false);
     }
   }
 
@@ -7294,8 +7423,9 @@ export class InspectorClient extends InspectorClientEventTarget {
 
   /**
    * Completes OAuth flow with authorization code from the redirect callback.
-   * Direct transports reconnect after token exchange so the live MCP session
-   * picks up the new Bearer token (mirrors silent recovery reconnect).
+   * Direct transports reconnect after token exchange: there may be no session
+   * yet, and one that is running was opened as whoever signed in before. (A
+   * silent recovery keeps the session — see {@link canKeepSession}.)
    */
   async completeOAuthFlow(
     authorizationCode: string,

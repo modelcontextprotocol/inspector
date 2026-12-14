@@ -17,6 +17,7 @@ describe("InspectorClient direct auth recovery retry bound", () => {
     // Readonly, and set by the constructor this prototype-built client skips.
     Object.assign(client, { directAuthRecovery: true });
     client["directAuthRecoveryActive"] = true;
+    client["heldTokenRefusals"] = new Map();
     client["reconnectAfterAuthRecovery"] = vi.fn().mockResolvedValue(undefined);
 
     const challenge = {
@@ -50,6 +51,7 @@ describe("InspectorClient direct auth recovery retry bound", () => {
     // Readonly, and set by the constructor this prototype-built client skips.
     Object.assign(client, { directAuthRecovery: true });
     client["directAuthRecoveryActive"] = true;
+    client["heldTokenRefusals"] = new Map();
     // The other request's recovery is in progress.
     client["authRecoveryDepth"] = 1;
     client["oauthManager"] = partialMock<OAuthManager>({
