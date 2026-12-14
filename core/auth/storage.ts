@@ -20,14 +20,28 @@ import type { CompleteDpopKey } from "./dpop.js";
  * Supports browser (sessionStorage), Node.js (file), and remote HTTP backends.
  */
 export interface SaveTokensOptions {
-  /** Marks resource tokens minted via EMA (legs 2–3) for sign-out cleanup. */
+  /**
+   * Marks resource tokens minted via EMA (legs 2–3), for sign-out cleanup and
+   * so {@link GetTokensOptions.enterpriseManaged} can tell them apart.
+   */
   enterpriseManaged?: boolean;
   /**
    * Authorization-server `issuer` these tokens are bound to (SEP-2352). When set,
-   * tokens are keyed under `(server, issuer)`; when omitted (EMA / legacy callers)
-   * they write the per-server fallback slot.
+   * tokens are keyed under `(server, issuer)`; when omitted (legacy callers) they
+   * write the per-server fallback slot. {@link enterpriseManaged} tokens always
+   * write that slot, so they never replace an ordinary grant from the same issuer.
    */
   issuer?: string;
+}
+
+export interface GetTokensOptions {
+  /**
+   * Which grant to read (#3307). One server can hold both an ordinary OAuth
+   * grant and EMA-minted tokens, when its EMA setting was changed, and a
+   * connection must present only its own kind. `true` returns EMA tokens only,
+   * `false` ordinary ones only; omitted, either kind, the ordinary one first.
+   */
+  enterpriseManaged?: boolean;
 }
 
 export type { OAuthClientRegistrationKind };
@@ -146,6 +160,7 @@ export interface OAuthStorage {
   getTokens(
     serverUrl: string,
     issuer?: string,
+    options?: GetTokensOptions,
   ): Promise<OAuthTokens | undefined>;
 
   /**

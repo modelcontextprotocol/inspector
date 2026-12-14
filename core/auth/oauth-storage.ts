@@ -31,6 +31,7 @@ import type {
   IdpSessionState,
   OAuthClientRegistrationKind,
   SaveClientInformationOptions,
+  GetTokensOptions,
   SaveTokensOptions,
 } from "./storage.js";
 import { getOwnEntry, setOwnEntry } from "../storage/own-entry.js";
@@ -337,12 +338,21 @@ export class OAuthStorageBase implements OAuthStorage {
   async getTokens(
     serverUrl: string,
     issuer?: string,
+    options?: GetTokensOptions,
   ): Promise<OAuthTokens | undefined> {
     await this.ensureLoaded();
     const state = this.memory.getState().getServerState(serverUrl);
-    const slot = this.issuerSlot(state, issuer);
-    const fromSlot = slot?.tokens;
-    const tokens = fromSlot ?? state.tokens;
+    const wanted = options?.enterpriseManaged;
+    // `saveTokens` keeps EMA tokens unkeyed and flagged, so the issuer slots
+    // hold only ordinary grants.
+    const unkeyedIsEma = state.enterpriseManaged === true;
+    const fromSlot =
+      wanted === true ? undefined : this.issuerSlot(state, issuer)?.tokens;
+    const unkeyed =
+      wanted === undefined || wanted === unkeyedIsEma
+        ? state.tokens
+        : undefined;
+    const tokens = fromSlot ?? unkeyed;
     if (!tokens) {
       return undefined;
     }
@@ -371,22 +381,20 @@ export class OAuthStorageBase implements OAuthStorage {
     options?: SaveTokensOptions,
   ): Promise<void> {
     await this.ensureLoaded();
-    if (options?.issuer !== undefined) {
+    const enterpriseManaged = options?.enterpriseManaged === true;
+    if (options?.issuer !== undefined && !enterpriseManaged) {
       this.updateIssuerSlot(
         serverUrl,
         options.issuer,
         { tokens },
-        {
-          tokens: undefined,
-          ...(options.enterpriseManaged === true && {
-            enterpriseManaged: true,
-          }),
-        },
+        { tokens: undefined },
       );
     } else {
       this.memory.getState().setServerState(serverUrl, {
         tokens,
-        ...(options?.enterpriseManaged === true && { enterpriseManaged: true }),
+        // Set either way: the flag says what the unkeyed tokens are, which
+        // `getTokens` relies on.
+        enterpriseManaged: enterpriseManaged || undefined,
       });
     }
     await this.persist({ servers: [serverUrl] });
