@@ -6,7 +6,7 @@
  */
 
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { stat as fsStat } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import type pino from "pino";
@@ -163,6 +163,15 @@ import { ZodError } from "zod";
  * resolves. The delay is not MIME sniffing.
  */
 const SSE_PRIMING_COMMENT = ":\n\n";
+
+/**
+ * How long `mcp.json` has to stay unchanged before an edit is reported, and how
+ * long after the watcher's start we check for an edit it could not see.
+ */
+const WATCH_SETTLE_MS = 100;
+
+/** How often a missing `mcp.json` is checked for, while someone is listening. */
+const MISSING_CONFIG_POLL_MS = 250;
 
 /** One open `/api/tab/stream` and the sessions routed onto it (#3107). */
 interface TabChannel {
@@ -853,6 +862,7 @@ export function createRemoteApp(
   // refreshing every connected browser tab for our own POST/PUT/DELETE.
   const serverEventSubscribers = new Set<(data: string) => void>();
   let mcpConfigWatcher: FSWatcher | null = null;
+  let missingConfigPoll: NodeJS.Timeout | null = null;
   let lastWrittenMtimeMs: number | null = null;
 
   const broadcastServerListChange = (): void => {
@@ -946,26 +956,114 @@ export function createRemoteApp(
     }
   };
 
+  /** The catalog's mtime on disk right now, or `null` when it can't be read. */
+  const configMtimeMs = (): number | null => {
+    try {
+      return statSync(mcpConfigPath).mtimeMs;
+    } catch {
+      return null;
+    }
+  };
+
+  // chokidar runs only while the catalog exists. Asked to watch a missing file
+  // it watches the parent directory, which on macOS goes through FSEvents: on
+  // a busy machine those events come seconds late or never, so it may not learn
+  // that the file was created and then misses every edit to it (#3320). Closing
+  // such a watch also blocks the event loop, at times for over a second. A
+  // watch on the file itself has neither problem, so until there is a file we
+  // look for it on a timer. The usual case is a first launch, where the page
+  // opens its change stream and triggers the seed write at the same moment.
   const ensureWatcher = (): void => {
-    if (mcpConfigWatcher) return;
+    if (mcpConfigWatcher || missingConfigPoll) return;
+    if (configMtimeMs() !== null) {
+      startWatcher();
+      return;
+    }
+    let mtimeLastSeen: number | null = null;
+    let fileSeen = false;
+    missingConfigPoll = setInterval(() => {
+      // Act on two equal looks in a row, so a file still being written, or one
+      // briefly gone while an editor replaces it, is not reported.
+      const mtime = configMtimeMs();
+      const settled = mtime === mtimeLastSeen;
+      mtimeLastSeen = mtime;
+      if (mtime !== null) fileSeen = true;
+      if (!settled) return;
+      if (mtime === null) {
+        // Deleted again before we got to watch it, but a client may have read it.
+        // void: a timer callback cannot await; the handler owns its failures.
+        if (fileSeen) void handleWatcherEvent("unlink");
+        fileSeen = false;
+        return;
+      }
+      clearMissingConfigPoll();
+      startWatcher();
+      // The handler tells our own seed write from an external one, by mtime.
+      // void: a timer callback cannot await; the handler owns its failures.
+      void handleWatcherEvent("add");
+    }, MISSING_CONFIG_POLL_MS);
+  };
+
+  const clearMissingConfigPoll = (): void => {
+    if (missingConfigPoll) clearInterval(missingConfigPoll);
+    missingConfigPoll = null;
+  };
+
+  // chokidar attaches asynchronously, and an edit made before it has is never
+  // reported. So the mtime is read synchronously here and compared once the
+  // watcher is live: every edit after this call is seen by one or the other.
+  const startWatcher = (): void => {
+    const mtimeAtStart = configMtimeMs();
     // `awaitWriteFinish` coalesces the multi-event sequence editors produce
     // when they save via temp-file + rename (the watched path briefly
     // disappears then reappears). The stability threshold also covers our
     // own atomically-written rename, so a single backend POST yields one
     // event to inspect rather than an unlink/add pair.
-    mcpConfigWatcher = chokidarWatch(mcpConfigPath, {
+    const watcher = chokidarWatch(mcpConfigPath, {
       ignoreInitial: true,
-      awaitWriteFinish: { stabilityThreshold: 100, pollInterval: 50 },
+      awaitWriteFinish: {
+        stabilityThreshold: WATCH_SETTLE_MS,
+        pollInterval: 50,
+      },
     });
-    mcpConfigWatcher.on("all", (event) => {
-      // void: a chokidar listener cannot await; the handler owns its failures.
+    mcpConfigWatcher = watcher;
+    const onEvent = (event: string): void => {
+      if (event === "unlink") {
+        // Back to looking for the file: chokidar is now on the directory.
+        // void: an event listener cannot await; closeWatcher owns its failures.
+        void closeWatcher();
+        ensureWatcher();
+      }
+      // void: an event listener cannot await; the handler owns its failures.
       void handleWatcherEvent(event);
-    });
-    mcpConfigWatcher.on("error", handleWatcherError);
+    };
+    watcher.on("all", onEvent);
+    watcher.on("error", handleWatcherError);
+    // Looks again for as long as the mtime keeps moving, so a file still being
+    // written is not reported.
+    const reportEditDuringStart = (mtimeLastSeen: number | null): void => {
+      if (mcpConfigWatcher !== watcher) return;
+      const mtime = configMtimeMs();
+      if (mtime === null) onEvent("unlink");
+      else if (mtime === mtimeAtStart) return;
+      else if (mtime === mtimeLastSeen) onEvent("change");
+      else setTimeout(() => reportEditDuringStart(mtime), WATCH_SETTLE_MS);
+    };
+    // Not on "ready" itself: on macOS the kernel starts reporting a file only
+    // once the event loop next polls, so an edit made just after "ready" can
+    // still be missed.
+    watcher.on("ready", () =>
+      setTimeout(() => reportEditDuringStart(mtimeAtStart), WATCH_SETTLE_MS),
+    );
   };
 
   const maybeStopWatcher = async (): Promise<void> => {
     if (serverEventSubscribers.size > 0) return;
+    clearMissingConfigPoll();
+    await closeWatcher();
+  };
+
+  const closeWatcher = async (): Promise<void> => {
     if (!mcpConfigWatcher) return;
     const w = mcpConfigWatcher;
     mcpConfigWatcher = null;

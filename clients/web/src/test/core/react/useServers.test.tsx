@@ -291,17 +291,22 @@ describe("useServers", () => {
     // Mount the hook (which also opens the SSE subscription) and let the
     // initial GET settle so we're observing a steady state before mutating
     // the file.
+    let streamOpen = false;
+    const fetchFn: typeof fetch = async (input, init) => {
+      const res = await h.fetchFn(input, init);
+      if (String(input).endsWith("/api/servers/events")) streamOpen = true;
+      return res;
+    };
     const { result } = renderHook(() =>
-      useServers({ baseUrl: "http://test.local", fetchFn: h.fetchFn }),
+      useServers({ baseUrl: "http://test.local", fetchFn }),
     );
-    await waitFor(() => expect(result.current.loading).toBe(false));
-
-    // Give chokidar a beat to register with the now-seeded file. The lazy
-    // watcher inside createRemoteApp starts on the first SSE subscriber, so
-    // by the time the initial GET resolves the watcher is already attached.
-    // The pause covers any platform-specific scan-stabilization window
-    // before we mutate.
-    await new Promise((r) => setTimeout(r, 200));
+    // Those two conditions are all an edit needs: the backend reports any
+    // change made after the stream opened, whether or not its watcher has
+    // finished attaching (#3320).
+    await waitFor(() => {
+      expect(streamOpen).toBe(true);
+      expect(result.current.loading).toBe(false);
+    });
 
     // Simulate an external editor save. The watcher fires → SSE broadcasts
     // → the hook's reader-loop calls refresh() without us touching the
