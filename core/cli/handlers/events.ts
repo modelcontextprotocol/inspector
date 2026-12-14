@@ -202,6 +202,20 @@ function detachedStreams(client: InspectorClient): InspectorClient {
   });
 }
 
+/** `entry`, an auth challenge's message replaced by the client's own (#3293). */
+function withClientAuthMessage(
+  entry: EventLogEntry,
+  describe: ((error: unknown) => string | undefined) | undefined,
+): EventLogEntry {
+  if (entry.kind !== "terminated" || entry.authError === undefined) {
+    return entry;
+  }
+  const message = describe?.(entry.authError);
+  return message === undefined
+    ? entry
+    : { ...entry, error: { ...entry.error, message } };
+}
+
 /** The line written when the stream is confirmed (`notifications/events/active`). */
 function activeLine(subscription: EventSubscription): Record<string, unknown> {
   return {
@@ -224,7 +238,9 @@ function activeLine(subscription: EventSubscription): Record<string, unknown> {
  * - `active` — each time the server confirms the stream (again after a
  *   reconnect), with the cursor and the granted heartbeat;
  * - `event`, `gap`, `error`, `reconnect` — the engine's log, as it happens;
- * - `terminated` — the server ended the subscription. It is the last line: the
+ * - `terminated` — the server ended the subscription, or challenged it for
+ *   authorization (`auth_required`, #3293), in which case the message names the
+ *   calling client's remedy. It is the last line: the
  *   stream ends after it (through `end`), so a script reading to EOF learns
  *   that it is over rather than waiting forever on a subscription that cannot
  *   deliver again.
@@ -240,11 +256,15 @@ export function eventsStreamOutcome(
     cursor?: string;
     /** `--metadata`: sent on the stream and on every reconnect (#3062). */
     metadata?: RequestMetadata;
+    /** See `RunMethodOptions.describeAuthError`. */
+    describeAuthError?: (error: unknown) => string | undefined;
   },
 ): MethodOutcome {
+  let wasActive = false;
   return {
     kind: "stream",
     label: "events/stream",
+    isAwaitingServer: () => !wasActive,
     start: (writeLine, end) => {
       const engine = new EventSubscriptionsState(detachedStreams(client));
       const eventArgs = args.arguments ?? {};
@@ -256,7 +276,6 @@ export function eventsStreamOutcome(
         "push",
       );
       let closed = false;
-      let wasActive = false;
       const stop = (): void => {
         if (closed) return;
         closed = true;
@@ -267,7 +286,10 @@ export function eventsStreamOutcome(
       const onEntry = (
         event: TypedEventGeneric<EventSubscriptionsStateEventMap, "logEntry">,
       ): void => {
-        const entry = event.detail;
+        const entry = withClientAuthMessage(
+          event.detail,
+          args.describeAuthError,
+        );
         writeLine(eventStreamLine(entry));
         if (entry.kind === "terminated") {
           stop();

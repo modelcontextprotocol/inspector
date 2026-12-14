@@ -45,7 +45,12 @@
  * - termination handling: `NotFound`, `Unsupported` with `schema_changed` and
  *   `HeaderMismatch` re-list the event types and offer a resubscribe when the
  *   type is still there; `Forbidden` (and any other refusal) ends the
- *   subscription with no offer.
+ *   subscription with no offer;
+ * - an auth challenge (#3293) ends it as `auth_required`, resumable from its
+ *   cursor once the user has authorized. The challenge is announced on the
+ *   client as `authChallengeInteractive`, since no caller is waiting on a
+ *   subscription's request, so each client recovers as it does from any other
+ *   challenge nobody asked for.
  *
  * **Lifetime.** Cleared on the client's `disconnect` (the session boundary the
  * other stores use): a push stream does not survive its connection, and
@@ -57,6 +62,7 @@
  */
 
 import type { jsonSchemaValidator } from "@modelcontextprotocol/client";
+import { AuthRecoveryRequiredError } from "../../auth/challenge.js";
 import type { InspectorClientProtocol } from "../inspectorClientProtocol.js";
 import type { InspectorClientEventMap } from "../inspectorClientEventTarget.js";
 import type { RequestMetadata } from "../types.js";
@@ -82,6 +88,7 @@ import {
 import {
   classifyTermination,
   type EventsErrorInfo,
+  type EventsTerminationOutcome,
   type EventsTerminationReason,
 } from "../../extension/events/termination.js";
 import {
@@ -131,12 +138,13 @@ export interface EventSubscriptionTermination {
   /**
    * The re-list a contract change triggers: `pending` while `events/list` is
    * in flight, then `done` or `failed`; `skipped` when the reason calls for
-   * none (`forbidden`, `rejected`).
+   * none (`forbidden`, `auth_required`, `rejected`).
    */
   relist: "pending" | "done" | "failed" | "skipped";
   /**
-   * Whether {@link EventSubscriptionsState.resubscribe} is offered: only after
-   * a re-list that still lists the type with this mode.
+   * Whether {@link EventSubscriptionsState.resubscribe} is offered: after a
+   * re-list that still lists the type with this mode, and after an
+   * `auth_required`, which ends the request and not the event type.
    */
   canResubscribe: boolean;
 }
@@ -273,6 +281,8 @@ export type EventLogEntry =
       kind: "terminated";
       reason: EventsTerminationReason;
       error: EventsErrorInfo;
+      /** For `auth_required`: the challenge's error, to word a next step from. */
+      authError?: unknown;
     });
 
 /** Distributes `Omit` over the log-entry union. */
@@ -1007,8 +1017,8 @@ export class EventSubscriptionsState extends TypedEventTarget<EventSubscriptions
         if (this.isLive(entry))
           this.append(entry, { kind: "reconnect", reason });
       },
-      terminated: (error) => {
-        if (this.isLive(entry)) this.terminate(entry, error);
+      terminated: (error, authError) => {
+        if (this.isLive(entry)) this.terminate(entry, error, authError);
       },
     };
   }
@@ -1052,9 +1062,16 @@ export class EventSubscriptionsState extends TypedEventTarget<EventSubscriptions
     }
   }
 
-  private terminate(entry: Entry, error: EventsErrorInfo): void {
+  private terminate(
+    entry: Entry,
+    error: EventsErrorInfo,
+    authError?: unknown,
+  ): void {
     entry.runner = undefined;
-    const { reason, relist } = classifyTermination(error);
+    const authRequired = authError !== undefined;
+    const { reason, relist }: EventsTerminationOutcome = authRequired
+      ? { reason: "auth_required", relist: false }
+      : classifyTermination(error);
     this.patch(entry, {
       status: "terminated",
       lastError: error,
@@ -1063,13 +1080,24 @@ export class EventSubscriptionsState extends TypedEventTarget<EventSubscriptions
         error,
         at: new Date(),
         relist: relist ? "pending" : "skipped",
-        canResubscribe: false,
+        canResubscribe: authRequired,
       },
     });
     // A `subscriptionsChange` listener may have removed it meanwhile.
     if (this.entries.get(entry.snapshot.id) !== entry) return;
-    this.append(entry, { kind: "terminated", reason, error });
+    this.append(entry, {
+      kind: "terminated",
+      reason,
+      error,
+      ...(authRequired && { authError }),
+    });
     if (relist) this.relistAfter(entry);
+    if (authError instanceof AuthRecoveryRequiredError) {
+      this.client?.dispatchTypedEvent("authChallengeInteractive", {
+        challenge: authError.authChallenge,
+        authorizationUrl: authError.authorizationUrl,
+      });
+    }
   }
 
   /** Re-list, then offer a resubscribe when the type is still there. */

@@ -4,6 +4,7 @@ import { EventSubscriptionCard } from "./EventSubscriptionCard";
 import {
   activePoll,
   activeWebhook,
+  authRequiredPoll,
   forbiddenPoll,
   reconnectingPush,
   rejectedWebhook,
@@ -37,6 +38,9 @@ export const TerminatedResumable: Story = {
 };
 export const TerminatedForbidden: Story = {
   args: { subscription: forbiddenPoll },
+};
+export const TerminatedAuthRequired: Story = {
+  args: { subscription: authRequiredPoll },
 };
 export const LogFiltered: Story = {
   args: { subscription: activePoll, logFiltered: true },

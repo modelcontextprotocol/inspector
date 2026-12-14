@@ -49,6 +49,7 @@ import {
 } from "./auth.js";
 import type { InspectorClient } from "@inspector/core/mcp/index.js";
 import { isTerminalStatus } from "@inspector/core/mcp/types.js";
+import { terminalFailureOf } from "@inspector/core/extension/events/termination.js";
 import type { InspectorClientEventMap } from "@inspector/core/mcp/inspectorClientEventTarget.js";
 import type { TypedEventGeneric } from "@inspector/core/mcp/typedEventTarget.js";
 import {
@@ -769,13 +770,18 @@ export class DaemonServer {
    * {@link runMethod} on a live connection's client. A mid-session auth
    * challenge has no terminal here to sign in on, so it is rewritten into an
    * error that says what to run (#3258); every other failure passes through.
+   * One that ends an `events/stream` later gets the same message (#3293).
    */
   private async runMethodOn(
     client: InspectorClient,
     methodArgs: Parameters<typeof runMethod>[1],
   ): Promise<MethodOutcome> {
     try {
-      return await runMethod(client, methodArgs, MCPDO_RUN_OPTIONS);
+      return await runMethod(client, methodArgs, {
+        ...MCPDO_RUN_OPTIONS,
+        describeAuthError: (error) =>
+          this.registry.midSessionAuthError(client, error)?.message,
+      });
     } catch (error) {
       throw this.registry.midSessionAuthError(client, error) ?? error;
     }
@@ -1209,9 +1215,21 @@ export class DaemonServer {
         const onStatus = (
           event: TypedEventGeneric<InspectorClientEventMap, "statusChange">,
         ) => {
+          // The `error` event that follows says whether to wait (below).
+          if (event.detail === "error" && outcome.isAwaitingServer?.()) return;
           if (isTerminalStatus(event.detail)) end();
         };
+        // A refused token is an `error` status too, but a stream whose own
+        // request may be the one refused still has its last line to write, and
+        // then ends itself (#3293). Any other error ends it here.
+        const onError = (
+          event: TypedEventGeneric<InspectorClientEventMap, "error">,
+        ) => {
+          if (outcome.isAwaitingServer?.() && !terminalFailureOf(event.detail))
+            end();
+        };
         client.addEventListener("statusChange", onStatus);
+        client.addEventListener("error", onError);
         // `end` lets a stream finish on its own (an `events/stream` the
         // server terminated), the same way a terminal connection status does.
         const stop = outcome.start(write, end);
@@ -1223,6 +1241,7 @@ export class DaemonServer {
         if (isTerminalStatus(client.getStatus())) end();
         return () => {
           client.removeEventListener("statusChange", onStatus);
+          client.removeEventListener("error", onError);
           stop();
         };
       },
