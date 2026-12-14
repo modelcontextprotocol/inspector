@@ -13,6 +13,14 @@
 // installed `node_modules`, and never the network. `--cache` stays off so a
 // stale cache cannot answer for the current tree.
 //
+// Two passes. The first reads everything, tests and stories included. The
+// second (#3279) is knip's `--production` mode over `clients/web`, files only:
+// it starts from the production entries, so it catches the module nothing live
+// imports but whose own test and story keep it "used" in the first pass. Web
+// only, because that is where the class occurs (a component kept alive by its
+// story); files only, because an export a test reads is a deliberate test seam
+// here, not dead code. Both passes always run, so one report names everything.
+//
 // Configuration hints are suppressed. The one knip emits on this tree is
 // informational and has no fix in a JSON config: Storybook's `stories` glob
 // names `src/**/*.mdx`, web has no MDX file, and knip reports that it would
@@ -34,18 +42,32 @@ const repoRoot = path.resolve(
   "..",
 );
 
-export const KNIP_ARGS = Object.freeze([
+const COMMON_ARGS = [
   "--no-progress",
   "--no-config-hints",
   "--reporter",
   "compact",
+];
+
+export const KNIP_PASSES = Object.freeze([
+  Object.freeze([...COMMON_ARGS]),
+  Object.freeze([
+    ...COMMON_ARGS,
+    "--production",
+    "--include",
+    "files",
+    "--workspace",
+    "clients/web",
+  ]),
 ]);
 
 export const REMEDY = `verify:unused-code — FAILED. For each finding above:
   - an export nothing imports: drop the \`export\` keyword, or delete the
     declaration if its own file does not use it either;
   - a barrel re-export nothing imports through: remove it from the barrel;
-  - an unused file: delete it, or import it from where it is meant to be used;
+  - an unused file: delete it, or import it from where it is meant to be used.
+    A clients/web file that its own test or story does import is a module no
+    production code reaches: delete it together with that test and story;
   - an unused or unlisted dependency: remove it, or declare it in the manifest
     AGENTS.md's Dependency placement rules name;
   - genuinely needed with no importer: add an exception to knip.jsonc WITH a
@@ -63,8 +85,8 @@ export function knipBin(root = repoRoot) {
   );
 }
 
-function runKnip(root) {
-  const result = spawnSync(process.execPath, [knipBin(root), ...KNIP_ARGS], {
+function runKnip(root, args) {
+  const result = spawnSync(process.execPath, [knipBin(root), ...args], {
     cwd: root,
     stdio: "inherit",
   });
@@ -73,8 +95,9 @@ function runKnip(root) {
 }
 
 /**
- * Run knip over the repo and report. `run` returns knip's exit status; it is
- * injectable so the pass/fail decision can be tested without a real run.
+ * Run every knip pass over the repo and report. `run` returns one pass's exit
+ * status; it is injectable so the pass/fail decision can be tested without a
+ * real run.
  */
 export function main({
   root = repoRoot,
@@ -82,8 +105,8 @@ export function main({
   log = console.log,
   error = console.error,
 } = {}) {
-  const status = run(root);
-  if (status === 0) {
+  const statuses = KNIP_PASSES.map((args) => run(root, args));
+  if (statuses.every((status) => status === 0)) {
     log(
       "verify:unused-code — OK (no unused files, exports, or dependencies; config: knip.jsonc)",
     );
