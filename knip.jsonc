@@ -79,6 +79,9 @@
         // Build-time only: `vite.config.ts` is its one importer, and a
         // production pass never follows a tool's config file.
         "!server/browser-externalized-builtin-gate.ts!",
+        // Likewise the resolve hook for a natively loaded `vite.config.ts`
+        // (#3298), which is its one importer.
+        "!server/import-ts-source.ts!",
       ],
       "paths": {
         "@inspector/core/*": ["../../core/*"],

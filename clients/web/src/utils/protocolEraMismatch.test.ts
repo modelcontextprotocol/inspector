@@ -8,6 +8,7 @@ import {
 import type { ServerProtocolEra } from "@inspector/core/mcp/types.js";
 import {
   describeProtocolEraMismatch,
+  isProtocolVersionRefusal,
   protocolEraMismatchOf,
   suggestedEraNames,
 } from "./protocolEraMismatch";
@@ -26,6 +27,21 @@ function httpError(text: string): SdkHttpError {
     { status: 400, text },
   );
 }
+
+describe("isProtocolVersionRefusal", () => {
+  it("is true for a -32022 even when no era would help", () => {
+    const err = refusal(["2099-01-01"]);
+    expect(protocolEraMismatchOf(err, "legacy")).toBeUndefined();
+    expect(isProtocolVersionRefusal(err)).toBe(true);
+  });
+
+  it("is false for anything else", () => {
+    expect(isProtocolVersionRefusal(new ProtocolError(-32600, "no"))).toBe(
+      false,
+    );
+    expect(isProtocolVersionRefusal("boom")).toBe(false);
+  });
+});
 
 describe("protocolEraMismatchOf", () => {
   it("reads a thrown -32022 protocol error", () => {
