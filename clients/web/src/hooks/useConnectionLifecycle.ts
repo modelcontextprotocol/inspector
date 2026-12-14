@@ -20,7 +20,6 @@ import type {
   InspectorServerSettings,
   MCPServerConfig,
   ServerEntry,
-  ServerProtocolEra,
 } from "@inspector/core/mcp/types.js";
 import {
   DEFAULT_MAX_FETCH_REQUESTS,
@@ -64,10 +63,7 @@ import { authRecoveryRestoredMessage } from "../utils/oauthUx";
 import { deepLinkConfigEquals } from "../utils/deepLink";
 import type { DeepLink } from "../utils/deepLink";
 import { errorMessage } from "../utils/errorFormat";
-import {
-  protocolEraMismatchOf,
-  type ProtocolEraMismatch,
-} from "../utils/protocolEraMismatch";
+import { connectErrorOf, type ConnectError } from "../utils/connectError";
 import { TOAST_AUTOCLOSE_SHORT_MS } from "../utils/toasts/toastDurations";
 
 /**
@@ -151,6 +147,8 @@ export interface UseConnectionLifecycleOptions {
   setActiveServerId: (id: string | undefined) => void;
   /** Red-borders a server in the list (#1621). */
   setFailedServerId: (id: string | undefined) => void;
+  /** Records the last connection-level failure; cleared on each attempt. */
+  setConnectError: (error: ConnectError | undefined) => void;
   /** Publishes the client this hook constructs back to `App.tsx`. */
   setInspectorClient: (client: InspectorClient | null) => void;
   /** Per-session state managers, torn down and rebuilt around each connect. */
@@ -213,32 +211,9 @@ export interface UseConnectionLifecycleOptions {
   seedModernLogLevel: (settings: InspectorServerSettings | undefined) => void;
 }
 
-interface ConnectError {
-  message: string;
-  eraMismatch?: ProtocolEraMismatch;
-}
-
-/**
- * The display form of a failed `client.connect()`, classified against the
- * protocol era the attempt used (#3274).
- */
-function connectErrorOf(err: unknown, era: ServerProtocolEra): ConnectError {
-  return {
-    message: errorMessage(err),
-    eraMismatch: protocolEraMismatchOf(err, era),
-  };
-}
-
 export interface ConnectionLifecycle {
   /** The server that just connected — drives its card's green highlight. */
   connectedServerId: string | undefined;
-  /** Last connection-level failure, surfaced as `data-error-message`. */
-  connectErrorMessage: string | undefined;
-  /**
-   * Set when that failure was a protocol version refusal that another Protocol
-   * Era would avoid (#3274), so the server card can say which.
-   */
-  connectEraMismatch: ProtocolEraMismatch | undefined;
   /** Connect to `id`, or disconnect when it is already the live session. */
   onToggleConnection: (id: string) => Promise<void>;
   /** Header Disconnect: end the live session explicitly. */
@@ -283,6 +258,7 @@ export function useConnectionLifecycle({
   updateServer,
   setActiveServerId,
   setFailedServerId,
+  setConnectError,
   setInspectorClient,
   createStores,
   destroyStores,
@@ -421,19 +397,14 @@ export function useConnectionLifecycle({
     resetSessionScopedUiState,
   ]);
 
-  // Last connection-level error message, surfaced as `data-error-message` on
-  // the InspectorView header so an automated driver can read *why* a connect
-  // failed without scraping a transient toast. Cleared on the next connect
-  // attempt and on successful connection. One state value with the era mismatch
-  // (#3274), so advice can never outlive the error it explains.
-  const [connectError, setConnectError] = useState<ConnectError | undefined>(
-    undefined,
-  );
   // Named writer so a single call site can be extended later (e.g. telemetry)
   // and the intent (record a connection-level failure) stays explicit.
-  const recordConnectError = useCallback((message: string) => {
-    setConnectError({ message });
-  }, []);
+  const recordConnectError = useCallback(
+    (message: string) => {
+      setConnectError({ message });
+    },
+    [setConnectError],
+  );
 
   // Wire up + tear down per active server. Called by `onToggleConnection`
   // when the user switches targets. Returns the new client so the toggle
@@ -893,6 +864,7 @@ export function useConnectionLifecycle({
       connectStartRef,
       setActiveServerId,
       setFailedServerId,
+      setConnectError,
       prepareOAuthRedirect,
       setReAuthBanner,
       lastPersistedSettings,
@@ -1066,7 +1038,7 @@ export function useConnectionLifecycle({
    * discard the promise, which would make that an unhandled rejection with the
    * banner already dismissed and nothing left to explain it.
    *
-   * Recorded on `connectErrorMessage` rather than toasted, matching the
+   * Recorded as the connect error rather than toasted, matching the
    * deep-link phases' own catch: the toggle already toasts everything it
    * handles, so a toast here would be new user-visible behavior in what is
    * otherwise an inert move.
@@ -1209,8 +1181,6 @@ export function useConnectionLifecycle({
 
   return {
     connectedServerId,
-    connectErrorMessage: connectError?.message,
-    connectEraMismatch: connectError?.eraMismatch,
     onToggleConnection,
     onDisconnect,
     onReconnect,

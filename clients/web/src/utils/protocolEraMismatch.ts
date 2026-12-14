@@ -84,6 +84,16 @@ function suggestEras(
 }
 
 /**
+ * Whether the server refused the connection's protocol version (`-32022`), with
+ * or without an era that would reach it instead.
+ */
+export function isProtocolVersionRefusal(err: unknown): boolean {
+  return (
+    specErrorOf(err)?.code === ProtocolErrorCode.UnsupportedProtocolVersion
+  );
+}
+
+/**
  * The era mismatch behind a connect failure, or `undefined` when the failure is
  * something else or no other era would reach the server.
  */

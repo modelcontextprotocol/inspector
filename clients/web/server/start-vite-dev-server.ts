@@ -2,7 +2,7 @@
  * Start Vite dev server in-process via the Node API. Config is passed into the plugin; no shared state.
  *
  * Uses the shared base config so Node-only callers don't need to load
- * `vite.config.ts` (which Node can't import directly).
+ * `vite.config.ts` (which is not in the published package).
  */
 
 import { join, dirname, resolve } from "node:path";

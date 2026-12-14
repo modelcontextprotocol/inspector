@@ -87,6 +87,7 @@ panel (#2911), so it imports no `node:` builtin — the file readers live apart 
 | `ensure-web-build.ts` | Builds `clients/web/dist` on demand for prod `--web` |
 | `run-web.ts` | Programmatic `--web` entry the launcher calls (prod Hono or `--dev` Vite) |
 | `vite-base-config.ts` | Vite config shared by `vite.config.ts` and the in-process dev starter |
+| `import-ts-source.ts` | Resolve hook so a natively loaded `vite.config.ts` can import the backend's source |
 | `node-request-bridge.ts` | Node request → Fetch `Request` for the dev plugin's `/api` bridge (HTTP/2-safe) |
 | `host-allow-list.ts` | `Host`-header allow-list (DNS-rebinding defence) |
 | `public-address.ts` | Public sandbox/app-origin URLs when they differ from the bind address |
