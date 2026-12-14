@@ -92,7 +92,9 @@ more).
   `auth_required`, `insufficient_scope` (the operation needs a scope the
   connection's token lacks; the message names it and the `oauth.scopes` value to
   set in the server's catalog entry before running the printed
-  `connect … --relogin` — plain retries and reconnects fail the same way), `oauth_error` (the authorization server refused — its
+  `connect … --relogin` — plain retries and reconnects fail the same way; an
+  ad-hoc URL has no entry to hold the scopes, so add one for it and connect by
+  that entry's name instead), `oauth_error` (the authorization server refused — its
   `oauthError` / `oauthErrorDescription` say why), or `oauth_timeout` (the
   sign-in was not completed in time). `token_rejected` is the exception:
   the server refused an enterprise-managed token fresh from the authorization
