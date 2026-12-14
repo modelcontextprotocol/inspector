@@ -205,22 +205,6 @@ describe("buildOAuthConnectionState", () => {
     expect(state.configuredScope).toBe("mcp");
   });
 
-  it("prefers usable in-memory flow tokens over storage", async () => {
-    const storage = createStorage({
-      tokens: { access_token: "stored", token_type: "Bearer" },
-    });
-    const state = await buildOAuthConnectionState({
-      serverUrl: SERVER_URL,
-      protocol: "standard",
-      storage,
-      flowState: {
-        oauthTokens: { access_token: "flow", token_type: "Bearer" },
-      } as never,
-    });
-    expect(state.tokens?.access_token).toBe("flow");
-    expect(state.authorized).toBe(true);
-  });
-
   it("includes EMA idp session summary without raw id token", async () => {
     const storage = createStorage({
       tokens: { access_token: "resource-token", token_type: "Bearer" },

@@ -80,6 +80,10 @@ export interface OAuthFlowState {
   /** When auth reached step "complete" (ms since epoch), if applicable. */
   completedAt: number | null;
   isInitiatingAuth: boolean;
+  /**
+   * The tokens the flow completed with. A later silent refresh does not update
+   * them; `getOAuthTokens()` returns the ones in use.
+   */
   oauthTokens: OAuthTokens | null;
   oauthStep: OAuthStep;
   resourceMetadata: OAuthProtectedResourceMetadata | null;
