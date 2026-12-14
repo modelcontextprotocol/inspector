@@ -115,7 +115,7 @@ export interface RemoteTransportOptions {
   /** Mid-session auth recovery (handle challenge on command-scoped send). */
   authRecovery?: AuthRecoveryHandlers;
 
-  /** Ambient auth challenges delivered via SSE (no active send). */
+  /** Auth challenges that answered no send, delivered via SSE. */
   onAuthChallenge?: (challenge: AuthChallenge) => void;
 
   /** Max wait for a JSON-RPC response on SSE after HTTP `{ ok: true }`. Default 60s. */

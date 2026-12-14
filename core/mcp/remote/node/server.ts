@@ -1395,7 +1395,6 @@ export function createRemoteApp(
     // on this request and everything after it (#1935).
     session.applyProtocolVersion(protocolVersion);
 
-    session.beginSend();
     const requestId = requestIdForSendWait(message);
     let responseWait: Promise<void> | undefined;
     if (requestId !== undefined) {
@@ -1406,7 +1405,7 @@ export function createRemoteApp(
         requestId,
         isUnboundedStreamRequest(message) ? 0 : undefined,
       );
-      // Auth errors may reject the wait via onerror while send() also throws.
+      // When send() throws, the catch below cancels this wait unawaited.
       void responseWait.catch(() => {});
     }
     // A cancelled request gets no answer: release the `/api/mcp/send` still
@@ -1507,7 +1506,6 @@ export function createRemoteApp(
       return c.json({ ok: false, kind: "transport_error", error: msg });
     } finally {
       clientSignal.removeEventListener("abort", onClientDisconnect);
-      session.endSend();
     }
   });
 
