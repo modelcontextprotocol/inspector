@@ -205,6 +205,11 @@ export interface InspectorClientEventMap {
   // Signal events (no payload)
   connect: void;
   disconnect: void;
+  /**
+   * An interactive sign-in gave the running session a new grant (#3322). The
+   * session carries on, but its scopes may differ and so may what it can list.
+   */
+  sessionReauthorized: void;
   // List changed notification events
   toolsListChanged: void;
   resourcesListChanged: void;

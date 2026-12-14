@@ -1156,7 +1156,11 @@ function setupTokenEndpoint(
         // Generate access token
         const tokenScope =
           authCodeData.scope || config.scopesSupported?.[0] || "mcp";
-        const accessToken = generateAccessToken(tokenScope, client_id);
+        const accessToken = generateAccessToken(
+          tokenScope,
+          client_id,
+          config.accessTokenClaims?.(),
+        );
         const tokenExpiration = config.tokenExpirationSeconds || 3600;
 
         const response: {
@@ -1209,7 +1213,11 @@ function setupTokenEndpoint(
 
         const tokenScope =
           refreshTokenData.scope || config.scopesSupported?.[0] || "mcp";
-        const accessToken = generateAccessToken(tokenScope, client_id);
+        const accessToken = generateAccessToken(
+          tokenScope,
+          client_id,
+          config.accessTokenClaims?.(),
+        );
         // Keep the grant linkage current so a later revocation of this refresh
         // token also kills the access token it just minted.
         refreshTokenData.accessTokens.add(accessToken);
@@ -1596,8 +1604,21 @@ function getAuthorizationCode(code: string): AuthorizationCodeData | null {
   return data;
 }
 
-function generateAccessToken(scope?: string, clientId?: string): string {
-  const token = `test_access_token_${Date.now()}_${Math.random().toString(36).substring(7)}`;
+function generateAccessToken(
+  scope?: string,
+  clientId?: string,
+  claims?: Record<string, unknown>,
+): string {
+  const id = `test_access_token_${Date.now()}_${Math.random().toString(36).substring(7)}`;
+  const token = claims
+    ? [
+        { alg: "none", typ: "at+jwt" },
+        { jti: id, client_id: clientId, scope, ...claims },
+      ]
+        .map((part) => Buffer.from(JSON.stringify(part)).toString("base64url"))
+        .concat("unsigned")
+        .join(".")
+    : id;
   accessTokens.add(token);
   accessTokenScopes.set(token, scope?.trim() || "mcp");
   if (clientId !== undefined) accessTokenClients.set(token, clientId);

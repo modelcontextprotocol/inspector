@@ -333,6 +333,7 @@ import {
   type CheckAuthChallengeSatisfiedOptions,
   type HandleAuthChallengeOptions,
 } from "../auth/challenge.js";
+import { isSameTokenIdentity } from "../auth/tokenIdentity.js";
 import { withOAuthEndpointOverrides } from "../auth/endpointOverrides.js";
 import { routeOAuthRequests } from "../auth/routeOAuthRequests.js";
 import { withServerOriginHeaders } from "../auth/serverOriginHeaders.js";
@@ -7423,23 +7424,38 @@ export class InspectorClient extends InspectorClientEventTarget {
 
   /**
    * Completes OAuth flow with authorization code from the redirect callback.
-   * Direct transports reconnect after token exchange: there may be no session
-   * yet, and one that is running was opened as whoever signed in before. (A
-   * silent recovery keeps the session — see {@link canKeepSession}.)
+   *
+   * On a direct transport a running session carries on, as it does after a
+   * silent recovery ({@link canKeepSession}), when the new token is shown to be
+   * the same user's, by way of the same client and authorization server: a
+   * step-up then only adds scope (#3322). Otherwise it reconnects. The browser
+   * may have been signed in as someone else, and what the session holds was
+   * listed for and opened by the user before.
    */
   async completeOAuthFlow(
     authorizationCode: string,
     iss?: string,
     state?: string,
   ): Promise<void> {
-    await this.ensureOAuthManager().completeOAuthFlow(
-      authorizationCode,
-      iss,
-      state,
-    );
-    if (this.usesDirectAuthRecovery()) {
-      await this.reconnectAfterAuthRecovery();
+    const oauthManager = this.ensureOAuthManager();
+    // Read first: the exchange replaces it.
+    const before = this.usesDirectAuthRecovery()
+      ? await oauthManager.getOAuthTokens()
+      : undefined;
+    await oauthManager.completeOAuthFlow(authorizationCode, iss, state);
+    if (!this.usesDirectAuthRecovery()) return;
+    const after = await oauthManager.getOAuthTokens();
+    if (
+      before &&
+      after &&
+      isSameTokenIdentity(before.access_token, after.access_token) &&
+      this.canKeepSession()
+    ) {
+      oauthManager.noteTokensPresented();
+      this.dispatchTypedEvent("sessionReauthorized");
+      return;
     }
+    await this.reconnectAfterAuthRecovery();
   }
 
   /**

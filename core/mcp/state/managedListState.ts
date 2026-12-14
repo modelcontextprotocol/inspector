@@ -135,7 +135,7 @@ export abstract class ManagedListState<
     super();
     this.client = client;
     this.config = config;
-    const onConnect = (): void => {
+    const load = (cacheMode?: CacheMode): void => {
       // In paginated mode the aggregate list is not the display source (the
       // paged state drives the sidebar), so skip the connect-time all-page
       // walk — the whole point of the setting is to avoid pulling every page
@@ -148,12 +148,16 @@ export abstract class ManagedListState<
       ) {
         return;
       }
-      // The connect-time load has no caller to await it, so its rejection is
+      // This load has no caller to await it, so its rejection is
       // caught here rather than left to become an unhandled rejection. This is
       // not a swallow: `refresh` has already recorded the failure via
       // `setError`, and the list panel renders it (#1953).
-      void this.refresh().catch(() => {});
+      void this.refresh(undefined, cacheMode).catch(() => {});
     };
+    const onConnect = (): void => load();
+    // Not a `list_changed`, which by default only lights an indicator: the user
+    // has just signed in for what the new list may hold (#3322).
+    const onReauthorized = (): void => load("refresh");
     const onListChanged = (): void => {
       // Debounce: collapse a burst of notifications into one settled action
       // (indicator light when off, fetch when on) instead of one per
@@ -180,6 +184,7 @@ export abstract class ManagedListState<
       }
     };
     this.client.addEventListener("connect", onConnect);
+    this.client.addEventListener("sessionReauthorized", onReauthorized);
     this.client.addEventListener(config.listChangedEvent, onListChanged);
     this.client.addEventListener("statusChange", onStatusChange);
     this.unsubscribe = () => {
@@ -189,6 +194,7 @@ export abstract class ManagedListState<
       }
       if (this.client) {
         this.client.removeEventListener("connect", onConnect);
+        this.client.removeEventListener("sessionReauthorized", onReauthorized);
         this.client.removeEventListener(config.listChangedEvent, onListChanged);
         this.client.removeEventListener("statusChange", onStatusChange);
       }

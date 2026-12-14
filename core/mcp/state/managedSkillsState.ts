@@ -102,8 +102,8 @@ export class ManagedSkillsState extends TypedEventTarget<ManagedSkillsStateEvent
   constructor(client: InspectorClientProtocol) {
     super();
     this.client = client;
-    const onConnect = (): void => {
-      // No caller to await the connect-time load, so its rejection is caught
+    const load = (): void => {
+      // No caller to await this load, so its rejection is caught
       // here rather than left to become an unhandled rejection. Not a swallow:
       // `refresh` has already recorded the failure via `setError`, and the
       // panel renders it.
@@ -114,11 +114,13 @@ export class ManagedSkillsState extends TypedEventTarget<ManagedSkillsStateEvent
         this.reset();
       }
     };
-    this.client.addEventListener("connect", onConnect);
+    this.client.addEventListener("connect", load);
+    this.client.addEventListener("sessionReauthorized", load);
     this.client.addEventListener("statusChange", onStatusChange);
     this.unsubscribe = () => {
       if (this.client) {
-        this.client.removeEventListener("connect", onConnect);
+        this.client.removeEventListener("connect", load);
+        this.client.removeEventListener("sessionReauthorized", load);
         this.client.removeEventListener("statusChange", onStatusChange);
       }
       this.client = null;

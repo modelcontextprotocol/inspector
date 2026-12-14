@@ -3223,6 +3223,8 @@ export function createOAuthTestServerConfig(options: {
   supportCIMD?: boolean;
   tokenExpirationSeconds?: number;
   supportRefreshTokens?: boolean;
+  /** Issue JWT access tokens with these claims, not opaque ones (#3322). */
+  accessTokenClaims?: () => Record<string, unknown>;
   /** RFC 7009 revocation endpoint; default true (#2144). */
   supportRevocation?: boolean;
   /** Speak DPoP (RFC 9449, #2981); see `test-server-dpop.ts`. */
@@ -3265,6 +3267,9 @@ export function createOAuthTestServerConfig(options: {
       tokenExpirationSeconds: options.tokenExpirationSeconds ?? 3600,
       supportRefreshTokens: options.supportRefreshTokens ?? true,
       supportRevocation: options.supportRevocation ?? true,
+      ...(options.accessTokenClaims && {
+        accessTokenClaims: options.accessTokenClaims,
+      }),
       ...(options.dpop && { dpop: true }),
       ...(options.dpopRequireNonce && { dpopRequireNonce: true }),
     },
