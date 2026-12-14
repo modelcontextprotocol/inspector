@@ -4,7 +4,8 @@ import {
   ProtocolErrorCode,
   ProtocolError,
   AuthorizationServerMismatchError,
-  UnsupportedProtocolVersionError,
+  SdkErrorCode,
+  SdkHttpError,
 } from "@modelcontextprotocol/client";
 import { UrlElicitationLoopError } from "@inspector/core/mcp/urlElicitation.js";
 import { ToolCallCancelledError } from "@inspector/core/mcp/toolCallCancelledError.js";
@@ -3125,10 +3126,22 @@ describe("App OAuth callback issuer-binding failures (#1808)", () => {
   });
 
   it("hands the view the reason and the era to use when the callback's reconnect is refused (#3305)", async () => {
-    const refusal = new UnsupportedProtocolVersionError({
-      supported: ["2026-07-28"],
-      requested: "2025-11-25",
+    // The shape Streamable HTTP throws: the 400 fails the POST, so the code and
+    // the versions are only in the response body.
+    const text = JSON.stringify({
+      jsonrpc: "2.0",
+      id: 0,
+      error: {
+        code: -32022,
+        message: "Unsupported protocol version: 2025-11-25",
+        data: { supported: ["2026-07-28"], requested: "2025-11-25" },
+      },
     });
+    const refusal = new SdkHttpError(
+      SdkErrorCode.ClientHttpNotImplemented,
+      `Error POSTing to endpoint: ${text}`,
+      { status: 400, text },
+    );
     renderCallbackWithFailure(refusal);
 
     await waitFor(() =>
