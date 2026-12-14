@@ -260,10 +260,11 @@ export function eventsStreamOutcome(
     describeAuthError?: (error: unknown) => string | undefined;
   },
 ): MethodOutcome {
+  let wasActive = false;
   return {
     kind: "stream",
     label: "events/stream",
-    reportsAuthChallenge: true,
+    isAwaitingServer: () => !wasActive,
     start: (writeLine, end) => {
       const engine = new EventSubscriptionsState(detachedStreams(client));
       const eventArgs = args.arguments ?? {};
@@ -275,7 +276,6 @@ export function eventsStreamOutcome(
         "push",
       );
       let closed = false;
-      let wasActive = false;
       const stop = (): void => {
         if (closed) return;
         closed = true;

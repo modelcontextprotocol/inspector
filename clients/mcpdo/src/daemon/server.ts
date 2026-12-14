@@ -1216,16 +1216,16 @@ export class DaemonServer {
           event: TypedEventGeneric<InspectorClientEventMap, "statusChange">,
         ) => {
           // The `error` event that follows says whether to wait (below).
-          if (event.detail === "error" && outcome.reportsAuthChallenge) return;
+          if (event.detail === "error" && outcome.isAwaitingServer?.()) return;
           if (isTerminalStatus(event.detail)) end();
         };
-        // A refused token is an `error` status too, but a stream that reports
-        // auth challenges still has its last line to write, and then ends
-        // itself (#3293). Any other error ends it here.
+        // A refused token is an `error` status too, but a stream whose own
+        // request may be the one refused still has its last line to write, and
+        // then ends itself (#3293). Any other error ends it here.
         const onError = (
           event: TypedEventGeneric<InspectorClientEventMap, "error">,
         ) => {
-          if (outcome.reportsAuthChallenge && !terminalFailureOf(event.detail))
+          if (outcome.isAwaitingServer?.() && !terminalFailureOf(event.detail))
             end();
         };
         client.addEventListener("statusChange", onStatus);

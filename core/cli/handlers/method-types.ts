@@ -143,12 +143,14 @@ export type MethodOutcome =
       /** Human label for errors. */
       label: string;
       /**
-       * Set when the stream ends itself, with a line saying so, once the server
-       * challenges its request for authorization (#3293). A refused token also
-       * puts the client in `error`, before that line can be written, so the
-       * consumer must not end the stream on that status alone.
+       * Set by a stream that ends itself, with a line saying so, when the server
+       * challenges its request for authorization (#3293): whether that request
+       * is still unanswered. A refused token also puts the client in `error`,
+       * before the line can be written, so while this is true the consumer must
+       * not end the stream on that status alone. Once the server has accepted
+       * the request, an auth failure on the client is some other request's.
        */
-      reportsAuthChallenge?: true;
+      isAwaitingServer?: () => boolean;
       /**
        * Subscribe and push NDJSON object lines; return an unsubscribe.
        * `end`, when the consumer supplies it, lets the stream finish on its

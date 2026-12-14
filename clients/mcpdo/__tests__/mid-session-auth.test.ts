@@ -397,12 +397,37 @@ describe("a mid-session auth challenge", () => {
       const client = daemon.registry.clientFor("demo", true);
 
       const lines = await streamToEnd(undefined, (line) => {
-        if (line.type !== "active") return;
+        if (line.type !== "subscribed") return;
         // A transport error flips the status, then reports itself.
-        client.dispatchTypedEvent("statusChange", "error");
-        client.dispatchTypedEvent("error", new Error("socket hang up"));
+        queueMicrotask(() => {
+          client.dispatchTypedEvent("statusChange", "error");
+          client.dispatchTypedEvent("error", new Error("socket hang up"));
+        });
+      });
+      expect(lines.map((line) => line.type)).toEqual(["subscribed"]);
+    });
+
+    it("ends an accepted stream when another request's token is refused", async () => {
+      await signIn("mcp events:read");
+      await connect("mcp events:read", "modern");
+      const client = daemon.registry.clientFor("demo", true);
+      const { access_token } = (await client.getOAuthTokens())!;
+
+      let listed: Promise<unknown> | undefined;
+      const lines = await streamToEnd(undefined, (line) => {
+        if (line.type !== "active") return;
+        invalidateAccessToken(access_token);
+        listed = daemon.handle({
+          id: "list",
+          op: "rpc",
+          params: { name: "demo", method: "tools/list" },
+        });
       });
       expect(lines.map((line) => line.type)).toEqual(["subscribed", "active"]);
+      expect(await listed).toMatchObject({
+        ok: false,
+        error: { code: "auth_required" },
+      });
     });
   });
 
