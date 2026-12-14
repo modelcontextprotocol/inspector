@@ -290,7 +290,7 @@ Called by `RemoteClientTransport.pushAuthState()` after browser-side recovery. S
 - 401 / EMA IdP (non-step-up) → `prepareOAuthRedirect()` (auto-redirect + snapshot).
 - Background browser tab hidden → defer to `pendingReauth`; resume on `visibilitychange` with `checkAuthChallengeSatisfied` first.
 
-**Ambient path:** listens for `authChallengeInteractive` on `InspectorClient` (from SSE when silent recovery cannot complete).
+**Ambient path:** listens for `authChallengeInteractive` on `InspectorClient` (from SSE when silent recovery cannot complete, and from `EventSubscriptionsState` when an auth challenge ends an Events subscription, #3293).
 
 **Disconnect** clears `pendingStepUp`, `pendingReauth`, and `reAuthBanner`.
 

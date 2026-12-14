@@ -1656,6 +1656,8 @@ export interface ScopeRequirementRegistry {
   resources: Map<string, string[]>;
   prompts: Map<string, string[]>;
   resourceTemplates: Map<string, string[]>;
+  /** By event type name; gates every `events/*` request that names it. */
+  events: Map<string, string[]>;
 }
 
 function resourceUriMatchesTemplate(uri: string, uriTemplate: string): boolean {
@@ -1673,6 +1675,7 @@ export function buildScopeRequirementRegistry(
     resources: new Map(),
     prompts: new Map(),
     resourceTemplates: new Map(),
+    events: new Map(),
   };
 
   for (const tool of config.tools ?? []) {
@@ -1698,6 +1701,12 @@ export function buildScopeRequirementRegistry(
       );
     }
   }
+  const { events } = config;
+  if (typeof events === "object") {
+    for (const [name, scopes] of Object.entries(events.requiredScopes ?? {})) {
+      if (scopes.length) registry.events.set(name, scopes);
+    }
+  }
 
   return registry;
 }
@@ -1709,7 +1718,8 @@ export function scopeRequirementRegistryHasEntries(
     registry.tools.size > 0 ||
     registry.resources.size > 0 ||
     registry.prompts.size > 0 ||
-    registry.resourceTemplates.size > 0
+    registry.resourceTemplates.size > 0 ||
+    registry.events.size > 0
   );
 }
 
@@ -1734,6 +1744,9 @@ function parseMcpOperation(body: unknown): {
     return { method, target: params.uri };
   }
   if (method === "prompts/get" && typeof params?.name === "string") {
+    return { method, target: params.name };
+  }
+  if (method?.startsWith("events/") && typeof params?.name === "string") {
     return { method, target: params.name };
   }
 
@@ -1782,6 +1795,8 @@ export function createScopeCheckMiddleware(
       }
     } else if (method === "prompts/get") {
       requiredScopes = registry.prompts.get(target);
+    } else if (method.startsWith("events/")) {
+      requiredScopes = registry.events.get(target);
     }
 
     if (!requiredScopes?.length) {

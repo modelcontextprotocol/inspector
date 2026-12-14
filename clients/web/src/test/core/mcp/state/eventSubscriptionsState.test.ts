@@ -16,6 +16,10 @@ import type {
   PollEventsResult,
 } from "@inspector/core/extension/events/schemas.js";
 import { eventSubscriptionKey } from "@inspector/core/extension/events/canonicalJson.js";
+import {
+  AuthChallengeError,
+  AuthRecoveryRequiredError,
+} from "@inspector/core/auth/challenge.js";
 import { EventsEngineFakeClient, EventsFakeClient } from "./eventsFake";
 
 /**
@@ -238,6 +242,63 @@ describe("EventSubscriptionsState (#3029)", () => {
         reason: "forbidden",
       });
       expect(() => state.resubscribe(sub.id)).toThrow(/cannot be resumed/);
+    });
+  });
+
+  // The same over a real server, for every mode, is in
+  // `src/test/integration/mcp/eventSubscriptions.auth.test.ts`.
+  describe("auth challenges (#3293)", () => {
+    const challenge = {
+      reason: "insufficient_scope" as const,
+      requiredScopes: ["events:read"],
+    };
+
+    it("ends, announces the sign-in on the client, and resumes from the cursor", async () => {
+      const announced = vi.fn();
+      client.addEventListener("authChallengeInteractive", announced);
+      const authError = new AuthRecoveryRequiredError(
+        new URL("https://as.example/authorize"),
+        challenge,
+      );
+      client.pollResults.push(polled({ cursor: "c7" }), authError);
+      const sub = state.subscribe(typed, { mode: "poll" });
+      await vi.advanceTimersByTimeAsync(1000);
+
+      expect(state.getSubscription(sub.id)).toMatchObject({
+        status: "terminated",
+        termination: {
+          reason: "auth_required",
+          relist: "skipped",
+          canResubscribe: true,
+        },
+      });
+      expect(state.getLog()).toEqual([
+        expect.objectContaining({ kind: "terminated", authError }),
+      ]);
+      expect(announced).toHaveBeenCalledTimes(1);
+      expect(announced.mock.calls[0]![0].detail).toEqual({
+        challenge,
+        authorizationUrl: authError.authorizationUrl,
+      });
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(client.pollEvents).toHaveBeenCalledTimes(2);
+
+      state.resubscribe(sub.id);
+      expect(client.pollEvents.mock.lastCall![1]).toMatchObject({
+        cursor: "c7",
+      });
+    });
+
+    it("announces nothing when no authorization was prepared", async () => {
+      const announced = vi.fn();
+      client.addEventListener("authChallengeInteractive", announced);
+      client.pollResults.push(new AuthChallengeError(challenge, 403));
+      const sub = state.subscribe(typed, { mode: "poll" });
+      await flush();
+      expect(state.getSubscription(sub.id)!.termination?.reason).toBe(
+        "auth_required",
+      );
+      expect(announced).not.toHaveBeenCalled();
     });
   });
 

@@ -7,9 +7,19 @@
  * answering an `events/poll` or `events/stream` request (which the SDK raises
  * as a `ProtocolError` with a numeric `code`). Everything else a request can
  * reject with — a dropped connection, an abort, a local timeout — has a
- * string code or none, and is a transport failure to retry, not a verdict.
+ * string code or none, and is a transport failure to retry, not a verdict. The
+ * one exception is an auth challenge (#3293): the server answered, and the same
+ * request cannot succeed until the user has authorized again.
  */
 
+import {
+  AccessTokenRejectedError,
+  findNestedAuthError,
+  isAuthChallengeError,
+  parseAuthChallengeFromError,
+} from "../../auth/challenge.js";
+import { stepUpConfirmMessage } from "../../auth/oauthUx.js";
+import { isUnauthorizedError } from "../../auth/utils.js";
 import { EVENTS_ERROR_CODES } from "./constants.js";
 
 /** The nested error every Events failure carries. */
@@ -76,6 +86,11 @@ export function isTerminalRequestError(code: number): boolean {
  * - `header_mismatch` — `HeaderMismatch`: the client's `Mcp-Param-*` headers
  *   no longer match the server's `inputSchema`.
  * - `forbidden` — `Forbidden`: the principal's access was refused or revoked.
+ * - `auth_required` — the server challenged the request for authorization
+ *   (a missing scope, a token that was refused and could not be refreshed).
+ *   The HTTP layer says this, never a code in the Events error, so
+ *   {@link terminalFailureOf} reports it and {@link classifyTermination} does
+ *   not. The user can resume once they have authorized.
  * - `rejected` — anything else (`InvalidParams`, `ResourceExhausted`, an
  *   unsupported option, an unknown code on a `terminated`).
  */
@@ -84,6 +99,7 @@ export type EventsTerminationReason =
   | "schema_changed"
   | "header_mismatch"
   | "forbidden"
+  | "auth_required"
   | "rejected";
 
 export interface EventsTerminationOutcome {
@@ -131,5 +147,67 @@ export function transportErrorInfo(err: unknown): EventsErrorInfo {
     code: -32603,
     message: err instanceof Error ? err.message : String(err),
     data: { transport: true },
+  };
+}
+
+/** A request failure that ends the subscription instead of being retried. */
+export interface TerminalFailure {
+  error: EventsErrorInfo;
+  /**
+   * The error behind an auth challenge the user can answer by authorizing
+   * again; it carries what a client needs to start that. Absent for every
+   * other failure.
+   */
+  authError?: unknown;
+}
+
+/**
+ * The failure that ends a subscription whose request rejected with `err`, or
+ * `undefined` when `err` is one to retry. Two kinds end it: a JSON-RPC error
+ * that says the request can never succeed as sent, and an auth challenge
+ * (#3293).
+ *
+ * A recovery that itself failed (the authorization server did not answer, say)
+ * rejects with its own error, not with a challenge, and is retried like any
+ * other failure: the next attempt earns a fresh challenge and a fresh verdict.
+ */
+export function terminalFailureOf(err: unknown): TerminalFailure | undefined {
+  const rpc = eventsErrorOf(err);
+  if (rpc && isTerminalRequestError(rpc.code)) return { error: rpc };
+  const authError = findNestedAuthError(err);
+  // A server that refuses a token it was just issued (#3256) will not take the
+  // next one either, so this ends the subscription with no offer to sign in.
+  if (authError instanceof AccessTokenRejectedError) {
+    return { error: { code: 401, message: authError.message } };
+  }
+  const challenged = authError ?? err;
+  if (!isAuthChallengeError(challenged) && !isUnauthorizedError(challenged)) {
+    return undefined;
+  }
+  return { error: authErrorInfo(challenged), authError: challenged };
+}
+
+/** An auth challenge as an `EventsErrorInfo`: the HTTP status, and what is missing. */
+function authErrorInfo(err: unknown): EventsErrorInfo {
+  const challenge = parseAuthChallengeFromError(err);
+  const code = challenge?.raw?.httpStatus ?? 401;
+  if (!challenge) {
+    return {
+      code,
+      message: "The server refused this connection's credentials.",
+    };
+  }
+  return {
+    code,
+    message:
+      challenge.reason === "insufficient_scope"
+        ? stepUpConfirmMessage(challenge)
+        : `The server refused this connection's credentials (${challenge.message ?? challenge.reason}).`,
+    data: {
+      reason: challenge.reason,
+      ...(challenge.requiredScopes && {
+        requiredScopes: challenge.requiredScopes,
+      }),
+    },
   };
 }

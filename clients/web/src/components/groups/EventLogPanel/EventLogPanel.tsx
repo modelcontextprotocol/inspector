@@ -21,6 +21,7 @@ import type {
 } from "@inspector/core/mcp/state/eventSubscriptionsState.js";
 import {
   describeEventsError,
+  describeTermination,
   formatCursor,
   formatPayload,
 } from "../../../utils/eventsUtils";
@@ -166,8 +167,9 @@ function EntryBody({
     case "terminated":
       return (
         <EntryText>
-          {entry.reason}: {describeEventsError(entry.error)}
-          {subscription?.termination?.canResubscribe &&
+          {entry.reason}: {describeTermination(entry.reason, entry.error)}
+          {subscription?.termination?.relist === "done" &&
+            subscription.termination.canResubscribe &&
             " — the event type is still listed; Resume is offered."}
         </EntryText>
       );
