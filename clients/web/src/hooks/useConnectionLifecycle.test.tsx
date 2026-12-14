@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { InspectorClient } from "@inspector/core/mcp/index.js";
 import { UI_EXTENSION_KEY } from "@inspector/core/mcp/extensions.js";
 import type {
@@ -17,6 +17,8 @@ import {
   UnsupportedProtocolVersionError,
 } from "@modelcontextprotocol/client";
 import { renderWithMantine, act, waitFor } from "../test/renderWithMantine";
+import type { ConnectError } from "../utils/connectError";
+import type { ProtocolEraMismatch } from "../utils/protocolEraMismatch";
 import { EMPTY_SETTINGS } from "../utils/serverSettingsDefaults";
 import { DEEP_LINK_SERVER_ID } from "../utils/deepLink";
 import type { DeepLink } from "../utils/deepLink";
@@ -173,8 +175,14 @@ function spies() {
 
 type Spies = ReturnType<typeof spies>;
 
+/** The hook's API plus the connect error it recorded, which App.tsx holds. */
+interface HarnessApi extends ConnectionLifecycle {
+  connectErrorMessage: string | undefined;
+  connectEraMismatch: ProtocolEraMismatch | undefined;
+}
+
 interface Harness {
-  api: () => ConnectionLifecycle;
+  api: () => HarnessApi;
   rerender: (next: HarnessProps) => void;
   spies: Spies;
   /** The `setupClientForServer` published to the OAuth callback path. */
@@ -182,7 +190,7 @@ interface Harness {
 }
 
 function harness(initial: HarnessProps = {}): Harness {
-  let latest: ConnectionLifecycle | undefined;
+  let latest: HarnessApi | undefined;
   const s = spies();
 
   function Probe({ p }: { p: HarnessProps }) {
@@ -211,7 +219,8 @@ function harness(initial: HarnessProps = {}): Harness {
     const { connectStartRef } = useHandshakeTelemetry(
       p.connectionStatus ?? "disconnected",
     );
-    latest = useConnectionLifecycle({
+    const [connectError, setConnectError] = useState<ConnectError>();
+    const lifecycle = useConnectionLifecycle({
       sessionRef,
       servers,
       activeServerId: p.activeServerId,
@@ -221,6 +230,7 @@ function harness(initial: HarnessProps = {}): Harness {
       updateServer: p.updateServerImpl ?? s.updateServer,
       setActiveServerId: s.setActiveServerId,
       setFailedServerId: s.setFailedServerId,
+      setConnectError,
       setInspectorClient: s.setInspectorClient,
       createStores: s.createStores,
       destroyStores: s.destroyStores,
@@ -248,6 +258,11 @@ function harness(initial: HarnessProps = {}): Harness {
       sessionReset,
       seedModernLogLevel: s.seedModernLogLevel,
     });
+    latest = {
+      ...lifecycle,
+      connectErrorMessage: connectError?.message,
+      connectEraMismatch: connectError?.eraMismatch,
+    };
     useLayoutEffect(() => {
       publishedRef = setupClientForServerRef.current;
     });
