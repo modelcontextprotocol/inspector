@@ -27,8 +27,9 @@ export interface SaveTokensOptions {
   enterpriseManaged?: boolean;
   /**
    * Authorization-server `issuer` these tokens are bound to (SEP-2352). When set,
-   * tokens are keyed under `(server, issuer)`; when omitted (EMA / legacy callers)
-   * they write the per-server fallback slot.
+   * tokens are keyed under `(server, issuer)`; when omitted (legacy callers) they
+   * write the per-server fallback slot. {@link enterpriseManaged} tokens always
+   * write that slot, so they never replace an ordinary grant from the same issuer.
    */
   issuer?: string;
 }

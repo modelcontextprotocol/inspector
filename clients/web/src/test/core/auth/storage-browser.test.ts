@@ -754,12 +754,19 @@ describe("BrowserOAuthStorage", () => {
       ).toBeUndefined();
     });
 
-    it("tags EMA resource tokens even on the issuer-keyed save path", async () => {
-      await storage.saveTokens(
-        testServerUrl,
-        { access_token: "ema", token_type: "Bearer" },
-        { issuer: issuerA, enterpriseManaged: true },
-      );
+    it("keeps EMA tokens apart from the ordinary grant when saved with an issuer", async () => {
+      const ordinary = { access_token: "ordinary", token_type: "Bearer" };
+      const ema = { access_token: "ema", token_type: "Bearer" };
+      await storage.saveTokens(testServerUrl, ordinary, { issuer: issuerA });
+      await storage.saveTokens(testServerUrl, ema, {
+        issuer: issuerA,
+        enterpriseManaged: true,
+      });
+
+      const read = (enterpriseManaged: boolean) =>
+        storage.getTokens(testServerUrl, issuerA, { enterpriseManaged });
+      expect(await read(true)).toEqual(ema);
+      expect(await read(false)).toMatchObject(ordinary);
 
       await storage.clearEnterpriseManagedResourceServers();
 

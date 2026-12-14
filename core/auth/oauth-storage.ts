@@ -343,7 +343,7 @@ export class OAuthStorageBase implements OAuthStorage {
     await this.ensureLoaded();
     const state = this.memory.getState().getServerState(serverUrl);
     const wanted = options?.enterpriseManaged;
-    // The EMA flow saves its tokens unkeyed and flagged, so the issuer slots
+    // `saveTokens` keeps EMA tokens unkeyed and flagged, so the issuer slots
     // hold only ordinary grants.
     const unkeyedIsEma = state.enterpriseManaged === true;
     const fromSlot =
@@ -381,24 +381,20 @@ export class OAuthStorageBase implements OAuthStorage {
     options?: SaveTokensOptions,
   ): Promise<void> {
     await this.ensureLoaded();
-    if (options?.issuer !== undefined) {
+    const enterpriseManaged = options?.enterpriseManaged === true;
+    if (options?.issuer !== undefined && !enterpriseManaged) {
       this.updateIssuerSlot(
         serverUrl,
         options.issuer,
         { tokens },
-        {
-          tokens: undefined,
-          ...(options.enterpriseManaged === true && {
-            enterpriseManaged: true,
-          }),
-        },
+        { tokens: undefined },
       );
     } else {
       this.memory.getState().setServerState(serverUrl, {
         tokens,
         // Set either way: the flag says what the unkeyed tokens are, which
         // `getTokens` relies on.
-        enterpriseManaged: options?.enterpriseManaged === true || undefined,
+        enterpriseManaged: enterpriseManaged || undefined,
       });
     }
     await this.persist({ servers: [serverUrl] });
