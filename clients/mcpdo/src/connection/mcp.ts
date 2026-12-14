@@ -99,6 +99,7 @@ import {
   resolveEventArgs,
   resolveToolCallArgs,
 } from "./parse-tool-args.js";
+import { describeReopen } from "./reconnect-command.js";
 import { resolveCommandPath } from "./resolve-command.js";
 import {
   dispatchConnectionRpc,
@@ -769,6 +770,27 @@ function registerConnect(program: CommandType): void {
         serverConfig,
         serverSettings,
         serverIdentity: detail,
+        reopen: describeReopen({
+          name,
+          // With no name given, the source held exactly one entry.
+          entryName: adHoc
+            ? undefined
+            : (selectName ?? Object.keys(entries)[0]),
+          catalogPath: serverOptions.catalogPath,
+          configPath: serverOptions.configPath,
+          target: serverOptions.target,
+          transport: serverOptions.transport,
+          serverUrl: serverOptions.serverUrl,
+          cwd: serverOptions.cwd,
+          serverConfig: selected.config,
+          env: serverOptions.env,
+          headers: serverOptions.headers,
+          connectTimeout: cmdOpts.connectTimeout as number | undefined,
+          era: cmdOpts.era as ServerProtocolEra | undefined,
+          elicit: cmdOpts.elicit as ElicitCapabilityMode | undefined,
+          ema: cmdOpts.ema === true,
+          dpop: serverOptions.dpop,
+        }),
       };
 
       let result: ConnectionInfo;

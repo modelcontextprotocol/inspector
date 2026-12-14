@@ -42,6 +42,7 @@ import type {
 } from "@inspector/core/mcp/types.js";
 import { completeOAuthAuthorization } from "../../cli/__tests__/helpers/complete-oauth-authorization.js";
 import { makeFakeServerSettings } from "../../cli/__tests__/helpers/oauth-test-fakes.js";
+import { quoteShellArg } from "../src/connection/shell-quote.js";
 import { DaemonServer } from "../src/daemon/server.js";
 import type { DaemonResponse } from "../src/daemon/protocol.js";
 
@@ -129,6 +130,7 @@ describe("a mid-session auth challenge", () => {
         serverConfig,
         serverSettings: makeFakeServerSettings({ oauthScopes, protocolEra }),
         serverIdentity: "demo",
+        reopen: { args: ["demo", "--config", "/etc/my servers.json"] },
       },
     });
   }
@@ -170,7 +172,8 @@ describe("a mid-session auth challenge", () => {
           message:
             "This operation needs additional scope: weather:read. " +
             'Set oauth.scopes to "mcp weather:read" in the server\'s catalog ' +
-            "entry, then run:\n  mcpdo connect demo --relogin",
+            "entry, then run:\n  mcpdo connect demo --config " +
+            `${quoteShellArg("/etc/my servers.json")} --relogin`,
         },
       });
     },
@@ -223,7 +226,7 @@ describe("a mid-session auth challenge", () => {
         message:
           "Connection 'demo' needs re-authentication — the server refused its " +
           "credentials (token_expired). To sign in again, run:\n" +
-          "  mcpdo connect demo",
+          `  mcpdo connect demo --config ${quoteShellArg("/etc/my servers.json")}`,
       },
     });
   });
