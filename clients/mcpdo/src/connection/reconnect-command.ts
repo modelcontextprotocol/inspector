@@ -17,6 +17,7 @@ import path from "node:path";
 import { REDACTED_CONFIG_VALUE as REDACTED } from "@inspector/core/mcp/redactEnv.js";
 import { isSensitiveHeaderName } from "@inspector/core/mcp/sensitiveNames.js";
 import type { MCPServerConfig } from "@inspector/core/mcp/types.js";
+import { resolveCommandPath } from "./resolve-command.js";
 import { quoteShellArg } from "./shell-quote.js";
 
 /** How a connection was opened, already free of secrets. */
@@ -65,10 +66,15 @@ export type ConnectInvocation = {
  * messages ask for.
  */
 export function describeReopen(invocation: ConnectInvocation): ReopenRecord {
-  const { name, entryName, target = [], serverConfig } = invocation;
+  const { name, entryName, serverConfig } = invocation;
   const args: string[] = [];
   const isUrlServer =
     serverConfig.type === "sse" || serverConfig.type === "streamable-http";
+  // An ad-hoc program is recorded as the file this shell's PATH resolves it to,
+  // which is what runs: another shell or directory may resolve it otherwise.
+  const target = (invocation.target ?? []).map((token, i) =>
+    i === 0 && !isUrlServer ? resolveCommandPath(token) : token,
+  );
   let command: string[] | undefined;
   let redacted = false;
   const safe = (value: string, redact: (value: string) => string): string => {
@@ -195,35 +201,38 @@ function cwdToRepeat(
 }
 
 /**
- * Every URL in `text` without the parts that can carry a credential: the
+ * `text` without the parts of a URL in it that can carry a credential: the
  * userinfo, the query, the fragment, and any path segment that looks like a
  * token. All of the query goes, not just the parameters with known names,
  * because a server is free to call its key anything.
+ *
+ * A URL is taken to run to the end of `text`, spaces and all, so a query
+ * whose value is itself a URL (`?token=https://…`) goes with the rest of it.
+ * Only a path is searched for a further URL (`https://proxy/https://…`).
  */
 export function redactUrls(text: string): string {
-  // Each match stops where another scheme starts, so a URL inside a URL is
-  // redacted on its own rather than read as the first one's path.
-  const urls = /[a-z][a-z0-9+.-]*:\/\/(?:(?![a-z][a-z0-9+.-]*:\/\/)\S)+/gi;
-  return text.replace(urls, (url) => {
-    const [, scheme = "", authority = "", pathname = "", query, fragment] =
-      /^([^:]+:\/\/)([^/?#]*)([^?#]*)(\?[^#]*)?(#.*)?$/s.exec(url) ?? [];
-    const at = authority.lastIndexOf("@");
-    // No `@`, but a port that is not a number: a password holding a `/`, `?`
-    // or `#` was cut short here, and the rest of it is further along.
-    if (at === -1 && !authority.startsWith("[") && /:\D/.test(authority)) {
-      return `${scheme}${REDACTED}`;
-    }
-    return [
-      scheme,
-      at === -1 ? authority : `${REDACTED}${authority.slice(at)}`,
-      pathname
-        .split("/")
-        .map((segment) => (looksLikeToken(segment) ? REDACTED : segment))
-        .join("/"),
-      query && query.length > 1 ? `?${REDACTED}` : "",
-      fragment && fragment.length > 1 ? `#${REDACTED}` : "",
-    ].join("");
-  });
+  const schemeEnd = text.indexOf("://");
+  if (schemeEnd === -1) return text;
+  const hostStart = schemeEnd + "://".length;
+  const start = text.slice(0, hostStart);
+  const [, authority = "", pathname = "", query = "", fragment = ""] =
+    /^([^/?#]*)([^?#]*)(\?[^#]*)?(#.*)?$/s.exec(text.slice(hostStart)) ?? [];
+  const at = authority.lastIndexOf("@");
+  // A `:` that introduces no port means this is not where the host ends: a
+  // password holding a `/`, `?` or `#`, or a second URL right after this one.
+  if (at === -1 && !authority.startsWith("[") && /:(?!\d+$)/.test(authority)) {
+    return `${start}${REDACTED}`;
+  }
+  return [
+    start,
+    at === -1 ? authority : `${REDACTED}${authority.slice(at)}`,
+    redactUrls(pathname)
+      .split("/")
+      .map((segment) => (looksLikeToken(segment) ? REDACTED : segment))
+      .join("/"),
+    query.length > 1 ? `?${REDACTED}` : "",
+    fragment.length > 1 ? `#${REDACTED}` : "",
+  ].join("");
 }
 
 /** A UUID, or a long unbroken run of letters mixed with digits. */

@@ -742,7 +742,7 @@ describe("ConnectionRegistry", () => {
         // pendingAuth is set, but NO live marker: this is a credential lapse,
         // not a sign-in in flight — so the message tells the user to connect.
         await expect(registry.liveClientFor("p", false, false)).rejects.toThrow(
-          /needs re-authentication[^]*run:\n {2}mcpdo connect @p demo --catalog \/a\/mcp\.json$/,
+          /needs re-authentication[^]*run:\n {2}mcpdo connect "?@p"? demo --catalog \/a\/mcp\.json$/,
         );
       } finally {
         connectSpy.mockRestore();
