@@ -979,8 +979,13 @@ export function createRemoteApp(
       startWatcher();
       return;
     }
+    let mtimeLastSeen: number | null = null;
     missingConfigPoll = setInterval(() => {
-      if (configMtimeMs() === null) return;
+      // Two looks at the same file, so one still being written is not reported.
+      const mtime = configMtimeMs();
+      const settled = mtime !== null && mtime === mtimeLastSeen;
+      mtimeLastSeen = mtime;
+      if (!settled) return;
       clearMissingConfigPoll();
       startWatcher();
       // The handler tells our own seed write from an external one, by mtime.
@@ -1024,16 +1029,21 @@ export function createRemoteApp(
     };
     watcher.on("all", onEvent);
     watcher.on("error", handleWatcherError);
+    // Looks again for as long as the mtime keeps moving, so a file still being
+    // written is not reported.
+    const reportEditDuringStart = (mtimeLastSeen: number | null): void => {
+      if (mcpConfigWatcher !== watcher) return;
+      const mtime = configMtimeMs();
+      if (mtime === null) onEvent("unlink");
+      else if (mtime === mtimeAtStart) return;
+      else if (mtime === mtimeLastSeen) onEvent("change");
+      else setTimeout(() => reportEditDuringStart(mtime), WATCH_SETTLE_MS);
+    };
     // Not on "ready" itself: on macOS the kernel starts reporting a file only
     // once the event loop next polls, so an edit made just after "ready" can
-    // still be missed. The wait also lets a write in progress finish.
+    // still be missed.
     watcher.on("ready", () =>
-      setTimeout(() => {
-        if (mcpConfigWatcher !== watcher) return;
-        const mtime = configMtimeMs();
-        if (mtime === null) onEvent("unlink");
-        else if (mtime !== mtimeAtStart) onEvent("change");
-      }, WATCH_SETTLE_MS),
+      setTimeout(() => reportEditDuringStart(mtimeAtStart), WATCH_SETTLE_MS),
     );
   };
 

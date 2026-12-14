@@ -119,6 +119,27 @@ describe("mcp.json watcher start (#3320)", () => {
     expect(await edited).toContain("event: change");
   });
 
+  it("reports a catalog only once it is fully written", async () => {
+    const stream = await subscribe();
+
+    // A slow save: the content grows for longer than the missing-file poll
+    // interval, and is not valid JSON until the last piece.
+    const full = catalog("slow");
+    let complete = false;
+    const change = stream.change().then((frame) => {
+      expect(complete).toBe(true);
+      return frame;
+    });
+    const pieces = 20;
+    for (let i = 1; i < pieces; i++) {
+      writeFileSync(configPath, full.slice(0, i));
+      await new Promise((r) => setTimeout(r, 30));
+    }
+    writeFileSync(configPath, full);
+    complete = true;
+    expect(await change).toContain("event: change");
+  });
+
   it("reports a catalog that is deleted and then created again", async () => {
     writeFileSync(configPath, catalog("before"));
     const stream = await subscribe();
