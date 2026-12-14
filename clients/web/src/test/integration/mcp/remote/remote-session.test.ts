@@ -348,14 +348,6 @@ describe("RemoteSession", () => {
     vi.useRealTimers();
   });
 
-  it("endSend is a no-op when no send is active", () => {
-    const session = new RemoteSession("s-endsend-noop");
-    expect(session.hasActiveSend()).toBe(false);
-    // No matching beginSend() — activeSendCount is already 0.
-    session.endSend();
-    expect(session.hasActiveSend()).toBe(false);
-  });
-
   it("waitForRequestResponse with timeoutMs=0 never schedules a timer and still resolves", async () => {
     const session = new RemoteSession("s-no-timeout");
     const wait = session.waitForRequestResponse(7, 0);
@@ -371,79 +363,66 @@ describe("RemoteSession", () => {
     await rejection;
   });
 
-  it("handleTransportAuthError rejects active request waits during send", async () => {
-    const session = new RemoteSession("s-auth");
-    session.beginSend();
-    const wait = session.waitForRequestResponse(1);
-    const err = new AuthChallengeError({ reason: "token_expired" }, 401);
-    expect(session.handleTransportAuthError(err)).toBe(true);
-    await expect(wait).rejects.toBe(err);
-    session.endSend();
-  });
+  describe("handleTransportAuthError", () => {
+    const challengeTo = (httpMethod: string | undefined) =>
+      new AuthChallengeError(
+        { reason: "token_expired" },
+        401,
+        undefined,
+        httpMethod,
+      );
 
-  it("handleTransportAuthError pushes ambient auth when no send is active", () => {
-    const session = new RemoteSession("s-ambient");
-    const received: unknown[] = [];
-    session.setEventConsumer((event) => {
-      if (event.type === "auth_challenge") received.push(event.data);
-    });
-    const err = new AuthChallengeError({ reason: "token_expired" }, 401);
-    expect(session.handleTransportAuthError(err)).toBe(true);
-    expect(received).toHaveLength(1);
-  });
+    function sessionWithChallengeLog() {
+      const session = new RemoteSession("s-auth");
+      const received: unknown[] = [];
+      session.setEventConsumer((event) => {
+        if (event.type === "auth_challenge") received.push(event.data);
+      });
+      return { session, received };
+    }
 
-  it("does not push SSE auth while a send is active (command path owns delivery)", () => {
-    const session = new RemoteSession("s-active");
-    const received: unknown[] = [];
-    session.setEventConsumer((event) => {
-      if (event.type === "auth_challenge") received.push(event.data);
-    });
-    const err = new AuthChallengeError({ reason: "token_expired" }, 401);
-    session.beginSend();
-    expect(session.handleTransportAuthError(err)).toBe(true);
-    expect(received).toHaveLength(0);
-    session.endSend();
-  });
+    // #3323: every pending request used to be rejected with the one challenge.
+    it.each(["POST", "GET"])(
+      "leaves pending requests alone when a %s is challenged",
+      async (httpMethod) => {
+        const { session } = sessionWithChallengeLog();
+        const wait = session.waitForRequestResponse(1);
+        expect(session.handleTransportAuthError(challengeTo(httpMethod))).toBe(
+          true,
+        );
+        session.onMessage({ jsonrpc: "2.0", id: 1, result: {} });
+        await expect(wait).resolves.toBeUndefined();
+      },
+    );
 
-  it("does not duplicate on SSE until the HTTP echo suppress window expires", () => {
-    vi.useFakeTimers();
-    const session = new RemoteSession("s-echo");
-    const received: unknown[] = [];
-    session.setEventConsumer((event) => {
-      if (event.type === "auth_challenge") received.push(event.data);
+    it("leaves a POST's challenge to the send that gets it", () => {
+      const { session, received } = sessionWithChallengeLog();
+      expect(session.handleTransportAuthError(challengeTo("POST"))).toBe(true);
+      expect(received).toEqual([]);
     });
-    const err = new AuthChallengeError({ reason: "token_expired" }, 401);
-    session.beginSend();
-    session.noteAuthChallengeDeliveredViaHttp();
-    session.endSend();
-    expect(session.handleTransportAuthError(err)).toBe(true);
-    expect(received).toHaveLength(0);
-    expect(session.handleTransportAuthError(err)).toBe(true);
-    expect(received).toHaveLength(0);
-    session.beginSend();
-    session.endSend();
-    expect(session.handleTransportAuthError(err)).toBe(true);
-    expect(received).toHaveLength(0);
-    vi.advanceTimersByTime(RemoteSession.AUTH_HTTP_ECHO_SUPPRESS_MS + 1);
-    expect(session.handleTransportAuthError(err)).toBe(true);
-    expect(received).toHaveLength(1);
-    vi.useRealTimers();
-  });
 
-  it("does not clear HTTP auth suppression when a concurrent send starts", () => {
-    const session = new RemoteSession("s-concurrent");
-    const received: unknown[] = [];
-    session.setEventConsumer((event) => {
-      if (event.type === "auth_challenge") received.push(event.data);
+    it.each(["GET", undefined])(
+      "announces a challenge to a %s request on the events stream",
+      (httpMethod) => {
+        const { session, received } = sessionWithChallengeLog();
+        expect(session.handleTransportAuthError(challengeTo(httpMethod))).toBe(
+          true,
+        );
+        expect(received).toEqual([{ reason: "token_expired" }]);
+      },
+    );
+
+    it("drops a stream's challenge while one returned over HTTP is being recovered", () => {
+      vi.useFakeTimers();
+      const { session, received } = sessionWithChallengeLog();
+      session.noteAuthChallengeDeliveredViaHttp();
+      expect(session.handleTransportAuthError(challengeTo("GET"))).toBe(true);
+      expect(received).toHaveLength(0);
+      vi.advanceTimersByTime(RemoteSession.AUTH_HTTP_ECHO_SUPPRESS_MS + 1);
+      expect(session.handleTransportAuthError(challengeTo("GET"))).toBe(true);
+      expect(received).toHaveLength(1);
+      vi.useRealTimers();
     });
-    const err = new AuthChallengeError({ reason: "token_expired" }, 401);
-    session.beginSend();
-    session.noteAuthChallengeDeliveredViaHttp();
-    session.endSend();
-    session.beginSend();
-    expect(session.handleTransportAuthError(err)).toBe(true);
-    expect(received).toHaveLength(0);
-    session.endSend();
   });
 
   it("waitForRequestResponse rejects after timeout", async () => {

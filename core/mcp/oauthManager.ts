@@ -127,8 +127,11 @@ export class OAuthManager {
    * change.
    */
   private unpresentedMintConfig: OAuthManagerConfig | undefined;
-  /** EMA re-mints completed for a challenge, so one that waited can tell. */
-  private challengeReMints = 0;
+  /**
+   * Tokens refreshed (or, under EMA, re-minted) for a challenge to the token
+   * itself, so one that waited can tell its own has been replaced.
+   */
+  private challengeRefreshes = 0;
 
   constructor(params: OAuthManagerParams) {
     this.params = params;
@@ -846,9 +849,9 @@ export class OAuthManager {
    * Callers use {@link checkAuthChallengeSatisfied} directly before visible OAuth.
    *
    * Recovery is serialized per server so parallel challenges cannot race on
-   * `pendingAuthorizationScope` or OAuth provider state. Under EMA a challenge
-   * that was waiting while another one re-minted is about the token that mint
-   * replaced, so it is satisfied without a mint of its own (#3256).
+   * `pendingAuthorizationScope` or OAuth provider state. A challenge that was
+   * waiting while another one refreshed is about the token that refresh
+   * replaced, so it is satisfied without one of its own (#3256, #3323).
    */
   async handleAuthChallenge(
     challenge: AuthChallenge,
@@ -861,7 +864,7 @@ export class OAuthManager {
       return { kind: "satisfied" };
     }
 
-    const reMintsWhenRaised = this.challengeReMints;
+    const refreshesWhenRaised = this.challengeRefreshes;
     const prior = this.authChallengeMutex;
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
@@ -878,7 +881,7 @@ export class OAuthManager {
       }
       if (
         challenge.reason !== "insufficient_scope" &&
-        this.challengeReMints > reMintsWhenRaised
+        this.challengeRefreshes > refreshesWhenRaised
       ) {
         return { kind: "satisfied" };
       }
@@ -1013,7 +1016,7 @@ export class OAuthManager {
       const tokens = await refreshEmaResourceTokens(config);
       if (tokens) {
         this.unpresentedMintConfig = mintConfig;
-        this.challengeReMints += 1;
+        this.challengeRefreshes += 1;
         return { kind: "satisfied" };
       }
     }
@@ -1150,6 +1153,7 @@ export class OAuthManager {
           error: new Error(stepUpInsufficientScopeMessage(enriched)),
         };
       } else {
+        this.challengeRefreshes += 1;
         return { kind: "satisfied" };
       }
     }

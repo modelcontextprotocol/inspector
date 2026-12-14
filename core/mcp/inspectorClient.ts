@@ -7139,7 +7139,7 @@ export class InspectorClient extends InspectorClientEventTarget {
   }
 
   /**
-   * Handle an ambient (SSE) auth challenge when no command-scoped send is active.
+   * Handle an ambient (SSE) auth challenge: one that answered no send of ours.
    * Recovers session tokens on the remote backend; does not retry RPCs.
    */
   async handleAmbientAuthChallenge(challenge: AuthChallenge): Promise<void> {

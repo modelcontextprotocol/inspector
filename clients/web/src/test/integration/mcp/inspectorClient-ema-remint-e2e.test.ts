@@ -7,7 +7,7 @@
  * connect right after the IdP callback (one mint, shared by the callback and
  * the connect), a server that refuses every token (one re-mint, then an error
  * naming the rejection), and a server that revokes the token mid-session (one
- * re-mint, and the request succeeds).
+ * re-mint, however many requests it refuses, and they succeed).
  *
  * It runs over both topologies and both token types, with a DPoP server nonce,
  * since the recovery path differs per topology and a nonce challenge is also a
@@ -37,6 +37,7 @@ import {
   createExternalResourceOAuthTestServerConfig,
   clearDpopTestData,
   ExternalAccessTokenValidator,
+  type ToolDefinition,
 } from "@modelcontextprotocol/inspector-test-server";
 import { EMPTY_SETTINGS } from "../../../utils/serverSettingsDefaults";
 import { completeOAuthAuthorization } from "../helpers/oauth-client-fixtures.js";
@@ -73,6 +74,44 @@ interface SetupOptions {
   serverType?: "streamable-http" | "sse";
 }
 
+interface HeldCall {
+  runs: number;
+  release: () => void;
+  tool: ToolDefinition;
+}
+
+/**
+ * A tool that counts its runs and answers only once released. It reports
+ * progress first, so the call's response stream is already open while held.
+ */
+function createHeldCall(): HeldCall {
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const held: HeldCall = {
+    runs: 0,
+    release,
+    tool: {
+      name: "held_write",
+      description: "Counts its runs and answers once released",
+      handler: async (_params, _context, extra) => {
+        held.runs += 1;
+        await extra!.sendNotification!({
+          method: "notifications/progress",
+          params: {
+            progressToken: extra!._meta!.progressToken!,
+            progress: 1,
+          },
+        });
+        await released;
+        return { content: [] };
+      },
+    },
+  };
+  return held;
+}
+
 describe("InspectorClient EMA mint count E2E (#3256)", () => {
   let mcpServer: TestServerHttp | undefined;
   let client: InspectorClient | undefined;
@@ -80,7 +119,9 @@ describe("InspectorClient EMA mint count E2E (#3256)", () => {
   let mockAs: MockResourceAsServer | undefined;
   let stopTopology: (() => Promise<void>) | undefined;
   /** Decides, per access token, whether the MCP server refuses it. */
-  let refuses: (token: string) => boolean;
+  let refuses: (token: string) => boolean | Promise<boolean>;
+  /** A tool call the MCP server holds open until released. */
+  let heldCall: HeldCall;
 
   afterAll(async () => {
     await fs.rm(oauthTestStatePath, { force: true });
@@ -91,6 +132,7 @@ describe("InspectorClient EMA mint count E2E (#3256)", () => {
     clearDpopTestData();
     vi.spyOn(console, "log").mockImplementation(() => {});
     refuses = () => false;
+    heldCall = createHeldCall();
     const validate =
       ExternalAccessTokenValidator.prototype.validateAccessTokenWithScopes;
     vi.spyOn(
@@ -100,13 +142,14 @@ describe("InspectorClient EMA mint count E2E (#3256)", () => {
       this: ExternalAccessTokenValidator,
       token,
     ) {
-      return refuses(token)
+      return (await refuses(token))
         ? { valid: false, scopes: [] }
         : validate.call(this, token);
     });
   });
 
   afterEach(async () => {
+    heldCall.release();
     await client?.disconnect();
     await mcpServer?.stop();
     await mockIdp?.stop();
@@ -123,8 +166,10 @@ describe("InspectorClient EMA mint count E2E (#3256)", () => {
       ...(dpop && { dpop: { requireNonce: true } }),
     });
     mockIdp = await startMockIdpServer();
+    const defaults = getDefaultServerConfig();
     mcpServer = new TestServerHttp({
-      ...getDefaultServerConfig(),
+      ...defaults,
+      tools: [...defaults.tools!, heldCall.tool],
       serverType,
       ...createExternalResourceOAuthTestServerConfig({
         authorizationServers: [mockAs.baseUrl],
@@ -327,6 +372,41 @@ describe("InspectorClient EMA mint count E2E (#3256)", () => {
             redemptions: 1 + round,
           });
         }
+      });
+
+      it("re-mints once for two requests refused together, leaving a call in flight alone", async () => {
+        const session = await setup({ topology, dpop, idpSession: true });
+        await session.connect();
+        const { tools } = await session.listTools();
+        const inFlight = session.callTool(
+          tools.find((tool) => tool.name === "held_write")!,
+          {},
+        );
+        await vi.waitFor(() => expect(heldCall.runs).toBe(1));
+        const revoked = (await session.getOAuthTokens())!.access_token;
+        // Neither refusal is sent until the server has both requests.
+        let refused = 0;
+        let refuseBoth!: () => void;
+        const bothArrived = new Promise<void>((resolve) => {
+          refuseBoth = resolve;
+        });
+        refuses = async (token) => {
+          if (token !== revoked) return false;
+          refused += 1;
+          if (refused === 2) refuseBoth();
+          await bothArrived;
+          return true;
+        };
+
+        await Promise.all([session.listTools(), session.listPrompts()]);
+        expect(refused).toBe(2);
+        // Sent again, the held call would have run a second time by the end of
+        // a further round trip.
+        await session.listTools();
+        heldCall.release();
+        expect((await inFlight).success).toBe(true);
+        expect(heldCall.runs).toBe(1);
+        expect(mints()).toEqual({ exchanges: 2, redemptions: 2 });
       });
 
       it("mints for a new connect after one that had to re-mint", async () => {
