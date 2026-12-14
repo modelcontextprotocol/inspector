@@ -25,9 +25,9 @@ export function quoteShellArg(
   if (platform === "win32") {
     if (/^[\w./:\\-]+$/.test(arg) && !arg.endsWith("\\")) return arg;
     // Backslashes are literal except before a quote, where they are doubled.
-    const escaped = arg
-      .replace(/(?<!\\)\\+(?="|$)/g, "$&$&")
-      .replace(/"/g, '\\"');
+    const escaped = arg.replace(/(?<!\\)\\+(?="|$)|"/g, (match) =>
+      match === '"' ? '\\"' : match + match,
+    );
     return `"${escaped}"`;
   }
   // A leading `=` is command-path expansion in zsh.

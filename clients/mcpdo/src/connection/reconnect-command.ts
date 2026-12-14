@@ -104,8 +104,8 @@ export function describeReopen(invocation: ConnectInvocation): ReopenRecord {
   if (entryName !== undefined) {
     // A positional that starts with `@` or `-`, or that looks like a path or
     // URL, is read as something other than an entry name.
-    if (/^[@.~-]|[/\\]/.test(entryName)) args.push(`--server=${entryName}`);
-    else args.push(entryName);
+    const shown = safe(entryName, redactUrls);
+    args.push(/^[@.~-]|[/\\]/.test(entryName) ? `--server=${shown}` : shown);
   } else if (isUrlServer) {
     args.push(...target.map((token) => safe(token, redactUrls)));
   } else {

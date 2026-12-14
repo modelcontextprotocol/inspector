@@ -381,6 +381,19 @@ describe("secrets stay out of the record", () => {
     expect(redactUrls(url)).toBe(shown);
   });
 
+  it("redacts an entry named after its URL", () => {
+    const entryName = "https://u:hunter2@h/mcp?token=abc";
+    const record = describeReopen({
+      name: "work",
+      entryName,
+      serverConfig: { type: "streamable-http", url: entryName },
+    });
+    expect(record).toEqual({
+      args: ["@work", `--server=https://${MARKER}@h/mcp?${MARKER}`],
+      redacted: true,
+    });
+  });
+
   it("omits -e for a URL server, which ignores it", () => {
     const invocation: ConnectInvocation = {
       name: "demo",
