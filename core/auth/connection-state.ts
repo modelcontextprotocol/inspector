@@ -19,7 +19,6 @@ import type {
   AuthProtocol,
   OAuthClientRegistrationKind,
   OAuthConnectionState,
-  OAuthFlowState,
 } from "./types.js";
 import { authProtocolFromEnterpriseManaged } from "./types.js";
 
@@ -29,7 +28,6 @@ export interface BuildOAuthConnectionStateParams {
   configuredScope?: string;
   enterpriseManagedAuth?: { idp: EnterpriseManagedAuthIdpConfig };
   storage: OAuthStorage;
-  flowState?: OAuthFlowState;
 }
 
 /**
@@ -120,17 +118,10 @@ function resolveGrantedScope(
 export async function buildOAuthConnectionState(
   params: BuildOAuthConnectionStateParams,
 ): Promise<OAuthConnectionState> {
-  const { serverUrl, storage, flowState } = params;
+  const { serverUrl, storage } = params;
   const protocol = params.protocol;
 
-  const storedTokens = await storage.getTokens(serverUrl);
-  const flowTokens = flowState?.oauthTokens ?? undefined;
-  const tokens =
-    flowTokens && isAccessTokenUsable(flowTokens)
-      ? flowTokens
-      : storedTokens && isAccessTokenUsable(storedTokens)
-        ? storedTokens
-        : (flowTokens ?? storedTokens);
+  const tokens = await storage.getTokens(serverUrl);
 
   const preregistered = await storage.getClientInformation(serverUrl, true);
   const dynamic = await storage.getClientInformation(serverUrl);
