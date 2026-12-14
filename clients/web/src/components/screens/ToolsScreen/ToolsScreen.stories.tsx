@@ -10,7 +10,6 @@ import type { ToolCallState, ToolsUiState } from "./ToolsScreen";
 import { EMPTY_TOOLS_UI } from "../screenUiState";
 import { SamplingRequestPanel } from "../../groups/SamplingRequestPanel/SamplingRequestPanel";
 import { ElicitationFormPanel } from "../../groups/ElicitationFormPanel/ElicitationFormPanel";
-import { PendingClientRequests } from "../../groups/PendingClientRequests/PendingClientRequests";
 
 // ToolsScreen is controlled (selection + form values live in the parent as one
 // `ui` object — see #1414). This wrapper holds that state so the play-driven
@@ -304,61 +303,6 @@ export const WithElicitationModal: Story = {
           onDecline={fn()}
           onCancel={fn()}
         />
-      </Modal>
-    </>
-  ),
-};
-
-export const WithPendingRequests: Story = {
-  args: {
-    tools: sampleTools,
-    callState: { status: "pending" },
-  },
-  play: async ({ canvasElement }) => {
-    await selectToolByLabel(canvasElement, "Create Record");
-  },
-  render: (args) => (
-    <>
-      <StatefulToolsScreen {...args} />
-      <Modal
-        opened={true}
-        onClose={fn()}
-        title="Pending Client Requests"
-        size="lg"
-      >
-        <PendingClientRequests count={2}>
-          <SamplingRequestPanel
-            request={{
-              messages: [
-                {
-                  role: "user",
-                  content: {
-                    type: "text",
-                    text: "Generate a summary description for a new database record.",
-                  },
-                },
-              ],
-              maxTokens: 1024,
-            }}
-            draftResult={{
-              role: "assistant",
-              content: { type: "text", text: "" },
-              model: "claude-sonnet-4-20250514",
-            }}
-            onResultChange={fn()}
-            onSend={fn()}
-            onReject={fn()}
-          />
-          <ElicitationFormPanel
-            request={elicitFormRequest}
-            serverName="postgres-server"
-            values={{}}
-            onChange={fn()}
-            onSubmit={fn()}
-            onDecline={fn()}
-            onCancel={fn()}
-          />
-        </PendingClientRequests>
       </Modal>
     </>
   ),
