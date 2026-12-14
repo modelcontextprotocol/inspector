@@ -304,7 +304,9 @@ describe("a mid-session auth challenge", () => {
   describe("an events/stream", () => {
     type Line = Record<string, unknown>;
 
-    beforeEach(async () => {
+    beforeEach(() => startEventsServer(false));
+
+    async function startEventsServer(supportRefreshTokens: boolean) {
       await server.stop();
       server = new TestServerHttp({
         serverInfo: { name: "events-auth", version: "1.0.0" },
@@ -315,14 +317,14 @@ describe("a mid-session auth challenge", () => {
         },
         ...createOAuthTestServerConfig({
           requireAuth: true,
-          supportRefreshTokens: false,
+          supportRefreshTokens,
           supportDCR: true,
         }),
       });
       const origin = `http://localhost:${await server.start()}`;
       await waitForOAuthWellKnown(origin);
       serverConfig = { type: "streamable-http", url: `${origin}/mcp` };
-    });
+    }
 
     async function streamToEnd(
       beforeOpen?: () => Promise<void>,
@@ -432,6 +434,55 @@ describe("a mid-session auth challenge", () => {
         ok: false,
         error: { code: "auth_required" },
       });
+    });
+
+    it("carries on when another request's refused token is refreshed (#3317)", async () => {
+      await startEventsServer(true);
+      await signIn("mcp events:read");
+      await connect("mcp events:read", "modern");
+      const client = daemon.registry.clientFor("demo", true);
+      const emit = () =>
+        daemon.handle({
+          id: "emit",
+          op: "rpc",
+          params: {
+            name: "demo",
+            method: "tools/call",
+            toolName: "emit_event",
+            toolArg: { name: EVENT_TYPE_NAMES.allModes },
+          },
+        });
+
+      const results: Promise<unknown>[] = [];
+      // One occurrence on the token the stream opened with, one on the
+      // refreshed token, and then the connection goes away.
+      const steps = [
+        emit,
+        async () => {
+          invalidateAccessToken((await client.getOAuthTokens())!.access_token);
+          return emit();
+        },
+        async () => {
+          // An occurrence can outrun the answer to the call that emitted it.
+          await Promise.all(results.slice(0, 2));
+          await daemon.registry.disconnect("demo", false);
+        },
+      ];
+      const lines = await streamToEnd(undefined, (line) => {
+        if (line.type === "subscribed") return;
+        const step = steps.shift();
+        if (step) results.push(step());
+      });
+      expect((await Promise.all(results)).slice(0, 2)).toEqual([
+        expect.objectContaining({ ok: true }),
+        expect.objectContaining({ ok: true }),
+      ]);
+      expect(lines.map((line) => line.type)).toEqual([
+        "subscribed",
+        "active",
+        "event",
+        "event",
+      ]);
     });
   });
 

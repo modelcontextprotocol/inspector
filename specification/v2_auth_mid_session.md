@@ -99,7 +99,7 @@ Web remote (browser proxy):
 
 TUI / CLI direct:
   InspectorClient + live OAuthClientProvider on SDK StreamableHTTPClientTransport
-  Recovery: handleAuthChallenge() in-process → token swap / reconnect
+  Recovery: handleAuthChallenge() in-process → token swap (reconnect if there is no running session)
   Interactive: runRunnerInteractiveOAuth() + loopback callback (127.0.0.1:6276)
 ```
 
@@ -237,7 +237,7 @@ On **web**, `handleAuthChallenge()` returns **`step_up_confirm`** for EMA `insuf
 
 | Outcome               | Web remote                                                                                      | TUI / CLI direct                                                                 |
 | --------------------- | ----------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| **`satisfied`**       | `pushAuthState()`; command-scoped: **retry send once**                                          | Reconnect or SDK retry (v2); command wrapper may retry RPC                       |
+| **`satisfied`**       | `pushAuthState()`; command-scoped: **retry send once**                                          | Keep the session, or reconnect without one; command wrapper may retry RPC        |
 | **`step_up_confirm`** | Throw `AuthRecoveryRequiredError` (`emaStepUpConfirm`) → `StepUpAuthModal` (EMA copy)           | N/A (web-only deferral)                                                          |
 | **`interactive`**     | Throw `AuthRecoveryRequiredError` (enriched challenge) → App shows modal or redirect + snapshot | `AuthRecoveryRequiredError` or `authChallengeInteractive` → callback server flow |
 
@@ -373,7 +373,8 @@ Future: shared `RemoteOAuthStorage` → `oauth.json` may use optional `navigator
 ### Principles
 
 - **Live provider** on the SDK transport — same process as MCP.
-- **`InspectorClient.withDirectAuthRecovery()`** wraps RPCs: silent `handleAuthChallenge()` + reconnect; **`AuthRecoveryRequiredError`** for interactive.
+- **`InspectorClient.withDirectAuthRecovery()`** wraps RPCs: silent `handleAuthChallenge()` + retry; **`AuthRecoveryRequiredError`** for interactive.
+- **A silent recovery keeps the session (#3317).** The transport asks the provider for its token on every request, so the retry already carries the new one; event and resource subscriptions, the logs and other requests in flight are untouched. The 401 itself fails the connection only once the recovery has failed. It reconnects only when there is no session to keep (the handshake was refused, or the transport was built without a provider), or when the kept session refuses the new token too, as a server that ties a session to its first token does.
 - **`directAuthRecovery: true`** enables `interceptAuthChallenges` on `createTransportNode` until v2 SDK transport owns silent retry.
 - **Interactive OAuth** uses shared **`runRunnerInteractiveOAuth()`** (`core/auth/node/runner-interactive-oauth.ts`): loopback server, browser redirect, `completeOAuthFlow()`, optional post-step-up scope check, **15-minute callback timeout** (configurable).
 

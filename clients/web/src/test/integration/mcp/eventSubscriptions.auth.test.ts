@@ -70,6 +70,9 @@ describe.each(["direct", "remote"] as const)(
       state.destroy();
       await client.disconnect().catch(() => {});
       await server.stop();
+      // The client's pooled sockets would otherwise hold `close` open.
+      if (backend && "closeAllConnections" in backend)
+        backend.closeAllConnections();
       await new Promise<void>((resolve) =>
         backend ? backend.close(() => resolve()) : resolve(),
       );
@@ -97,7 +100,10 @@ describe.each(["direct", "remote"] as const)(
     }
 
     /** Connect with a token granted `scope`, and subscribe-ready state. */
-    async function setup(options: { requiredScopes: boolean }) {
+    async function setup(options: {
+      requiredScopes: boolean;
+      refreshTokens?: boolean;
+    }) {
       server = new TestServerHttp({
         serverInfo: { name: "events-auth", version: "1.0.0" },
         serverType: "streamable-http",
@@ -107,7 +113,7 @@ describe.each(["direct", "remote"] as const)(
           : true,
         ...createOAuthTestServerConfig({
           requireAuth: true,
-          supportRefreshTokens: false,
+          supportRefreshTokens: options.refreshTokens ?? false,
           staticClients: [
             {
               clientId: CLIENT_ID,
@@ -214,6 +220,67 @@ describe.each(["direct", "remote"] as const)(
         canResubscribe: true,
         error: { code: 401 },
       });
+    });
+
+    // #3317: the direct path used to reconnect to present the refreshed token,
+    // which dropped every subscription and the log without a word.
+    it("keeps subscriptions, cursors and log across a silent refresh", async () => {
+      await setup({ requiredScopes: false, refreshTokens: true });
+      const { events } = await client.listAllEvents();
+      const typeNamed = (name: string) => events.find((e) => e.name === name)!;
+      const { tools } = await client.listAllTools();
+      const emit = async (name: string) => {
+        const result = await client.callTool(
+          tools.find((t) => t.name === "emit_event")!,
+          { name },
+        );
+        expect(result.success).toBe(true);
+      };
+      // `pushOnly` has no replay: an occurrence missed while a stream is down
+      // is gone, so this one holds only if the stream was never dropped.
+      const ids = [
+        [EVENT_TYPE_NAMES.allModes, "push"] as const,
+        [EVENT_TYPE_NAMES.pushOnly, "push"] as const,
+        [EVENT_TYPE_NAMES.allModes, "poll"] as const,
+      ].map(([name, mode]) => state.subscribe(typeNamed(name), { mode }).id);
+      const eventCounts = () =>
+        ids.map((id) => state.getSubscription(id)?.counts.events);
+      await vi.waitFor(() => {
+        for (const id of ids)
+          expect(state.getSubscription(id)?.status).toBe("active");
+      }, WAIT);
+      await emit(EVENT_TYPE_NAMES.allModes);
+      await emit(EVENT_TYPE_NAMES.pushOnly);
+      await vi.waitFor(() => expect(eventCounts()).toEqual([1, 1, 1]), WAIT);
+
+      const statuses: string[] = [];
+      client.addEventListener("statusChange", (e) => statuses.push(e.detail));
+      const disconnected = vi.fn();
+      client.addEventListener("disconnect", disconnected);
+      const stale = (await client.getOAuthTokens())!.access_token;
+      invalidateAccessToken(stale);
+      await emit(EVENT_TYPE_NAMES.allModes);
+      await emit(EVENT_TYPE_NAMES.pushOnly);
+
+      await vi.waitFor(() => expect(eventCounts()).toEqual([2, 2, 2]), WAIT);
+      expect((await client.getOAuthTokens())!.access_token).not.toBe(stale);
+      for (const id of ids) {
+        expect(state.getSubscription(id)).toMatchObject({
+          status: "active",
+          counts: { gaps: 0, errors: 0, reconnects: 0 },
+        });
+        // Through the web backend the streams are asked for twice (#3323).
+        if (path === "direct")
+          expect(state.getSubscription(id)!.counts.duplicates).toBe(0);
+        expect(state.getLog(id).map((e) => e.kind)).toEqual(["event", "event"]);
+      }
+      expect(statuses).toEqual([]);
+      expect(disconnected).not.toHaveBeenCalled();
+
+      // A deliberate disconnect is still the end of them.
+      await client.disconnect();
+      expect(state.getSubscriptions()).toEqual([]);
+      expect(state.getLog()).toEqual([]);
     });
   },
 );

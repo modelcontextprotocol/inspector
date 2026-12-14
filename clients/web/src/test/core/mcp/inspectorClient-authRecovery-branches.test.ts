@@ -1,6 +1,9 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { AuthChallengeError } from "@inspector/core/auth/challenge.js";
-import type { AuthChallenge } from "@inspector/core/auth/challenge.js";
+import type {
+  AuthChallenge,
+  AuthChallengeOutcome,
+} from "@inspector/core/auth/challenge.js";
 import { InspectorClient } from "@inspector/core/mcp/inspectorClient.js";
 import { RemoteClientTransport } from "@inspector/core/mcp/remote/remoteClientTransport.js";
 import type { OAuthManager } from "@inspector/core/mcp/oauthManager.js";
@@ -22,6 +25,7 @@ import { partialMock } from "@inspector/core/__tests__/partialMock.js";
 function makeClient(): InspectorClient {
   const client = Object.create(InspectorClient.prototype) as InspectorClient;
   client["ambientAuthChallengeInFlight"] = new Map();
+  client["heldTokenRefusals"] = new Map();
   return client;
 }
 
@@ -251,6 +255,182 @@ describe("InspectorClient withDirectAuthRecovery branches", () => {
       emaStepUpConfirm: true,
     });
     expect(operation).toHaveBeenCalledTimes(1);
+  });
+});
+
+// #3317: the same over a real server is in
+// `src/test/integration/mcp/eventSubscriptions.auth.test.ts`.
+describe("InspectorClient recovery on a running session", () => {
+  const refusal = () =>
+    new AuthChallengeError({ reason: "token_expired" }, 401, undefined, "POST");
+
+  function runningClient() {
+    const client = makeClient();
+    setDirectAuthRecovery(client, true);
+    client["directAuthRecoveryActive"] = true;
+    client["authRecoveryDepth"] = 0;
+    client["status"] = "connected";
+    client["disconnecting"] = false;
+    client["transportHasAuthProvider"] = true;
+    const noteTokensPresented = vi.fn();
+    const handleAuthChallenge = vi
+      .fn<OAuthManager["handleAuthChallenge"]>()
+      .mockResolvedValue({ kind: "satisfied" });
+    client["oauthManager"] = partialMock<OAuthManager>({
+      handleAuthChallenge,
+      noteTokensPresented,
+      freshTokenRejection: () => undefined,
+    });
+    const transport = partialMock<Transport>({});
+    client["baseTransport"] = transport;
+    client["attachTransportListeners"](transport);
+    const reconnect = vi.fn().mockResolvedValue(undefined);
+    client["reconnectAfterAuthRecovery"] = reconnect;
+    const events: string[] = [];
+    vi.spyOn(client, "dispatchTypedEvent").mockImplementation(
+      (type: string) => {
+        events.push(type);
+      },
+    );
+    /** A request the server refuses once, reported as the SDK reports it. */
+    const refusedOnce = (error = refusal()) =>
+      vi
+        .fn()
+        .mockImplementationOnce(async () => {
+          transport.onerror?.(error);
+          throw error;
+        })
+        .mockResolvedValue("ok");
+    return {
+      client,
+      transport,
+      events,
+      reconnect,
+      noteTokensPresented,
+      handleAuthChallenge,
+      refusedOnce,
+    };
+  }
+
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    vi.useFakeTimers();
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it("retries on the same transport, keeping the tool call cancellable", async () => {
+    const { client, events, reconnect, noteTokensPresented, refusedOnce } =
+      runningClient();
+    const controller = new AbortController();
+    client["activeToolCallAbortController"] = controller;
+
+    await expect(
+      client["withDirectAuthRecovery"](refusedOnce(), { method: "tools/call" }),
+    ).resolves.toBe("ok");
+    await vi.runAllTimersAsync();
+
+    expect(reconnect).not.toHaveBeenCalled();
+    expect(noteTokensPresented).toHaveBeenCalledTimes(1);
+    expect(client["activeToolCallAbortController"]).toBe(controller);
+    expect(events).toEqual(["authChallengeCommand", "authChallengeRecovered"]);
+    expect(client.getStatus()).toBe("connected");
+  });
+
+  it("does the same for an ambient challenge", async () => {
+    const { client, reconnect } = runningClient();
+    await client.handleAmbientAuthChallenge({ reason: "token_expired" });
+    expect(reconnect).not.toHaveBeenCalled();
+  });
+
+  it("reconnects when the kept session refuses the new token too", async () => {
+    const { client, transport, events, reconnect } = runningClient();
+    const operation = vi.fn(async () => {
+      if (reconnect.mock.calls.length > 0) return "ok";
+      const error = refusal();
+      transport.onerror?.(error);
+      throw error;
+    });
+    await expect(client["withDirectAuthRecovery"](operation)).resolves.toBe(
+      "ok",
+    );
+    await vi.runAllTimersAsync();
+    expect(operation).toHaveBeenCalledTimes(3);
+    expect(reconnect).toHaveBeenCalledTimes(1);
+    expect(events).not.toContain("error");
+  });
+
+  it("gives up when the new session refuses it as well", async () => {
+    const { client, transport, events, reconnect } = runningClient();
+    const operation = vi.fn(async () => {
+      const error = refusal();
+      transport.onerror?.(error);
+      throw error;
+    });
+    await expect(
+      client["withDirectAuthRecovery"](operation),
+    ).rejects.toBeInstanceOf(AuthChallengeError);
+    expect(operation).toHaveBeenCalledTimes(3);
+    expect(reconnect).toHaveBeenCalledTimes(1);
+    expect(events.filter((type) => type === "error")).toHaveLength(1);
+    expect(client.getStatus()).toBe("error");
+  });
+
+  it("reconnects when the transport has no auth provider to ask", async () => {
+    const { client, reconnect, refusedOnce } = runningClient();
+    client["transportHasAuthProvider"] = false;
+    await client["withDirectAuthRecovery"](refusedOnce());
+    expect(reconnect).toHaveBeenCalledTimes(1);
+  });
+
+  it("fails the connection once the recovery has failed, before the request does", async () => {
+    const { client, events, handleAuthChallenge, refusedOnce } =
+      runningClient();
+    let settle!: (outcome: AuthChallengeOutcome) => void;
+    handleAuthChallenge.mockReturnValue(
+      new Promise((resolve) => (settle = resolve)),
+    );
+    const request = client["withDirectAuthRecovery"](refusedOnce()).catch(
+      () => {
+        events.push("rejected");
+      },
+    );
+    // However long the refresh takes, the connection is not failed yet.
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(client.getStatus()).toBe("connected");
+
+    settle({ kind: "failed", error: new Error("refresh refused") });
+    await request;
+    expect(client.getStatus()).toBe("error");
+    expect(events).toEqual([
+      "authChallengeAmbient",
+      "oauthError",
+      "statusChange",
+      "error",
+      "rejected",
+    ]);
+  });
+
+  it("does not fail a connection that ended while the recovery ran", async () => {
+    const { client, events, handleAuthChallenge, refusedOnce } =
+      runningClient();
+    handleAuthChallenge.mockImplementation(async () => {
+      client["status"] = "disconnected";
+      return { kind: "failed", error: new Error("refresh refused") };
+    });
+    await expect(
+      client["withDirectAuthRecovery"](refusedOnce()),
+    ).rejects.toThrow("refresh refused");
+    expect(client.getStatus()).toBe("disconnected");
+    expect(events).not.toContain("error");
+  });
+
+  it("fails the connection when no request recovers from the 401", async () => {
+    const { client, transport, events } = runningClient();
+    transport.onerror?.(refusal());
+    expect(events).toEqual([]);
+    await vi.runAllTimersAsync();
+    expect(events).toEqual(["statusChange", "error"]);
+    expect(client.getStatus()).toBe("error");
   });
 });
 
