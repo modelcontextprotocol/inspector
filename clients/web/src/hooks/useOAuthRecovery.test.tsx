@@ -9,6 +9,7 @@ import type {
   ConnectionStatus,
   FetchRequestEntry,
   ServerEntry,
+  ServerProtocolEra,
 } from "@inspector/core/mcp/types.js";
 import type { AuthChallenge } from "@inspector/core/auth/challenge.js";
 import { AuthRecoveryRequiredError } from "@inspector/core/auth/challenge.js";
@@ -2076,6 +2077,33 @@ describe("useOAuthRecovery", () => {
         expect(h.api().reAuthBanner).toBeNull();
       },
     );
+
+    it("judges the refusal by the era the attempt used, not a settings edit made meanwhile (#3305)", async () => {
+      snapshot();
+      let protocolEra: ServerProtocolEra = "modern";
+      const client = fakeClient({
+        getServerSettings: () => ({ ...EMPTY_SETTINGS, protocolEra }),
+        resumeAfterOAuth: vi.fn(async () => {
+          protocolEra = "legacy";
+          throw new UnsupportedProtocolVersionError({
+            supported: ["2025-11-25"],
+            requested: "2026-07-28",
+          });
+        }),
+      });
+      const h = callbackHarness(`?code=abc&state=${AUTH_ID}`, {}, client);
+      await waitFor(() =>
+        expect(h.spies.setConnectError).toHaveBeenCalledWith(
+          expect.objectContaining({
+            eraMismatch: {
+              configuredEra: "modern",
+              supported: ["2025-11-25"],
+              suggestedEras: ["legacy", "auto"],
+            },
+          }),
+        ),
+      );
+    });
 
     it("reports a step-up whose extra scopes were not granted", async () => {
       snapshot({

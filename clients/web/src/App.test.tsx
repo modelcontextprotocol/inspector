@@ -4,6 +4,7 @@ import {
   ProtocolErrorCode,
   ProtocolError,
   AuthorizationServerMismatchError,
+  UnsupportedProtocolVersionError,
 } from "@modelcontextprotocol/client";
 import { UrlElicitationLoopError } from "@inspector/core/mcp/urlElicitation.js";
 import { ToolCallCancelledError } from "@inspector/core/mcp/toolCallCancelledError.js";
@@ -516,6 +517,12 @@ vi.mock("./components/views/InspectorView/InspectorView", () => ({
       </span>
       <span data-testid="errored-server">
         {props.connection.erroredServerId ?? "none"}
+      </span>
+      <span data-testid="connect-error">
+        {props.connection.connectErrorMessage ?? "none"}
+      </span>
+      <span data-testid="suggested-eras">
+        {props.connection.connectEraMismatch?.suggestedEras.join(",") ?? "none"}
       </span>
       <span data-testid="active-server">
         {props.connection.activeServer ?? "none"}
@@ -3115,6 +3122,25 @@ describe("App OAuth callback issuer-binding failures (#1808)", () => {
     // rejected and the status really is left at "connecting".
     const client = clientInstances[0];
     await waitFor(() => expect(client.disconnect).toHaveBeenCalled());
+  });
+
+  it("hands the view the reason and the era to use when the callback's reconnect is refused (#3305)", async () => {
+    const refusal = new UnsupportedProtocolVersionError({
+      supported: ["2026-07-28"],
+      requested: "2025-11-25",
+    });
+    renderCallbackWithFailure(refusal);
+
+    await waitFor(() =>
+      expect(screen.getByTestId("errored-server")).toHaveTextContent("A"),
+    );
+    expect(screen.getByTestId("connect-error")).toHaveTextContent(
+      refusal.message,
+    );
+    expect(screen.getByTestId("suggested-eras")).toHaveTextContent(
+      "modern,auto",
+    );
+    expect(screen.queryByText("Re-authentication required")).toBeNull();
   });
 
   // The callback leg can also die before the token exchange, if the persisted
