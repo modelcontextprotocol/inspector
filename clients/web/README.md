@@ -26,6 +26,7 @@ The `server/` directory holds the Node-only backend:
 - **`public-address.ts`** — validates `MCP_SANDBOX_FULL_ADDRESS` / `MCP_APP_ORIGIN_FULL_ADDRESS`, the public addresses those two advertise behind a reverse proxy, and resolves the Events webhook receiver's public address (`--webhook-public-address` / `MCP_WEBHOOK_PUBLIC_ADDRESS`).
 - **`ensure-web-build.ts`** — builds `dist/` on demand for prod `--web`.
 - **`vite-base-config.ts`** — shared `optimizeDeps` exclusions.
+- **`import-ts-source.ts`** — lets `vite.config.ts` import the dev backend's source when Vite loads the config natively (`--configLoader native`) instead of bundling it (#3298).
 - **`types.ts`** — the start/close handle (`WebServerHandle`) both server runners return.
 - **`browser-externalized-builtin-gate.ts`** — Vite-agnostic build-gate logic that fails `vite build` when a Node built-in reaches the browser bundle (#1769); the thin Vite plugin wiring lives in `vite.config.ts`. It sits under `server/` (rather than `src/`) as the home for Node-only, build-time tooling — it's imported by the Vite config, never by the browser — alongside the other `vite-*` config helpers here.
 

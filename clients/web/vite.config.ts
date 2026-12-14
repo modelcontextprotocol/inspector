@@ -1,31 +1,33 @@
 /// <reference types="vitest/config" />
-import { defineConfig, type Plugin } from "vite";
+import { defineConfig, type Plugin, type UserConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
 // https://vite.dev/config/
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { storybookTest } from "@storybook/addon-vitest/vitest-plugin";
 import { playwright } from "@vitest/browser-playwright";
-import { honoMiddlewarePlugin } from "./server/vite-hono-plugin";
 import {
   getStorybookOptimizeDeps,
   getViteBaseConfig,
   getViteDevCors,
   getViteDevOptimizeDeps,
-} from "./server/vite-base-config";
-import { buildWebServerConfigFromEnv } from "./server/web-server-config";
-import { createBrowserExternalizedBuiltinGate } from "./server/browser-externalized-builtin-gate";
+} from "./server/vite-base-config.ts";
+import { createBrowserExternalizedBuiltinGate } from "./server/browser-externalized-builtin-gate.ts";
+import { importTsSource } from "./server/import-ts-source.ts";
 import {
   INTEGRATION_TIMEOUTS,
   NO_RETRY_SETUP,
   TIMEOUTS,
   vitestSharedPaths,
 } from "../../vitest.shared.mts";
-const dirname =
-  typeof __dirname !== "undefined"
-    ? __dirname
-    : path.dirname(fileURLToPath(import.meta.url));
+
+// This file must load under Vite's `configLoader: 'native'` (plain Node type
+// stripping), which a future Vite major makes the default (#3298). So a static
+// import here needs its real `.ts` extension, and so does every import of the
+// module it names; anything that reaches `core/` goes through `importTsSource`
+// instead, as the dev backend does below.
+// `src/test/integration/server/vite-config-native-loader.test.ts` enforces it.
+const dirname = import.meta.dirname;
 const {
   repoRoot,
   sharedDedupe,
@@ -98,7 +100,7 @@ function browserExternalizedBuiltinGate(): Plugin {
 }
 
 // More info at: https://storybook.js.org/docs/next/writing-tests/integrations/vitest-addon
-export default defineConfig(({ command }) => {
+export default defineConfig(async ({ command }): Promise<UserConfig> => {
   const isDevServer = command === "serve" && !process.env.VITEST;
   // Build the validated dev backend config ONCE (when serving) and reuse it for
   // both the Hono plugin and the `server` block below, so the dev server's
@@ -106,7 +108,16 @@ export default defineConfig(({ command }) => {
   // + the CLIENT_PORT validation) rather than a second raw parse. This also
   // removes the implicit "plugins must be evaluated before server" ordering the
   // guard previously relied on to throw first.
-  const devConfig = isDevServer ? buildWebServerConfigFromEnv() : undefined;
+  //
+  // Both modules are imported only when serving: together they reach ~85
+  // modules of `server/` and `core/` that `vite build` and vitest never use.
+  const devBackend = isDevServer
+    ? await importTsSource(async () => ({
+        ...(await import("./server/web-server-config.ts")),
+        ...(await import("./server/vite-hono-plugin.ts")),
+      }))
+    : undefined;
+  const devConfig = devBackend?.buildWebServerConfigFromEnv();
   return {
     // `honoMiddlewarePlugin` only attaches during `vite dev` / `vite preview`.
     // It's included conditionally on `isDevServer` (not merely `apply: 'serve'`)
@@ -119,7 +130,8 @@ export default defineConfig(({ command }) => {
     //
     // The plugin statically imports the node-only dev backend
     // (`core/mcp/remote/node/server.ts`), so Vite's config bundler (Rolldown)
-    // walks that chain when it loads this file and reaches node-only deps
+    // walks that chain when it loads this file (through the dynamic import
+    // above, which it inlines for every command) and reaches node-only deps
     // (`chokidar`, `atomically`, `@napi-rs/keyring`). Those resolve cleanly at
     // config-bundle time because they're declared in the repo-root
     // `package.json` and installed into the repo-root `node_modules`, which sits
@@ -132,7 +144,9 @@ export default defineConfig(({ command }) => {
     // reaches the browser bundle (#1769) — see its definition above.
     plugins: [
       react(),
-      ...(devConfig ? [honoMiddlewarePlugin(devConfig)] : []),
+      ...(devBackend && devConfig
+        ? [devBackend.honoMiddlewarePlugin(devConfig)]
+        : []),
       browserExternalizedBuiltinGate(),
     ],
     // Shared optimizeDeps exclusions so node-only packages
