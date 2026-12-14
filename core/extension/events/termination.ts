@@ -190,7 +190,10 @@ export function terminalFailureOf(err: unknown): TerminalFailure | undefined {
 /** An auth challenge as an `EventsErrorInfo`: the HTTP status, and what is missing. */
 function authErrorInfo(err: unknown): EventsErrorInfo {
   const challenge = parseAuthChallengeFromError(err);
-  const code = challenge?.raw?.httpStatus ?? 401;
+  // `raw` is optional, so fall back to the status the reason implies.
+  const code =
+    challenge?.raw?.httpStatus ??
+    (challenge?.reason === "insufficient_scope" ? 403 : 401);
   if (!challenge) {
     return {
       code,

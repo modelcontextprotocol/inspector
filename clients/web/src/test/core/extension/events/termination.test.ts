@@ -144,6 +144,17 @@ describe("terminalFailureOf (#3293)", () => {
     });
   });
 
+  it("reports a missing scope as a 403 when the challenge kept no status", () => {
+    expect(
+      terminalFailureOf(
+        new AuthChallengeError(
+          { reason: "insufficient_scope", requiredScopes: ["events:read"] },
+          403,
+        ),
+      )?.error.code,
+    ).toBe(403);
+  });
+
   it("says why a token was refused", () => {
     const challenge = new AuthChallengeError(
       { reason: "invalid_token", message: "The token expired" },
