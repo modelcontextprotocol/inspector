@@ -367,7 +367,8 @@ describe("a mid-session auth challenge", () => {
           message:
             "This operation needs additional scope: events:read. " +
             'Set oauth.scopes to "mcp events:read" in the server\'s catalog ' +
-            "entry, then run:\n  mcpdo connect demo --relogin",
+            "entry, then run:\n  mcpdo connect demo --config " +
+            `${quoteShellArg("/etc/my servers.json")} --relogin`,
           data: {
             reason: "insufficient_scope",
             requiredScopes: ["events:read"],
