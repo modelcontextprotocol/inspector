@@ -348,6 +348,7 @@ HTTP only.
 | `advertiseOnLegacy` | boolean | Also advertise the extension in a legacy `initialize` result. A conformant server never does; the legacy config sets it. Default `false`. |
 | `maxStreams` | number | Open push streams before `events/stream` answers `ResourceExhausted` (`-32025`). Default `16`. |
 | `maxWebhookSubscriptions` | number | Webhook subscriptions before `events/subscribe` answers `ResourceExhausted`. Default `16`. |
+| `requiredScopes` | object | OAuth scopes per event type name, such as `{ "incident.created": ["events:read"] }`. With `oauth.requireAuth` on, an `events/poll`, `events/stream`, `events/subscribe` or `events/unsubscribe` naming that type from a token missing one is answered as a [gated preset](#per-preset-scopes) is. `events/list` is not gated. |
 
 ### Event types
 

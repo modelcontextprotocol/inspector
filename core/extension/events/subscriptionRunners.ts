@@ -47,7 +47,7 @@ import {
 } from "./schemas.js";
 import {
   eventsErrorOf,
-  isTerminalRequestError,
+  terminalFailureOf,
   transportErrorInfo,
   type EventsErrorInfo,
 } from "./termination.js";
@@ -128,8 +128,11 @@ export interface RunnerCallbacks {
   error(error: EventsErrorInfo): void;
   /** The runner is about to wait and try again. */
   reconnect(reason: string): void;
-  /** The subscription is over; the runner has already stopped itself. */
-  terminated(error: EventsErrorInfo): void;
+  /**
+   * The subscription is over; the runner has already stopped itself.
+   * `authError` is set when an auth challenge ended it (#3293).
+   */
+  terminated(error: EventsErrorInfo, authError?: unknown): void;
 }
 
 /** Timing knobs shared by both runners; every field has a default. */
@@ -211,8 +214,9 @@ export interface PollRunnerOptions extends RunnerTiming {
  * keeps polling with `null`.
  *
  * A JSON-RPC error that says the subscription is invalid ends it (poll's
- * termination signal is "an error response to the next poll"). Anything else
- * is logged and retried with backoff.
+ * termination signal is "an error response to the next poll"), and so does an
+ * auth challenge (#3293), which no retry can answer. Anything else is logged
+ * and retried with backoff.
  */
 export class PollRunner implements SubscriptionRunner {
   private current: AbortController | undefined;
@@ -301,14 +305,14 @@ export class PollRunner implements SubscriptionRunner {
   private onFailure(controller: AbortController, err: unknown) {
     if (this.stopped || controller !== this.current) return;
     this.current = undefined;
-    const rpc = eventsErrorOf(err);
-    if (rpc && isTerminalRequestError(rpc.code)) {
+    const { callbacks } = this.options;
+    const terminal = terminalFailureOf(err);
+    if (terminal) {
       this.stop();
-      this.options.callbacks.terminated(rpc);
+      callbacks.terminated(terminal.error, terminal.authError);
       return;
     }
-    const { callbacks } = this.options;
-    callbacks.error(rpc ?? transportErrorInfo(err));
+    callbacks.error(eventsErrorOf(err) ?? transportErrorInfo(err));
     callbacks.update({ status: "reconnecting" });
     callbacks.reconnect(`poll failed: ${describeFailure(err)}`);
     if (this.stopped) return;
@@ -372,7 +376,8 @@ export interface PushRunnerOptions extends RunnerTiming {
  * past.
  *
  * **Termination.** `notifications/events/terminated`, or a JSON-RPC error
- * answering the request, stops the runner and reports the error.
+ * answering the request, stops the runner and reports the error. So does an
+ * auth challenge to the request (#3293): only the user can answer it.
  * `notifications/events/error` is reported and the stream stays open.
  */
 export class PushRunner implements SubscriptionRunner {
@@ -547,14 +552,15 @@ export class PushRunner implements SubscriptionRunner {
     this.current = undefined;
     if (this.livenessTimer !== undefined) clearTimeout(this.livenessTimer);
     this.livenessTimer = undefined;
-    const rpc = eventsErrorOf(err);
-    if (rpc && isTerminalRequestError(rpc.code)) {
+    const { callbacks } = this.options;
+    const terminal = terminalFailureOf(err);
+    if (terminal) {
       this.stop();
-      this.options.callbacks.terminated(rpc);
+      callbacks.terminated(terminal.error, terminal.authError);
       return;
     }
     if (err !== undefined) {
-      this.options.callbacks.error(rpc ?? transportErrorInfo(err));
+      callbacks.error(eventsErrorOf(err) ?? transportErrorInfo(err));
     }
     this.scheduleReconnect(
       err === undefined
@@ -657,8 +663,9 @@ export interface WebhookRunnerOptions extends RunnerTiming {
  * read `deliveryStatus`) is offered without a timer.
  *
  * A JSON-RPC error that says the request can never succeed as sent —
- * `CallbackEndpointError`, `Forbidden`, `InvalidParams`, … — ends it. A
- * transport failure is retried with backoff, while the grant (if any) runs.
+ * `CallbackEndpointError`, `Forbidden`, `InvalidParams`, … — ends it, and so
+ * does an auth challenge (#3293). A transport failure is retried with backoff,
+ * while the grant (if any) runs.
  */
 export class WebhookRunner implements SubscriptionRunner {
   private current: AbortController | undefined;
@@ -791,14 +798,14 @@ export class WebhookRunner implements SubscriptionRunner {
   private onFailure(controller: AbortController, err: unknown): void {
     if (this.stopped || controller !== this.current) return;
     this.current = undefined;
-    const rpc = eventsErrorOf(err);
-    if (rpc && isTerminalRequestError(rpc.code)) {
+    const { callbacks } = this.options;
+    const terminal = terminalFailureOf(err);
+    if (terminal) {
       this.stop();
-      this.options.callbacks.terminated(rpc);
+      callbacks.terminated(terminal.error, terminal.authError);
       return;
     }
-    const { callbacks } = this.options;
-    callbacks.error(rpc ?? transportErrorInfo(err));
+    callbacks.error(eventsErrorOf(err) ?? transportErrorInfo(err));
     callbacks.update({ status: "reconnecting" });
     callbacks.reconnect(`subscribe failed: ${describeFailure(err)}`);
     if (this.stopped || this.current) return;

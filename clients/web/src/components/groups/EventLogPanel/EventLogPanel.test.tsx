@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { renderWithMantine, screen } from "../../../test/renderWithMantine";
 import { EventLogPanel } from "./EventLogPanel";
 import {
+  authRequiredPoll,
   eventLog,
   subscriptions,
   terminatedPush,
@@ -93,6 +94,31 @@ describe("EventLogPanel", () => {
       screen.getByText("Occurrences — deploy.completed (push) (1)"),
     ).toBeInTheDocument();
     expect(screen.queryByText(/Resume is offered/)).not.toBeInTheDocument();
+  });
+
+  it("says what an auth challenge needs, not that the type is still listed", () => {
+    const { reason, error } = authRequiredPoll.termination!;
+    renderWithMantine(
+      <EventLogPanel
+        entries={[
+          {
+            seq: 1,
+            at: new Date("2026-11-24T10:05:00Z"),
+            subscription: authRequiredPoll.id,
+            kind: "terminated",
+            reason,
+            error,
+          },
+        ]}
+        subscriptions={[authRequiredPoll]}
+        onClear={vi.fn()}
+      />,
+    );
+    expect(
+      screen.getByText(
+        "auth_required: This operation needs additional scope: events:read. Authorize, then resume or subscribe again.",
+      ),
+    ).toBeInTheDocument();
   });
 
   it("clears, and says when there is nothing yet", async () => {

@@ -13,7 +13,9 @@ import * as path from "node:path";
 import {
   clearOAuthTestData,
   createOAuthTestServerConfig,
+  EVENT_TYPE_NAMES,
   getDefaultServerConfig,
+  invalidateAccessToken,
   TestServerHttp,
   waitForOAuthWellKnown,
 } from "@modelcontextprotocol/inspector-test-server";
@@ -34,7 +36,10 @@ import {
 import { EXIT_CODES } from "@inspector/core/cli/error-handler.js";
 import { InspectorClient } from "@inspector/core/mcp/index.js";
 import { createTransportNode } from "@inspector/core/mcp/node/transport.js";
-import type { MCPServerConfig } from "@inspector/core/mcp/types.js";
+import type {
+  MCPServerConfig,
+  ServerProtocolEra,
+} from "@inspector/core/mcp/types.js";
 import { completeOAuthAuthorization } from "../../cli/__tests__/helpers/complete-oauth-authorization.js";
 import { makeFakeServerSettings } from "../../cli/__tests__/helpers/oauth-test-fakes.js";
 import { quoteShellArg } from "../src/connection/shell-quote.js";
@@ -113,14 +118,17 @@ describe("a mid-session auth challenge", () => {
     await client.disconnect();
   }
 
-  function connect(oauthScopes: string): Promise<DaemonResponse> {
+  function connect(
+    oauthScopes: string,
+    protocolEra: ServerProtocolEra = "legacy",
+  ): Promise<DaemonResponse> {
     return daemon.handle({
       id: "connect",
       op: "connect",
       params: {
         name: "demo",
         serverConfig,
-        serverSettings: makeFakeServerSettings({ oauthScopes }),
+        serverSettings: makeFakeServerSettings({ oauthScopes, protocolEra }),
         serverIdentity: "demo",
         reopen: { args: ["demo", "--config", "/etc/my servers.json"] },
       },
@@ -288,6 +296,142 @@ describe("a mid-session auth challenge", () => {
           new AuthChallengeError({ reason: "insufficient_scope" }, 403),
         ),
       ).toBeUndefined();
+    });
+  });
+
+  // An `events/stream` opens its request after the stream op has answered, so
+  // its challenge arrives as the last line and not as an error (#3293).
+  describe("an events/stream", () => {
+    type Line = Record<string, unknown>;
+
+    beforeEach(async () => {
+      await server.stop();
+      server = new TestServerHttp({
+        serverInfo: { name: "events-auth", version: "1.0.0" },
+        serverType: "streamable-http",
+        modern: {},
+        events: {
+          requiredScopes: { [EVENT_TYPE_NAMES.allModes]: ["events:read"] },
+        },
+        ...createOAuthTestServerConfig({
+          requireAuth: true,
+          supportRefreshTokens: false,
+          supportDCR: true,
+        }),
+      });
+      const origin = `http://localhost:${await server.start()}`;
+      await waitForOAuthWellKnown(origin);
+      serverConfig = { type: "streamable-http", url: `${origin}/mcp` };
+    });
+
+    async function streamToEnd(
+      beforeOpen?: () => Promise<void>,
+      onLine?: (line: Line) => void,
+    ) {
+      const opened = await daemon.handleOutcome({
+        id: "stream",
+        op: "stream",
+        params: {
+          name: "demo",
+          method: "events/stream",
+          eventName: EVENT_TYPE_NAMES.allModes,
+        },
+      });
+      expect(opened.response).toMatchObject({ ok: true });
+      await beforeOpen?.();
+      const lines: Line[] = [];
+      let stop = (): void => {};
+      await new Promise<void>((resolve) => {
+        stop = opened.startStream!((line) => {
+          lines.push(line as Line);
+          onLine?.(line as Line);
+        }, resolve);
+      });
+      stop();
+      return lines;
+    }
+
+    it("ends naming the missing scope and the way to add it", async () => {
+      await signIn("mcp");
+      expect(await connect("mcp", "modern")).toMatchObject({ ok: true });
+
+      const lines = await streamToEnd();
+      expect(lines.map((line) => line.type)).toEqual([
+        "subscribed",
+        "terminated",
+      ]);
+      expect(lines[1]).toMatchObject({
+        reason: "auth_required",
+        error: {
+          code: 403,
+          message:
+            "This operation needs additional scope: events:read. " +
+            'Set oauth.scopes to "mcp events:read" in the server\'s catalog ' +
+            "entry, then run:\n  mcpdo connect demo --config " +
+            `${quoteShellArg("/etc/my servers.json")} --relogin`,
+          data: {
+            reason: "insufficient_scope",
+            requiredScopes: ["events:read"],
+          },
+        },
+      });
+    });
+
+    it("ends asking for a new sign-in when the token is refused", async () => {
+      await signIn("mcp events:read");
+      await connect("mcp events:read", "modern");
+
+      const lines = await streamToEnd(async () => {
+        const client = daemon.registry.clientFor("demo", true);
+        invalidateAccessToken((await client.getOAuthTokens())!.access_token);
+      });
+      expect(lines.at(-1)).toMatchObject({
+        type: "terminated",
+        reason: "auth_required",
+        error: {
+          code: 401,
+          message: expect.stringContaining("mcpdo connect demo"),
+        },
+      });
+    });
+
+    it("still ends at once when the connection fails for another reason", async () => {
+      await signIn("mcp events:read");
+      await connect("mcp events:read", "modern");
+      const client = daemon.registry.clientFor("demo", true);
+
+      const lines = await streamToEnd(undefined, (line) => {
+        if (line.type !== "subscribed") return;
+        // A transport error flips the status, then reports itself.
+        queueMicrotask(() => {
+          client.dispatchTypedEvent("statusChange", "error");
+          client.dispatchTypedEvent("error", new Error("socket hang up"));
+        });
+      });
+      expect(lines.map((line) => line.type)).toEqual(["subscribed"]);
+    });
+
+    it("ends an accepted stream when another request's token is refused", async () => {
+      await signIn("mcp events:read");
+      await connect("mcp events:read", "modern");
+      const client = daemon.registry.clientFor("demo", true);
+      const { access_token } = (await client.getOAuthTokens())!;
+
+      let listed: Promise<unknown> | undefined;
+      const lines = await streamToEnd(undefined, (line) => {
+        if (line.type !== "active") return;
+        invalidateAccessToken(access_token);
+        listed = daemon.handle({
+          id: "list",
+          op: "rpc",
+          params: { name: "demo", method: "tools/list" },
+        });
+      });
+      expect(lines.map((line) => line.type)).toEqual(["subscribed", "active"]);
+      expect(await listed).toMatchObject({
+        ok: false,
+        error: { code: "auth_required" },
+      });
     });
   });
 

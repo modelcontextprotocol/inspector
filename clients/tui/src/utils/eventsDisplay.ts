@@ -87,7 +87,10 @@ export function terminationText(
         ? "; re-listing failed"
         : termination.relist === "done" && !termination.canResubscribe
           ? "; the event type is no longer offered"
-          : "";
+          : termination.reason === "auth_required"
+            ? // The app opens the sign-in itself (#3293); this is what is left.
+              " Authorize, then press Enter to subscribe again."
+            : "";
   return escapeControls(
     `Terminated (${termination.reason}): ${redactErrorText(termination.error.message)}${relist}`,
   );

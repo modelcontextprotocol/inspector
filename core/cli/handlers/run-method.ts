@@ -133,6 +133,12 @@ export type RunMethodOptions = {
    * Defaults to the one-shot CLI's flag; mcpdo takes a positional argument.
    */
   toolNameHint?: string;
+  /**
+   * The client's own message for an auth challenge that ended an
+   * `events/stream` (#3293): that stream reports it as a line, not as an error
+   * the client could rewrite. `undefined` keeps the engine's message.
+   */
+  describeAuthError?: (error: unknown) => string | undefined;
 };
 
 const CLI_TOOL_NAME_HINT = "Use --tool-name to specify the tool name.";
@@ -640,6 +646,7 @@ export async function runMethod(
         arguments: args.eventArgs,
         cursor: args.cursor,
         metadata: args.metadata,
+        describeAuthError: options.describeAuthError,
       });
     } else if (args.method === "roots/list") {
       result = { roots: inspectorClient.getRoots() };

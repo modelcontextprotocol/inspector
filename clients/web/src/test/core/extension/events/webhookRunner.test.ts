@@ -270,11 +270,14 @@ describe("WebhookRunner (#3031)", () => {
     ]);
     r.start();
     await flush();
-    expect(cb.terminated).toHaveBeenCalledWith({
-      code,
-      message: "no",
-      data: { reason: "challenge_failed" },
-    });
+    expect(cb.terminated).toHaveBeenCalledWith(
+      {
+        code,
+        message: "no",
+        data: { reason: "challenge_failed" },
+      },
+      undefined,
+    );
     await vi.advanceTimersByTimeAsync(HOUR);
     expect(subscribe).toHaveBeenCalledTimes(1);
     expect(r.refreshNow()).toBe(false);

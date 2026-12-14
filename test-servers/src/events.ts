@@ -719,6 +719,12 @@ export interface EventsConfig {
   maxStreams?: number;
   /** Webhook subscriptions before `ResourceExhausted` (default 16). */
   maxWebhookSubscriptions?: number;
+  /**
+   * OAuth scopes a token must carry for an `events/*` request naming the event
+   * type, keyed by its name. A token missing one gets `403` `insufficient_scope`,
+   * as a preset's `requiredScopes` does; `events/list` is not gated.
+   */
+  requiredScopes?: Record<string, string[]>;
 }
 
 interface Occurrence {

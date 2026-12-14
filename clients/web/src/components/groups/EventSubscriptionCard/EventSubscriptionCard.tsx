@@ -12,6 +12,7 @@ import {
   canResumeSubscription,
   describeDeliveryStatus,
   describeEventsError,
+  describeTermination,
   describeWebhookError,
   formatCursor,
   formatInterval,
@@ -342,7 +343,12 @@ export function EventSubscriptionCard({
           <ErrorText>
             Terminated ({termination.reason},{" "}
             {RELIST_LABELS[termination.relist]}
-            ): {describeError(termination.error)}
+            ):{" "}
+            {describeTermination(
+              termination.reason,
+              termination.error,
+              describeError,
+            )}
           </ErrorText>
         ) : (
           lastError && (

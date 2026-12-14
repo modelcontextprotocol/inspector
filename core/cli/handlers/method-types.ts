@@ -143,6 +143,15 @@ export type MethodOutcome =
       /** Human label for errors. */
       label: string;
       /**
+       * Set by a stream that ends itself, with a line saying so, when the server
+       * challenges its request for authorization (#3293): whether that request
+       * is still unanswered. A refused token also puts the client in `error`,
+       * before the line can be written, so while this is true the consumer must
+       * not end the stream on that status alone. Once the server has accepted
+       * the request, an auth failure on the client is some other request's.
+       */
+      isAwaitingServer?: () => boolean;
+      /**
        * Subscribe and push NDJSON object lines; return an unsubscribe.
        * `end`, when the consumer supplies it, lets the stream finish on its
        * own — `events/stream` calls it after a server termination, so the
