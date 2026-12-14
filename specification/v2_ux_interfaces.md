@@ -435,6 +435,8 @@ will close out as part of that work.
 
 ### PendingClientRequests
 
+_(Deleted in [#3279](https://github.com/modelcontextprotocol/inspector/issues/3279): nothing in the app mounted it. Pending requests render through `PendingClientRequestModal`, one at a time.)_
+
 - **Location**: `groups/PendingClientRequests/`
 - **Purpose**: Alert wrapper showing a pending-request count and rendering children (sampling/elicitation cards).
 - **Current props**: `count`, `children`.
@@ -534,6 +536,8 @@ will close out as part of that work.
 - **Internal refactors**: Destructure a single schema object; keep local variable-values state.
 
 ### RootsTable
+
+_(Deleted in [#3279](https://github.com/modelcontextprotocol/inspector/issues/3279): nothing in the app mounted it. Roots are edited in `ServerSettingsForm`.)_
 
 - **Location**: `groups/RootsTable/`
 - **Purpose**: Configures the client-exposed filesystem roots list.

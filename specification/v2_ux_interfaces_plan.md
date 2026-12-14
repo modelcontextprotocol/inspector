@@ -186,6 +186,7 @@ _(Superseded by [#1785](https://github.com/modelcontextprotocol/inspector/issues
 **Custom headers**: `clients/web/src/utils/customHeaders.ts` is a verbatim
 copy of the v1.5 module. It owns `CustomHeader` / `CustomHeaders` shape used by
 `ServerSettingsForm` and the experimental panel.
+_(Superseded by [#3279](https://github.com/modelcontextprotocol/inspector/issues/3279): `ServerSettingsForm` edits the `{ key, value }[]` `headers` of `InspectorServerSettings` in `core/mcp/types.ts`, so nothing in the app imported this copy and it was deleted.)_
 
 **JSON Schema typing for `SchemaForm`**: copy v1.5's
 `clients/web/src/utils/jsonUtils.ts` (defines `JsonValue`, `JsonObject`,
@@ -193,6 +194,7 @@ copy of the v1.5 module. It owns `CustomHeader` / `CustomHeaders` shape used by
 validators). This resolves the JSON Schema typing risk and keeps
 `SchemaForm` aligned with how v1.5 validates `Tool.inputSchema` and
 `Tool.outputSchema`.
+_(Partly superseded by [#3279](https://github.com/modelcontextprotocol/inspector/issues/3279): the `schemaUtils.ts` copy was deleted, since nothing in the app imported it. `jsonUtils.ts` is live.)_
 
 **Elicitation URL request shape**: copy the URL-mode elicitation
 request/result types from v1.5 `core/mcp/elicitationCreateMessage.ts` into
