@@ -85,11 +85,14 @@ more).
 - Connections persist across separate `mcpdo` invocations and **self-heal**: a
   dropped transport (expired session, exited stdio child) transparently
   re-dials on next use with stored credentials. Don't monitor or reconnect
-  manually; only an exit-`3` auth error needs action (re-run `connect`):
+  manually; only an exit-`3` auth error needs action (run the `mcpdo connect …`
+  command the message prints, which repeats the original target and flags; a
+  value shown as `[redacted]` has to be put back first, so ask the user for it
+  if you don't have it):
   `auth_required`, `insufficient_scope` (the operation needs a scope the
   connection's token lacks; the message names it and the `oauth.scopes` value to
-  set in the server's catalog entry before `connect <name> --relogin` — plain
-  retries and reconnects fail the same way), `oauth_error` (the authorization server refused — its
+  set in the server's catalog entry before running the printed
+  `connect … --relogin` — plain retries and reconnects fail the same way), `oauth_error` (the authorization server refused — its
   `oauthError` / `oauthErrorDescription` say why), or `oauth_timeout` (the
   sign-in was not completed in time). `token_rejected` is the exception:
   the server refused an enterprise-managed token fresh from the authorization

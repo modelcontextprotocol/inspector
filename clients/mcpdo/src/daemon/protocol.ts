@@ -16,6 +16,7 @@ import type {
 } from "@inspector/core/cli/handlers/method-types.js";
 import type { ErrorEnvelope } from "@inspector/core/cli/error-handler.js";
 import type { ClearStoredAuthOptions } from "@inspector/core/cli/clear-stored-auth.js";
+import type { ReopenRecord } from "../connection/reconnect-command.js";
 import type {
   LoadOptions,
   LoadProgress,
@@ -65,6 +66,11 @@ export type ConnectParams = {
   serverSettings?: InspectorServerSettings;
   /** Human-readable server identity for `connections/list`. */
   serverIdentity: string;
+  /**
+   * How to reopen this connection, for the daemon's own error messages. Holds
+   * no secrets. Optional: without it those messages fall back to the name.
+   */
+  reopen?: ReopenRecord;
   /**
    * When true and the dial fails with `auth_required`, register the
    * connection anyway as a dormant intent entry (never-connected client,
