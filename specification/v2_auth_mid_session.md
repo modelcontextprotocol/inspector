@@ -259,10 +259,12 @@ On **web**, `handleAuthChallenge()` returns **`step_up_confirm`** for EMA `insuf
 
 | Path               | Trigger                     | Wire                                                                | Client behavior                                                            |
 | ------------------ | --------------------------- | ------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| **Command-scoped** | Active `POST /api/mcp/send` | HTTP **200** `{ ok: false, kind: "auth_challenge", authChallenge }` | `handleAuthChallenge()` → `pushAuthState()` → **retry same JSON-RPC once** |
-| **Ambient**        | Transport error while idle  | SSE `auth_challenge`                                                | `handleAmbientAuthChallenge()` → push auth state; **no RPC retry**         |
+| **Command-scoped** | The server refuses the message a `POST /api/mcp/send` carries | HTTP **200** `{ ok: false, kind: "auth_challenge", authChallenge }` | `handleAuthChallenge()` → `pushAuthState()` → **retry same JSON-RPC once** |
+| **Ambient**        | The server refuses a request that carries no message (the standalone SSE stream's GET) | SSE `auth_challenge`                                                | `handleAmbientAuthChallenge()` → push auth state; **no RPC retry**         |
 
-`authReturnedViaHttp` prevents duplicating a command-scoped challenge on SSE.
+A challenge answers one HTTP request, so it reaches only whoever sent that request. Other sends pending on the session carry on: handing them the challenge made the browser send them again, and a tool call in flight ran twice (#3323). `AuthChallengeError.httpMethod` tells the two paths apart. An ambient challenge that follows a command-scoped one within 30 seconds is dropped, since the recovery under way covers both.
+
+Requests refused together share one refresh: recovery is serialized in `OAuthManager.handleAuthChallenge()`, and one that waited while another refreshed is satisfied by that refresh. Each then retries once.
 
 Inspector API **4xx** are reserved for malformed requests / missing session — not for upstream MCP token expiry.
 

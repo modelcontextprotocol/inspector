@@ -267,11 +267,8 @@ describe.each(["direct", "remote"] as const)(
       for (const id of ids) {
         expect(state.getSubscription(id)).toMatchObject({
           status: "active",
-          counts: { gaps: 0, errors: 0, reconnects: 0 },
+          counts: { gaps: 0, errors: 0, reconnects: 0, duplicates: 0 },
         });
-        // Through the web backend the streams are asked for twice (#3323).
-        if (path === "direct")
-          expect(state.getSubscription(id)!.counts.duplicates).toBe(0);
         expect(state.getLog(id).map((e) => e.kind)).toEqual(["event", "event"]);
       }
       expect(statuses).toEqual([]);
