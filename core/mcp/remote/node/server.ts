@@ -980,12 +980,22 @@ export function createRemoteApp(
       return;
     }
     let mtimeLastSeen: number | null = null;
+    let fileSeen = false;
     missingConfigPoll = setInterval(() => {
-      // Two looks at the same file, so one still being written is not reported.
+      // Act on two equal looks in a row, so a file still being written, or one
+      // briefly gone while an editor replaces it, is not reported.
       const mtime = configMtimeMs();
-      const settled = mtime !== null && mtime === mtimeLastSeen;
+      const settled = mtime === mtimeLastSeen;
       mtimeLastSeen = mtime;
+      if (mtime !== null) fileSeen = true;
       if (!settled) return;
+      if (mtime === null) {
+        // Deleted again before we got to watch it, but a client may have read it.
+        // void: a timer callback cannot await; the handler owns its failures.
+        if (fileSeen) void handleWatcherEvent("unlink");
+        fileSeen = false;
+        return;
+      }
       clearMissingConfigPoll();
       startWatcher();
       // The handler tells our own seed write from an external one, by mtime.

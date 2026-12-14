@@ -140,6 +140,17 @@ describe("mcp.json watcher start (#3320)", () => {
     expect(await change).toContain("event: change");
   });
 
+  it("reports a catalog that is deleted before it was watched", async () => {
+    const stream = await subscribe();
+    const change = stream.change();
+    writeFileSync(configPath, catalog("short-lived"));
+    // Long enough for the 250 ms poll to see the file once, not twice. Should a
+    // slow machine let it look twice, the creation is reported instead.
+    await new Promise((r) => setTimeout(r, 300));
+    unlinkSync(configPath);
+    expect(await change).toContain("event: change");
+  });
+
   it("reports a catalog that is deleted and then created again", async () => {
     writeFileSync(configPath, catalog("before"));
     const stream = await subscribe();
