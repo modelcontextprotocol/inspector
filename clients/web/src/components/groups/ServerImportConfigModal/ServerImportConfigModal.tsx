@@ -20,28 +20,16 @@ import {
 import {
   IMPORT_STRATEGY_LIST,
   type ConflictResolution,
-  type ImportSourceResult,
 } from "@inspector/core/mcp/import/index.js";
-import type { MCPServerConfig } from "@inspector/core/mcp/types.js";
 import {
   useImportClientConfig,
   type AdditionAction,
   type ImportOutcome,
+  type UseImportClientConfigOptions,
 } from "../../../hooks/useImportClientConfig";
 
-export interface ServerImportConfigModalProps {
-  opened: boolean;
-  /** Ids already in the catalog — drives conflict detection + rename defaults. */
-  existingIds: string[];
+export interface ServerImportConfigModalProps extends UseImportClientConfigOptions {
   onClose: () => void;
-  /** Read a client's well-known config on the backend (authed GET). */
-  onFetchSource: (type: string) => Promise<ImportSourceResult>;
-  onAddServer: (id: string, config: MCPServerConfig) => Promise<void>;
-  onUpdateServer: (
-    originalId: string,
-    newId: string,
-    config: MCPServerConfig,
-  ) => Promise<void>;
 }
 
 const SectionStack = Stack.withProps({ gap: "md" });
@@ -115,6 +103,7 @@ export function ServerImportConfigModal({
   existingIds,
   onClose,
   onFetchSource,
+  persistedSettings,
   onAddServer,
   onUpdateServer,
 }: ServerImportConfigModalProps) {
@@ -122,6 +111,7 @@ export function ServerImportConfigModal({
     opened,
     existingIds,
     onFetchSource,
+    persistedSettings,
     onAddServer,
     onUpdateServer,
   });

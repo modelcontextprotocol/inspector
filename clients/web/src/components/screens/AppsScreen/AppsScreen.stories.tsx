@@ -15,6 +15,7 @@ import type {
   BridgeFactory,
 } from "../../elements/AppRenderer/AppRenderer";
 import { SUN_ICON_SVG } from "../../../test/fixtures/storyIcons";
+import { partialMock } from "@inspector/core/__tests__/partialMock.js";
 
 // A self-contained, themed sandbox page so the running-state stories show
 // visible content in both light and dark mode (Canvas / CanvasText are CSS
@@ -30,7 +31,8 @@ const PLACEHOLDER_SANDBOX =
   );
 
 function createMockBridge(): AppBridge {
-  return {
+  // Implements only the `AppBridge` members the screen exercises.
+  return partialMock<AppBridge>({
     sendToolInput: async () => {},
     sendToolResult: async () => {},
     sendToolCancelled: async () => {},
@@ -39,9 +41,7 @@ function createMockBridge(): AppBridge {
     close: async () => {},
     addEventListener: () => {},
     removeEventListener: () => {},
-    // Partial mock: implements only the `AppBridge` members the screen
-    // exercises; the double cast bridges the deliberately-incomplete shape.
-  } as unknown as AppBridge;
+  });
 }
 
 const okBridgeFactory: BridgeFactory = () => createMockBridge();
@@ -200,10 +200,11 @@ export const EchoRunning: Story = {
 
     const bridgeFactory: BridgeFactory = useCallback(() => {
       let onInitialized: (() => void) | undefined;
-      const bridge = {
-        addEventListener: (event: string, handler: () => void) => {
-          if (event === "initialized") onInitialized = handler;
-        },
+      // Only the members this story drives.
+      const bridge: AppBridge = partialMock<AppBridge>({
+        addEventListener: ((event, handler) => {
+          if (event === "initialized") onInitialized = handler as () => void;
+        }) satisfies AppBridge["addEventListener"],
         removeEventListener: () => {},
         sendToolInput: async (params: {
           arguments?: Record<string, unknown>;
@@ -226,13 +227,11 @@ export const EchoRunning: Story = {
         sendHostContextChange: async () => {},
         teardownResource: async () => ({}),
         close: async () => {},
-      };
+      });
       // Simulate the view finishing initialization shortly after AppRenderer
       // registers its `initialized` listener; sendToolInput then flushes.
       setTimeout(() => onInitialized?.(), 20);
-      // Partial mock (only the members this story drives); the double cast
-      // bridges the deliberately-incomplete shape.
-      return bridge as unknown as AppBridge;
+      return bridge;
     }, []);
 
     const onOpenApp = useCallback(

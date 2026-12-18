@@ -10,11 +10,15 @@ import { redactUrlQuery, redactUrlsInText } from "../mcp/fetchTracking.js";
 import { awaitableError } from "./utils/awaitable-log.js";
 import { stringifySafe } from "./sanitize.js";
 import { isUnauthorizedError } from "../auth/index.js";
+import { carriesAccessTokenRejection } from "../auth/utils.js";
 import { SecretStoreUnavailableError } from "../auth/node/secret-store.js";
 import { OAuthStateFileUnrecognizedError } from "../auth/node/oauth-persist-file.js";
 import { HTTP_TOO_MANY_REQUESTS } from "../mcp/rateLimit.js";
 import { findFetchTargetError } from "../auth/fetchRefusal.js";
-import { UnsupportedServerUrlSchemeError } from "../mcp/config.js";
+import {
+  MissingStdioCommandError,
+  UnsupportedServerUrlSchemeError,
+} from "../mcp/config.js";
 import { isToolOutputValidationError } from "../mcp/toolOutputValidation.js";
 import {
   OAuthCallbackError,
@@ -339,8 +343,11 @@ function classifyUnredacted(
   // value, so `usage` like every other refusal of the command line (#3138).
   // Checked before the unreachable pattern, which the scheme itself could
   // match (`aborted://`) and turn into the retryable exit 4 this check exists
-  // to avoid.
-  if (error instanceof UnsupportedServerUrlSchemeError) {
+  // to avoid. A stdio entry with no command (#3273) is refused the same way.
+  if (
+    error instanceof UnsupportedServerUrlSchemeError ||
+    error instanceof MissingStdioCommandError
+  ) {
     return {
       exitCode: EXIT_CODES.USAGE,
       envelope: {
@@ -436,6 +443,23 @@ function classifyUnredacted(
       exitCode: EXIT_CODES.AUTH_REQUIRED,
       envelope: {
         code: "oauth_timeout",
+        message,
+        ...(url !== undefined && { url }),
+      },
+    };
+  }
+
+  // The MCP server refused an enterprise-managed token fresh from the
+  // authorization server (#3256). Exit 3, since the run is unauthorized, but a
+  // code of its own: `auth_required` tells a caller to sign in, and no sign-in
+  // makes this server accept the token.
+  // Looked for through the cause chain, since a caller may prefix the failure
+  // (`getCompletions` does).
+  if (carriesAccessTokenRejection(error)) {
+    return {
+      exitCode: EXIT_CODES.AUTH_REQUIRED,
+      envelope: {
+        code: "token_rejected",
         message,
         ...(url !== undefined && { url }),
       },

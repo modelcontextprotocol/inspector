@@ -121,6 +121,28 @@ describe("test server scope requirements", () => {
     expect(result.status).toBe(200);
   });
 
+  it("enforces requiredScopes on the events/* requests that name a type (#3293)", () => {
+    const registry = buildScopeRequirementRegistry(
+      createMinimalConfig({
+        tools: [],
+        events: {
+          requiredScopes: { "incident.created": ["events:read"], other: [] },
+        },
+      }),
+    );
+    expect(scopeRequirementRegistryHasEntries(registry)).toBe(true);
+    const status = (method: string, scope: string, name?: string) =>
+      invokeScopeMiddleware(
+        registry,
+        { jsonrpc: "2.0", id: 1, method, params: { name } },
+        mintTestAccessToken(scope),
+      ).status;
+    expect(status("events/stream", "mcp", "incident.created")).toBe(403);
+    expect(status("events/poll", "events:read", "incident.created")).toBe(200);
+    expect(status("events/poll", "mcp", "other")).toBe(200);
+    expect(status("events/list", "mcp")).toBe(200);
+  });
+
   it("enforces requiredScopes on resource templates for resources/read", () => {
     const registry = buildScopeRequirementRegistry({
       ...createMinimalConfig({ tools: [] }),

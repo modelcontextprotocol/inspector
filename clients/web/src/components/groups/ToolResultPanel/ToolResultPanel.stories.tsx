@@ -155,14 +155,18 @@ export const ArgumentsExpanded: Story = {
       name: "Arguments",
     }).parentElement;
     const box = headerRow?.parentElement;
-    await waitFor(() =>
-      expect(box?.querySelector(".mantine-ScrollArea-root")).not.toBeNull(),
-    );
-    const scroll = box?.querySelector(".mantine-ScrollArea-root");
-    const gap =
-      (scroll?.getBoundingClientRect().top ?? 0) -
-      (headerRow?.getBoundingClientRect().bottom ?? 0);
-    await expect(gap).toBeGreaterThanOrEqual(8);
+    // Collapse stays `display: none` until a frame or two after it opens, and
+    // a hidden element's rect is all zeros. So wait for the code block to be
+    // laid out, and measure inside the wait (#3284).
+    await waitFor(async () => {
+      const scroll = box
+        ?.querySelector(".mantine-ScrollArea-root")
+        ?.getBoundingClientRect();
+      await expect(scroll?.height ?? 0).toBeGreaterThan(0);
+      const gap =
+        (scroll?.top ?? 0) - (headerRow?.getBoundingClientRect().bottom ?? 0);
+      await expect(gap).toBeGreaterThanOrEqual(8);
+    });
   },
 };
 

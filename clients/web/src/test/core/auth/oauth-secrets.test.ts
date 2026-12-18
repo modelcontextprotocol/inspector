@@ -35,9 +35,11 @@ import {
   stampedOwner,
 } from "@inspector/core/auth/node/oauth-secrets.js";
 import type { ServerOAuthState } from "@inspector/core/auth/store.js";
+import type { IdpSessionState } from "@inspector/core/auth/storage.js";
 import type { OAuthTokens } from "@modelcontextprotocol/client";
 import type { OAuthPersistSnapshot } from "@inspector/core/auth/oauth-persist.js";
 import { createStoredDpopKey } from "@inspector/core/auth/dpop.js";
+import { malformed } from "@inspector/core/__tests__/malformed.js";
 
 const TOKENS = {
   access_token: "at",
@@ -259,7 +261,7 @@ describe("splitServerOAuthState", () => {
     // entry stays in the file, where it remains visible and clearable.
     const corrupt = { access_token: 123, token_type: "Bearer" };
     const state: ServerOAuthState = {
-      tokens: { ...corrupt } as unknown as OAuthTokens,
+      tokens: malformed<OAuthTokens>({ ...corrupt }),
     };
     const { residue, secrets } = splitServerOAuthState(state, "all");
     expect(secrets[LEGACY_TOKENS_FIELD]).toBeUndefined();
@@ -360,20 +362,18 @@ describe("splitIdpSession / joinIdpSession", () => {
     // parseStoredIdpSession extracts only string fields on read, so a
     // non-string (corrupt data tolerated by the file parser) would be
     // stored with apparent success and yield nothing. It is dropped here.
-    const corrupt = {
+    const corrupt = malformed<IdpSessionState>({
       idToken: 42,
       refreshToken: "rt",
       idTokenExpiresAt: 5,
-    } as unknown as Parameters<typeof splitIdpSession>[0];
+    });
     const { residue, secrets } = splitIdpSession(corrupt, "all");
     expect(JSON.parse(secrets[IDP_SESSION_FIELD]!)).toEqual({
       refreshToken: "rt",
     });
     expect(residue).toEqual({ idTokenExpiresAt: 5 });
     // Both fields corrupt: nothing usable, nothing stored.
-    const junk = { idToken: 42 } as unknown as Parameters<
-      typeof splitIdpSession
-    >[0];
+    const junk = malformed<IdpSessionState>({ idToken: 42 });
     expect(splitIdpSession(junk, "all").secrets).toEqual({});
   });
 

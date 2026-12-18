@@ -6,12 +6,14 @@ import {
 } from "@modelcontextprotocol/client";
 import { JsonRpcResponseError } from "@modelcontextprotocol/ext-tasks/client";
 import type {
+  Client,
   ElicitRequestURLParams,
   Tool,
 } from "@modelcontextprotocol/client";
 import { InspectorClient } from "@inspector/core/mcp/inspectorClient.js";
 import { UrlElicitationLoopError } from "@inspector/core/mcp/urlElicitation.js";
 import type { CreateTransport } from "@inspector/core/mcp/types.js";
+import { partialMock } from "@inspector/core/__tests__/partialMock.js";
 
 // The client is never connected in these tests, so the transport factory is
 // never invoked — a throwing stub satisfies the required environment seam.
@@ -53,7 +55,10 @@ function makeClient(fake: FakeClient): InspectorClient {
     { type: "stdio", command: "noop", args: [] },
     { elicit: { url: true }, environment: { transport: noopTransport } },
   );
-  (client as unknown as { client: FakeClient }).client = fake;
+  client["client"] = partialMock<Client>({
+    callTool: fake.callTool as Client["callTool"],
+    request: fake.request as Client["request"],
+  });
   return client;
 }
 

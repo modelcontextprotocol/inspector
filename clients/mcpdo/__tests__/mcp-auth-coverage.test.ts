@@ -37,6 +37,13 @@ vi.mock("../src/connection/auth-helper.js", () => ({
   writePendingAuthMarker: vi.fn(),
 }));
 
+/** No terminal on either stream, as an agent's spawned process sees it. */
+function detachTTY(): void {
+  // Assigned: a piped stream's `isTTY` is undefined, where its type says boolean.
+  Object.assign(process.stdin, { isTTY: undefined });
+  Object.assign(process.stderr, { isTTY: undefined });
+}
+
 describe("mcp.ts auth / daemon error paths", () => {
   let configPath: string | undefined;
   let stdout: string;
@@ -297,8 +304,7 @@ describe("mcp.ts auth / daemon error paths", () => {
 
   it("non-TTY connect on auth_required: hands off to the helper, registers a pending entry, and prints the auth URL", async () => {
     // Agent path: no TTY on stdin or stderr.
-    process.stdin.isTTY = undefined as unknown as boolean;
-    process.stderr.isTTY = undefined as unknown as boolean;
+    detachTTY();
     configPath = createSampleTestConfig();
     callDaemon
       .mockRejectedValueOnce(
@@ -346,8 +352,7 @@ describe("mcp.ts auth / daemon error paths", () => {
   });
 
   it("non-TTY connect omits authUrl when the pending re-dial actually connected (sign-in already finished)", async () => {
-    process.stdin.isTTY = undefined as unknown as boolean;
-    process.stderr.isTTY = undefined as unknown as boolean;
+    detachTTY();
     configPath = createSampleTestConfig();
     callDaemon
       .mockRejectedValueOnce(
@@ -381,8 +386,7 @@ describe("mcp.ts auth / daemon error paths", () => {
   });
 
   it("MCP_AUTO_OPEN_ENABLED=true keeps the blocking interactive flow even without a TTY", async () => {
-    process.stdin.isTTY = undefined as unknown as boolean;
-    process.stderr.isTTY = undefined as unknown as boolean;
+    detachTTY();
     const prev = process.env.MCP_AUTO_OPEN_ENABLED;
     process.env.MCP_AUTO_OPEN_ENABLED = "true";
     configPath = createSampleTestConfig();

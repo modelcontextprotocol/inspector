@@ -12,6 +12,7 @@ import type {
 } from "@inspector/core/mcp/index.js";
 import { headersToServerSettings } from "@inspector/core/mcp/node/servers.js";
 import { InfoTab } from "../src/components/InfoTab.js";
+import { malformed } from "@inspector/core/__tests__/malformed.js";
 
 // Ink processes stdin keypresses asynchronously — await this after stdin.write
 // and after rerender() before asserting.
@@ -96,8 +97,30 @@ describe("InfoTab", () => {
     expect(frame).toContain("server.js");
     expect(frame).toContain("--flag");
     expect(frame).toContain("Env:");
-    expect(frame).toContain("FOO=bar");
+    expect(frame).toContain("FOO=[redacted], BAZ=[redacted]");
     expect(frame).toContain("CWD: /tmp/work");
+  });
+
+  // #3229: every env value is masked, as `servers/show` masks it — including
+  // one whose name does not look like a credential's.
+  it("never renders an env value", () => {
+    const { lastFrame } = render(
+      <InfoTab
+        serverName="my-server"
+        serverConfig={{
+          type: "stdio",
+          command: "node",
+          env: { API_KEY: "sk-test-123", DB: "postgres://u:hunter2@db" },
+        }}
+        serverState={baseState}
+        width={80}
+        height={20}
+      />,
+    );
+    const frame = lastFrame() ?? "";
+    expect(frame).toContain("Env: API_KEY=[redacted], DB=[redacted]");
+    expect(frame).not.toContain("sk-test-123");
+    expect(frame).not.toContain("hunter2");
   });
 
   it("renders a stdio config with type omitted (undefined defaults to stdio)", () => {
@@ -402,13 +425,11 @@ describe("InfoTab", () => {
 
   it("renders no config details for an unrecognized server type", () => {
     // type is none of stdio / sse / streamable-http → the final `: null`
-    // ternary branch in the config block. Double cast, not a partial mock:
-    // the value is deliberately outside `MCPServerConfig`'s `type` union, so
-    // no single cast relates it.
-    const config = {
+    // ternary branch in the config block.
+    const config = malformed<MCPServerConfig>({
       type: "websocket",
       url: "ws://example.com",
-    } as unknown as MCPServerConfig;
+    });
     const { lastFrame } = render(
       <InfoTab
         serverName="my-server"

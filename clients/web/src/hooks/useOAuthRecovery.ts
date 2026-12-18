@@ -17,6 +17,7 @@ import type {
   MCPServerConfig,
   ServerEntry,
 } from "@inspector/core/mcp/types.js";
+import { DEFAULT_PROTOCOL_ERA } from "@inspector/core/mcp/types.js";
 import type { FetchRequestLogState } from "@inspector/core/mcp/state/fetchRequestLogState.js";
 import {
   formatOAuthFailureDetail,
@@ -88,6 +89,8 @@ import {
 import type { SessionRef } from "./useSessionRef";
 import type { TabUiState, TabUiStateSetters } from "./useTabUiState";
 import { errorMessage } from "../utils/errorFormat";
+import { connectErrorOf, type ConnectError } from "../utils/connectError";
+import { isProtocolVersionRefusal } from "../utils/protocolEraMismatch";
 import { redactUrlsInText } from "@inspector/core/mcp/fetchTracking.js";
 import {
   TOAST_AUTOCLOSE_LONG_MS,
@@ -211,6 +214,8 @@ export interface UseOAuthRecoveryOptions {
   setActiveServerId: (id: string | undefined) => void;
   /** Red-borders a server in the list (#1621). */
   setFailedServerId: (id: string | undefined) => void;
+  /** Puts the reason for a failed connect on that server's card (#3305). */
+  setConnectError: (error: ConnectError | undefined) => void;
   /** Drops the in-flight result panels when the resume snapshot is applied. */
   clearResultPanels: () => void;
   /**
@@ -312,6 +317,7 @@ export function useOAuthRecovery({
   setupClientForServerRef,
   setActiveServerId,
   setFailedServerId,
+  setConnectError,
   clearResultPanels,
   setSourceScopedError,
 }: UseOAuthRecoveryOptions): OAuthRecovery {
@@ -1397,6 +1403,10 @@ export function useOAuthRecovery({
         return;
       }
       const client = setupClientForServer(server, sessionId);
+      // Read before the reconnect, as `useConnectionLifecycle` does: a settings
+      // edit made meanwhile does not change the era being negotiated.
+      const attemptedEra =
+        client.getServerSettings()?.protocolEra ?? DEFAULT_PROTOCOL_ERA;
       setActiveServerId(server.id);
       try {
         connectStartRef.current = Date.now();
@@ -1456,6 +1466,20 @@ export function useOAuthRecovery({
         // means. Above every other arm, so the classification fan-out that
         // follows carries it whichever way it goes.
         setFailedServerId(server.id);
+        // The authorization worked and the server refused the connection's
+        // protocol version, so authorizing again would fail the same way.
+        // Report it as the failed connect it is: the card carries the error and
+        // the Protocol Era advice, and no re-auth banner is raised (#3305).
+        if (isProtocolVersionRefusal(err)) {
+          const failure = connectErrorOf(err, attemptedEra);
+          setConnectError(failure);
+          notifications.show({
+            title: `Failed to connect to "${server.name}"`,
+            message: failure.message,
+            color: "red",
+          });
+          return;
+        }
         // SEP-2352 issuer binding (#1808). Two very different failures share
         // one SDK error class, so classify before falling through to the
         // generic re-auth banner (whose detail line would otherwise be the raw
@@ -1546,6 +1570,7 @@ export function useOAuthRecovery({
     setupClientForServerRef,
     setActiveServerId,
     setFailedServerId,
+    setConnectError,
     connectStartRef,
     initialConfigSettledRef,
     clearResultPanels,

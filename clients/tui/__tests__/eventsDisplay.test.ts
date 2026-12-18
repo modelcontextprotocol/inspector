@@ -138,6 +138,27 @@ describe("terminationText", () => {
       ),
     ).not.toContain("no longer offered");
   });
+
+  it("names the next step after an auth challenge (#3293)", () => {
+    expect(
+      terminationText(
+        subscription({
+          termination: {
+            ...termination,
+            reason: "auth_required",
+            error: {
+              code: 403,
+              message: "This operation needs additional scope: events:read.",
+            },
+            relist: "skipped",
+            canResubscribe: true,
+          },
+        }),
+      ),
+    ).toBe(
+      "Terminated (auth_required): This operation needs additional scope: events:read. Authorize, then press Enter to subscribe again.",
+    );
+  });
 });
 
 describe("eventLogLine", () => {

@@ -1542,6 +1542,14 @@ function App({
     inspectorStderrLogs,
   ]);
 
+  // A step-up challenge leaves the session connected (#3259), so the header
+  // says what the connection is waiting on instead of a plain "connected".
+  const headerStatus =
+    inspectorStatus === "connected" &&
+    pendingStepUp?.serverName === selectedServer
+      ? "authorization pending"
+      : inspectorStatus;
+
   const renderResourceDetails = (
     resource:
       | Resource
@@ -2284,6 +2292,7 @@ function App({
       case "connected":
         return "green";
       case "connecting":
+      case "authorization pending":
         return "yellow";
       case "error":
         return "red";
@@ -2297,6 +2306,7 @@ function App({
       case "connected":
         return "●";
       case "connecting":
+      case "authorization pending":
         return "◐";
       case "error":
         return "✗";
@@ -2425,9 +2435,8 @@ function App({
                 <Box flexDirection="row" alignItems="center" gap={1}>
                   {currentServerState && (
                     <>
-                      <Text color={getStatusColor(currentServerState.status)}>
-                        {getStatusSymbol(currentServerState.status)}{" "}
-                        {currentServerState.status}
+                      <Text color={getStatusColor(headerStatus)}>
+                        {getStatusSymbol(headerStatus)} {headerStatus}
                       </Text>
                       <Text> </Text>
                       {(currentServerState?.status === "disconnected" ||

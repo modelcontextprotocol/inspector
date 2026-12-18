@@ -13,10 +13,12 @@ import {
   EmaClientNotConfiguredError,
   emaClientNotConfiguredMessage,
 } from "@inspector/core/auth/ema/clientConfigError.js";
+import { AccessTokenRejectedError } from "@inspector/core/auth/challenge.js";
 import * as emaFlow from "@inspector/core/auth/ema/emaFlow.js";
 import { EmaTransportOAuthProvider } from "@inspector/core/auth/ema/transportProvider.js";
 import { mcpAuth } from "@inspector/core/auth/mcpAuth.js";
 import type { OAuthTokens } from "@modelcontextprotocol/client";
+import type { CompleteDpopKey } from "@inspector/core/auth/dpop.js";
 
 // Mock mcpAuth so OAuthManager tests do not hit the network.
 vi.mock("@inspector/core/auth/mcpAuth.js", async (importOriginal) => {
@@ -105,12 +107,9 @@ function createMockParams(
   };
 }
 
-/**
- * Storage typed accessor for casting the mock storage's methods in tests.
- */
-type MockStorage = Record<string, ReturnType<typeof vi.fn>>;
-function storageOf(params: OAuthManagerParams): MockStorage {
-  return params.initialConfig.storage as unknown as MockStorage;
+/** The mock storage `createMockParams` built, typed as the `vi.fn`s it holds. */
+function storageOf(params: OAuthManagerParams) {
+  return vi.mocked(params.initialConfig.storage!);
 }
 
 describe("OAuthManager", () => {
@@ -350,11 +349,7 @@ describe("OAuthManager", () => {
 
     it("returns connection state from storage", async () => {
       const params = createMockParams();
-      (
-        params.initialConfig.storage as unknown as {
-          getTokens: ReturnType<typeof vi.fn>;
-        }
-      ).getTokens.mockResolvedValue({
+      storageOf(params).getTokens.mockResolvedValue({
         access_token: "tok",
         token_type: "Bearer",
       });
@@ -391,11 +386,7 @@ describe("OAuthManager", () => {
   describe("getOAuthTokens", () => {
     it("returns undefined when not authorized", async () => {
       const params = createMockParams();
-      (
-        params.initialConfig.storage as unknown as {
-          getTokens: ReturnType<typeof vi.fn>;
-        }
-      ).getTokens.mockResolvedValue(undefined);
+      storageOf(params).getTokens.mockResolvedValue(undefined);
       const manager = new OAuthManager(params);
       const tokens = await manager.getOAuthTokens();
       expect(tokens).toBeUndefined();
@@ -407,11 +398,7 @@ describe("OAuthManager", () => {
         access_token: "stored-token",
         token_type: "Bearer",
       };
-      (
-        params.initialConfig.storage as unknown as {
-          getTokens: ReturnType<typeof vi.fn>;
-        }
-      ).getTokens.mockResolvedValue(storedTokens);
+      storageOf(params).getTokens.mockResolvedValue(storedTokens);
       const manager = new OAuthManager(params);
       const tokens = await manager.getOAuthTokens();
       expect(tokens).toEqual(storedTokens);
@@ -424,44 +411,40 @@ describe("OAuthManager", () => {
       expect(await manager.getOAuthTokens()).toBeUndefined();
     });
 
-    it("returns tokens from in-memory flow state without querying storage", async () => {
+    // #3304 — a silent refresh, an EMA re-mint and an external clear all write
+    // storage without touching the completed flow's snapshot.
+    it("follows storage after an interactive sign-in", async () => {
       mockedMcpAuth.mockResolvedValue("AUTHORIZED");
       const params = createMockParams();
-      const tokens = { access_token: "cached", token_type: "Bearer" };
-      storageOf(params).getTokens.mockResolvedValue(tokens);
-      storageOf(params).getClientInformation.mockResolvedValue({
-        client_id: "cid",
-      });
+      const signedIn = { access_token: "signed-in", token_type: "Bearer" };
+      const refreshed = { access_token: "refreshed", token_type: "Bearer" };
+      storageOf(params).getTokens.mockResolvedValue(signedIn);
       const manager = new OAuthManager(params);
       await manager.completeOAuthFlow("code");
-      storageOf(params).getTokens.mockClear();
+      expect(await manager.getOAuthTokens()).toEqual(signedIn);
 
-      const result = await manager.getOAuthTokens();
+      storageOf(params).getTokens.mockResolvedValue(refreshed);
+      expect(await manager.getOAuthTokens()).toEqual(refreshed);
+      expect((await manager.getOAuthState())?.tokens).toEqual(refreshed);
 
-      expect(result).toEqual(tokens);
-      expect(storageOf(params).getTokens).not.toHaveBeenCalled();
+      storageOf(params).getTokens.mockResolvedValue(undefined);
+      expect(await manager.getOAuthTokens()).toBeUndefined();
+      expect(await manager.isOAuthAuthorized()).toBe(false);
+      expect((await manager.getOAuthState())?.authorized).toBe(false);
     });
   });
 
   describe("isOAuthAuthorized", () => {
     it("returns false when getOAuthTokens returns undefined", async () => {
       const params = createMockParams();
-      (
-        params.initialConfig.storage as unknown as {
-          getTokens: ReturnType<typeof vi.fn>;
-        }
-      ).getTokens.mockResolvedValue(undefined);
+      storageOf(params).getTokens.mockResolvedValue(undefined);
       const manager = new OAuthManager(params);
       expect(await manager.isOAuthAuthorized()).toBe(false);
     });
 
     it("returns true when getOAuthTokens returns tokens", async () => {
       const params = createMockParams();
-      (
-        params.initialConfig.storage as unknown as {
-          getTokens: ReturnType<typeof vi.fn>;
-        }
-      ).getTokens.mockResolvedValue({
+      storageOf(params).getTokens.mockResolvedValue({
         access_token: "x",
         token_type: "Bearer",
       });
@@ -601,12 +584,12 @@ describe("OAuthManager", () => {
       });
       // A storage that keeps the key it is given, so every provider built
       // for this server resolves the same one.
-      let storedKey: unknown;
+      let storedKey: CompleteDpopKey | undefined;
       const storage = storageOf(params);
-      storage.saveDpopKey!.mockImplementation(async (_url, key) => {
+      storage.saveDpopKey.mockImplementation(async (_url, key) => {
         storedKey = key;
       });
-      storage.getDpopKey!.mockImplementation(async () => storedKey);
+      storage.getDpopKey.mockImplementation(async () => storedKey);
       const manager = new OAuthManager(params);
       manager.setOAuthConfig({ enterpriseManaged: true, dpop });
       return manager;
@@ -875,10 +858,7 @@ describe("OAuthManager", () => {
       const provider = await manager["createOAuthProvider"]();
       // The provider keeps the option in a protected field; reading it is the
       // only way to observe it short of serving it cached metadata.
-      expect(
-        (provider as unknown as { skipIssuerMetadataValidation: boolean })
-          .skipIssuerMetadataValidation,
-      ).toBe(false);
+      expect(provider["skipIssuerMetadataValidation"]).toBe(false);
     });
 
     it("leaves the SDK's check on unless the setting is exactly true", async () => {
@@ -997,9 +977,7 @@ describe("OAuthManager", () => {
         client_id: "cid",
       });
       const manager = new OAuthManager(params);
-      (
-        manager as unknown as { pendingAuthorizationScope: string | undefined }
-      ).pendingAuthorizationScope = "mcp weather:read";
+      manager["pendingAuthorizationScope"] = "mcp weather:read";
 
       await manager.completeOAuthFlow("code");
 
@@ -1020,9 +998,7 @@ describe("OAuthManager", () => {
         client_id: "cid",
       });
       const manager = new OAuthManager(params);
-      (
-        manager as unknown as { pendingAuthorizationScope: string | undefined }
-      ).pendingAuthorizationScope = "mcp weather:read";
+      manager["pendingAuthorizationScope"] = "mcp weather:read";
 
       await manager.completeOAuthFlow("code");
 
@@ -1267,6 +1243,128 @@ describe("OAuthManager", () => {
         emaManager().trySilentEnterpriseManagedAuth(),
       ).rejects.toThrow("mint failed");
       spy.mockRestore();
+    });
+  });
+
+  describe("one mint per need (#3256)", () => {
+    const REFRESHED = { access_token: "R", token_type: "Bearer" };
+
+    function emaManager(): OAuthManager {
+      const manager = new OAuthManager(
+        createMockParams({
+          enterpriseManagedAuth: {
+            idp: {
+              issuer: "https://idp.example.com",
+              clientId: "app-client",
+              clientSecret: "secret",
+            },
+          },
+        }),
+      );
+      manager.setOAuthConfig({ enterpriseManaged: true });
+      return manager;
+    }
+
+    function spyOnSilentMint() {
+      return vi
+        .spyOn(emaFlow, "trySilentEmaAuth")
+        .mockResolvedValue({ status: "success" });
+    }
+
+    function spyOnRefresh() {
+      return vi
+        .spyOn(emaFlow, "refreshEmaResourceTokens")
+        .mockResolvedValue(REFRESHED);
+    }
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it("lets the connect after a silent authenticate() use its token", async () => {
+      const mint = spyOnSilentMint();
+      const manager = emaManager();
+      await manager.authenticate();
+
+      expect(await manager.trySilentEnterpriseManagedAuth()).toBe(true);
+      expect(mint).toHaveBeenCalledTimes(1);
+    });
+
+    it("lets the connect after a challenge re-mint use its token", async () => {
+      const mint = spyOnSilentMint();
+      const refresh = spyOnRefresh();
+      const manager = emaManager();
+      await manager.handleAuthChallenge({ reason: "invalid_token" });
+
+      expect(await manager.trySilentEnterpriseManagedAuth()).toBe(true);
+      expect(refresh).toHaveBeenCalledTimes(1);
+      expect(mint).not.toHaveBeenCalled();
+    });
+
+    it("mints again once that token has been presented", async () => {
+      const mint = spyOnSilentMint();
+      const manager = emaManager();
+      await manager.authenticate();
+      manager.noteTokensPresented();
+
+      await manager.trySilentEnterpriseManagedAuth();
+      expect(mint).toHaveBeenCalledTimes(2);
+    });
+
+    it("mints again when the OAuth settings changed since", async () => {
+      const mint = spyOnSilentMint();
+      const manager = emaManager();
+      await manager.authenticate();
+      manager.setOAuthConfig({ scope: "wider" });
+
+      await manager.trySilentEnterpriseManagedAuth();
+      expect(mint).toHaveBeenCalledTimes(2);
+    });
+
+    it("mints again when the settings changed while the token was being minted", async () => {
+      const manager = emaManager();
+      const mint = vi
+        .spyOn(emaFlow, "trySilentEmaAuth")
+        .mockImplementationOnce(async () => {
+          manager.setOAuthConfig({ scope: "wider" });
+          return { status: "success" };
+        })
+        .mockResolvedValue({ status: "success" });
+      await manager.authenticate();
+
+      await manager.trySilentEnterpriseManagedAuth();
+      expect(mint).toHaveBeenCalledTimes(2);
+    });
+
+    it("re-mints once for challenges that arrive together", async () => {
+      const refresh = spyOnRefresh();
+      const manager = emaManager();
+
+      const outcomes = await Promise.all([
+        manager.handleAuthChallenge({ reason: "invalid_token" }),
+        manager.handleAuthChallenge({ reason: "token_expired" }),
+      ]);
+      expect(outcomes).toEqual([{ kind: "satisfied" }, { kind: "satisfied" }]);
+      expect(refresh).toHaveBeenCalledTimes(1);
+
+      // A later one is about the token that mint produced.
+      await manager.handleAuthChallenge({ reason: "invalid_token" });
+      expect(refresh).toHaveBeenCalledTimes(2);
+    });
+
+    it("ends recovery on a refused fresh token, but not on a step-up or outside EMA", () => {
+      const manager = emaManager();
+      expect(
+        manager.freshTokenRejection({ reason: "invalid_token" }),
+      ).toBeInstanceOf(AccessTokenRejectedError);
+      expect(
+        manager.freshTokenRejection({ reason: "insufficient_scope" }),
+      ).toBeUndefined();
+      expect(
+        new OAuthManager(createMockParams()).freshTokenRejection({
+          reason: "invalid_token",
+        }),
+      ).toBeUndefined();
     });
   });
 
@@ -2257,8 +2355,8 @@ describe("OAuthManager", () => {
           },
         },
       });
-      let storedScope = "mcp";
-      storageOf(params).getScope.mockImplementation(() => storedScope);
+      let storedScope: string | undefined = "mcp";
+      storageOf(params).getScope.mockImplementation(async () => storedScope);
       storageOf(params).saveScope.mockImplementation(async (_url, scope) => {
         storedScope = scope;
       });

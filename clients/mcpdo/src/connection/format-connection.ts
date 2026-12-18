@@ -40,7 +40,8 @@ import {
 import { isSafeLinkTarget, sanitizeDeep, sanitizeText } from "./sanitize.js";
 import { PLAIN, type Style } from "@inspector/core/cli/style.js";
 import { stringifySafe } from "@inspector/core/cli/sanitize.js";
-import type { StoredAuthShow } from "./stored-auth.js";
+import type { TokenRevocationOutcome } from "@inspector/core/auth/revocation.js";
+import type { ClearedStoredAuth, StoredAuthShow } from "./stored-auth.js";
 
 type JsonObject = Record<string, unknown>;
 
@@ -121,7 +122,13 @@ export type ConnectionWriteKind =
       kind: "elicitation-pending";
       elicitation: ElicitationPendingInfo;
     }
-  | { kind: "disconnect"; name: string; clearedAuthUrl?: string }
+  | {
+      kind: "disconnect";
+      name: string;
+      clearedAuthUrl?: string;
+      /** What became of the cleared grant; JSON only. */
+      revocation?: TokenRevocationOutcome;
+    }
   | { kind: "daemon/status"; status: JsonObject }
   | { kind: "daemon/stop"; result: JsonObject }
   | {
@@ -135,6 +142,10 @@ export type ConnectionWriteKind =
         cleared?: number;
         all?: boolean;
         clearedByName?: string;
+        /** What became of the one cleared grant; JSON only. */
+        revocation?: TokenRevocationOutcome;
+        /** With `all`, each cleared entry and its outcome; JSON only. */
+        servers?: ClearedStoredAuth[];
       };
     }
   | {
@@ -270,6 +281,7 @@ function jsonPayload(payload: ConnectionWriteKind): unknown {
         ...(payload.clearedAuthUrl && {
           clearedAuthUrl: payload.clearedAuthUrl,
         }),
+        ...(payload.revocation && { revocation: payload.revocation }),
       };
     case "daemon/status":
       return payload.status;

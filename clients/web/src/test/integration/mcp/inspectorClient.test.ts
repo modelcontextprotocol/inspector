@@ -3338,11 +3338,7 @@ describe("InspectorClient", () => {
       // Simulate the transport dying mid-session (stdio crash / SSE drop /
       // HTTP 5xx) by invoking the `onerror` the client attached to the base
       // transport — the same callback the SDK fires on a real failure.
-      const baseTransport = (
-        client as unknown as {
-          baseTransport: { onerror?: (error: Error) => void };
-        }
-      ).baseTransport;
+      const baseTransport = client["baseTransport"]!;
       const failure = new Error("stdio subprocess crashed");
       baseTransport.onerror?.(failure);
 
@@ -3377,14 +3373,7 @@ describe("InspectorClient", () => {
       await client.connect();
       expect(client.getStatus()).toBe("connected");
 
-      const baseTransport = (
-        client as unknown as {
-          baseTransport: {
-            onclose?: () => void;
-            onerror?: (error: Error) => void;
-          };
-        }
-      ).baseTransport;
+      const baseTransport = client["baseTransport"]!;
 
       // onclose first → status "disconnected"; then the trailing onerror.
       baseTransport.onclose?.();
@@ -3430,14 +3419,7 @@ describe("InspectorClient", () => {
       await client.connect();
       expect(client.getStatus()).toBe("connected");
 
-      const baseTransport = (
-        client as unknown as {
-          baseTransport: {
-            onclose?: () => void;
-            onerror?: (error: Error) => void;
-          };
-        }
-      ).baseTransport;
+      const baseTransport = client["baseTransport"]!;
 
       // onerror first → status "error".
       const failure = new Error("stdio subprocess crashed");
@@ -3473,14 +3455,7 @@ describe("InspectorClient", () => {
           disconnects++;
         });
         await c.connect();
-        const bt = (
-          c as unknown as {
-            baseTransport: {
-              onclose?: () => void;
-              onerror?: (error: Error) => void;
-            };
-          }
-        ).baseTransport;
+        const bt = c["baseTransport"]!;
         const failure = new Error("crash");
         if (order === "onclose-first") {
           bt.onclose?.();
@@ -3520,11 +3495,7 @@ describe("InspectorClient", () => {
       );
       await client.connect();
 
-      const baseTransport = (
-        client as unknown as {
-          baseTransport: { onerror?: (error: Error) => void };
-        }
-      ).baseTransport;
+      const baseTransport = client["baseTransport"]!;
       baseTransport.onerror?.(new Error("stdio subprocess crashed"));
       expect(client.getStatus()).toBe("error");
 
@@ -3558,23 +3529,14 @@ describe("InspectorClient", () => {
       );
       await client.connect();
 
-      const baseTransport = (
-        client as unknown as {
-          baseTransport: {
-            onclose?: () => void;
-            onerror?: (error: Error) => void;
-          };
-        }
-      ).baseTransport;
+      const baseTransport = client["baseTransport"]!;
       // Put the client into the crashed "error" state.
       baseTransport.onerror?.(new Error("stdio subprocess crashed"));
       expect(client.getStatus()).toBe("error");
 
       // Force close() to fire onclose synchronously (the sync-close branch),
       // then delegate to the real close() so the subprocess is still torn down.
-      const sdkClient = (
-        client as unknown as { client: { close: () => Promise<void> } }
-      ).client;
+      const sdkClient = client["client"]!;
       const realClose = sdkClient.close.bind(sdkClient);
       sdkClient.close = async () => {
         baseTransport.onclose?.();
@@ -6006,7 +5968,7 @@ describe("InspectorClient", () => {
           },
           { environment: { transport: createTransportNode } },
         );
-        (c as unknown as { client: unknown }).client = null;
+        c["client"] = null;
         await expect(c.connect()).rejects.toThrow(/Client not initialized/);
       });
 
@@ -6054,7 +6016,7 @@ describe("InspectorClient", () => {
       // `Client | null`) this test will silently under-cover rather than
       // fail — the matching call below should be removed at the same time.
       function nullify(c: InspectorClient): void {
-        (c as unknown as { client: unknown }).client = null;
+        c["client"] = null;
       }
 
       it("public methods that require a client throw or short-circuit when client is null", async () => {

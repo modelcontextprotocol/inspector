@@ -33,6 +33,7 @@ import {
   eventStreamLine,
   eventsStreamOutcome,
 } from "@inspector/core/cli/handlers/events.js";
+import { AuthChallengeError } from "@inspector/core/auth/challenge.js";
 import { EXIT_CODES } from "@inspector/core/cli/error-handler.js";
 import {
   isOneShotMethod,
@@ -470,6 +471,49 @@ describe("eventsStreamOutcome (#3032)", () => {
       addEventListener.mock.calls.length,
     );
   });
+});
+
+describe("an auth challenge to events/stream (#3293)", () => {
+  // `describeAuthError` is how mcpdo names its own remedy; its message against
+  // a real server is in `clients/mcpdo/__tests__/mid-session-auth.test.ts`.
+  it.each([
+    [undefined, "The server refused this connection's credentials (no)."],
+    [() => undefined, "The server refused this connection's credentials (no)."],
+    [() => "run: mcpdo connect", "run: mcpdo connect"],
+  ])(
+    "ends the stream, worded by the client when it can (%#)",
+    async (describeAuthError, message) => {
+      const client = partialMock<InspectorClient>({
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        getEventsExtension: () => ({ listChanged: false }),
+        setAmbientRequestSignal: () => () => {},
+        streamEvents: () =>
+          Promise.reject(
+            new AuthChallengeError(
+              { reason: "invalid_token", message: "no" },
+              401,
+            ),
+          ),
+      });
+      const outcome = eventsStreamOutcome(
+        client,
+        { name: "x", delivery: ["push"], inputSchema: { type: "object" } },
+        { describeAuthError },
+      );
+      if (outcome.kind !== "stream") throw new Error("expected a stream");
+      const lines: unknown[] = [];
+      await new Promise<void>((resolve) => {
+        outcome.start((line) => lines.push(line), resolve);
+      });
+      expect(lines.at(-1)).toMatchObject({
+        type: "terminated",
+        reason: "auth_required",
+        error: { code: 401, message },
+      });
+      expect(lines.at(-1)).not.toHaveProperty("authError");
+    },
+  );
 });
 
 describe("eventStreamLine (#3032)", () => {

@@ -86,10 +86,9 @@ export class RemoteSession {
   private eventConsumer: ((event: SessionEvent) => void) | null = null;
   private transportDead: boolean = false;
   private transportError: string | null = null;
-  private activeSendCount = 0;
   /**
-   * Suppress duplicate ambient SSE auth echoes after HTTP command-scoped delivery.
-   * Stale transport `onerror` may arrive after the send completes.
+   * Until when a challenge with no request behind it is dropped because a send
+   * has just reported one over HTTP, and its recovery covers both.
    */
   private authHttpEchoSuppressUntilMs = 0;
   static readonly AUTH_HTTP_ECHO_SUPPRESS_MS = 30_000;
@@ -284,32 +283,14 @@ export class RemoteSession {
     return this.eventConsumer !== null;
   }
 
-  beginSend(): void {
-    this.activeSendCount++;
-  }
-
-  endSend(): void {
-    if (this.activeSendCount > 0) {
-      this.activeSendCount--;
-    }
-  }
-
-  /** Command-scoped auth was returned on HTTP; suppress async onerror echo on SSE. */
+  /** A send returned its challenge over HTTP; see {@link authHttpEchoSuppressUntilMs}. */
   noteAuthChallengeDeliveredViaHttp(): void {
-    this.extendAuthHttpEchoSuppression();
-  }
-
-  private extendAuthHttpEchoSuppression(): void {
     this.authHttpEchoSuppressUntilMs =
       Date.now() + RemoteSession.AUTH_HTTP_ECHO_SUPPRESS_MS;
   }
 
   private shouldSuppressAuthEcho(): boolean {
     return Date.now() < this.authHttpEchoSuppressUntilMs;
-  }
-
-  hasActiveSend(): boolean {
-    return this.activeSendCount > 0;
   }
 
   pushAuthChallenge(challenge: AuthChallenge): void {
@@ -406,24 +387,22 @@ export class RemoteSession {
   }
 
   /**
-   * Auth errors from the MCP transport.
-   * - During an active send: command path owns delivery (HTTP); never SSE.
-   * - After HTTP already returned auth_challenge: swallow async onerror echo.
-   * - Otherwise: ambient SSE (idle session).
+   * An auth challenge the MCP transport reported through `onerror`. Returns
+   * whether `error` was one. No pending request is touched, because a challenge
+   * answers one HTTP request and says nothing about the others (#3323).
+   *
+   * - **To a POST:** the same error rejects that message's `transport.send()`,
+   *   so `/api/mcp/send` already returns it to its sender.
+   * - **To anything else** (the standalone SSE stream's GET): nobody is waiting
+   *   for it, so it goes out on the events stream.
    */
   handleTransportAuthError(error: unknown): error is AuthChallengeError {
     if (!(error instanceof AuthChallengeError)) {
       return false;
     }
-    this.rejectActiveRequestWaits(error);
-    if (this.hasActiveSend()) {
-      this.extendAuthHttpEchoSuppression();
-      return true;
+    if (error.httpMethod !== "POST" && !this.shouldSuppressAuthEcho()) {
+      this.pushAuthChallenge(error.authChallenge);
     }
-    if (this.shouldSuppressAuthEcho()) {
-      return true;
-    }
-    this.pushAuthChallenge(error.authChallenge);
     return true;
   }
 

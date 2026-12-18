@@ -1,15 +1,22 @@
 import { act } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import type { AppBridge } from "@modelcontextprotocol/ext-apps/app-bridge";
+import type {
+  AppBridge,
+  McpUiAppCapabilities,
+} from "@modelcontextprotocol/ext-apps/app-bridge";
 import type { ElicitRequest, ElicitResult } from "@modelcontextprotocol/client";
 import { renderWithMantine, screen } from "../../../test/renderWithMantine";
 import type { AppElicitationEntry } from "../../../lib/appElicitationController";
 import type { BridgeFactory } from "../AppRenderer/AppRenderer";
+import type { AppDownloadConfirmEntry } from "../../../lib/appDownloadConfirmController";
+import { AppDownloadConfirmModal } from "../../groups/AppDownloadConfirmModal/AppDownloadConfirmModal";
+import { HostDialogCover } from "../HostDialogCover/HostDialogCover";
 import {
   APP_ELICITATION_INIT_TIMEOUT_MS,
   AppElicitationHost,
 } from "./AppElicitationHost";
+import { partialMock } from "@inspector/core/__tests__/partialMock.js";
 
 const params: ElicitRequest["params"] = {
   message: "Choose an option",
@@ -30,25 +37,27 @@ function createMockBridge(options: {
   answer?: () => Promise<unknown>;
 }) {
   const listeners: Record<string, ((payload: unknown) => void)[]> = {};
+  // `elicitation` is the extension this host adds to the SDK's capabilities.
+  const capabilities: McpUiAppCapabilities & { elicitation?: object } =
+    options.elicitation === false ? {} : { elicitation: {} };
   const answer =
     options.answer ?? (() => Promise.resolve({ action: "cancel" }));
   const request = vi.fn<(...args: unknown[]) => Promise<unknown>>(() =>
     answer(),
   );
   return {
-    bridge: {
-      getAppCapabilities: () =>
-        options.elicitation === false ? {} : { elicitation: {} },
+    bridge: partialMock<AppBridge>({
+      getAppCapabilities: () => capabilities,
       request,
       teardownResource: vi.fn().mockResolvedValue({}),
       close: vi.fn().mockResolvedValue(undefined),
-      addEventListener: vi.fn(
-        (event: string, handler: (p: unknown) => void) => {
-          (listeners[event] ??= []).push(handler);
+      addEventListener: vi.fn<AppBridge["addEventListener"]>(
+        (event, handler) => {
+          (listeners[event] ??= []).push(handler as (p: unknown) => void);
         },
       ),
       removeEventListener: vi.fn(),
-    } as unknown as AppBridge,
+    }),
     request,
     emit: (event: string, payload?: unknown) => {
       (listeners[event] ?? []).forEach((h) => h(payload));
@@ -227,6 +236,91 @@ describe("AppElicitationHost (#1854)", () => {
     expect(onFail).toHaveBeenCalledTimes(1);
     expect(onFail.mock.calls[0][0]).toBe("req-2");
     expect(onFail.mock.calls[0][1].message).toMatch(/dismissed/);
+  });
+
+  describe("under a download confirmation", () => {
+    const download: AppDownloadConfirmEntry = {
+      id: "app-download-0",
+      appTitle: "Choose option",
+      count: 1,
+      items: ["report.csv"],
+    };
+
+    /** Both dialogs, composed the way App.tsx composes them. */
+    function Dialogs({
+      pending,
+      onDownloadSettle,
+      factory,
+    }: {
+      pending: AppDownloadConfirmEntry | undefined;
+      onDownloadSettle: (id: string, approved: boolean) => void;
+      factory: BridgeFactory;
+    }) {
+      return (
+        <>
+          <HostDialogCover covered={pending !== undefined}>
+            <AppElicitationHost
+              entries={[makeEntry("req-1")]}
+              sandboxPath="/sandbox.html"
+              bridgeFactory={factory}
+              onSettle={onSettle}
+              onFail={onFail}
+            />
+          </HostDialogCover>
+          <AppDownloadConfirmModal
+            entry={pending}
+            onSettle={onDownloadSettle}
+          />
+        </>
+      );
+    }
+
+    it("lets Escape decline only the download, keeping the elicitation open", async () => {
+      const mock = createMockBridge({});
+      const factory = vi.fn(() => mock.bridge) as BridgeFactory;
+      const onDownloadSettle = vi.fn();
+      const user = userEvent.setup();
+      const { rerender } = renderWithMantine(
+        <Dialogs
+          pending={download}
+          onDownloadSettle={onDownloadSettle}
+          factory={factory}
+        />,
+      );
+      await flushAsync();
+      expect(screen.getByText("report.csv")).toBeInTheDocument();
+      // Covered, the elicitation leaves the a11y tree and focus order, but its
+      // frame stays mounted.
+      const covered = screen.getByTestId("app-elicitation");
+      expect(covered.hasAttribute("inert")).toBe(true);
+      expect(covered.querySelector("iframe")).not.toBeNull();
+
+      await user.keyboard("{Escape}");
+      expect(onDownloadSettle).toHaveBeenCalledTimes(1);
+      expect(onDownloadSettle).toHaveBeenCalledWith("app-download-0", false);
+      // The elicitation is untouched: still open, still on its first bridge,
+      // which was neither torn down nor rebuilt.
+      expect(onFail).not.toHaveBeenCalled();
+      expect(screen.getByTestId("app-elicitation")).toBeInTheDocument();
+      expect(factory).toHaveBeenCalledTimes(1);
+      expect(mock.bridge.teardownResource).not.toHaveBeenCalled();
+
+      // Once the confirmation is gone the elicitation owns Escape again.
+      rerender(
+        <Dialogs
+          pending={undefined}
+          onDownloadSettle={onDownloadSettle}
+          factory={factory}
+        />,
+      );
+      expect(screen.getByTestId("app-elicitation").hasAttribute("inert")).toBe(
+        false,
+      );
+      await user.keyboard("{Escape}");
+      expect(onFail).toHaveBeenCalledTimes(1);
+      expect(onFail.mock.calls[0][0]).toBe("req-1");
+      expect(onDownloadSettle).toHaveBeenCalledTimes(1);
+    });
   });
 
   it("falls back when the app does not advertise elicitation", async () => {

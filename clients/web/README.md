@@ -26,6 +26,7 @@ The `server/` directory holds the Node-only backend:
 - **`public-address.ts`** — validates `MCP_SANDBOX_FULL_ADDRESS` / `MCP_APP_ORIGIN_FULL_ADDRESS`, the public addresses those two advertise behind a reverse proxy, and resolves the Events webhook receiver's public address (`--webhook-public-address` / `MCP_WEBHOOK_PUBLIC_ADDRESS`).
 - **`ensure-web-build.ts`** — builds `dist/` on demand for prod `--web`.
 - **`vite-base-config.ts`** — shared `optimizeDeps` exclusions.
+- **`import-ts-source.ts`** — lets `vite.config.ts` import the dev backend's source when Vite loads the config natively (`--configLoader native`) instead of bundling it (#3298).
 - **`types.ts`** — the start/close handle (`WebServerHandle`) both server runners return.
 - **`browser-externalized-builtin-gate.ts`** — Vite-agnostic build-gate logic that fails `vite build` when a Node built-in reaches the browser bundle (#1769); the thin Vite plugin wiring lives in `vite.config.ts`. It sits under `server/` (rather than `src/`) as the home for Node-only, build-time tooling — it's imported by the Vite config, never by the browser — alongside the other `vite-*` config helpers here.
 
@@ -75,7 +76,7 @@ The **Events** tab ([#3030](https://github.com/modelcontextprotocol/inspector/is
 
 - **Event types** (`EventControls`): `events/list`, with each type's description and a badge per advertised delivery mode, following `notifications/events/list_changed` and the paginated-lists setting like the Tools list. Types excluded for invalid `x-mcp-header` annotations are listed below with the reason.
 - **Subscribe form** (`EventDetailPanel`): the type's `inputSchema` and `payloadSchema`, the `Mcp-Name` and `Mcp-Param-*` headers its requests carry, an argument form generated from `inputSchema` by the shared `SchemaForm`, a mode picker limited to the type's advertised modes, and `maxAgeMs` plus `maxEvents` (poll) or `heartbeatMs` (push). A subscription is identified by event name, arguments and mode (plus the callback URL for webhook), so when the form matches one that is already running, **Subscribe** becomes **Unsubscribe** and stops it; other arguments or another mode are a separate subscription and keep **Subscribe** ([#3042](https://github.com/modelcontextprotocol/inspector/issues/3042)).
-- **Subscriptions** (`EventSubscriptionCard`): the event name with its mode and state (starting, active, reconnecting, terminated, stopped) badges, then the arguments, current cursor and granted heartbeat or `nextPollMs`, then the tallies as a row of figures (events, gaps, errors, reconnects, duplicates, invalid payloads; zeros dimmed, a nonzero problem count in the warning or danger color), the last error and how a termination was handled. **Stop**, **Resume** and **Remove** sit on the left; **Filter Log** on the right narrows the occurrence log to that subscription (**Show all events** widens it again).
+- **Subscriptions** (`EventSubscriptionCard`): the event name with its mode and state (starting, active, reconnecting, terminated, stopped) badges, then the arguments, current cursor and granted heartbeat or `nextPollMs`, then the tallies as a row of figures (events, gaps, errors, reconnects, duplicates, invalid payloads; zeros dimmed, a nonzero problem count in the warning or danger color), the last error and how a termination was handled. A subscription the server answers with an auth challenge (a missing scope, or a token it refuses) ends as `auth_required` instead of reconnecting, and opens the same authorization flow a refused tool call does; a sign-in that leaves the page drops the subscriptions, so subscribe again afterwards ([#3293](https://github.com/modelcontextprotocol/inspector/issues/3293)). **Stop**, **Resume** and **Remove** sit on the left; **Filter Log** on the right narrows the occurrence log to that subscription (**Show all events** widens it again).
 - **Occurrences** (`EventLogPanel`): newest first, each occurrence's `data` rendered as **inert JSON text only** (payloads are untrusted), with a payload-schema validation badge, interleaved with the gap, error, reconnect and termination markers.
 
 The subscriptions and the log are the core subscription engine's (`EventSubscriptionsState`); the screen only renders them.
@@ -143,15 +144,15 @@ volume.
 
 Two grab-bag directories, split by one rule: **`utils` = functions that compute; `lib` = things that instantiate, adapt, or touch the environment.** If it does I/O or wraps a subsystem, it's `lib`; if it's a pure transform, it's `utils`.
 
-- **`src/utils/`** — pure, side-effect-free functions (no DOM/`window`/`sessionStorage` I/O, no subsystem ownership), trivially unit-testable with no mocks. Examples: `jsonUtils`, `schemaUtils`, `toolUtils`, `maskSecrets`, `inspectorTabs`, `deepLink`, `mcpNetworkHeaders`, `errorFormat`, `stepUp`, and the toast ids/formatters under `utils/toasts/`. Carve-outs that stay `utils`:
+- **`src/utils/`** — pure, side-effect-free functions (no DOM/`window`/`sessionStorage` I/O, no subsystem ownership), trivially unit-testable with no mocks. Examples: `jsonUtils`, `toolUtils`, `maskSecrets`, `inspectorTabs`, `deepLink`, `mcpNetworkHeaders`, `errorFormat`, `stepUp`, and the toast ids/formatters under `utils/toasts/`. Carve-outs that stay `utils`:
   - _Diagnostic logging_ (`console.warn`/`console.error`) doesn't count as a side effect.
   - _Importing from `@inspector/core`_ — neither a type-only import nor re-exporting core's pure functions/constants is a subsystem dependency (what makes a module `lib` is wrapping core's stateful runtime).
-  - _Pure domain types + their constructors_ (`customHeaders`) — there is no `types/` sub-bucket inside `lib`/`utils`.
+  - _Pure domain types + their constructors_ (`toolRunHistory`) — there is no `types/` sub-bucket inside `lib`/`utils`.
 - **`src/lib/`** — infrastructure / stateful adapters: modules that compose subsystems, wrap the `@inspector/core` **runtime**, or produce side effects. Examples: `environmentFactory`, `remoteOAuthStorage`, `oauthResume` (sessionStorage), `fetchLogSessionStorage` (sessionStorage), `browserTabVisibility` (DOM listeners), `clearServerOAuthState`, `downloadFile`, `authToken` (`window.location` + `sessionStorage`), `protocolReplay` (re-issues through the live client).
 
-The top-level `src/types/` is a separate sibling — ambient `.d.ts` module stubs, not the place for new domain types (the one that lingers there, dead `navigation.ts`, is tracked for removal in [#1785](https://github.com/modelcontextprotocol/inspector/issues/1785)).
+The top-level `src/types/` is a separate sibling — ambient `.d.ts` module stubs, not the place for new domain types.
 
-Nothing _enforces_ the boundary — no path alias keys off it, and the coverage `include` in `vite.config.ts` lists both directories, so a move between them is coverage-neutral. It's a human-legible import-time signal. See [`AGENTS.md`](../../AGENTS.md) for the full rule (including the whitelist caveat — a module placed outside `components`/`lib`/`utils`/`server` falls out of the ≥90 gate).
+Nothing _enforces_ the boundary — no path alias keys off it, and the coverage `include` in `vite.config.ts` lists both directories, so a move between them is coverage-neutral. It's a human-legible import-time signal. See [`AGENTS.md`](../../AGENTS.md) for the full rule (including the whitelist caveat — a module placed outside `components`/`hooks`/`theme`/`lib`/`utils`/`server` falls out of the ≥90 gate).
 
 ## Core tab automation contract
 
@@ -373,7 +374,7 @@ Every surface in this client where JSON is **typed**, plus `ContentViewer`'s rea
 | `SchemaJsonField` (the object/array/union fallback in `groups/SchemaForm`) | Parent is told `undefined`, **and** invalidity is reported up through `onValidityChange` so Execute / Open App / Submit are disabled ([#2020](https://github.com/modelcontextprotocol/inspector/issues/2020)). |
 | `SchemaForm`'s **Edit as JSON** switch | Same as above, for the whole arguments object — the v1 escape hatch, restored. Seeded from what the form holds, so a root-union switch's pruning ([#2123](https://github.com/modelcontextprotocol/inspector/issues/2123)) is not undone by a round trip. |
 | `groups/EditReplayModal` (Protocol → Edit and replay) | Send is disabled. Unlike the metadata editor this modal *has* a commit gesture to gate. |
-| `groups/ImportServerJsonPanel`, `groups/ExperimentalFeaturesPanel` | The panel owns the text and validates it itself. |
+| `groups/ImportServerJsonPanel` | The panel owns the text and validates it itself. |
 | `elements/ContentViewer`'s JSON branch | Read-only — see below. |
 
 **A raw-JSON draft is refused when the client would retype it.** `callTool`
@@ -401,7 +402,7 @@ a reason that is not true of it. Only the Tools and Apps panels pass it.
 
 **Read-only mode is what `ContentViewer` renders JSON as**, and through it every payload that reaches the app that way: Protocol and Network entries, tool results, structured output, resource previews, server cards. Highlighting is *not* what that buys — JSON already highlighted, via the lazily-imported Prism grammar `CodeHighlight` loads. What Ace adds is **folding**, line numbers and a gutter on a large payload. The Prism `json` grammar was dropped in the same change rather than kept beside it: two highlighters for one language drift, and nothing else asks for `json`. Two cases stay on the plain renderer — a `wrap={false}` caller (the server card's fixed-height, single-line box) and untyped text that only *looks* like JSON but does not parse, which in an editor would frame a server's prose as a malformed document.
 
-Two read-only JSON displays deliberately do **not** go through `ContentViewer`, and so are not on this editor — worth knowing before assuming it is the route for all of them. `ExperimentalFeaturesPanel` renders its JSON-RPC **response** in a read-only `Textarea` (its *request* box is on the editor), and `ConnectionInfoContent/OAuthTokenField` renders a decoded JWT in a `Code` block beside the raw token, where the decoded/raw toggle and the copy affordance belong to the field rather than to a viewer. Both are candidates for the same treatment; neither is in [#2151](https://github.com/modelcontextprotocol/inspector/issues/2151)'s scope.
+One read-only JSON display deliberately does **not** go through `ContentViewer`, and so is not on this editor — worth knowing before assuming it is the route for all of them. `ConnectionInfoContent/OAuthTokenField` renders a decoded JWT in a `Code` block beside the raw token, where the decoded/raw toggle and the copy affordance belong to the field rather than to a viewer. It is a candidate for the same treatment, but is not in [#2151](https://github.com/modelcontextprotocol/inspector/issues/2151)'s scope.
 
 Five integration details are load-bearing:
 

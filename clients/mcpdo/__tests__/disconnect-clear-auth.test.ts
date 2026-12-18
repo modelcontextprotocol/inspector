@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 const callDaemon = vi.fn();
 const ensureDaemon = vi.fn();
-const clearStoredAuthForRelogin = vi.fn();
+const clearAndRevokeStoredAuth = vi.fn();
 
 // importOriginal keeps every other daemon/stored-auth export intact; only the
 // two functions the disconnect path reaches are stubbed so no real daemon
@@ -13,12 +13,21 @@ vi.mock("../src/daemon/index.js", async (importOriginal) => ({
   ensureDaemon: (...args: unknown[]) => ensureDaemon(...args),
 }));
 
-vi.mock("../src/connection/stored-auth.js", async (importOriginal) => ({
+vi.mock("@inspector/core/cli/clear-stored-auth.js", async (importOriginal) => ({
   ...(await importOriginal<
-    typeof import("../src/connection/stored-auth.js")
+    typeof import("@inspector/core/cli/clear-stored-auth.js")
   >()),
-  clearStoredAuthForRelogin: (...args: unknown[]) =>
-    clearStoredAuthForRelogin(...args),
+  clearAndRevokeStoredAuth: (...args: unknown[]) =>
+    clearAndRevokeStoredAuth(...args),
+}));
+
+// No catalog entry holds the URL, so the default (revoke) applies. The catalog
+// lookup itself is covered in revocation.test.ts.
+vi.mock("@inspector/core/mcp/node/index.js", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@inspector/core/mcp/node/index.js")
+  >()),
+  loadServerEntries: () => Promise.resolve({}),
 }));
 
 describe("disconnect --clear-auth", () => {
@@ -38,9 +47,9 @@ describe("disconnect --clear-auth", () => {
     }) as typeof process.stdout.write;
     callDaemon.mockReset();
     ensureDaemon.mockReset();
-    clearStoredAuthForRelogin.mockReset();
+    clearAndRevokeStoredAuth.mockReset();
     ensureDaemon.mockResolvedValue({ socketPath: "/tmp/mcpdod.sock" });
-    clearStoredAuthForRelogin.mockResolvedValue(undefined);
+    clearAndRevokeStoredAuth.mockResolvedValue(undefined);
   });
 
   afterEach(() => {
@@ -62,8 +71,9 @@ describe("disconnect --clear-auth", () => {
       "--format",
       "json",
     ]);
-    expect(clearStoredAuthForRelogin).toHaveBeenCalledWith(
+    expect(clearAndRevokeStoredAuth).toHaveBeenCalledWith(
       "https://mcp.example.com/mcp",
+      { revoke: true },
     );
     expect(JSON.parse(stdout.trim())).toEqual({
       name: "foo",
@@ -86,8 +96,9 @@ describe("disconnect --clear-auth", () => {
       "--format",
       "json",
     ]);
-    expect(clearStoredAuthForRelogin).toHaveBeenCalledWith(
+    expect(clearAndRevokeStoredAuth).toHaveBeenCalledWith(
       "https://mcp.example.com/mcp",
+      { revoke: true },
     );
     expect(JSON.parse(stdout.trim()).clearedAuthUrl).toBe(
       "https://mcp.example.com/mcp",
@@ -101,7 +112,7 @@ describe("disconnect --clear-auth", () => {
     });
     const { runMcp } = await import("../src/connection/mcp.js");
     await runMcp(["node", "mcpdo", "disconnect", "foo", "--format", "json"]);
-    expect(clearStoredAuthForRelogin).not.toHaveBeenCalled();
+    expect(clearAndRevokeStoredAuth).not.toHaveBeenCalled();
     expect(JSON.parse(stdout.trim())).toEqual({ name: "foo" });
   });
 
@@ -117,7 +128,7 @@ describe("disconnect --clear-auth", () => {
       "--format",
       "json",
     ]);
-    expect(clearStoredAuthForRelogin).not.toHaveBeenCalled();
+    expect(clearAndRevokeStoredAuth).not.toHaveBeenCalled();
     expect(JSON.parse(stdout.trim())).toEqual({ name: "local" });
   });
 });

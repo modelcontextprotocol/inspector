@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect } from "storybook/test";
+import { Stack } from "@mantine/core";
 import { ContentViewer } from "./ContentViewer";
 import { PREVIEW_HTML_CSP, wrapHtmlWithCsp } from "./contentViewerUtils";
 
@@ -14,6 +15,63 @@ type Story = StoryObj<typeof ContentViewer>;
 export const PlainText: Story = {
   args: {
     block: { type: "text", text: "Hello, world!\nThis is plain text." },
+  },
+};
+
+/** The width a Results card leaves its text block at 1280px beside the sidebar. */
+const NARROW_WIDTH = 268;
+
+const MESSAGE = "Wrote to stderr: stderr line two";
+const PROSE = "The quick brown fox jumps over the lazy dog.";
+const UNBROKEN = "QUJD".repeat(80);
+
+/** Viewport tops of the visible lines `text` is laid out on inside `code`. */
+function lineTops(code: HTMLElement, text: string): Set<number> {
+  const node = code.firstChild as Text;
+  const start = node.data.indexOf(text);
+  const range = document.createRange();
+  range.setStart(node, start);
+  range.setEnd(node, start + text.length);
+  return new Set(
+    Array.from(range.getClientRects(), (rect) => Math.round(rect.top)),
+  );
+}
+
+// Plain text in a narrow card breaks between words, and inside one only when
+// it cannot fit on a line by itself (#3261). Needs real layout, so it is
+// asserted here rather than in the happy-dom unit test.
+export const PlainTextNarrow: Story = {
+  args: {
+    block: {
+      type: "text",
+      text: `${MESSAGE}\n${PROSE}\n${UNBROKEN}`,
+    },
+    copyable: true,
+  },
+  decorators: [
+    (Story) => (
+      <Stack w={NARROW_WIDTH}>
+        <Story />
+      </Stack>
+    ),
+  ],
+  play: async ({ canvas }) => {
+    const code = canvas.getByText(/Wrote to stderr/);
+    // The result from the issue fits on one line.
+    await expect(lineTops(code, MESSAGE).size).toBe(1);
+    // The prose wraps, but no word in it is split.
+    await expect(lineTops(code, PROSE).size).toBeGreaterThan(1);
+    for (const word of PROSE.split(" ")) {
+      await expect(lineTops(code, word).size).toBe(1);
+    }
+    // A token wider than the block still breaks instead of overflowing.
+    await expect(lineTops(code, UNBROKEN).size).toBeGreaterThan(1);
+    await expect(code.scrollWidth).toBe(code.clientWidth);
+    // The text starts below the overlaid copy button.
+    const copy = canvas.getByRole("button", { name: "Copy" });
+    await expect(Math.min(...lineTops(code, MESSAGE))).toBeGreaterThanOrEqual(
+      copy.getBoundingClientRect().bottom,
+    );
   },
 };
 

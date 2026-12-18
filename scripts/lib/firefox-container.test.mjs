@@ -17,7 +17,6 @@ import {
   ISSUE,
   MODE_ENV,
   dockerRunArgs,
-  exportablePaths,
   pinnedPlaywrightVersion,
   probeDocker,
   playwrightImage,
@@ -160,23 +159,6 @@ describe("dockerRunArgs", () => {
     assert.match(
       args.at(-1),
       /^npm install .*&& npm run build && node scripts\/run-engine-smokes\.mjs firefox$/,
-    );
-  });
-});
-
-describe("exportablePaths", () => {
-  it("dedupes and drops tracked files deleted from the working tree", () => {
-    const out = "a.txt\0b/c.mjs\0gone.md\0a.txt\0";
-    assert.deepEqual(
-      exportablePaths(out, (p) => p !== "gone.md"),
-      ["a.txt", "b/c.mjs"],
-    );
-  });
-
-  it("handles empty output", () => {
-    assert.deepEqual(
-      exportablePaths("", () => true),
-      [],
     );
   });
 });

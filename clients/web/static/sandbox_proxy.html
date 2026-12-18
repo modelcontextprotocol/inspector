@@ -254,6 +254,14 @@
           },
           EXPECTED_HOST_ORIGIN,
         );
+        // A structured signal alongside the log line, which the host's bridge
+        // factory listens for (SANDBOX_CLOSED_MESSAGE in
+        // src/utils/sandbox-csp.ts) to end the view: a download confirmation
+        // still pending for it is dismissed, and nothing more is acted on.
+        window.parent.postMessage(
+          { mcpInspectorSandbox: "closed" },
+          EXPECTED_HOST_ORIGIN,
+        );
       }
 
       // A navigation the frame policy (installFramePolicy) refuses is

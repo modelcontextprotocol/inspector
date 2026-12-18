@@ -414,6 +414,7 @@ export function InspectorView({
     connectedServerId,
     connectionStatus,
     connectErrorMessage,
+    connectEraMismatch,
     initializeResult,
     latencyMs,
     protocolEra,
@@ -1259,6 +1260,7 @@ export function InspectorView({
                 activeServer={dimCardsAgainst}
                 erroredServerId={erroredServerId}
                 connectErrorMessage={connectErrorMessage}
+                connectEraMismatch={connectEraMismatch}
                 connectedServerId={connectedServerId}
                 onAddManually={onServerAdd}
                 onImportConfig={onServerImportConfig}

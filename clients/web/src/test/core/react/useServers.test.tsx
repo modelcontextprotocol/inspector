@@ -15,7 +15,10 @@ import {
   useServers,
 } from "@inspector/core/react/useServers";
 import { createRemoteApp } from "@inspector/core/mcp/remote/node/server";
-import { defaultSeedConfig } from "@inspector/core/mcp/serverList";
+import {
+  defaultSeedConfig,
+  storedFieldsToInspectorSettings,
+} from "@inspector/core/mcp/serverList";
 import { InMemorySecretStore } from "@inspector/core/auth/node/secret-store";
 import type { MCPConfig } from "@inspector/core/mcp/types";
 
@@ -122,7 +125,7 @@ describe("useServers", () => {
     expect(ids).toEqual([
       "filesystem-server-default",
       "everything-server-default",
-      "example-server-default",
+      "remote-example-with-oauth-default",
     ]);
     // Map key is used as both id and name; connection initializes disconnected
     for (const s of result.current.servers) {
@@ -288,17 +291,22 @@ describe("useServers", () => {
     // Mount the hook (which also opens the SSE subscription) and let the
     // initial GET settle so we're observing a steady state before mutating
     // the file.
+    let streamOpen = false;
+    const fetchFn: typeof fetch = async (input, init) => {
+      const res = await h.fetchFn(input, init);
+      if (String(input).endsWith("/api/servers/events")) streamOpen = true;
+      return res;
+    };
     const { result } = renderHook(() =>
-      useServers({ baseUrl: "http://test.local", fetchFn: h.fetchFn }),
+      useServers({ baseUrl: "http://test.local", fetchFn }),
     );
-    await waitFor(() => expect(result.current.loading).toBe(false));
-
-    // Give chokidar a beat to register with the now-seeded file. The lazy
-    // watcher inside createRemoteApp starts on the first SSE subscriber, so
-    // by the time the initial GET resolves the watcher is already attached.
-    // The pause covers any platform-specific scan-stabilization window
-    // before we mutate.
-    await new Promise((r) => setTimeout(r, 200));
+    // Those two conditions are all an edit needs: the backend reports any
+    // change made after the stream opened, whether or not its watcher has
+    // finished attaching (#3320).
+    await waitFor(() => {
+      expect(streamOpen).toBe(true);
+      expect(result.current.loading).toBe(false);
+    });
 
     // Simulate an external editor save. The watcher fires → SSE broadcasts
     // → the hook's reader-loop calls refresh() without us touching the
@@ -502,8 +510,10 @@ describe("useServers", () => {
         roots: [],
       });
     });
-    const stored = readConfig(h.configPath).mcpServers
-      .alpha as unknown as Record<string, unknown>;
+    // Spread into a plain record: the entry's type is a union of transports.
+    const stored: Record<string, unknown> = {
+      ...readConfig(h.configPath).mcpServers.alpha,
+    };
     // Post-#1358: settings round-trip onto top-level keys on disk, no
     // nested `settings` wrapper. Each non-zero/non-empty field surfaces
     // as a sibling of `type` / `url`.
@@ -537,6 +547,53 @@ describe("useServers", () => {
         });
       }),
     ).rejects.toThrow(/not found/);
+  });
+
+  it("addServer and updateServer persist the settings they are given (#3277)", async () => {
+    const { result } = renderHook(() =>
+      useServers({ baseUrl: "http://test.local", fetchFn: h.fetchFn }),
+    );
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    const config = {
+      type: "streamable-http",
+      url: "https://x.test/mcp",
+    } as const;
+    const stored = () => readConfig(h.configPath).mcpServers.imported;
+
+    // The secret goes where one typed into Server Settings goes: out of
+    // mcp.json. Headers are saved as written, as Server Settings saves them.
+    await act(() =>
+      result.current.addServer(
+        "imported",
+        config,
+        storedFieldsToInspectorSettings({
+          headers: { "X-A": "1" },
+          oauth: { clientId: "id", clientSecret: "shh" },
+        }),
+      ),
+    );
+    expect(stored()).toEqual({
+      ...config,
+      headers: { "X-A": "1" },
+      oauth: { clientId: "id" },
+    });
+
+    await act(() =>
+      result.current.updateServer(
+        "imported",
+        "imported",
+        config,
+        storedFieldsToInspectorSettings({
+          headers: { "X-B": "2" },
+          elicitCapability: "url",
+        }),
+      ),
+    );
+    expect(stored()).toEqual({
+      ...config,
+      headers: { "X-B": "2" },
+      elicitCapability: "url",
+    });
   });
 
   it("updateServer preserves the existing settings node across a config update", async () => {

@@ -8,6 +8,7 @@ import {
 import {
   activePoll,
   activeWebhook,
+  authRequiredPoll,
   forbiddenPoll,
   reconnectingPush,
   rejectedWebhook,
@@ -97,6 +98,18 @@ describe("EventSubscriptionCard", () => {
       screen.queryByRole("button", { name: "Resume" }),
     ).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Remove" })).toBeInTheDocument();
+  });
+
+  it("says what an auth challenge needs, and offers resume", () => {
+    renderWithMantine(
+      <EventSubscriptionCard {...props({ subscription: authRequiredPoll })} />,
+    );
+    expect(
+      screen.getByText(
+        "Terminated (auth_required, no re-list): This operation needs additional scope: events:read. Authorize, then resume or subscribe again.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Resume" })).toBeInTheDocument();
   });
 
   it("toggles the log filter and says which way it points", async () => {

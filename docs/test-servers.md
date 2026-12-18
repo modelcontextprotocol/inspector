@@ -348,6 +348,7 @@ HTTP only.
 | `advertiseOnLegacy` | boolean | Also advertise the extension in a legacy `initialize` result. A conformant server never does; the legacy config sets it. Default `false`. |
 | `maxStreams` | number | Open push streams before `events/stream` answers `ResourceExhausted` (`-32025`). Default `16`. |
 | `maxWebhookSubscriptions` | number | Webhook subscriptions before `events/subscribe` answers `ResourceExhausted`. Default `16`. |
+| `requiredScopes` | object | OAuth scopes per event type name, such as `{ "incident.created": ["events:read"] }`. With `oauth.requireAuth` on, an `events/poll`, `events/stream`, `events/subscribe` or `events/unsubscribe` naming that type from a token missing one is answered as a [gated preset](#per-preset-scopes) is. `events/list` is not gated. |
 
 ### Event types
 
@@ -1146,7 +1147,7 @@ On the broken build both servers behaved like the second: the Inspector deleted 
 
 Uncheck **Revoke tokens on clear** in the same panel (persisted as `oauth.revokeOnClear: false`) and the first server behaves like the second. That is not only an escape hatch: a client that disconnects still holding live tokens is a case worth reproducing when the server is the thing under test.
 
-The same behavior is reachable from the other clients — the TUI's **Clear OAuth State**, and the CLI's `--relogin` (with `--no-revoke` as the per-run opt-out).
+The same behavior is reachable from the other clients — the TUI's **Clear OAuth State**, and the CLI's `--relogin` (with `--no-revoke` as the per-run opt-out), and mcpdo's `auth/clear`, `connect --relogin` and `disconnect --clear-auth`.
 
 ## Plain OAuth 2.0 metadata at the OIDC well-known path
 

@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { InspectorClient } from "@inspector/core/mcp/index.js";
 import { UI_EXTENSION_KEY } from "@inspector/core/mcp/extensions.js";
 import type {
@@ -12,8 +12,13 @@ import type { ClientConfig } from "@inspector/core/client/types.js";
 import type { InspectorClientStorage } from "@inspector/core/mcp/sessionStorage.js";
 import { AuthRecoveryRequiredError } from "@inspector/core/auth/challenge.js";
 import { EmaClientNotConfiguredError } from "@inspector/core/auth/ema/clientConfigError.js";
-import { InsecureTokenEndpointError } from "@modelcontextprotocol/client";
+import {
+  InsecureTokenEndpointError,
+  UnsupportedProtocolVersionError,
+} from "@modelcontextprotocol/client";
 import { renderWithMantine, act, waitFor } from "../test/renderWithMantine";
+import type { ConnectError } from "../utils/connectError";
+import type { ProtocolEraMismatch } from "../utils/protocolEraMismatch";
 import { EMPTY_SETTINGS } from "../utils/serverSettingsDefaults";
 import { DEEP_LINK_SERVER_ID } from "../utils/deepLink";
 import type { DeepLink } from "../utils/deepLink";
@@ -170,8 +175,14 @@ function spies() {
 
 type Spies = ReturnType<typeof spies>;
 
+/** The hook's API plus the connect error it recorded, which App.tsx holds. */
+interface HarnessApi extends ConnectionLifecycle {
+  connectErrorMessage: string | undefined;
+  connectEraMismatch: ProtocolEraMismatch | undefined;
+}
+
 interface Harness {
-  api: () => ConnectionLifecycle;
+  api: () => HarnessApi;
   rerender: (next: HarnessProps) => void;
   spies: Spies;
   /** The `setupClientForServer` published to the OAuth callback path. */
@@ -179,7 +190,7 @@ interface Harness {
 }
 
 function harness(initial: HarnessProps = {}): Harness {
-  let latest: ConnectionLifecycle | undefined;
+  let latest: HarnessApi | undefined;
   const s = spies();
 
   function Probe({ p }: { p: HarnessProps }) {
@@ -208,7 +219,8 @@ function harness(initial: HarnessProps = {}): Harness {
     const { connectStartRef } = useHandshakeTelemetry(
       p.connectionStatus ?? "disconnected",
     );
-    latest = useConnectionLifecycle({
+    const [connectError, setConnectError] = useState<ConnectError>();
+    const lifecycle = useConnectionLifecycle({
       sessionRef,
       servers,
       activeServerId: p.activeServerId,
@@ -218,6 +230,7 @@ function harness(initial: HarnessProps = {}): Harness {
       updateServer: p.updateServerImpl ?? s.updateServer,
       setActiveServerId: s.setActiveServerId,
       setFailedServerId: s.setFailedServerId,
+      setConnectError,
       setInspectorClient: s.setInspectorClient,
       createStores: s.createStores,
       destroyStores: s.destroyStores,
@@ -245,6 +258,11 @@ function harness(initial: HarnessProps = {}): Harness {
       sessionReset,
       seedModernLogLevel: s.seedModernLogLevel,
     });
+    latest = {
+      ...lifecycle,
+      connectErrorMessage: connectError?.message,
+      connectEraMismatch: connectError?.eraMismatch,
+    };
     useLayoutEffect(() => {
       publishedRef = setupClientForServerRef.current;
     });
@@ -1124,6 +1142,51 @@ describe("useConnectionLifecycle", () => {
       expect(h.spies.setFailedServerId).toHaveBeenCalledWith("a");
       expect(h.api().connectErrorMessage).toBe("ECONNREFUSED");
       expect(toastTitles()).toContain('Failed to connect to "Server a"');
+    });
+
+    it("reports an era mismatch against the server's configured era, and clears it on the next attempt (#3274)", async () => {
+      const refusal = new UnsupportedProtocolVersionError({
+        supported: ["2026-07-28"],
+        requested: "2025-11-25",
+      });
+      connectSpy.mockRejectedValueOnce(refusal);
+      const h = harness({ servers: [entry("a")] });
+
+      await act(async () => {
+        await h.api().onToggleConnection("a");
+      });
+
+      expect(h.api().connectErrorMessage).toBe(refusal.message);
+      expect(h.api().connectEraMismatch).toEqual({
+        configuredEra: "legacy",
+        supported: ["2026-07-28"],
+        suggestedEras: ["modern", "auto"],
+      });
+
+      connectSpy.mockRejectedValueOnce(new Error("ECONNREFUSED"));
+      await act(async () => {
+        await h.api().onToggleConnection("a");
+      });
+
+      expect(h.api().connectErrorMessage).toBe("ECONNREFUSED");
+      expect(h.api().connectEraMismatch).toBeUndefined();
+    });
+
+    it("judges a refusal by the era the attempt used, not a settings edit made meanwhile (#3274)", async () => {
+      connectSpy.mockImplementationOnce(async function (this: InspectorClient) {
+        this.setServerSettings({ ...EMPTY_SETTINGS, protocolEra: "modern" });
+        throw new UnsupportedProtocolVersionError({
+          supported: ["2026-07-28"],
+          requested: "2025-11-25",
+        });
+      });
+      const h = harness({ servers: [entry("a")] });
+
+      await act(async () => {
+        await h.api().onToggleConnection("a");
+      });
+
+      expect(h.api().connectEraMismatch?.configuredEra).toBe("legacy");
     });
 
     it("stringifies a non-Error challenge-check rejection and survives a failed teardown", async () => {

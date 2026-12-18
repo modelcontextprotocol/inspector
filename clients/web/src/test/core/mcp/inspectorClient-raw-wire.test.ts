@@ -7,12 +7,15 @@ import {
 import {
   DispatchError,
   JsonRpcResponseError,
+  type SerializedTaskReference,
 } from "@modelcontextprotocol/ext-tasks/client";
 import { SdkError, SdkErrorCode } from "@modelcontextprotocol/client";
 import { InspectorClient } from "@inspector/core/mcp/inspectorClient.js";
-import type { TaskProgressRouter } from "@inspector/core/extension/tasks/progress.js";
+import type { ElicitationCreateMessage } from "@inspector/core/mcp/elicitationCreateMessage.js";
+import type { SamplingCreateMessage } from "@inspector/core/mcp/samplingCreateMessage.js";
 import type { TaskWithOptionalCreatedAt } from "@inspector/core/mcp/inspectorClientEventTarget.js";
 import { GetTaskResultV2Schema as ModernGetTaskResultSchema } from "@modelcontextprotocol/ext-tasks/core/v2";
+import { partialMock } from "@inspector/core/__tests__/partialMock.js";
 
 /**
  * Unit coverage for the raw-wire request channel (#1631) that drives the modern
@@ -110,13 +113,17 @@ describe("InspectorClient raw-wire channel (#1631)", () => {
     dispatchTaskProgress: (notification: unknown) => void;
   }
 
+  // Double cast rather than bracket access: `RawWireInternals` loosens what the
+  // class declares, so a fake `transport` can be `send` alone, a bare `{ parse }`
+  // can stand in for a schema, and a raw response can be any object.
   function internals(client: InspectorClient): RawWireInternals {
     return client as unknown as RawWireInternals;
   }
 
   function taskInternals(client: InspectorClient): TaskBoundaryInternals {
-    // Private session fields deliberately have no public mutation API; this narrow
-    // structurally matching cast injects only the ext-tasks boundary under test.
+    // Double cast rather than bracket access: these tests swap in a task session
+    // whose executions, events and outcomes carry only what one branch reads,
+    // looser than the ext-tasks types the private fields are declared with.
     return client as unknown as TaskBoundaryInternals;
   }
 
@@ -445,18 +452,14 @@ describe("InspectorClient raw-wire channel (#1631)", () => {
 
   it("projects configured roots to the typed ext-tasks handler shape", () => {
     const client = makeClient();
-    const boundary = client as unknown as {
-      roots?: readonly Record<string, unknown>[];
-      applicationRoots: () => readonly Record<string, unknown>[];
-    };
     // No roots configured: an empty list, not undefined.
-    expect(boundary.applicationRoots()).toEqual([]);
-    boundary.roots = [
+    expect(client["applicationRoots"]()).toEqual([]);
+    client["roots"] = [
       { uri: "file:///bare" },
       { uri: "file:///named", name: "Named" },
       { uri: "file:///meta", _meta: { vendor: true } },
     ];
-    expect(boundary.applicationRoots()).toEqual([
+    expect(client["applicationRoots"]()).toEqual([
       { uri: "file:///bare" },
       { uri: "file:///named", name: "Named" },
       { uri: "file:///meta", _meta: { vendor: true } },
@@ -1101,24 +1104,11 @@ describe("InspectorClient raw-wire channel (#1631)", () => {
     boundary.client = {};
     boundary.protocolEra = "modern";
     boundary.taskSession = { callTool, resumeTask };
-    const invoke = (
-      client as unknown as {
-        callTaskToolAndSettle: (
-          tool: Tool,
-          args: Record<string, unknown>,
-          metadata: undefined,
-          preference: "prefer",
-          retentionMs: undefined,
-          signal: undefined,
-          progressToken: undefined,
-          recovery?: { reference?: Record<string, unknown> },
-        ) => Promise<unknown>;
-      }
-    ).callTaskToolAndSettle.bind(client);
+    const invoke = client["callTaskToolAndSettle"].bind(client);
 
     // First attempt: no reference yet, so the tool is called and the box is
     // populated the moment the task exists.
-    const recovery: { reference?: Record<string, unknown> } = {};
+    const recovery: { reference?: SerializedTaskReference } = {};
     await invoke(
       taskTool,
       {},
@@ -1423,10 +1413,9 @@ describe("InspectorClient raw-wire channel (#1631)", () => {
       { type: "stdio", command: "noop", args: [] },
       { environment: { transport: () => ({}) as never }, progress: false },
     );
-    // Double cast: the router is a private field with no public seam, and this
-    // test seeds it directly so the dispatch branches run without a live call.
-    const router = (client as unknown as { taskProgress: TaskProgressRouter })
-      .taskProgress;
+    // The router is private with no public seam; this test seeds it directly so
+    // the dispatch branches run without a live call.
+    const router = client["taskProgress"];
     router.acquire("owned");
     router.correlate("owned", "task-1");
     const taskProgress: unknown[] = [];
@@ -1455,21 +1444,26 @@ describe("InspectorClient raw-wire channel (#1631)", () => {
   });
   it("cancels only the pending input belonging to a cancelled task", () => {
     const client = makeClient();
-    const own = { taskId: "task-1", cancel: vi.fn() };
-    const other = { taskId: "task-2", cancel: vi.fn() };
-    // Double cast: the pending queues and the cancel helper are private, and
-    // the queue entries need only the two members the helper reads.
-    const pending = client as unknown as {
-      pendingElicitations: unknown[];
-      pendingSamples: unknown[];
-      cancelPendingTaskInput: (taskId: string) => void;
-    };
-    pending.pendingElicitations = [own, other];
-    pending.pendingSamples = [other];
-    pending.cancelPendingTaskInput("task-1");
+    // The cancel helper reads only these two members of a queue entry.
+    const own = partialMock<ElicitationCreateMessage>({
+      taskId: "task-1",
+      cancel: vi.fn(),
+    });
+    const other = partialMock<ElicitationCreateMessage>({
+      taskId: "task-2",
+      cancel: vi.fn(),
+    });
+    const otherSample = partialMock<SamplingCreateMessage>({
+      taskId: "task-2",
+      cancel: vi.fn(),
+    });
+    client["pendingElicitations"] = [own, other];
+    client["pendingSamples"] = [otherSample];
+    client["cancelPendingTaskInput"]("task-1");
     expect(own.cancel).toHaveBeenCalledTimes(1);
     expect(other.cancel).not.toHaveBeenCalled();
-    expect(pending.pendingElicitations).toEqual([other]);
-    expect(pending.pendingSamples).toEqual([other]);
+    expect(otherSample.cancel).not.toHaveBeenCalled();
+    expect(client["pendingElicitations"]).toEqual([other]);
+    expect(client["pendingSamples"]).toEqual([otherSample]);
   });
 });

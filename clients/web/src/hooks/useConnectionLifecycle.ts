@@ -23,6 +23,7 @@ import type {
 } from "@inspector/core/mcp/types.js";
 import {
   DEFAULT_MAX_FETCH_REQUESTS,
+  DEFAULT_PROTOCOL_ERA,
   eraToVersionNegotiation,
 } from "@inspector/core/mcp/types.js";
 import {
@@ -62,6 +63,7 @@ import { authRecoveryRestoredMessage } from "../utils/oauthUx";
 import { deepLinkConfigEquals } from "../utils/deepLink";
 import type { DeepLink } from "../utils/deepLink";
 import { errorMessage } from "../utils/errorFormat";
+import { connectErrorOf, type ConnectError } from "../utils/connectError";
 import { TOAST_AUTOCLOSE_SHORT_MS } from "../utils/toasts/toastDurations";
 
 /**
@@ -145,6 +147,8 @@ export interface UseConnectionLifecycleOptions {
   setActiveServerId: (id: string | undefined) => void;
   /** Red-borders a server in the list (#1621). */
   setFailedServerId: (id: string | undefined) => void;
+  /** Records the last connection-level failure; cleared on each attempt. */
+  setConnectError: (error: ConnectError | undefined) => void;
   /** Publishes the client this hook constructs back to `App.tsx`. */
   setInspectorClient: (client: InspectorClient | null) => void;
   /** Per-session state managers, torn down and rebuilt around each connect. */
@@ -210,8 +214,6 @@ export interface UseConnectionLifecycleOptions {
 export interface ConnectionLifecycle {
   /** The server that just connected — drives its card's green highlight. */
   connectedServerId: string | undefined;
-  /** Last connection-level failure, surfaced as `data-error-message`. */
-  connectErrorMessage: string | undefined;
   /** Connect to `id`, or disconnect when it is already the live session. */
   onToggleConnection: (id: string) => Promise<void>;
   /** Header Disconnect: end the live session explicitly. */
@@ -256,6 +258,7 @@ export function useConnectionLifecycle({
   updateServer,
   setActiveServerId,
   setFailedServerId,
+  setConnectError,
   setInspectorClient,
   createStores,
   destroyStores,
@@ -394,18 +397,14 @@ export function useConnectionLifecycle({
     resetSessionScopedUiState,
   ]);
 
-  // Last connection-level error message, surfaced as `data-error-message` on
-  // the InspectorView header so an automated driver can read *why* a connect
-  // failed without scraping a transient toast. Cleared on the next connect
-  // attempt and on successful connection.
-  const [connectErrorMessage, setConnectErrorMessage] = useState<
-    string | undefined
-  >(undefined);
   // Named writer so a single call site can be extended later (e.g. telemetry)
   // and the intent (record a connection-level failure) stays explicit.
-  const recordConnectError = useCallback((message: string) => {
-    setConnectErrorMessage(message);
-  }, []);
+  const recordConnectError = useCallback(
+    (message: string) => {
+      setConnectError({ message });
+    },
+    [setConnectError],
+  );
 
   // Wire up + tear down per active server. Called by `onToggleConnection`
   // when the user switches targets. Returns the new client so the toggle
@@ -651,6 +650,10 @@ export function useConnectionLifecycle({
         undefined,
         flushedSettings,
       );
+      // Read now, not when a connect fails: a settings edit made meanwhile
+      // replaces the client's settings but not the era it is negotiating.
+      const attemptedEra =
+        client.getServerSettings()?.protocolEra ?? DEFAULT_PROTOCOL_ERA;
       if (id !== activeServerId) {
         setActiveServerId(id);
       }
@@ -660,7 +663,7 @@ export function useConnectionLifecycle({
       setFailedServerId(undefined);
       // Clear the machine-readable connect error for the same reason; a fresh
       // attempt starts from a clean `data-error-message`.
-      setConnectErrorMessage(undefined);
+      setConnectError(undefined);
 
       connectStartRef.current = Date.now();
       try {
@@ -760,11 +763,11 @@ export function useConnectionLifecycle({
               return;
             }
             setFailedServerId(id);
-            const message = errorMessage(recoveryErr);
-            setConnectErrorMessage(message);
+            const failure = connectErrorOf(recoveryErr, attemptedEra);
+            setConnectError(failure);
             notifications.show({
               title: `Failed to connect to "${target.name}"`,
-              message,
+              message: failure.message,
               color: "red",
             });
             return;
@@ -831,11 +834,11 @@ export function useConnectionLifecycle({
             // `disconnect()` above settles it at `"disconnected"`), so this
             // flag is the only signal the view has that a connect attempt died.
             setFailedServerId(id);
-            const message = errorMessage(authErr);
-            setConnectErrorMessage(message);
+            const failure = connectErrorOf(authErr, attemptedEra);
+            setConnectError(failure);
             notifications.show({
               title: `OAuth authorization failed for "${target.name}"`,
-              message,
+              message: failure.message,
               color: "red",
             });
             return;
@@ -846,11 +849,11 @@ export function useConnectionLifecycle({
         // instead of the ConnectionToggle silently reverting to
         // "disconnected", and flag the card with a red border (#1621).
         setFailedServerId(id);
-        const message = errorMessage(err);
-        setConnectErrorMessage(message);
+        const failure = connectErrorOf(err, attemptedEra);
+        setConnectError(failure);
         notifications.show({
           title: `Failed to connect to "${target.name}"`,
-          message,
+          message: failure.message,
           color: "red",
         });
       }
@@ -861,6 +864,7 @@ export function useConnectionLifecycle({
       connectStartRef,
       setActiveServerId,
       setFailedServerId,
+      setConnectError,
       prepareOAuthRedirect,
       setReAuthBanner,
       lastPersistedSettings,
@@ -1007,9 +1011,7 @@ export function useConnectionLifecycle({
       // transport and drives the whole handshake, so the state it sets along
       // the way is a consequence of that I/O rather than something derivable
       // from props. An effect is the right tool here, and the one-shot
-      // `deepLinkConnectRef` guard above is what keeps it from re-firing; the
-      // rule sees only that an effect called something that reaches setState.
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- justified directly above
+      // `deepLinkConnectRef` guard above is what keeps it from re-firing.
       void onToggleConnection(deepLink.serverId).catch((err) => {
         // The toast fires from inside `onToggleConnection` for the common
         // cases; this catch covers the rest (surfaced on `data-error-message`).
@@ -1036,7 +1038,7 @@ export function useConnectionLifecycle({
    * discard the promise, which would make that an unhandled rejection with the
    * banner already dismissed and nothing left to explain it.
    *
-   * Recorded on `connectErrorMessage` rather than toasted, matching the
+   * Recorded as the connect error rather than toasted, matching the
    * deep-link phases' own catch: the toggle already toasts everything it
    * handles, so a toast here would be new user-visible behavior in what is
    * otherwise an inert move.
@@ -1179,7 +1181,6 @@ export function useConnectionLifecycle({
 
   return {
     connectedServerId,
-    connectErrorMessage,
     onToggleConnection,
     onDisconnect,
     onReconnect,

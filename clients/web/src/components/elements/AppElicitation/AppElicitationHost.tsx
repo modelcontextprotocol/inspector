@@ -9,6 +9,7 @@ import { Alert, CloseButton, Group, Modal, Stack, Text } from "@mantine/core";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ElicitResult } from "@modelcontextprotocol/client";
 import type { AppElicitationEntry } from "../../../lib/appElicitationController";
+import { useHostDialogCovered } from "../HostDialogCover/useHostDialogCovered";
 import {
   AppRenderer,
   type AppRenderSource,
@@ -109,6 +110,13 @@ export function AppElicitationHost({
   onSettle,
   onFail,
 }: AppElicitationHostProps) {
+  // A host dialog above every modal (a download confirmation, which an app
+  // shown here may itself have asked for) takes the keyboard. These modals set
+  // their focus and Escape props explicitly, so the theme override
+  // `HostDialogCover` applies does not reach them: read the signal here. Each
+  // stays mounted, so its app keeps its bridge and state, and the top one
+  // takes the keyboard back once the cover clears.
+  const covered = useHostDialogCovered();
   // No sandbox → nothing can render. Fail every entry immediately rather than
   // showing an empty modal the user cannot act on.
   useEffect(() => {
@@ -132,6 +140,7 @@ export function AppElicitationHost({
           // Only the last-rendered modal is on top, so only it may own the
           // focus trap, the Escape key and the overlay — see the prop's doc.
           isTop={index === entries.length - 1}
+          ownsKeyboard={index === entries.length - 1 && !covered}
           sandboxPath={sandboxPath}
           bridgeFactory={bridgeFactory}
           onSettle={onSettle}
@@ -154,6 +163,11 @@ interface AppElicitationFrameProps {
    * keep their bridges and their handshakes) but inert to the keyboard.
    */
   isTop: boolean;
+  /**
+   * Whether this modal may trap focus and close on Escape, and is exposed to
+   * assistive technology: it is the top one and no host dialog covers it.
+   */
+  ownsKeyboard: boolean;
   sandboxPath: string;
   bridgeFactory: BridgeFactory;
   onSettle: (requestId: string, result: ElicitResult) => void;
@@ -171,6 +185,7 @@ interface AppElicitationFrameProps {
 function AppElicitationFrame({
   entry,
   isTop,
+  ownsKeyboard,
   sandboxPath,
   bridgeFactory,
   onSettle,
@@ -248,8 +263,8 @@ function AppElicitationFrame({
       // so baking it in leaves every call site failing TS2741.
       opened
       onClose={dismiss}
-      trapFocus={isTop}
-      closeOnEscape={isTop}
+      trapFocus={ownsKeyboard}
+      closeOnEscape={ownsKeyboard}
     >
       {isTop && <ElicitationOverlay />}
       {/* `aria-label` and the `data-*` attributes go on the CONTENT (the
@@ -260,13 +275,14 @@ function AppElicitationFrame({
           only the request id tells those two dialogs apart — for
           `landmark-unique` and for anyone navigating by screen reader. */}
       <Modal.Content
-        // A lower dialog is visually covered but would otherwise stay an
+        // A lower dialog — or the top one while a host dialog covers it — is
+        // visually covered but would otherwise stay an
         // exposed `aria-modal` dialog with reachable controls and an iframe —
         // so browse navigation could land in a dialog that itself claims the
         // rest of the page is inert. `inert` takes it out of the a11y tree and
         // out of focus order WITHOUT unmounting, so its app keeps its bridge
         // and its handshake and is live the moment it becomes top.
-        inert={!isTop}
+        inert={!ownsKeyboard}
         aria-label={`Elicitation ${entry.requestId} — ${entry.params.message} — rendered by ${entry.resourceUri}`}
         data-app-elicitation-status={status}
         data-testid="app-elicitation"

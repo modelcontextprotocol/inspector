@@ -70,15 +70,21 @@ way cost ~80 consecutive no-op turns on #2250.
 
 ## Diagnosing a failing stage
 
+### A guard names a file you never staged
+
+The guards that list the repo's source read the working tree, so an untracked
+file is checked like any other (#3262). Fix it if you mean to commit it; if it
+is a scratch file, delete it or move it outside the repo.
+
 ### `verify:format-coverage` / `format:check`
 
-Something isn't formatted, or a tracked source file is covered by no
+Something isn't formatted, or a source file is covered by no
 `format:check` glob. Run the **root** `npm run format` (it covers `core/`,
 `scripts/`, the shared surface, and every client) — not a single client's.
 
 ### `verify:typecheck-coverage`
 
-A tracked `.ts`/`.tsx`/`.mts`/`.cts` lands in no tsconfig project. Usually a new
+A `.ts`/`.tsx`/`.mts`/`.cts` lands in no tsconfig project. Usually a new
 top-level file in a client whose build config roots at `./src`; add it to that
 client's `tsconfig.test.json` (or the src config's `include`).
 
@@ -215,7 +221,9 @@ and the symbols or packages in it:
 - **Unused exports / exported types** — drop the `export` if the file still
   uses the symbol, delete it if nothing does. A barrel (`index.ts`) entry is a
   re-export nothing imports through: remove it from the barrel.
-- **Unused files** — delete the file, or import it from where it belongs.
+- **Unused files** — delete the file, or import it from where it belongs. A
+  `clients/web` file that looks used is a finding of the second, production-mode
+  pass (#3279): only its own test and stories import it, so delete all three.
 - **Unused / unlisted dependencies** — remove the declaration, or declare the
   package in the manifest AGENTS.md's Dependency placement rules name. A
   package resolving only transitively (as `jose` did) still needs declaring.

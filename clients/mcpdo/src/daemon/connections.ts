@@ -29,6 +29,10 @@ import {
   MutableRedirectUrlProvider,
   protocolFromOAuthConfig,
 } from "@inspector/core/auth/index.js";
+import {
+  AccessTokenRejectedError,
+  findNestedAuthError,
+} from "@inspector/core/auth/challenge.js";
 import type { OAuthConnectionState } from "@inspector/core/auth/types.js";
 import { NodeOAuthStorage } from "@inspector/core/auth/node/index.js";
 import { resetNodeOAuthStorageCache } from "@inspector/core/auth/node/storage-node.js";
@@ -52,10 +56,16 @@ import {
 import { isEmaClientNotConfiguredError } from "@inspector/core/auth/ema/clientConfigError.js";
 import { readLivePendingAuthMarker } from "../connection/auth-helper.js";
 import {
+  formatReconnectCommand,
+  redactUrls,
+  type ReopenRecord,
+} from "../connection/reconnect-command.js";
+import {
   CliExitCodeError,
   EXIT_CODES,
 } from "@inspector/core/cli/error-handler.js";
 import type {
+  DisconnectResult,
   ConnectionAuthInfo,
   ConnectionInfo,
   ConnectParams,
@@ -90,6 +100,12 @@ type LiveConnection = {
  */
 export class ConnectionRegistry {
   private readonly connections = new Map<string, LiveConnection>();
+  /**
+   * How each name was last opened, for {@link reconnectCommand}. Kept apart
+   * from {@link connections} and not cleared on disconnect, so "isn't
+   * connected" can still name the right command.
+   */
+  private readonly reopenRecords = new Map<string, ReopenRecord | undefined>();
   private mruName: string | null = null;
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
   /** Absolute deadline for idle shutdown while the timer is armed. */
@@ -249,11 +265,22 @@ export class ConnectionRegistry {
     if (!connection) {
       throw new CliExitCodeError(
         EXIT_CODES.USAGE,
-        `Connection '${name}' isn't connected. Before using it you must connect using:\n  mcpdo connect ${name}`,
+        `Connection '${redactUrls(name)}' isn't connected. Before using it you must connect using:\n${this.reconnectCommand(name)}`,
         { code: "connection_not_found" },
       );
     }
     return connection;
+  }
+
+  /**
+   * The `mcpdo connect` command line that reopens connection `name`. Every
+   * message that tells the user to reconnect gets it here.
+   */
+  private reconnectCommand(
+    name: string,
+    options?: { relogin?: boolean },
+  ): string {
+    return formatReconnectCommand(name, this.reopenRecords.get(name), options);
   }
 
   touch(name: string): void {
@@ -430,9 +457,75 @@ export class ConnectionRegistry {
     // interactive flow.
     return new CliExitCodeError(
       EXIT_CODES.AUTH_REQUIRED,
-      `Connection '${name}' needs re-authentication — stored credentials could not be refreshed ` +
-        `(${cause.message}). To sign in again, run:\n  mcpdo connect ${name}`,
+      `Connection '${redactUrls(name)}' needs re-authentication — stored credentials could not be refreshed ` +
+        `(${cause.message}). To sign in again, run:\n${this.reconnectCommand(name)}`,
       { code: "auth_required" },
+    );
+  }
+
+  /**
+   * The error to report when a live connection's server challenged a request
+   * for authorization the daemon cannot run, or `undefined` when `error` is
+   * something else (#3258). Core's own message (`Interactive auth recovery
+   * required`) names neither what is missing nor what to do about it.
+   *
+   * - **The token lacks a scope** (`insufficient_scope`): its own code, since
+   *   signing in again with the same `oauth.scopes` would not fix it.
+   * - **The token was refused** and could not be refreshed: `auth_required`,
+   *   as when a revive runs out of credentials.
+   *
+   * Both remedies go through `mcpdo connect`, which replaces this connection
+   * and re-reads the stored tokens. Retrying the op instead is not enough: a
+   * client left `connected` by the challenge keeps the tokens it has.
+   */
+  midSessionAuthError(
+    client: InspectorClient,
+    error: unknown,
+  ): CliExitCodeError | undefined {
+    const authError = findNestedAuthError(error);
+    // A refused enterprise token keeps its own error (#3256): it already says
+    // what is wrong, and no reconnect would fix it.
+    if (!authError || authError instanceof AccessTokenRejectedError) {
+      return undefined;
+    }
+    const connection = [...this.connections.values()].find(
+      (candidate) => candidate.client === client,
+    );
+    // Disconnected or replaced while the call ran: there is no name to give.
+    if (!connection) return undefined;
+    const { name } = connection;
+    const challenge = authError.authChallenge;
+    const status = challenge.raw?.httpStatus;
+    if (challenge.reason !== "insufficient_scope") {
+      return new CliExitCodeError(
+        EXIT_CODES.AUTH_REQUIRED,
+        `Connection '${redactUrls(name)}' needs re-authentication — the server refused its ` +
+          `credentials (${challenge.message ?? challenge.reason}). To sign in ` +
+          `again, run:\n${this.reconnectCommand(name)}`,
+        { code: "auth_required", ...(status !== undefined && { status }) },
+      );
+    }
+    const missing = challenge.requiredScopes ?? [];
+    // The connection's scopes plus the missing ones. Not every path computes
+    // it; without it the missing scopes are to be added, never substituted,
+    // since a replacement would drop the scopes the connection already needs.
+    const wanted = challenge.authorizationScopes ?? [];
+    const need =
+      missing.length === 0
+        ? "OAuth scopes the server did not name"
+        : `${missing.length === 1 ? "scope" : "scopes"}: ${missing.join(", ")}`;
+    const setting =
+      wanted.length === 0
+        ? `Add ${missing.length === 1 ? "it" : "them"} to oauth.scopes in`
+        : `Set oauth.scopes to "${wanted.join(" ")}" in`;
+    return new CliExitCodeError(
+      EXIT_CODES.AUTH_REQUIRED,
+      `This operation needs additional ${need}. ${setting} the server's ` +
+        `catalog entry, then run:\n${this.reconnectCommand(name, { relogin: true })}`,
+      {
+        code: "insufficient_scope",
+        ...(status !== undefined && { status }),
+      },
     );
   }
 
@@ -624,6 +717,7 @@ export class ConnectionRegistry {
         ...(auth && { auth }),
         ...(pendingAuth && { pendingAuth: true }),
       });
+      this.reopenRecords.set(params.name, params.reopen);
       this.mruName = params.name;
 
       return {
@@ -649,7 +743,7 @@ export class ConnectionRegistry {
   async disconnect(
     name: string | undefined,
     requireExplicit: boolean | undefined,
-  ): Promise<{ name: string; serverUrl?: string }> {
+  ): Promise<DisconnectResult> {
     const connectionName = this.resolve(name, requireExplicit).name;
     return this.withNameLock(connectionName, () =>
       this.disconnectLocked(connectionName),
@@ -658,7 +752,7 @@ export class ConnectionRegistry {
 
   private async disconnectLocked(
     connectionName: string,
-  ): Promise<{ name: string; serverUrl?: string }> {
+  ): Promise<DisconnectResult> {
     // Re-resolve under the lock: a queued duplicate disconnect must fail
     // with connection_not_found, not tear down a successor's connection.
     const connection = this.resolve(connectionName, true);
@@ -680,7 +774,16 @@ export class ConnectionRegistry {
     }
     await safeDisconnect(connection.client);
     this.armIdleTimerIfEmpty();
-    return { name: connectionName, ...(serverUrl && { serverUrl }) };
+    return {
+      name: connectionName,
+      ...(serverUrl && {
+        serverUrl,
+        clearAuth: {
+          revoke: connection.serverSettings?.oauthRevokeOnClear !== false,
+          headers: connection.serverSettings?.headers ?? [],
+        },
+      }),
+    };
   }
 
   async disconnectAll(): Promise<void> {

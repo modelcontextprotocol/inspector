@@ -93,12 +93,83 @@ export interface ParseAuthChallengeContext {
 export class AuthChallengeError extends Error {
   readonly authChallenge: AuthChallenge;
   readonly status: number;
+  /**
+   * HTTP method of the challenged request, when the thrower knows it. A POST's
+   * challenge rejects to whoever sent the message; a GET's (the standalone SSE
+   * stream) has no caller to reject to (#3259).
+   */
+  readonly httpMethod?: string;
 
-  constructor(authChallenge: AuthChallenge, status: number, message?: string) {
+  constructor(
+    authChallenge: AuthChallenge,
+    status: number,
+    message?: string,
+    httpMethod?: string,
+  ) {
     super(message ?? `Auth challenge: ${authChallenge.reason}`);
     this.name = "AuthChallengeError";
     this.authChallenge = authChallenge;
     this.status = status;
+    this.httpMethod = httpMethod;
+  }
+}
+
+/**
+ * Whether `error` is a server's 403 `insufficient_scope` answer to a message we
+ * POSTed: a step-up challenge. The session and its token are still good; only
+ * that request needed a wider scope, and its sender gets the rejection (#3259).
+ * A 401 refuses the token itself, whatever error it names.
+ */
+export function isRequestStepUpChallenge(error: unknown): boolean {
+  return (
+    error instanceof AuthChallengeError &&
+    error.authChallenge.reason === "insufficient_scope" &&
+    error.status === 403 &&
+    error.httpMethod === "POST"
+  );
+}
+
+/**
+ * Whether `error` is a server's 401 to a message we POSTed. It refuses the
+ * token, so the whole session is in question, but a silent refresh may settle
+ * it without the session noticing (#3317).
+ */
+export function isRequestTokenRefusal(
+  error: unknown,
+): error is AuthChallengeError {
+  return (
+    error instanceof AuthChallengeError &&
+    error.status === 401 &&
+    error.httpMethod === "POST"
+  );
+}
+
+/**
+ * The MCP server refused an access token that had just been minted in answer to
+ * its previous refusal (#3256).
+ *
+ * Enterprise-managed authorization can always mint another token while the IdP
+ * session lives, so this is where it stops: a server that refuses a fresh token
+ * refuses it for a reason minting cannot change — an issuer, audience or signing
+ * key it does not trust. Deliberately carries no `401` (nor the
+ * {@link AuthChallengeError} as its `cause`), because callers read one as
+ * "authorize again", which under EMA is another mint.
+ */
+export class AccessTokenRejectedError extends Error {
+  constructor(challenge: AuthChallenge) {
+    const { error } = parseWwwAuthenticateBearer(
+      challenge.raw?.wwwAuthenticate ?? "",
+    );
+    const rejection = [
+      error ?? `HTTP ${challenge.raw?.httpStatus ?? 401}`,
+      ...(challenge.message ? [challenge.message] : []),
+    ].join(": ");
+    super(
+      `The MCP server rejected a newly issued access token (${rejection}). ` +
+        "Requesting another token will not help: check that the server trusts " +
+        "the authorization server that issued it (issuer, audience, signing keys).",
+    );
+    this.name = "AccessTokenRejectedError";
   }
 }
 
@@ -132,6 +203,11 @@ export function isConnectAuthRecoveryError(err: unknown): boolean {
   return isUnauthorizedError(err);
 }
 
+type NestedAuthError =
+  | AuthRecoveryRequiredError
+  | AuthChallengeError
+  | AccessTokenRejectedError;
+
 /**
  * Recover a typed auth error that another error is carrying in its cause chain.
  *
@@ -143,23 +219,23 @@ export function isConnectAuthRecoveryError(err: unknown): boolean {
  * authorization URL and is matched with `instanceof`), and
  * {@link AuthChallengeError} on a direct transport — so a modern-era connect
  * against an OAuth server reported "Version negotiation probe failed" instead of
- * starting authorization (#1805).
+ * starting authorization (#1805). {@link AccessTokenRejectedError} is buried the
+ * same way and recovered too, so the probe's wrapper does not hide why the
+ * server refused the connection (#3256).
  *
  * Walks `cause` and `data.cause` (the same two links {@link isUnauthorizedError}
  * follows for a nested 401) and returns the first such error. Deliberately not
  * gated on the SDK's error code or message: any wrapper that keeps the cause
  * chain intact should surface the same signal, so this survives SDK rewording.
  */
-export function findNestedAuthError(
-  err: unknown,
-): AuthRecoveryRequiredError | AuthChallengeError | undefined {
+export function findNestedAuthError(err: unknown): NestedAuthError | undefined {
   return findNestedAuthErrorDeep(err, new Set());
 }
 
 function findNestedAuthErrorDeep(
   err: unknown,
   seen: Set<unknown>,
-): AuthRecoveryRequiredError | AuthChallengeError | undefined {
+): NestedAuthError | undefined {
   if (err === null || typeof err !== "object" || seen.has(err)) {
     return undefined;
   }
@@ -167,7 +243,8 @@ function findNestedAuthErrorDeep(
 
   if (
     err instanceof AuthRecoveryRequiredError ||
-    err instanceof AuthChallengeError
+    err instanceof AuthChallengeError ||
+    err instanceof AccessTokenRejectedError
   ) {
     return err;
   }

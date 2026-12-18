@@ -9,6 +9,7 @@ import {
   SANDBOX_DEPARTURE_MESSAGE,
   scriptLiteral,
 } from "./sandbox-csp";
+import { malformed } from "@inspector/core/__tests__/malformed.js";
 
 describe("SAFE_CSP_SOURCE", () => {
   it.each([
@@ -101,7 +102,7 @@ describe("approveCspSources", () => {
   it("ignores non-array values without throwing", () => {
     expect(
       approveCspSources({
-        connectDomains: "https://x.com" as unknown as string[],
+        connectDomains: malformed<string[]>("https://x.com"),
       }),
     ).toEqual({});
   });

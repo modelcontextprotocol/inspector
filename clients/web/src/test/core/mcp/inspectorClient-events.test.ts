@@ -1,7 +1,9 @@
 import { describe, it, expect, vi } from "vitest";
 import {
+  type Client,
   SdkError,
   SdkErrorCode,
+  type ProtocolEra,
   type ServerCapabilities,
 } from "@modelcontextprotocol/client";
 import { InspectorClient } from "@inspector/core/mcp/inspectorClient.js";
@@ -10,6 +12,7 @@ import { EVENTS_EXTENSION_KEY } from "@inspector/core/extension/events/constants
 import type { EventType } from "@inspector/core/extension/events/schemas.js";
 import type { ExcludedEventType } from "@inspector/core/extension/events/headers.js";
 import { LIST_MAX_PAGES } from "@inspector/core/mcp/listSalvage.js";
+import { partialMock } from "@inspector/core/__tests__/partialMock.js";
 
 /**
  * Unit coverage for the Events extension methods on `InspectorClient`
@@ -26,40 +29,6 @@ interface RequestCall {
     timeout?: number;
     signal?: AbortSignal;
   };
-}
-
-interface EventsInternals {
-  protocolEra: string | undefined;
-  capabilities: ServerCapabilities | undefined;
-  client: {
-    request: (
-      req: { method: string; params: Record<string, unknown> },
-      schema: { parse: (value: unknown) => unknown },
-      options: RequestCall["options"],
-    ) => Promise<unknown>;
-  } | null;
-  listChangedNotifications: { events: boolean };
-  ambientRequestSignal: AbortSignal | undefined;
-  noteSubscriptionAck: (message: { method: string; params?: unknown }) => void;
-  buildSubscriptionFilter: () => Record<string, unknown>;
-  wantsModernStream: () => boolean;
-  resetSubscriptionStream: () => void;
-  invokeMcpClient: (
-    operation: (attempt: number) => Promise<unknown>,
-    context: { method: string },
-  ) => Promise<unknown>;
-}
-
-/**
- * A structural view onto private members, so the tests can stub the SDK client
- * and set the negotiated state without connecting. Justified the way
- * `inspectorClient-skills.test.ts` justifies the same seam: the members are
- * `private`, so no single `as` relates the class to a type that exposes them,
- * and the public path to this state is `connect()` against a live server. A
- * rename or a type change breaks these tests at first use.
- */
-function internals(client: InspectorClient): EventsInternals {
-  return client as unknown as EventsInternals;
 }
 
 const HTTP: MCPServerConfig = {
@@ -85,10 +54,10 @@ function makeClient(
 function advertise(
   client: InspectorClient,
   settings: Record<string, unknown> = { listChanged: true },
-  era = "modern",
+  era: ProtocolEra = "modern",
 ): void {
-  internals(client).protocolEra = era;
-  internals(client).capabilities = {
+  client["protocolEra"] = era;
+  client["capabilities"] = {
     extensions: { [EVENTS_EXTENSION_KEY]: settings },
   } as ServerCapabilities;
 }
@@ -100,7 +69,7 @@ function stubRequest(client: InspectorClient, ...results: unknown[]) {
     async (
       req: RequestCall["req"],
       schema: { parse: (value: unknown) => unknown },
-      options: RequestCall["options"],
+      options: RequestCall["options"] = {},
     ) => {
       calls.push({ req, options });
       const next = results.shift();
@@ -108,7 +77,11 @@ function stubRequest(client: InspectorClient, ...results: unknown[]) {
       return schema.parse(next);
     },
   );
-  internals(client).client = { request };
+  client["client"] = partialMock<Client>({
+    // The stub answers any method, which the SDK's overloaded generic
+    // signature cannot infer from it.
+    request: request as Client["request"],
+  });
   return { request, calls };
 }
 
@@ -151,14 +124,14 @@ describe("InspectorClient events (#3028)", () => {
     it("throws when not connected", async () => {
       // A stdio client has no SDK client before connect().
       const client = makeClient(STDIO);
-      internals(client).client = null;
+      client["client"] = null;
       await expect(client.listEvents()).rejects.toThrow(/not connected/i);
     });
 
     it("refuses locally, sending nothing, when the server did not advertise", async () => {
       const client = makeClient();
       const { request } = stubRequest(client, { events: [] });
-      internals(client).protocolEra = "modern";
+      client["protocolEra"] = "modern";
       await expect(client.listEvents()).rejects.toThrow(
         /did not advertise io\.modelcontextprotocol\/events/,
       );
@@ -184,9 +157,9 @@ describe("InspectorClient events (#3028)", () => {
      * on a connection without Events, and the retry must be refused locally.
      */
     function retryOntoLegacy(client: InspectorClient): void {
-      internals(client).invokeMcpClient = async (operation) => {
+      client["invokeMcpClient"] = async (operation) => {
         await operation(0).catch(() => {});
-        internals(client).protocolEra = "legacy";
+        client["protocolEra"] = "legacy";
         return operation(1);
       };
     }
@@ -410,7 +383,7 @@ describe("InspectorClient events (#3028)", () => {
       advertise(client);
       const { calls } = stubRequest(client, POLL_RESULT);
       const ambient = new AbortController();
-      internals(client).ambientRequestSignal = ambient.signal;
+      client["ambientRequestSignal"] = ambient.signal;
       const caller = new AbortController();
       await client.sendEventsRequest(
         "events/poll",
@@ -449,23 +422,23 @@ describe("InspectorClient events (#3028)", () => {
     it("adds eventsListChanged when the server declared listChanged", () => {
       const client = makeClient();
       advertise(client, { listChanged: true });
-      expect(internals(client).buildSubscriptionFilter()).toMatchObject({
+      expect(client["buildSubscriptionFilter"]()).toMatchObject({
         eventsListChanged: true,
       });
-      expect(internals(client).wantsModernStream()).toBe(true);
+      expect(client["wantsModernStream"]()).toBe(true);
     });
 
     it("omits it when the server did not, or the config opted out", () => {
       const client = makeClient();
       advertise(client, {});
-      expect(internals(client).buildSubscriptionFilter()).not.toHaveProperty(
+      expect(client["buildSubscriptionFilter"]()).not.toHaveProperty(
         "eventsListChanged",
       );
-      expect(internals(client).wantsModernStream()).toBe(false);
+      expect(client["wantsModernStream"]()).toBe(false);
 
       const optedOut = makeClient(HTTP, { listChangedEvents: false });
       advertise(optedOut, { listChanged: true });
-      expect(internals(optedOut).buildSubscriptionFilter()).not.toHaveProperty(
+      expect(optedOut["buildSubscriptionFilter"]()).not.toHaveProperty(
         "eventsListChanged",
       );
     });
@@ -474,20 +447,22 @@ describe("InspectorClient events (#3028)", () => {
       const client = makeClient();
       expect(client.isEventsListChangedHonored()).toBe(false);
       const ack = (filter: Record<string, unknown>) => ({
+        jsonrpc: "2.0" as const,
         method: "notifications/subscriptions/acknowledged",
         params: { notifications: filter },
       });
-      internals(client).noteSubscriptionAck(ack({ eventsListChanged: true }));
+      client["noteSubscriptionAck"](ack({ eventsListChanged: true }));
       expect(client.isEventsListChangedHonored()).toBe(true);
       // Some other notification leaves it alone.
-      internals(client).noteSubscriptionAck({
+      client["noteSubscriptionAck"]({
+        jsonrpc: "2.0",
         method: "notifications/tools/list_changed",
       });
       expect(client.isEventsListChangedHonored()).toBe(true);
-      internals(client).noteSubscriptionAck(ack({ toolsListChanged: true }));
+      client["noteSubscriptionAck"](ack({ toolsListChanged: true }));
       expect(client.isEventsListChangedHonored()).toBe(false);
-      internals(client).noteSubscriptionAck(ack({ eventsListChanged: true }));
-      internals(client).resetSubscriptionStream();
+      client["noteSubscriptionAck"](ack({ eventsListChanged: true }));
+      client["resetSubscriptionStream"]();
       expect(client.isEventsListChangedHonored()).toBe(false);
     });
   });

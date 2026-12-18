@@ -159,6 +159,24 @@ export const forbiddenPoll: EventSubscription = {
   },
 };
 
+/** Ended by an auth challenge: resumable once the user has authorized (#3293). */
+export const authRequiredPoll: EventSubscription = {
+  ...activePoll,
+  id: "email.received\u0000{}\u0000poll#auth",
+  status: "terminated",
+  termination: {
+    reason: "auth_required",
+    error: {
+      code: 403,
+      message: "This operation needs additional scope: events:read.",
+      data: { reason: "insufficient_scope", requiredScopes: ["events:read"] },
+    },
+    at: new Date("2026-11-24T10:05:00Z"),
+    relist: "skipped",
+    canResubscribe: true,
+  },
+};
+
 /** A test-only signing secret; never rendered, only copied. */
 export const WEBHOOK_SECRET = `whsec_${"Q".repeat(43)}=`;
 

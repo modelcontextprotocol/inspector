@@ -19,8 +19,8 @@ import {
   createOAuthTestServerConfig,
   clearOAuthTestData,
 } from "@modelcontextprotocol/inspector-test-server";
-import { createServer, type AddressInfo } from "node:net";
 import { runCli } from "./helpers/cli-runner.js";
+import { freePort } from "./helpers/free-port.js";
 import { createCliOAuthNavigation } from "@inspector/core/cli/cli-oauth-navigation.js";
 import {
   createCliOAuthFetch,
@@ -58,15 +58,6 @@ async function completeInBrowser(href: string | URL): Promise<void> {
   const location = response.headers.get("location");
   if (!location) throw new Error(`No redirect (${String(response.status)})`);
   await fetch(new URL(location, authorizationUrl.origin));
-}
-
-/** A free loopback port for this file's callback listener. */
-async function freePort(): Promise<number> {
-  const server = createServer();
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const { port } = server.address() as AddressInfo;
-  await new Promise<void>((resolve) => server.close(() => resolve()));
-  return port;
 }
 
 afterEach(() => {

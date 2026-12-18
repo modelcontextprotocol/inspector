@@ -18,7 +18,10 @@ import {
   EVENTS_ERROR_CODES,
   eventsErrorName,
 } from "@inspector/core/extension/events/constants.js";
-import type { EventsErrorInfo } from "@inspector/core/extension/events/termination.js";
+import type {
+  EventsErrorInfo,
+  EventsTerminationReason,
+} from "@inspector/core/extension/events/termination.js";
 import type {
   DeliveryStatus,
   EventType,
@@ -432,6 +435,21 @@ export function filterEventLog(
 export function describeEventsError(error: EventsErrorInfo): string {
   const name = eventsErrorName(error.code);
   return `${error.code}${name ? ` ${name}` : ""}: ${error.message}`;
+}
+
+/**
+ * A termination's error as one line. An auth challenge (#3293) came from the
+ * transport, so it has no Events code to show; it reads as what is missing and
+ * the next step instead. `describe` words every other reason.
+ */
+export function describeTermination(
+  reason: EventsTerminationReason,
+  error: EventsErrorInfo,
+  describe: (error: EventsErrorInfo) => string = describeEventsError,
+): string {
+  return reason === "auth_required"
+    ? `${error.message} Authorize, then resume or subscribe again.`
+    : describe(error);
 }
 
 /**

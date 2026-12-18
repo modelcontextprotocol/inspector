@@ -1,8 +1,9 @@
 import { describe, it, expect, vi } from "vitest";
 import { InspectorClient } from "@inspector/core/mcp/inspectorClient.js";
-import type { ServerCapabilities } from "@modelcontextprotocol/client";
+import type { Client, ServerCapabilities } from "@modelcontextprotocol/client";
 import { SKILLS_EXTENSION_KEY } from "@inspector/core/extension/skills/schemas.js";
 import { SdkError, SdkErrorCode } from "@modelcontextprotocol/client";
+import { partialMock } from "@inspector/core/__tests__/partialMock.js";
 
 /**
  * Unit coverage for the Skills extension methods (#2234, SEP-2640).
@@ -27,17 +28,6 @@ describe("InspectorClient skills methods (#2234)", () => {
     ],
   };
 
-  interface SkillsInternals {
-    protocolEra: string | undefined;
-    client: {
-      request: (
-        req: { method: string; params: Record<string, unknown> },
-        schema: { parse: (value: unknown) => unknown },
-      ) => Promise<unknown>;
-    } | null;
-    capabilities: ServerCapabilities | undefined;
-  }
-
   function makeClient(): InspectorClient {
     return new InspectorClient(
       { type: "stdio", command: "noop", args: [] },
@@ -45,25 +35,6 @@ describe("InspectorClient skills methods (#2234)", () => {
       // connect, they stub the SDK client directly.
       { environment: { transport: () => ({}) as never } },
     );
-  }
-
-  /**
-   * A structural view onto two private fields, so the tests can stub the SDK
-   * client and set `capabilities` without connecting.
-   *
-   * The double cast is justified rather than incidental: `InspectorClient`
-   * declares both members `private`, so no single `as` relates it to a type
-   * that exposes them, and there is no public setter for either — the public
-   * path is `connect()`, which needs a transport, a live server and a
-   * handshake to reach the same state. It is safe because the shape asserted
-   * here is exactly the shape the class declares (`client` is the SDK client;
-   * `capabilities` is `ServerCapabilities | undefined`), so a rename or a type
-   * change on either field breaks these tests at the first use rather than
-   * silently passing. The same seam is used by
-   * `inspectorClient-raw-wire.test.ts`.
-   */
-  function internals(client: InspectorClient): SkillsInternals {
-    return client as unknown as SkillsInternals;
   }
 
   /** Stub the SDK client so `request` parses through the supplied schema. */
@@ -74,14 +45,18 @@ describe("InspectorClient skills methods (#2234)", () => {
         schema: { parse: (value: unknown) => unknown },
       ) => schema.parse(result),
     );
-    internals(client).client = { request };
+    client["client"] = partialMock<Client>({
+      // The stub answers any method, which the SDK's overloaded generic
+      // signature cannot infer from it.
+      request: request as Client["request"],
+    });
     return request;
   }
 
   it("getSkillsExtension reads the server's declaration", () => {
     const client = makeClient();
     expect(client.getSkillsExtension()).toBeUndefined();
-    internals(client).capabilities = {
+    client["capabilities"] = {
       extensions: { [SKILLS_EXTENSION_KEY]: { directoryRead: true } },
     } as ServerCapabilities;
     expect(client.getSkillsExtension()).toEqual({ directoryRead: true });
@@ -154,7 +129,7 @@ describe("InspectorClient skills methods (#2234)", () => {
     // `resultType` on every modern result, but for a consumer-owned method it
     // checks neither caching attribute — so this schema is what does.
     const client = makeClient();
-    internals(client).protocolEra = "modern";
+    client["protocolEra"] = "modern";
     stubRequest(client, { skills: [] });
     await expect(client.listSkills()).rejects.toBeDefined();
   });
@@ -164,7 +139,7 @@ describe("InspectorClient skills methods (#2234)", () => {
     // client's schema runs, so this is the shape a real modern page arrives
     // in (#2373).
     const client = makeClient();
-    internals(client).protocolEra = "modern";
+    client["protocolEra"] = "modern";
     stubRequest(client, {
       ttlMs: 0,
       cacheScope: "public",
@@ -198,14 +173,14 @@ describe("InspectorClient skills methods (#2234)", () => {
     ).markResponseRejected = (method, reason) => {
       marked.push([method, reason]);
     };
-    internals(client).client = {
+    client["client"] = partialMock<Client>({
       request: async () => {
         throw new SdkError(
           SdkErrorCode.InvalidResult,
           "Invalid result for skills/get",
         );
       },
-    };
+    });
     await expect(client.getSkill("skill://demo/SKILL.md")).rejects.toThrow();
     expect(marked).toEqual([["skills/get", "Invalid result for skills/get"]]);
   });
@@ -222,18 +197,18 @@ describe("InspectorClient skills methods (#2234)", () => {
     ).markResponseRejected = (method) => {
       marked.push(method);
     };
-    internals(client).client = {
+    client["client"] = partialMock<Client>({
       request: async () => {
         throw new SdkError(SdkErrorCode.ConnectionClosed, "Connection closed");
       },
-    };
+    });
     await expect(client.getSkill("skill://demo/SKILL.md")).rejects.toThrow();
     expect(marked).toEqual([]);
   });
 
   /** Declare the extension with (or without) the `directoryRead` sub-flag. */
   function declareSkills(client: InspectorClient, directoryRead: boolean) {
-    internals(client).capabilities = {
+    client["capabilities"] = {
       extensions: { [SKILLS_EXTENSION_KEY]: { directoryRead } },
     } as ServerCapabilities;
   }
@@ -326,7 +301,7 @@ describe("InspectorClient skills methods (#2234)", () => {
       // connection hands the client. Requiring it here failed every conforming
       // server; the live check is in the integration suite.
       const client = makeClient();
-      internals(client).protocolEra = "modern";
+      client["protocolEra"] = "modern";
       stubRequest(client, {
         resources: [CHILD],
         ttlMs: 0,
@@ -344,7 +319,7 @@ describe("InspectorClient skills methods (#2234)", () => {
       // consumer-owned method, so without the modern schema this server would
       // read as conforming.
       const client = makeClient();
-      internals(client).protocolEra = "modern";
+      client["protocolEra"] = "modern";
       stubRequest(client, { resources: [CHILD] });
       declareSkills(client, true);
       await expect(
@@ -354,7 +329,7 @@ describe("InspectorClient skills methods (#2234)", () => {
 
     it("returns the modern caching attributes whole — the CLI prints the result as received", async () => {
       const client = makeClient();
-      internals(client).protocolEra = "modern";
+      client["protocolEra"] = "modern";
       stubRequest(client, {
         resources: [CHILD],
         ttlMs: 5,
@@ -399,14 +374,14 @@ describe("InspectorClient skills methods (#2234)", () => {
       ).markResponseRejected = (method) => {
         marked.push(method);
       };
-      internals(client).client = {
+      client["client"] = partialMock<Client>({
         request: async () => {
           throw new SdkError(
             SdkErrorCode.InvalidResult,
             "Invalid result for resources/directory/read",
           );
         },
-      };
+      });
       declareSkills(client, true);
       await expect(
         client.readResourceDirectory("skill://demo"),
@@ -425,14 +400,14 @@ describe("InspectorClient skills methods (#2234)", () => {
       ).markResponseRejected = (method) => {
         marked.push(method);
       };
-      internals(client).client = {
+      client["client"] = partialMock<Client>({
         request: async () => {
           throw new SdkError(
             SdkErrorCode.ConnectionClosed,
             "Connection closed",
           );
         },
-      };
+      });
       declareSkills(client, true);
       await expect(
         client.readResourceDirectory("skill://demo"),
@@ -446,7 +421,7 @@ describe("InspectorClient skills methods (#2234)", () => {
     // lifts it off before this schema runs — requiring it here rejected every
     // conforming modern server.
     const client = makeClient();
-    internals(client).protocolEra = "modern";
+    client["protocolEra"] = "modern";
     stubRequest(client, { skill: ENTRY, ttlMs: 0, cacheScope: "public" });
     await expect(client.getSkill("skill://demo/SKILL.md")).resolves.toEqual(
       ENTRY,
@@ -458,7 +433,7 @@ describe("InspectorClient skills methods (#2234)", () => {
     // The SDK codec checks neither attribute for a consumer-owned method, so
     // without the modern schema this server would read as conforming.
     const client = makeClient();
-    internals(client).protocolEra = "modern";
+    client["protocolEra"] = "modern";
     stubRequest(client, { skill: ENTRY });
     await expect(
       client.getSkill("skill://demo/SKILL.md"),
@@ -467,7 +442,7 @@ describe("InspectorClient skills methods (#2234)", () => {
 
   it("returns the modern skills/get caching attributes whole from getSkillResult", async () => {
     const client = makeClient();
-    internals(client).protocolEra = "modern";
+    client["protocolEra"] = "modern";
     stubRequest(client, { skill: ENTRY, ttlMs: 5, cacheScope: "private" });
     await expect(
       client.getSkillResult("skill://demo/SKILL.md"),

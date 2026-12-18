@@ -121,6 +121,11 @@ function startHttpServer(
   });
 }
 
+export interface MockIdpServer extends StoppableMockServer {
+  /** Leg-2 token exchanges answered with an ID-JAG. */
+  getTokenExchanges: () => number;
+}
+
 interface IdpAuthCode {
   redirectUri: string;
   codeChallenge?: string;
@@ -130,12 +135,13 @@ interface IdpAuthCode {
  * Mock enterprise IdP — OIDC discovery, interactive authorization-code login
  * (leg 1), RFC 8693 token exchange (leg 2), and refresh_token grant.
  */
-export async function startMockIdpServer(): Promise<StoppableMockServer> {
+export async function startMockIdpServer(): Promise<MockIdpServer> {
+  let tokenExchanges = 0;
   // Interactive leg-1 authorization codes minted by GET /authorize, redeemed by
   // the authorization_code branch of POST /token (single-use).
   const authCodes = new Map<string, IdpAuthCode>();
 
-  return startHttpServer((baseUrl) => async (req, res) => {
+  const server = await startHttpServer((baseUrl) => async (req, res) => {
     const url = new URL(req.url ?? "/", baseUrl);
 
     if (
@@ -284,6 +290,7 @@ export async function startMockIdpServer(): Promise<StoppableMockServer> {
         sendJson(res, 400, { error: "invalid_request" });
         return;
       }
+      tokenExchanges += 1;
       const idJag = `mock-id-jag.${Buffer.from(body.get("audience") ?? "").toString("base64url")}`;
       sendJson(res, 200, {
         access_token: idJag,
@@ -295,6 +302,7 @@ export async function startMockIdpServer(): Promise<StoppableMockServer> {
 
     sendJson(res, 404, { error: "not_found" });
   });
+  return { ...server, getTokenExchanges: () => tokenExchanges };
 }
 
 export interface MockResourceAsOptions {
@@ -325,6 +333,8 @@ export interface MockResourceAsDpopStats {
 
 export interface MockResourceAsServer extends StoppableMockServer {
   getDpopStats: () => MockResourceAsDpopStats;
+  /** Leg-3 redemptions answered with an access token. */
+  getRedemptions: () => number;
 }
 
 /**
@@ -374,6 +384,8 @@ export async function startMockResourceAsServer(
     unsignedRequests: 0,
   };
 
+  let redemptions = 0;
+
   const server = await startHttpServer((baseUrl) => async (req, res) => {
     const url = new URL(req.url ?? "/", baseUrl);
     const issuer = baseUrl;
@@ -396,9 +408,24 @@ export async function startMockResourceAsServer(
       return;
     }
 
+    // The ordinary authorization-code grant, auto-approved, for a server that
+    // is used both with and without EMA (#3307).
+    const redirectUri = url.searchParams.get("redirect_uri");
+    if (req.method === "GET" && url.pathname === "/authorize" && redirectUri) {
+      const location = new URL(redirectUri);
+      location.searchParams.set("code", "mock-as-auth-code");
+      location.searchParams.set("iss", baseUrl);
+      const state = url.searchParams.get("state");
+      if (state) location.searchParams.set("state", state);
+      res.writeHead(302, { Location: location.href });
+      res.end();
+      return;
+    }
+
     if (req.method === "POST" && url.pathname === "/token") {
       const body = await readFormBody(req);
-      if (body.get("grant_type") !== GRANT_TYPE_JWT_BEARER) {
+      const ordinary = body.get("grant_type") === "authorization_code";
+      if (!ordinary && body.get("grant_type") !== GRANT_TYPE_JWT_BEARER) {
         sendJson(res, 400, {
           error: "unsupported_grant_type",
           error_description: `expected ${GRANT_TYPE_JWT_BEARER}`,
@@ -412,7 +439,7 @@ export async function startMockResourceAsServer(
         sendJson(res, 401, { error: "invalid_client" });
         return;
       }
-      if (!body.get("assertion")) {
+      if (!body.get(ordinary ? "code" : "assertion")) {
         sendJson(res, 400, { error: "invalid_request" });
         return;
       }
@@ -430,6 +457,8 @@ export async function startMockResourceAsServer(
       const exp = Math.floor(Date.now() / 1000) + 3600;
       const accessToken = await new SignJWT({
         scope: body.get("scope") ?? "mcp",
+        // Two tokens minted in the same second are still different tokens.
+        jti: crypto.randomUUID(),
         ...(resourceAudience ? { aud: resourceAudience } : {}),
         // RFC 9449 §6.1: a JWT access token names its key by thumbprint.
         ...(jkt !== null && { cnf: { jkt } }),
@@ -439,6 +468,7 @@ export async function startMockResourceAsServer(
         .setExpirationTime(exp)
         .sign(keys.privateKey);
 
+      if (!ordinary) redemptions += 1;
       sendJson(res, 200, {
         access_token: accessToken,
         token_type: jkt !== null ? "DPoP" : "Bearer",
@@ -450,7 +480,11 @@ export async function startMockResourceAsServer(
 
     sendJson(res, 404, { error: "not_found" });
   });
-  return { ...server, getDpopStats: () => ({ ...stats }) };
+  return {
+    ...server,
+    getDpopStats: () => ({ ...stats }),
+    getRedemptions: () => redemptions,
+  };
 }
 
 /** Non-expired ID Token JWT for seeding IdP session in storage (leg 1 shortcut). */

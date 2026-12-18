@@ -63,10 +63,25 @@
       ],
     },
     "clients/web": {
+      // A trailing `!` marks a pattern the guard's second, `--production`
+      // pass also reads (#3279). That pass walks out from the production
+      // entries alone (knip's default `src/{index,main}`: the bin and the
+      // browser app), so a module whose only importers are its own test and
+      // story is an unused file there, where the first pass counts both as
+      // use. A `!…!` pattern is left out of that pass and no other.
       "project": [
-        "src/**/*.{ts,tsx}",
-        "server/**/*.ts",
+        "src/**/*.{ts,tsx}!",
+        "server/**/*.ts!",
         ".storybook/**/*.{ts,tsx}",
+        // Test and story code: unused in production by design.
+        "!src/**/*.{test,stories,fixtures}.{ts,tsx}!",
+        "!src/test/**!",
+        // Build-time only: `vite.config.ts` is its one importer, and a
+        // production pass never follows a tool's config file.
+        "!server/browser-externalized-builtin-gate.ts!",
+        // Likewise the resolve hook for a natively loaded `vite.config.ts`
+        // (#3298), which is its one importer.
+        "!server/import-ts-source.ts!",
       ],
       "paths": {
         "@inspector/core/*": ["../../core/*"],

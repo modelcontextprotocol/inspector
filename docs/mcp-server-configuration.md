@@ -47,7 +47,7 @@ A missing **writable** catalog is created on first use, but **what gets written 
         "command": "npx",
         "args": ["-y", "@modelcontextprotocol/server-everything"]
       },
-      "example-server-default": {
+      "remote-example-with-oauth-default": {
         "type": "streamable-http",
         "url": "https://example-server.modelcontextprotocol.io/mcp"
       }
@@ -57,7 +57,7 @@ A missing **writable** catalog is created on first use, but **what gets written 
 
   The filesystem seed is scoped to the platform temp directory — Node's `os.tmpdir()`, so `/tmp` on Linux, the per-user `/var/folders/…` directory on macOS and `%TEMP%` on Windows — written into the file as a literal path.
 
-  `example-server-default` is the feature-reference server the MCP org hosts, and it is the one seed that needs no local process. It is protected by OAuth, but its authorization server supports Dynamic Client Registration and sits in front of a *mock* upstream identity provider — so connecting takes no account, no API key and no client registration of your own: press **Connect**, approve the consent screen, and the flow completes. Everything it serves is synthetic reference data. It is a legacy-era server — it answers the plain `initialize` handshake and does not implement `server/discover` — so the seed carries no `protocolEra` and connects under the [`"legacy"` default](#inspector-specific-per-server-fields).
+  `remote-example-with-oauth-default` is the feature-reference server the MCP org hosts (catalogs seeded before this name keep the older key, `example-server-default`), and it is the one seed that needs no local process. It is protected by OAuth, but its authorization server supports Dynamic Client Registration and sits in front of a *mock* upstream identity provider — so connecting takes no account, no API key and no client registration of your own: press **Connect**, approve the consent screen, and the flow completes. Everything it serves is synthetic reference data. It is a legacy-era server — it answers the plain `initialize` handshake and does not implement `server/discover` — so the seed carries no `protocolEra` and connects under the [`"legacy"` default](#inspector-specific-per-server-fields).
 
 - **CLI and TUI** seed an empty `{ "mcpServers": {} }` (`seedEmptyCatalog` in `core/mcp/node/config.ts`). They are non-interactive or list-driven, so sample entries would be noise rather than a starting point.
 
@@ -186,7 +186,7 @@ The file is the familiar MCP client-config shape — an `mcpServers` object keye
 }
 ```
 
-`type` may be `stdio`, `http` (Streamable HTTP), or `sse`.
+`type` may be `stdio`, `http` (Streamable HTTP; `streamable-http` and Cline's `streamableHttp` mean the same), or `sse`. **A missing `type` means `stdio`, even when the entry has a `url`**, so an entry copied from a client that omits it (Cursor) needs a `type` here; connecting to a stdio entry with no `command` is refused with a message that says so. The web client's **Import from client config** fills the type in as the source client means it: Streamable HTTP for a url-only Cursor entry, SSE for a url-only Cline one, and Streamable HTTP when the file is uploaded and its client is unknown ([#3273](https://github.com/modelcontextprotocol/inspector/issues/3273)). It also brings along the entry's `headers` and any other [Inspector-specific field](#inspector-specific-per-server-fields) it has, stored as if entered in Server Settings. Placeholders another client would expand (`${input:token}`) are kept as written, so replace them in Server Settings. **Overwrite** replaces only the fields the imported entry has and keeps the server's other settings ([#3277](https://github.com/modelcontextprotocol/inspector/issues/3277)).
 
 `example-server` is a live endpoint you can paste as-is — the MCP org's feature-reference server, [seeded into a fresh web catalog](#what-a-seeded-catalog-contains) for the same reason. `my-http-server` is a placeholder, shown with `headers` to illustrate the field.
 
@@ -196,7 +196,7 @@ These have no analog in the broader `mcp.json` ecosystem. Each is **omitted on w
 
 | Field                                  | Default    | Meaning                                                                                                                                                                                     |
 | -------------------------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `protocolEra`                          | `"legacy"` | `"legacy"` \| `"auto"` \| `"modern"` — which protocol era to negotiate, orthogonal to the transport                                                                                         |
+| `protocolEra`                          | `"legacy"` | `"legacy"` \| `"auto"` \| `"modern"` — which protocol era to negotiate, orthogonal to the transport. When a server refuses the era's protocol version (`-32022`), the web client's server card says which era to use instead |
 | `modernLogLevel`                       | `"debug"`  | Per-request log level stamped on modern connections, or `"off"`. Legacy connections ignore it                                                                                               |
 | `roots`                                | —          | Roots advertised via the `roots` client capability; each is `{ uri, name? }`                                                                                                                |
 | `metadata`                             | —          | Default `_meta` payload merged into every outgoing request — a JSON object; values may be any JSON except for the reserved keys noted below. Sent by all three clients |
@@ -279,13 +279,13 @@ The order is **snapshot → clear → revoke**. Everything the request needs —
 
 > **A grant is only revoked where the endpoint can be shown to belong to it.** The Inspector caches authorization-server metadata once per server, not per issuer, so a token bound to a *different* issuer than the cached document names is cleared without being revoked, and reported as such — sending it would disclose a bearer credential to a server that never minted it. The same applies to a grant stored before the Inspector began binding credentials to an issuer: "unbound" means its authorization server is unknown, not that the current endpoint owns it. Such an entry is left unrevoked (exactly what it did before this feature existed) and becomes revocable again the first time it is re-authorized.
 
-> **It is best-effort, and the local clear always finishes.** An authorization server that advertises no `revocation_endpoint` is left behaving exactly as it did before this existed — nothing is sent. A network error, a non-2xx, or a slow server that trips the short timeout is reported (a toast in the web client, a status line in the TUI, a stderr warning from the CLI) and nothing more. Forgetting the tokens is what you asked for, so no failure on this leg stops it.
+> **It is best-effort, and the local clear always finishes.** An authorization server that advertises no `revocation_endpoint` is left behaving exactly as it did before this existed — nothing is sent. A network error, a non-2xx, or a slow server that trips the short timeout is reported (a toast in the web client, a status line in the TUI, a stderr warning from the CLI and mcpdo) and nothing more. Forgetting the tokens is what you asked for, so no failure on this leg stops it.
 
 > **Turning it off is a testing affordance, not only an escape hatch.** A client that walks away still holding live tokens is a case a server author may want to reproduce deliberately, to watch how the server under test copes with it.
 
 > **It is read when you clear, not when you connect** — unlike the OAuth settings above it. Toggling it takes effect on the next clear, with no reconnect needed.
 
-The three clear paths all honor it: the web client's **Clear OAuth state and disconnect**, the TUI's **Clear OAuth State**, and the CLI's `--relogin` (which also takes a per-run `--no-revoke`; either opt-out is enough to skip the request, and neither can turn it on for the other). One path deliberately never revokes: recovering from a lost authorization state clears a *half-finished* flow so it can be retried, and an authorization that never completed has no grant to revoke.
+Every clear path honors it: the web client's **Clear OAuth state and disconnect**, the TUI's **Clear OAuth State**, the CLI's `--relogin` (which also takes a per-run `--no-revoke`; either opt-out is enough to skip the request, and neither can turn it on for the other), and mcpdo's `auth/clear`, `auth/clear --all`, `connect --relogin` and `disconnect --clear-auth`. `auth/clear` and `disconnect --clear-auth` find the setting by matching the server URL against the catalog or `--config` file they are run with; when several entries share that URL, an opt-out on any of them wins. One path deliberately never revokes: recovering from a lost authorization state clears a *half-finished* flow so it can be retried, and an authorization that never completed has no grant to revoke.
 
 `oauth.authorizationParams` is a string→string record of extra query parameters merged into the OAuth **authorization request** URL only — never the token request. Use it for provider-specific hints the core specs don't standardize (Keycloak's `kc_idp_hint`, OIDC's `login_hint` / `prompt` / `acr_values`, Auth0's `audience`). The protocol-critical parameters — `client_id`, `code_challenge`, `code_challenge_method`, `redirect_uri`, `resource`, `response_type`, `scope`, `state` — are **reserved**: the web form rejects them inline, and any that reach the merge anyway are dropped with a warning rather than overriding what the flow set (overriding them breaks PKCE, the CSRF state binding, or RFC 8707). Edit them in Server Settings → Authorization ("Additional authorization parameters"), beside Scopes.
 

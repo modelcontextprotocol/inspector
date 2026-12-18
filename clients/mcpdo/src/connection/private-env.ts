@@ -10,6 +10,7 @@ import {
   DAEMON_DIR_ENV,
   DAEMON_TOKEN_ENV,
 } from "../daemon/paths.js";
+import { shellSingleQuote } from "./shell-quote.js";
 
 export type PrivateEnvBinding = {
   dir: string;
@@ -35,9 +36,4 @@ export function formatPrivateEnvExports(binding: PrivateEnvBinding): string {
     `export ${DAEMON_TOKEN_ENV}=${shellSingleQuote(binding.token)}`,
     "",
   ].join("\n");
-}
-
-function shellSingleQuote(value: string): string {
-  // POSIX-safe: 'foo'\''bar' for embedded quotes.
-  return `'${value.replace(/'/g, `'\\''`)}'`;
 }

@@ -23,6 +23,13 @@ vi.mock("../src/connection/ema-login-helper.js", () => ({
   startPendingEmaLogin: (...args: unknown[]) => startPendingEmaLogin(...args),
 }));
 
+/** No terminal on either stream, as an agent's spawned process sees it. */
+function detachTTY(): void {
+  // Assigned: a piped stream's `isTTY` is undefined, where its type says boolean.
+  Object.assign(process.stdin, { isTTY: undefined });
+  Object.assign(process.stderr, { isTTY: undefined });
+}
+
 describe("auth/ema-* commands", () => {
   let stdout: string;
   let originalStdoutWrite: typeof process.stdout.write;
@@ -135,8 +142,7 @@ describe("auth/ema-* commands", () => {
   });
 
   it("auth/ema-login parks on a detached helper when no TTY is present", async () => {
-    process.stderr.isTTY = undefined as unknown as boolean;
-    process.stdin.isTTY = undefined as unknown as boolean;
+    detachTTY();
     startPendingEmaLogin.mockResolvedValue({
       issuer: "https://idp.example.com",
       loginState: "none",
@@ -157,8 +163,7 @@ describe("auth/ema-* commands", () => {
   });
 
   it("auth/ema-login non-TTY forwards --relogin and emits JSON with the authUrl", async () => {
-    process.stderr.isTTY = undefined as unknown as boolean;
-    process.stdin.isTTY = undefined as unknown as boolean;
+    detachTTY();
     startPendingEmaLogin.mockResolvedValue({
       issuer: "https://idp.example.com",
       loginState: "none",
@@ -182,8 +187,7 @@ describe("auth/ema-* commands", () => {
   });
 
   it("auth/ema-login non-TTY short-circuit renders as already signed in", async () => {
-    process.stderr.isTTY = undefined as unknown as boolean;
-    process.stdin.isTTY = undefined as unknown as boolean;
+    detachTTY();
     startPendingEmaLogin.mockResolvedValue({
       issuer: "https://idp.example.com",
       loginState: "logged_in",

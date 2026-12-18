@@ -175,7 +175,7 @@ describe("RemoteClientTransport", () => {
       timeout: 1000,
       interval: 10,
     });
-    expect((transport as unknown as { closed: boolean }).closed).toBe(true);
+    expect(transport["closed"]).toBe(true);
   });
 
   it("forwards a non-AbortError stream failure to onerror", async () => {

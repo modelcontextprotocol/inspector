@@ -829,6 +829,14 @@ export interface ServerConfig {
     supportRefreshTokens?: boolean;
 
     /**
+     * Issue JWT access tokens carrying these claims, read per token, plus the
+     * `client_id` and `scope` (#3322). The signature is a placeholder: this
+     * server recognizes the tokens it issued. Default: opaque tokens, which
+     * say nothing about who they were issued to.
+     */
+    accessTokenClaims?: () => Record<string, unknown>;
+
+    /**
      * Endpoints that accept the request and then withhold the response, so the
      * `AbortSignal.timeout` #2319 put on the OAuth path can be driven against a
      * real, established, idle socket (#2382).

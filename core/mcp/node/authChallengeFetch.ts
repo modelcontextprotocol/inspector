@@ -53,6 +53,8 @@ export function createAuthChallengeInterceptFetch(
       challenge,
       response.status,
       `MCP auth challenge (${response.status})`,
+      // The SDK transports pass the method here, never on a `Request`.
+      init?.method,
     );
   };
 }

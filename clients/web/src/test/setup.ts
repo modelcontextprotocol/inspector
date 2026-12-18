@@ -1,6 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 import { afterEach } from "vitest";
 import { cleanup, configure } from "@testing-library/react";
+import { partialMock } from "@inspector/core/__tests__/partialMock.js";
 
 // Testing Library's `asyncUtilTimeout` governs every `waitFor` and `findBy*` in
 // this project — 788 call sites — and is the tighter of the two bounds on any
@@ -148,13 +149,12 @@ Object.defineProperty(window, "matchMedia", {
   configurable: true,
   writable: true,
   // Partial `matchMedia` override: the members below are all the app touches.
-  // The stub omits the rest of `MediaQueryList`, so the double cast bridges the
-  // deliberately-incomplete shape. The `matches` regex is anchored to the
+  // The `matches` regex is anchored to the
   // `reduce` form so the stub doesn't also answer `true` to
   // `(prefers-reduced-motion: no-preference)` (claiming both preferences at
   // once); Mantine only ever queries the `reduce` form.
   value: (query: string): MediaQueryList =>
-    ({
+    partialMock<MediaQueryList>({
       matches: /prefers-reduced-motion:\s*reduce/.test(query),
       media: query,
       onchange: null,
@@ -163,7 +163,7 @@ Object.defineProperty(window, "matchMedia", {
       addListener: () => {},
       removeListener: () => {},
       dispatchEvent: () => false,
-    }) as unknown as MediaQueryList,
+    }),
 });
 
 // ---------------------------------------------------------------------------
@@ -250,7 +250,7 @@ window.setTimeout = ((
   // The wrapper's public signature must match the DOM declaration the app codes
   // against, while its body traffics in the runtime handle described above. TS
   // cannot relate the two, hence the cast.
-}) as unknown as typeof window.setTimeout;
+}) as typeof window.setTimeout;
 
 window.clearTimeout = ((id?: unknown): void => {
   // No `typeof` guard: the handle is an object here, so a numeric test would
@@ -260,7 +260,7 @@ window.clearTimeout = ((id?: unknown): void => {
   }
   cancelTimer(id);
   // Same declaration-vs-runtime mismatch as `setTimeout` above.
-}) as unknown as typeof window.clearTimeout;
+}) as typeof window.clearTimeout;
 
 window.requestAnimationFrame = ((callback: FrameRequestCallback): unknown => {
   const handle: unknown = realRequestAnimationFrame((time: number) => {
@@ -270,7 +270,7 @@ window.requestAnimationFrame = ((callback: FrameRequestCallback): unknown => {
   pendingFrames.add(handle);
   return handle;
   // Same declaration-vs-runtime mismatch as `setTimeout` above.
-}) as unknown as typeof window.requestAnimationFrame;
+}) as typeof window.requestAnimationFrame;
 
 window.cancelAnimationFrame = ((handle?: unknown): void => {
   if (handle !== undefined && handle !== null) {
@@ -278,7 +278,7 @@ window.cancelAnimationFrame = ((handle?: unknown): void => {
   }
   cancelFrame(handle);
   // Same declaration-vs-runtime mismatch as `setTimeout` above.
-}) as unknown as typeof window.cancelAnimationFrame;
+}) as typeof window.cancelAnimationFrame;
 
 afterEach(() => {
   cleanup();

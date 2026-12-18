@@ -71,7 +71,8 @@ Inspector depends on the **v2 SDK packages** — `@modelcontextprotocol/client` 
 
 **Watch items:**
 
-- **401 re-auth** — EMA connections re-run legs 2–3 (leg 1 only if ID Token missing/expired); do not fall back to standard resource OAuth redirect.
+- **401 re-auth** — EMA connections re-run legs 2–3 (leg 1 only if ID Token missing/expired); do not fall back to standard resource OAuth redirect. One re-mint per rejection: if the server refuses the re-minted token too, the operation fails with `AccessTokenRejectedError` naming the rejection instead of minting again (#3256).
+- **One mint per connect** — a token minted by the IdP callback or by a 401 recovery is the one the connect that follows presents; that connect does not mint again (#3256).
 - **Leg 3 SDK adoption** — when `exchangeJwtAuthGrant` grows `resource`/`scope`, swap local wire per the consolidation wishlist.
 
 ## Configuration
@@ -382,6 +383,8 @@ When an EMA server returns **403** + `insufficient_scope`, `OAuthManager.handleA
 TUI/CLI still use their existing confirm prompts (Auth tab **A**/**C**, CLI **y/N**) before silent re-mint — no web modal.
 
 **EMA resource token tagging + sign-out:** per-server `oauth.enterpriseManaged` in `mcp.json` is **config** (routing); the OAuth store does not read the catalog on sign-out. Instead, when EMA legs 2–3 persist a resource access token, the store tags that entry (`ServerOAuthState.enterpriseManaged: true` via `SaveTokensOptions`). Sign-out uses that tag to find and clear EMA resource state inside the same `OAuthStorage` blob without the client enumerating MCP servers. This avoids clearing standard OAuth servers and avoids clearing EMA catalog entries that were never connected.
+
+**Changing a server's EMA setting:** the tag also keeps the two grants apart. A server signed in to with ordinary OAuth and later switched to EMA holds both, and each connection reads only its own kind (`getTokens(serverUrl, issuer, { enterpriseManaged })`, #3307). An EMA connection never presents the ordinary token, and turning EMA off goes back to the ordinary grant if there is one, or asks for sign-in.
 
 ## Inspector mapping
 

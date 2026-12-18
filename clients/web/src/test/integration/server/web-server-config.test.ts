@@ -33,6 +33,7 @@ import {
   API_SERVER_ENV_VARS,
   LEGACY_AUTH_TOKEN_ENV,
 } from "../../../../../../core/mcp/remote/constants.js";
+import { malformed } from "@inspector/core/__tests__/malformed.js";
 
 // Env keys this suite mutates. Each test starts from a snapshot taken in
 // beforeEach and restores it in afterEach so neither the test runner nor
@@ -882,12 +883,12 @@ describe("webServerConfigToInitialPayload", () => {
 
   it("falls back to streamable-http when the type discriminator is unknown", () => {
     const cfg = baseConfig();
-    // Cast through unknown to simulate an unrecognized discriminator that
-    // the function should still degrade gracefully on.
-    cfg.initialMcpConfig = {
+    // An unrecognized discriminator, which the function should still degrade
+    // gracefully on.
+    cfg.initialMcpConfig = malformed<WebServerConfig["initialMcpConfig"]>({
       type: "unknown",
       url: "https://srv/other",
-    } as unknown as WebServerConfig["initialMcpConfig"];
+    });
     const payload = webServerConfigToInitialPayload(cfg);
     expect(payload.defaultTransport).toBe("streamable-http");
     expect(payload.defaultServerUrl).toBe("https://srv/other");

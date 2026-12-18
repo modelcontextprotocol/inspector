@@ -127,6 +127,9 @@ export abstract class ManagedListState<
   // of firing another concurrent paginated fetch.
   private running = false;
   private runQueued = false;
+  // Counts sign-ins the session outlived (#3322). A fetch begun before one
+  // lists what the old scopes showed, so it must not land on the reload.
+  private grant = 0;
 
   constructor(
     client: InspectorClientProtocol,
@@ -135,7 +138,7 @@ export abstract class ManagedListState<
     super();
     this.client = client;
     this.config = config;
-    const onConnect = (): void => {
+    const load = (cacheMode?: CacheMode): void => {
       // In paginated mode the aggregate list is not the display source (the
       // paged state drives the sidebar), so skip the connect-time all-page
       // walk — the whole point of the setting is to avoid pulling every page
@@ -148,11 +151,18 @@ export abstract class ManagedListState<
       ) {
         return;
       }
-      // The connect-time load has no caller to await it, so its rejection is
+      // This load has no caller to await it, so its rejection is
       // caught here rather than left to become an unhandled rejection. This is
       // not a swallow: `refresh` has already recorded the failure via
       // `setError`, and the list panel renders it (#1953).
-      void this.refresh().catch(() => {});
+      void this.refresh(undefined, cacheMode).catch(() => {});
+    };
+    const onConnect = (): void => load();
+    // Not a `list_changed`, which by default only lights an indicator: the user
+    // has just signed in for what the new list may hold (#3322).
+    const onReauthorized = (): void => {
+      this.grant += 1;
+      load("refresh");
     };
     const onListChanged = (): void => {
       // Debounce: collapse a burst of notifications into one settled action
@@ -180,6 +190,7 @@ export abstract class ManagedListState<
       }
     };
     this.client.addEventListener("connect", onConnect);
+    this.client.addEventListener("sessionReauthorized", onReauthorized);
     this.client.addEventListener(config.listChangedEvent, onListChanged);
     this.client.addEventListener("statusChange", onStatusChange);
     this.unsubscribe = () => {
@@ -189,6 +200,7 @@ export abstract class ManagedListState<
       }
       if (this.client) {
         this.client.removeEventListener("connect", onConnect);
+        this.client.removeEventListener("sessionReauthorized", onReauthorized);
         this.client.removeEventListener(config.listChangedEvent, onListChanged);
         this.client.removeEventListener("statusChange", onStatusChange);
       }
@@ -327,9 +339,11 @@ export abstract class ManagedListState<
     cacheMode?: CacheMode,
   ): Promise<T[]> {
     let next: T[] | null;
+    const grant = this.grant;
     try {
       next = await this.fetchItems(metadata, cacheMode);
     } catch (err) {
+      if (grant !== this.grant) throw err;
       const error = err instanceof Error ? err : new Error(String(err));
       this.setError(error);
       // Attribute the failure to the response it came from, so the Protocol
@@ -345,6 +359,9 @@ export abstract class ManagedListState<
       }
       throw err;
     }
+    // Asked for again rather than dropped: the SDK has cached this result, and
+    // would serve the old scopes' list to the next refresh.
+    if (grant !== this.grant) return this.refresh(metadata, "refresh");
     this.setError(null);
     // `null` means not connected — leave the current list untouched.
     if (next === null) return this.getItems();
