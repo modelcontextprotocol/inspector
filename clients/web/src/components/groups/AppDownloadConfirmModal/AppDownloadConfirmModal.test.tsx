@@ -1,6 +1,10 @@
 import { describe, it, expect, vi } from "vitest";
 import userEvent from "@testing-library/user-event";
-import { renderWithMantine, screen } from "../../../test/renderWithMantine";
+import {
+  renderWithMantine,
+  screen,
+  waitFor,
+} from "../../../test/renderWithMantine";
 import { AppDownloadConfirmModal } from "./AppDownloadConfirmModal";
 
 const entry = {
@@ -58,6 +62,28 @@ describe("AppDownloadConfirmModal", () => {
     );
     await userEvent.keyboard("{Escape}");
     expect(onSettle).toHaveBeenCalledWith("app-download-0", false);
+  });
+
+  it("starts each queued confirmation with focus back on Cancel", async () => {
+    const onSettle = vi.fn();
+    const { rerender } = renderWithMantine(
+      <AppDownloadConfirmModal entry={entry} onSettle={onSettle} />,
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus(),
+    );
+    screen.getByRole("button", { name: "Download" }).focus();
+
+    rerender(
+      <AppDownloadConfirmModal
+        entry={{ ...entry, id: "app-download-1", items: ["next.csv"] }}
+        onSettle={onSettle}
+      />,
+    );
+    expect(screen.getByText("next.csv")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus(),
+    );
   });
 
   it("closes when its entry is withdrawn without an answer", () => {

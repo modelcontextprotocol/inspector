@@ -57,7 +57,10 @@ export function AppDownloadConfirmModal({
   const decline = () => onSettle(entry.id, false);
   const approve = () => onSettle(entry.id, true);
   return (
-    <ConfirmModal opened onClose={decline}>
+    // Keyed per entry so a queued confirmation replacing the answered one
+    // mounts fresh, and the focus trap lands on Cancel again rather than
+    // leaving focus on whatever the previous prompt had focused.
+    <ConfirmModal key={entry.id} opened onClose={decline}>
       <Stack gap="sm">
         <Text size="sm">
           <BoldInline>{entry.appTitle}</BoldInline> wants to download or open{" "}

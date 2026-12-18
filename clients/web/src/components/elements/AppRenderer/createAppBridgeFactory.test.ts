@@ -1459,10 +1459,13 @@ describe("createAppBridgeFactory", () => {
         expect(createUrl).not.toHaveBeenCalled();
       });
 
-      it("stops a batch at the first item after the view leaves", async () => {
+      // The download loop is synchronous, so no browser event can land
+      // between items; this pins the per-item guard against an abort raised
+      // synchronously by host code while an earlier item was being handled.
+      it("re-checks the view before each item, stopping on a synchronous abort", async () => {
         stubConfirm(true);
         const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-        // The first item's tab opening is the moment the view leaves.
+        // Host code aborts the view while the first item is handled.
         const open = vi.spyOn(window, "open").mockImplementation(() => {
           proxyReportsClosed();
           return null;

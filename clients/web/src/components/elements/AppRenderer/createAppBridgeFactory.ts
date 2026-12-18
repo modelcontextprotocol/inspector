@@ -494,8 +494,8 @@ export function createAppBridgeFactory(
     // own asynchronous dialog (never a blocking native one, which would stall
     // the event loop and with it the proxy's report that the view has left),
     // and it is dismissed as declined once the view is gone. The view is
-    // re-checked after approval and before every item, so a view that leaves
-    // mid-batch gets nothing more acted on for it.
+    // re-checked after approval, the last point where a departure reported
+    // while the prompt was open can be seen.
     bridge.ondownloadfile = async ({ contents }) => {
       if (!Array.isArray(contents) || contents.length === 0) {
         return { isError: true };
@@ -525,6 +525,10 @@ export function createAppBridgeFactory(
       let succeeded = 0;
       const skipped: string[] = [];
       for (const item of contents) {
+        // The loop below is synchronous, so the browser cannot deliver a
+        // departure between items: this only catches an abort raised by the
+        // host's own code during an earlier item. A cheap guard, not a claim
+        // that a departure mid-batch is observable.
         if (viewGone.aborted) {
           console.warn(
             "[mcp-app] the requesting view is gone; the rest of the download batch was not acted on",
