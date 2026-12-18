@@ -190,6 +190,12 @@ export type OAuthProviderConfig = {
    * scheme. See `specification/dpop.md`.
    */
   dpop?: boolean;
+  /**
+   * Whether the server uses EMA, so {@link BaseOAuthClientProvider.tokens}
+   * reads that kind of grant and not the other one (#3307). Omitted reads
+   * whichever is stored.
+   */
+  enterpriseManaged?: boolean;
 };
 
 /**
@@ -263,6 +269,8 @@ export class BaseOAuthClientProvider implements OAuthClientProvider {
   protected flowStore?: PkceFlowStore;
   /** Whether DPoP is on for this server (#2981). */
   protected dpopEnabled: boolean;
+  /** Which kind of stored grant to read (#3307). */
+  protected enterpriseManaged: boolean | undefined;
   /**
    * The key and session {@link dpop} last resolved. The session is reused
    * while the stored key is unchanged — it carries the per-origin nonces RFC
@@ -290,6 +298,7 @@ export class BaseOAuthClientProvider implements OAuthClientProvider {
       oauthConfig.skipIssuerMetadataValidation === true;
     this.flowStore = oauthConfig.flowStore;
     this.dpopEnabled = oauthConfig.dpop === true;
+    this.enterpriseManaged = oauthConfig.enterpriseManaged;
   }
 
   /**
@@ -698,7 +707,9 @@ export class BaseOAuthClientProvider implements OAuthClientProvider {
   async tokens(
     ctx?: OAuthClientInformationContext,
   ): Promise<OAuthTokens | undefined> {
-    return await this.storage.getTokens(this.serverUrl, ctx?.issuer);
+    return await this.storage.getTokens(this.serverUrl, ctx?.issuer, {
+      enterpriseManaged: this.enterpriseManaged,
+    });
   }
 
   async saveTokens(

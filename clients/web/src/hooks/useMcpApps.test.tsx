@@ -316,6 +316,55 @@ describe("useMcpApps", () => {
     });
   });
 
+  describe("app download confirmations", () => {
+    const downloadRequest = {
+      appTitle: "Weather",
+      count: 1,
+      items: ["report.csv"],
+    };
+
+    it("hands both factories the same confirmation entry point", () => {
+      harness();
+      const { sandbox, elicitation } = latestDeps();
+      expect(sandbox.confirmDownload).toBeTypeOf("function");
+      expect(elicitation.confirmDownload).toBe(sandbox.confirmDownload);
+    });
+
+    it("surfaces a pending confirmation and settles it with the user's answer", async () => {
+      const h = harness();
+      const { sandbox } = latestDeps();
+      let pending!: Promise<boolean>;
+      act(() => {
+        pending = sandbox.confirmDownload!(
+          downloadRequest,
+          new AbortController().signal,
+        );
+      });
+      const [entry] = h.hook().appDownloadConfirmations;
+      expect(entry).toMatchObject(downloadRequest);
+
+      act(() => {
+        h.hook().handleAppDownloadSettle(entry!.id, true);
+      });
+      await expect(pending).resolves.toBe(true);
+      expect(h.hook().appDownloadConfirmations).toEqual([]);
+    });
+
+    it("drops a pending confirmation once its view is gone", async () => {
+      const h = harness();
+      const { sandbox } = latestDeps();
+      const view = new AbortController();
+      let pending!: Promise<boolean>;
+      act(() => {
+        pending = sandbox.confirmDownload!(downloadRequest, view.signal);
+      });
+      expect(h.hook().appDownloadConfirmations).toHaveLength(1);
+      act(() => view.abort());
+      await expect(pending).resolves.toBe(false);
+      expect(h.hook().appDownloadConfirmations).toEqual([]);
+    });
+  });
+
   describe("app elicitations", () => {
     it("starts with no entries and a stable handler identity", () => {
       const h = harness();

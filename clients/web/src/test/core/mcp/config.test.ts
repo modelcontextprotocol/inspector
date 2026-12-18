@@ -1,10 +1,12 @@
 import { describe, it, expect } from "vitest";
 import {
   assertServerUrlScheme,
+  assertStdioCommand,
   getOAuthServerUrl,
   getServerType,
   isOAuthCapableServerType,
 } from "@inspector/core/mcp/config.js";
+import type { StdioServerConfig } from "@inspector/core/mcp/types.js";
 
 describe("isOAuthCapableServerType", () => {
   it("returns true for remote HTTP transports", () => {
@@ -56,5 +58,32 @@ describe("assertServerUrlScheme (#3070)", () => {
 
   it("leaves a URL that does not parse to the caller", () => {
     expect(() => assertServerUrlScheme("not a url")).not.toThrow();
+  });
+});
+
+describe("assertStdioCommand (#3273)", () => {
+  it("accepts an entry with a command", () => {
+    expect(() => assertStdioCommand({ command: "node" })).not.toThrow();
+  });
+
+  it.each([{}, { command: "" }, { command: 42 }])(
+    "refuses an entry with no usable command: %j",
+    (entry) => {
+      expect(() => assertStdioCommand(entry as StdioServerConfig)).toThrow(
+        'Server entry is configured as stdio but has no "command" to run.',
+      );
+    },
+  );
+
+  it("names the type to set on a url entry, without repeating the url", () => {
+    const entry = { command: "", url: "https://x.example/mcp?token=SECRET" };
+    let message = "";
+    try {
+      assertStdioCommand(entry);
+    } catch (err) {
+      message = err instanceof Error ? err.message : String(err);
+    }
+    expect(message).toContain('"streamable-http" or "sse"');
+    expect(message).not.toContain("SECRET");
   });
 });

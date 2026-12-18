@@ -18,6 +18,7 @@ import {
   MCP_APP_MIME_TYPE,
   UI_EXTENSION_KEY,
 } from "@inspector/core/mcp/extensions.js";
+import { malformed } from "@inspector/core/__tests__/malformed.js";
 
 /** A client that satisfies all three client-side negotiation gates. */
 function eligibleClient(): ClientCapabilities {
@@ -69,9 +70,11 @@ describe("appElicitation negotiation (#1854)", () => {
       expect(getUiClientCapability({})).toBeUndefined();
       expect(getUiServerCapability({ extensions: {} })).toBeUndefined();
       expect(
-        getUiClientCapability({
-          extensions: { [UI_EXTENSION_KEY]: null },
-        } as unknown as ClientCapabilities),
+        getUiClientCapability(
+          malformed<ClientCapabilities>({
+            extensions: { [UI_EXTENSION_KEY]: null },
+          }),
+        ),
       ).toBeUndefined();
     });
   });
@@ -213,16 +216,18 @@ describe("appElicitation negotiation (#1854)", () => {
         validateAppElicitResult(
           provider,
           params,
-          null as unknown as ElicitResult,
+          malformed<ElicitResult>(null),
         ),
       ).toMatch(/invalid elicitation result/);
     });
 
     it("rejects an unknown action", () => {
       expect(
-        validateAppElicitResult(provider, params, {
-          action: "maybe",
-        } as unknown as ElicitResult),
+        validateAppElicitResult(
+          provider,
+          params,
+          malformed<ElicitResult>({ action: "maybe" }),
+        ),
       ).toMatch(/invalid elicitation result/);
     });
 
@@ -231,10 +236,14 @@ describe("appElicitation negotiation (#1854)", () => {
       // only primitives and string arrays in `content`, so a nested object
       // would reach the server as a result it can legitimately reject.
       expect(
-        validateAppElicitResult(provider, params, {
-          action: "decline",
-          content: { x: {} },
-        } as unknown as ElicitResult),
+        validateAppElicitResult(
+          provider,
+          params,
+          malformed<ElicitResult>({
+            action: "decline",
+            content: { x: {} },
+          }),
+        ),
       ).toMatch(/invalid elicitation result/);
     });
 
@@ -247,7 +256,7 @@ describe("appElicitation negotiation (#1854)", () => {
       expect(
         validateAppElicitResult(provider, params, {
           action: "accept",
-          content: [] as unknown as Record<string, never>,
+          content: malformed<ElicitResult["content"]>([]),
         } as ElicitResult),
       ).toMatch(/invalid elicitation result|without a content object/);
     });
@@ -256,8 +265,8 @@ describe("appElicitation negotiation (#1854)", () => {
       expect(
         validateAppElicitResult(provider, params, {
           action: "accept",
-          content: { choice: 7 } as unknown as Record<string, never>,
-        } as ElicitResult),
+          content: { choice: 7 },
+        }),
       ).toMatch(/does not match the requested schema/);
     });
 

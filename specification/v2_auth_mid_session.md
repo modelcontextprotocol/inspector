@@ -99,7 +99,7 @@ Web remote (browser proxy):
 
 TUI / CLI direct:
   InspectorClient + live OAuthClientProvider on SDK StreamableHTTPClientTransport
-  Recovery: handleAuthChallenge() in-process → token swap / reconnect
+  Recovery: handleAuthChallenge() in-process → token swap (reconnect if there is no running session)
   Interactive: runRunnerInteractiveOAuth() + loopback callback (127.0.0.1:6276)
 ```
 
@@ -237,7 +237,7 @@ On **web**, `handleAuthChallenge()` returns **`step_up_confirm`** for EMA `insuf
 
 | Outcome               | Web remote                                                                                      | TUI / CLI direct                                                                 |
 | --------------------- | ----------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| **`satisfied`**       | `pushAuthState()`; command-scoped: **retry send once**                                          | Reconnect or SDK retry (v2); command wrapper may retry RPC                       |
+| **`satisfied`**       | `pushAuthState()`; command-scoped: **retry send once**                                          | Keep the session, or reconnect without one; command wrapper may retry RPC        |
 | **`step_up_confirm`** | Throw `AuthRecoveryRequiredError` (`emaStepUpConfirm`) → `StepUpAuthModal` (EMA copy)           | N/A (web-only deferral)                                                          |
 | **`interactive`**     | Throw `AuthRecoveryRequiredError` (enriched challenge) → App shows modal or redirect + snapshot | `AuthRecoveryRequiredError` or `authChallengeInteractive` → callback server flow |
 
@@ -259,10 +259,12 @@ On **web**, `handleAuthChallenge()` returns **`step_up_confirm`** for EMA `insuf
 
 | Path               | Trigger                     | Wire                                                                | Client behavior                                                            |
 | ------------------ | --------------------------- | ------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| **Command-scoped** | Active `POST /api/mcp/send` | HTTP **200** `{ ok: false, kind: "auth_challenge", authChallenge }` | `handleAuthChallenge()` → `pushAuthState()` → **retry same JSON-RPC once** |
-| **Ambient**        | Transport error while idle  | SSE `auth_challenge`                                                | `handleAmbientAuthChallenge()` → push auth state; **no RPC retry**         |
+| **Command-scoped** | The server refuses the message a `POST /api/mcp/send` carries | HTTP **200** `{ ok: false, kind: "auth_challenge", authChallenge }` | `handleAuthChallenge()` → `pushAuthState()` → **retry same JSON-RPC once** |
+| **Ambient**        | The server refuses a request that carries no message (the standalone SSE stream's GET) | SSE `auth_challenge`                                                | `handleAmbientAuthChallenge()` → push auth state; **no RPC retry**         |
 
-`authReturnedViaHttp` prevents duplicating a command-scoped challenge on SSE.
+A challenge answers one HTTP request, so it reaches only whoever sent that request. Other sends pending on the session carry on: handing them the challenge made the browser send them again, and a tool call in flight ran twice (#3323). `AuthChallengeError.httpMethod` tells the two paths apart. An ambient challenge that follows a command-scoped one within 30 seconds is dropped, since the recovery under way covers both.
+
+Requests refused together share one refresh: recovery is serialized in `OAuthManager.handleAuthChallenge()`, and one that waited while another refreshed is satisfied by that refresh. Each then retries once.
 
 Inspector API **4xx** are reserved for malformed requests / missing session — not for upstream MCP token expiry.
 
@@ -290,7 +292,7 @@ Called by `RemoteClientTransport.pushAuthState()` after browser-side recovery. S
 - 401 / EMA IdP (non-step-up) → `prepareOAuthRedirect()` (auto-redirect + snapshot).
 - Background browser tab hidden → defer to `pendingReauth`; resume on `visibilitychange` with `checkAuthChallengeSatisfied` first.
 
-**Ambient path:** listens for `authChallengeInteractive` on `InspectorClient` (from SSE when silent recovery cannot complete).
+**Ambient path:** listens for `authChallengeInteractive` on `InspectorClient` (from SSE when silent recovery cannot complete, and from `EventSubscriptionsState` when an auth challenge ends an Events subscription, #3293).
 
 **Disconnect** clears `pendingStepUp`, `pendingReauth`, and `reAuthBanner`.
 
@@ -373,7 +375,9 @@ Future: shared `RemoteOAuthStorage` → `oauth.json` may use optional `navigator
 ### Principles
 
 - **Live provider** on the SDK transport — same process as MCP.
-- **`InspectorClient.withDirectAuthRecovery()`** wraps RPCs: silent `handleAuthChallenge()` + reconnect; **`AuthRecoveryRequiredError`** for interactive.
+- **`InspectorClient.withDirectAuthRecovery()`** wraps RPCs: silent `handleAuthChallenge()` + retry; **`AuthRecoveryRequiredError`** for interactive.
+- **A silent recovery keeps the session (#3317).** The transport asks the provider for its token on every request, so the retry already carries the new one; event and resource subscriptions, the logs and other requests in flight are untouched. The 401 itself fails the connection only once the recovery has failed. It reconnects only when there is no session to keep (the handshake was refused, or the transport was built without a provider), or when the kept session refuses the new token too, as a server that ties a session to its first token does.
+- **An interactive sign-in keeps the session only for the same identity (#3322).** A refresh cannot change who is signed in; a browser can. `completeOAuthFlow()` keeps a running session when the token it was opened with and the new one are JWTs naming the same issuer, subject and client (`core/auth/tokenIdentity.ts`), then dispatches `sessionReauthorized` so the lists reload under the new scopes. With any other identity, or an opaque token that names none, it reconnects and what the session held is gone. If the kept session then refuses the new token, the client reconnects with it, without another sign-in. A cancelled or failed sign-in leaves the session as it was.
 - **`directAuthRecovery: true`** enables `interceptAuthChallenges` on `createTransportNode` until v2 SDK transport owns silent retry.
 - **Interactive OAuth** uses shared **`runRunnerInteractiveOAuth()`** (`core/auth/node/runner-interactive-oauth.ts`): loopback server, browser redirect, `completeOAuthFlow()`, optional post-step-up scope check, **15-minute callback timeout** (configurable).
 

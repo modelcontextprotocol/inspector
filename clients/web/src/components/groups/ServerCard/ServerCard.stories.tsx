@@ -117,6 +117,31 @@ export const ErroredWithReason: Story = {
   },
 };
 
+// The server refused the connection's protocol version (#3274): the original
+// error stays, followed by the era to switch to and a link to the setting.
+export const ErroredEraMismatch: Story = {
+  args: {
+    id: "6f5e4d3c-2b1a-4f0e-9d8c-7b6a5f4e3d2c",
+    name: "Modern-only Server",
+    config: { type: "streamable-http", url: "http://127.0.0.1:8080/mcp" },
+    connection: disconnected,
+    errored: true,
+    errorMessage:
+      'Error POSTing to endpoint: {"jsonrpc":"2.0","id":0,"error":{"code":-32022,"message":"Unsupported protocol version 2025-11-25","data":{"supported":["2026-07-28"],"requested":"2025-11-25"}}}',
+    eraMismatch: {
+      configuredEra: "legacy",
+      supported: ["2026-07-28"],
+      suggestedEras: ["modern", "auto"],
+    },
+  },
+};
+
+// A read-only session has no Server Settings, so the advice names the config
+// field and launch flag instead.
+export const ErroredEraMismatchReadOnly: Story = {
+  args: { ...ErroredEraMismatch.args, writable: false },
+};
+
 // The green border flagging the server that just connected (#1682) — the
 // success mirror of ErroredBorder. It persists while connected and clears on
 // disconnect or a new connection attempt.

@@ -6,7 +6,11 @@
  * browser reaches servers through the web backend instead.
  */
 
-import { assertServerUrlScheme, getServerType } from "../config.js";
+import {
+  assertServerUrlScheme,
+  assertStdioCommand,
+  getServerType,
+} from "../config.js";
 import type {
   MCPServerConfig,
   StdioServerConfig,
@@ -17,7 +21,7 @@ import type {
   InspectorServerSettings,
 } from "../types.js";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
-import { SSEClientTransport } from "@modelcontextprotocol/client";
+import { ChallengeAwareSSEClientTransport } from "./challengeAwareSseTransport.js";
 import { LanguageMirroringStreamableHTTPClientTransport } from "./languageMirroringTransport.js";
 import { createFetchTracker } from "../fetchTracking.js";
 import {
@@ -174,6 +178,7 @@ export function createTransportNode(
 
   if (serverType === "stdio") {
     const stdioConfig = config as StdioServerConfig;
+    assertStdioCommand(stdioConfig);
     const transport = new StdioClientTransport({
       command: stdioConfig.command,
       args: stdioConfig.args || [],
@@ -222,7 +227,7 @@ export function createTransportNode(
 
     const headers = headersFromSettings(settings);
 
-    const eventSourceInit: Record<string, unknown> = {
+    const eventSourceInit = {
       ...sseConfig.eventSourceInit,
       ...(headers && { headers }),
       fetch: trackedFetch,
@@ -233,7 +238,9 @@ export function createTransportNode(
       ...(headers && { headers }),
     };
 
-    const transport = new SSEClientTransport(url, {
+    // Rejects a refused connect with the challenge itself (#3292) — see
+    // challengeAwareSseTransport.ts.
+    const transport = new ChallengeAwareSSEClientTransport(url, {
       authProvider,
       ...skipIssuerMetadataValidation,
       eventSourceInit,

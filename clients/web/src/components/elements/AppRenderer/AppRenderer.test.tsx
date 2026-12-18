@@ -9,6 +9,7 @@ import {
   type AppRendererHandle,
   type BridgeFactory,
 } from "./AppRenderer";
+import { watchAppView } from "./appViewLiveness";
 
 const tool: Tool = {
   name: "cohort_app",
@@ -33,6 +34,8 @@ interface MockBridge {
     role: "user";
     content: unknown[];
   }) => Promise<Record<string, unknown>>;
+  /** Transport-close hook, which the view watch chains onto. */
+  onclose?: () => void;
   /** Test helper: dispatch a bridge event (e.g. "initialized") to listeners. */
   emit: (event: string, payload?: unknown) => void;
 }
@@ -64,6 +67,10 @@ function createMockBridge(): MockBridge {
 }
 
 function asBridge(mock: MockBridge): AppBridge {
+  // Double cast, not `partialMock`: `MockBridge` keeps every member an untyped
+  // `vi.fn()` so tests can read `.mock` off it, and types the `on*` handlers
+  // without the SDK's second argument so tests can call them with one. Neither
+  // relates to `AppBridge`'s own signatures, which also has private state.
   return mock as unknown as AppBridge;
 }
 
@@ -678,8 +685,9 @@ describe("AppRenderer", () => {
       observedEl = undefined;
       originalResizeObserver = globalThis.ResizeObserver;
       globalThis.ResizeObserver = class {
-        constructor(cb: () => void) {
-          resizeCallback = cb;
+        constructor(cb: ResizeObserverCallback) {
+          // The renderer re-measures the element itself and reads no entries.
+          resizeCallback = () => cb([], this);
         }
         observe(el: Element) {
           observedEl = el as HTMLElement;
@@ -688,7 +696,7 @@ describe("AppRenderer", () => {
         disconnect() {
           resizeCallback = undefined;
         }
-      } as unknown as typeof ResizeObserver;
+      };
     });
     afterEach(() => {
       if (originalResizeObserver) {
@@ -881,6 +889,90 @@ describe("AppRenderer", () => {
     expect(bridge.sendToolInput).toHaveBeenCalledTimes(1);
     expect(bridge.sendToolInput).toHaveBeenCalledWith({
       arguments: { city: "NYC" },
+    });
+  });
+
+  describe("ends the bridge's view before its teardown round-trip", () => {
+    /**
+     * A bridge whose view is watched the way the real factory watches it, and
+     * whose `teardownResource` never settles — the case of a view that has
+     * already left and will never answer. The view must still read as gone as
+     * soon as disposal starts, so host work pending for it (a download
+     * confirmation) is dropped instead of waiting on that round-trip.
+     */
+    function watchedBridge(): { bridge: MockBridge; viewGone: AbortSignal } {
+      const bridge = createMockBridge();
+      bridge.teardownResource.mockImplementation(
+        () => new Promise<never>(() => {}),
+      );
+      return { bridge, viewGone: watchAppView(bridge, {} as Window) };
+    }
+
+    it("on unmount", async () => {
+      const { bridge, viewGone } = watchedBridge();
+      const { unmount } = renderWithMantine(
+        <AppRenderer
+          sandboxPath="/sandbox.html"
+          source={{ kind: "tool", tool }}
+          bridgeFactory={() => asBridge(bridge)}
+        />,
+      );
+      await flushAsync();
+      expect(viewGone.aborted).toBe(false);
+      unmount();
+      await flushAsync();
+      expect(bridge.teardownResource).toHaveBeenCalledTimes(1);
+      expect(bridge.close).not.toHaveBeenCalled();
+      expect(viewGone.aborted).toBe(true);
+    });
+
+    it("on a switch to a different app", async () => {
+      const first = watchedBridge();
+      const second = watchedBridge();
+      const factory = vi
+        .fn<BridgeFactory>()
+        .mockReturnValueOnce(asBridge(first.bridge))
+        .mockReturnValueOnce(asBridge(second.bridge));
+      const otherTool: Tool = { ...tool, name: "other_app", title: "Other" };
+      const { rerender } = renderWithMantine(
+        <AppRenderer
+          sandboxPath="/sandbox.html"
+          source={{ kind: "tool", tool }}
+          bridgeFactory={factory}
+        />,
+      );
+      await flushAsync();
+      rerender(
+        <AppRenderer
+          sandboxPath="/sandbox.html"
+          source={{ kind: "tool", tool: otherTool }}
+          bridgeFactory={factory}
+        />,
+      );
+      await flushAsync();
+      expect(factory).toHaveBeenCalledTimes(2);
+      expect(first.bridge.teardownResource).toHaveBeenCalledTimes(1);
+      expect(first.viewGone.aborted).toBe(true);
+      expect(second.viewGone.aborted).toBe(false);
+    });
+
+    it("on an imperative teardown", async () => {
+      const { bridge, viewGone } = watchedBridge();
+      const ref = createRef<AppRendererHandle>();
+      renderWithMantine(
+        <AppRenderer
+          ref={ref}
+          sandboxPath="/sandbox.html"
+          source={{ kind: "tool", tool }}
+          bridgeFactory={() => asBridge(bridge)}
+        />,
+      );
+      await flushAsync();
+      act(() => {
+        // void: the teardown round-trip never settles by design here.
+        void ref.current?.teardown();
+      });
+      expect(viewGone.aborted).toBe(true);
     });
   });
 

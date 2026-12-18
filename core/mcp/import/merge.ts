@@ -5,7 +5,19 @@
  * conflict-free additions vs. id collisions, then drives the per-conflict
  * resolution (overwrite / skip / rename) and calls the add/update endpoints.
  */
-import type { MCPConfig, StoredMCPServer } from "../types.js";
+import { isRecord } from "../../json/isRecord.js";
+import {
+  INSPECTOR_FIELD_KEYS,
+  inspectorSettingsToStoredFields,
+  storedFieldsToInspectorSettings,
+  stripInspectorFields,
+} from "../serverList.js";
+import type {
+  InspectorServerSettings,
+  MCPConfig,
+  MCPServerConfig,
+  StoredMCPServer,
+} from "../types.js";
 
 /** How the user chose to resolve a single id collision. */
 export type ConflictResolution = "overwrite" | "skip" | "rename";
@@ -45,6 +57,76 @@ export function planImport(
     else additions.push({ id, config });
   }
   return { additions, conflicts };
+}
+
+/** Whether `value` is an object whose values are all strings. */
+function isStringRecord(value: unknown): value is Record<string, string> {
+  return (
+    isRecord(value) && Object.values(value).every((v) => typeof v === "string")
+  );
+}
+
+/**
+ * Whether `value` is a `metadata` the conversion reads in full: an object, or
+ * the `{ key, value }` rows it was before #1910.
+ */
+function isMetadata(value: unknown): boolean {
+  if (!Array.isArray(value)) return isRecord(value);
+  return value.every((row) => isRecord(row) && typeof row.key === "string");
+}
+
+/** An imported entry in the two parts `/api/servers` takes. */
+export interface ImportedServer {
+  config: MCPServerConfig;
+  /** Absent when the source entry carried no Inspector field. */
+  settings?: InspectorServerSettings;
+}
+
+/**
+ * Split an imported entry into its transport `config` and the `settings` that
+ * carry its Inspector fields (`headers`, `oauth`, timeouts, …). The route
+ * strips those fields from a `config`, because only `settings` is validated, so
+ * an entry sent whole loses them (#3277).
+ *
+ * `existing` is the settings of the server being overwritten. Settings are
+ * replaced as a whole on write, so each field the source lacks is taken from
+ * there; a field the source has wins outright.
+ *
+ * Throws when `headers`, `oauth` or `metadata` has the wrong shape. Converting
+ * one would drop it, so the route could not reject it and an overwrite would
+ * clear the existing value. The message leaves the value out, since it may be a
+ * credential.
+ */
+export function splitImportedServer(
+  entry: StoredMCPServer,
+  existing?: InspectorServerSettings,
+): ImportedServer {
+  const config = stripInspectorFields(entry);
+  const fields = Object.fromEntries(
+    Object.entries(entry).filter(([key]) =>
+      (INSPECTOR_FIELD_KEYS as ReadonlySet<string>).has(key),
+    ),
+  );
+  if (Object.keys(fields).length === 0) return { config };
+  if (fields.headers !== undefined && !isStringRecord(fields.headers)) {
+    throw new Error("`headers` must be an object whose values are all strings");
+  }
+  if (fields.oauth !== undefined && !isRecord(fields.oauth)) {
+    throw new Error("`oauth` must be an object");
+  }
+  if (fields.metadata !== undefined && !isMetadata(fields.metadata)) {
+    throw new Error("`metadata` must be an object");
+  }
+  return {
+    config,
+    settings: storedFieldsToInspectorSettings({
+      ...(existing && inspectorSettingsToStoredFields(existing)),
+      ...fields,
+      // Settings mirror a stdio server's `env` and `cwd`, and a later settings
+      // save writes the mirror back, so it has to hold the imported values.
+      ...("command" in config && { env: config.env, cwd: config.cwd }),
+    }),
+  };
 }
 
 /**

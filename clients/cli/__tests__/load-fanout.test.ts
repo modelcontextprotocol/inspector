@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import {
   createTestServerHttp,
   createTestServerInfo,
@@ -19,6 +19,7 @@ import {
   runFanout,
   FanoutTally,
   MAX_FANOUT_PENDING,
+  STREAM_OPEN_WAIT_MS,
   type LoadFanoutOptions,
   type LoadFanoutSummary,
   type LoadSubscriber,
@@ -43,7 +44,12 @@ type FakeSubscriber = LoadSubscriber & {
 
 function fakeSubscriber(
   id: number,
-  options: { failSubscribe?: boolean; alreadySubscribed?: boolean } = {},
+  options: {
+    failSubscribe?: boolean;
+    alreadySubscribed?: boolean;
+    /** Whether the notification stream is still on its way; never, by default. */
+    streamPending?: () => boolean;
+  } = {},
 ): FakeSubscriber {
   const listeners = new Set<(uri: string) => void>();
   const s: FakeSubscriber = {
@@ -61,6 +67,7 @@ function fakeSubscriber(
       s.subscribed = false;
     },
     isSubscribedToResource: () => s.subscribed,
+    isNotificationStreamPending: () => options.streamPending?.() ?? false,
     onResourceUpdated: (listener) => {
       listeners.add(listener);
       return () => listeners.delete(listener);
@@ -407,6 +414,105 @@ describe("runFanout", () => {
     });
   });
 
+  it("starts no trigger until every subscriber's stream is open", async () => {
+    const clock = fakeClock();
+    const opensAt = clock.now() + 300;
+    const pending = (): boolean => clock.now() < opensAt;
+    const primary = fakeSubscriber(0);
+    const slow = fakeSubscriber(1, { streamPending: pending });
+    let startedAt = 0;
+    const summary = await runFanout(
+      primary,
+      async () => slow,
+      { ...FANOUT, subscribers: 2 },
+      OPTIONS,
+      (onSample) => {
+        startedAt = clock.now();
+        // What a server does: an update for a stream not open yet is dropped.
+        return triggers(clock, 3, () =>
+          [primary, slow].filter((s) => !s.isNotificationStreamPending()),
+        )(onSample);
+      },
+      clock,
+    );
+    expect(startedAt).toBe(opensAt);
+    expect(summary.fanout).toMatchObject({
+      updates: 3,
+      delivered: 6,
+      missed: 0,
+    });
+  });
+
+  it("stops waiting at the cap, and still counts what is missed", async () => {
+    const clock = fakeClock();
+    const begun = clock.now();
+    const primary = fakeSubscriber(0);
+    const never = fakeSubscriber(1, { streamPending: () => true });
+    let startedAt = 0;
+    const summary = await runFanout(
+      primary,
+      async () => never,
+      { ...FANOUT, subscribers: 2 },
+      OPTIONS,
+      (onSample) => {
+        startedAt = clock.now();
+        return triggers(clock, 3, () => [primary])(onSample);
+      },
+      clock,
+    );
+    expect(startedAt - begun).toBe(STREAM_OPEN_WAIT_MS);
+    expect(summary.fanout).toMatchObject({
+      updates: 3,
+      delivered: 3,
+      missed: 3,
+      sessionsMissed: 1,
+    });
+  });
+
+  it("does not wait again for a stream that has been open", async () => {
+    const clock = fakeClock();
+    const begun = clock.now();
+    // Open at the first check, dropped from then on; the other takes 100 ms.
+    let checks = 0;
+    const dropped = fakeSubscriber(0, { streamPending: () => checks++ > 0 });
+    const slow = fakeSubscriber(1, {
+      streamPending: () => clock.now() < begun + 100,
+    });
+    let startedAt = 0;
+    await runFanout(
+      dropped,
+      async () => slow,
+      { ...FANOUT, subscribers: 2 },
+      OPTIONS,
+      (onSample) => {
+        startedAt = clock.now();
+        return triggers(clock, 1, () => [])(onSample);
+      },
+      clock,
+    );
+    expect(startedAt - begun).toBe(100);
+  });
+
+  it("ends the wait for a stream on an interrupt", async () => {
+    const clock = fakeClock();
+    const begun = clock.now();
+    const stop = new AbortController();
+    void clock.sleep(25).then(() => stop.abort());
+    const summary = await runFanout(
+      fakeSubscriber(0, { streamPending: () => true }),
+      undefined,
+      { ...FANOUT, subscribers: 1 },
+      { concurrency: 1, durationMs: 60_000, fanout: FANOUT },
+      undefined,
+      clock,
+      stop.signal,
+    );
+    expect(summary.stoppedEarly?.reason).toBe("interrupted");
+    expect(clock.now() - begun).toBeLessThan(STREAM_OPEN_WAIT_MS);
+    // Interrupted before the listen began, not during it.
+    expect(summary.elapsedMs).toBe(0);
+  });
+
   it("counts sessions that fail to open or to subscribe, and goes on", async () => {
     const clock = fakeClock();
     const primary = fakeSubscriber(0);
@@ -738,6 +844,82 @@ describe("--load-subscribe (CLI)", () => {
       });
       expect(json.fanout.deliveryMs).not.toBeNull();
     } finally {
+      await server.stop();
+    }
+  });
+
+  /** Answer every stream `GET` through `answer`; everything else goes out. */
+  function answerGets(
+    answer: (send: () => Promise<Response>) => Response | Promise<Response>,
+  ) {
+    const realFetch = globalThis.fetch;
+    return vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async (input, init) => {
+        const send = () => realFetch(input, init);
+        return init?.method === "GET" ? answer(send) : send();
+      });
+  }
+
+  const threeSubscribers = [
+    "--tool-name",
+    "bump",
+    "--load-requests",
+    "3",
+    "--load-subscribers",
+    "3",
+  ];
+
+  it("counts no update as missed for a stream that opens late (#3302)", async () => {
+    const { server } = fanoutServer();
+    // Far longer than the triggers take, so without the wait every update is
+    // sent before any stream is open.
+    const spy = answerGets(async (send) => {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      return send();
+    });
+    try {
+      await server.start();
+      const result = await runCli([
+        ...http(server.url),
+        ...threeSubscribers,
+        "--load-subscribe-wait",
+        "1",
+      ]);
+      expectCliSuccess(result);
+      expect(expectValidJson(result).fanout).toMatchObject({
+        subscribed: 3,
+        updates: 3,
+        delivered: 9,
+        missed: 0,
+      });
+    } finally {
+      spy.mockRestore();
+      await server.stop();
+    }
+  });
+
+  it("finishes, with the misses, when the server refuses the stream", async () => {
+    const { server } = fanoutServer();
+    const spy = answerGets(() => new Response(null, { status: 405 }));
+    try {
+      await server.start();
+      const result = await runCli([
+        ...http(server.url),
+        ...threeSubscribers,
+        "--load-subscribe-wait",
+        "0.1",
+      ]);
+      expectCliSuccess(result);
+      expect(expectValidJson(result).fanout).toMatchObject({
+        subscribed: 3,
+        updates: 3,
+        delivered: 0,
+        missed: 9,
+        sessionsMissed: 3,
+      });
+    } finally {
+      spy.mockRestore();
       await server.stop();
     }
   });

@@ -693,6 +693,8 @@ URL-based elicitation with copy, open, and waiting indicator.
 
 ### 2.18 RootsTable
 
+_(Deleted in [#3279](https://github.com/modelcontextprotocol/inspector/issues/3279): nothing in the app mounted it. Roots are edited in `ServerSettingsForm`.)_
+
 Table of configured roots with remove actions and add form.
 
 | Prop | Type | Description |
@@ -859,6 +861,8 @@ Compact inline elicitation (form or URL) shown during tool execution.
 ---
 
 ### 2.25 PendingClientRequests
+
+_(Deleted in [#3279](https://github.com/modelcontextprotocol/inspector/issues/3279): nothing in the app mounted it. Pending requests render through `PendingClientRequestModal`, one at a time.)_
 
 Container for inline sampling/elicitation requests during tool execution.
 

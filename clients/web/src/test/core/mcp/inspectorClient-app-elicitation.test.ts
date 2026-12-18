@@ -1,6 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
 import type {
-  ClientCapabilities,
   ElicitResult,
   JSONRPCMessage,
   ServerCapabilities,
@@ -16,6 +15,7 @@ import {
   UI_EXTENSION_KEY,
 } from "@inspector/core/mcp/extensions.js";
 import { partialMock } from "@inspector/core/__tests__/partialMock.js";
+import { malformed } from "@inspector/core/__tests__/malformed.js";
 
 /**
  * Routing coverage for app-rendered form elicitations (#1854).
@@ -186,9 +186,7 @@ async function connectClient(options: {
 
 /** The `io.modelcontextprotocol/ui` block the client advertised. */
 function advertisedUi(client: InspectorClient) {
-  const capabilities = (
-    client as unknown as { clientCapabilities: ClientCapabilities }
-  ).clientCapabilities;
+  const capabilities = client["clientCapabilities"];
   return capabilities.extensions?.[UI_EXTENSION_KEY] as
     | { mimeTypes?: string[]; elicitation?: object }
     | undefined;
@@ -241,9 +239,7 @@ describe("app-rendered elicitation routing (#1854)", () => {
         appElicitation: async () => ({ action: "cancel" }),
         elicit: { url: true },
       });
-      const capabilities = (
-        client as unknown as { clientCapabilities: ClientCapabilities }
-      ).clientCapabilities;
+      const capabilities = client["clientCapabilities"];
       expect(capabilities.elicitation?.form).toBeUndefined();
       expect(advertisedUi(client)?.elicitation).toBeUndefined();
       await client.disconnect();
@@ -445,8 +441,7 @@ describe("app-rendered elicitation routing (#1854)", () => {
       const transport = new ElicitTransport();
       const client = await connectClient({
         transport,
-        appElicitation: async () =>
-          ({ action: "sure" }) as unknown as ElicitResult,
+        appElicitation: async () => malformed<ElicitResult>({ action: "sure" }),
       });
       await expectNativeFallback(transport, client, 25, appParams());
       await client.disconnect();
@@ -458,7 +453,7 @@ describe("app-rendered elicitation routing (#1854)", () => {
         transport,
         appElicitation: async () => ({
           action: "accept",
-          content: { choice: 7 } as unknown as Record<string, never>,
+          content: { choice: 7 },
         }),
       });
       await expectNativeFallback(transport, client, 26, appParams());

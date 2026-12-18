@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Durable guard for the "every tracked source file gets a `tsc` pass" invariant
+// Durable guard for the "every source file gets a `tsc` pass" invariant
 // that #1791 established for the Node clients — every `clients/*`, enrolled via
 // its `typecheck` script's projects (cli, tui, launcher) or, for a client with
 // no `typecheck` script (clients/web), via its `tsconfig.json` `references`; a
@@ -18,9 +18,9 @@
 // This is the typecheck-coverage analog of `verify:format-coverage`: for each
 // client it runs every project its `typecheck` script names with `tsc
 // --listFilesOnly` (the accurate measure — it includes import-reached files),
-// unions the result, and asserts every tracked first-party `.ts`/`.tsx`/`.mts`/
+// unions the result, and asserts every first-party `.ts`/`.tsx`/`.mts`/
 // `.cts` under the client is in that union. It also covers, deny-by-default, the
-// tracked TS that lives OUTSIDE any client — the shared surface (`test-servers/
+// first-party TS that lives OUTSIDE any client — the shared surface (`test-servers/
 // src`, `vitest.shared.mts`), all of `core/` (covered by web's enrolled `tsc -b`
 // projects), plus anything at a new top-level location — requiring each to land
 // in the global union of client projects. Exits non-zero, listing the offenders,
@@ -62,6 +62,7 @@ import {
   tscEntry,
   typecheckProjects,
 } from "./lib/tsc-program.mjs";
+import { workingTreeFiles } from "./lib/working-tree-files.mjs";
 
 const repoRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -86,7 +87,7 @@ export const isRequiredSource = (rel) =>
   /\.(ts|tsx|mts|cts)$/.test(rel) && !/\.d\.(ts|mts|cts)$/.test(rel);
 
 /**
- * Whether a tracked test file is matched by one of the `test:scripts` command's
+ * Whether a test file is matched by one of the `test:scripts` command's
  * globs. Delegates to node's own `path.matchesGlob` (22.5.0+; the repo floor is
  * `^22.23.4`) rather than hand-translating the glob to a RegExp — `node --test`
  * is the thing whose matching we're modeling, so measuring with node's matcher
@@ -192,7 +193,7 @@ export const testScriptNarrowingFlags = (scripts) =>
     .filter((t) => NARROWING_TEST_FLAGS.has(t));
 
 /**
- * Whether a tracked `scripts/` file is one of this guard's own test files, by
+ * Whether a `scripts/` file is one of this guard's own test files, by
  * CONTENT rather than name: a JS file that registers tests with `node:test` is
  * a test whatever it's called.
  *
@@ -219,7 +220,7 @@ export const isScriptsTestFile = (file, source) =>
 
 /**
  * Gate-integrity problems with `test:scripts` — this guard's OWN parser tests —
- * given the root `scripts` and the tracked `scripts/**` test files. Vouched for
+ * given the root `scripts` and the `scripts/**` test files. Vouched for
  * the same way the guard vouches for a `tsc` pass, on three axes: it must be run
  * from `validate`, its file set must be non-empty, and every one of those files
  * must be matched by a glob the runner is actually given — because `node --test`
@@ -238,7 +239,7 @@ export function testScriptProblems(scripts, testFiles) {
   const problems = [];
   if (testFiles.length === 0)
     problems.push(
-      "no `scripts/**/*.test.*` files are tracked — the guard's parser tests are gone.",
+      "no `scripts/**/*.test.*` files exist — the guard's parser tests are gone.",
     );
   const globs = testScriptGlobs(scripts);
   if (globs.length === 0) {
@@ -295,7 +296,7 @@ export function tscBuildStatus(scripts) {
  * wouldn't pick it up), a client can't be dropped by a root-chain edit (the
  * chain isn't the source), renaming the `typecheck` script doesn't silently drop
  * the client (it hard-fails — no longer enrolled, not exempt), and a `clients/*`
- * dir holding tracked TS but no manifest hard-fails too. Returns
+ * dir holding TS but no manifest hard-fails too. Returns
  * `{ clients, problems }`.
  */
 function nodeClients() {
@@ -318,11 +319,11 @@ function nodeClients() {
         readFileSync(path.join(clientsDir, entry.name, "package.json"), "utf8"),
       ).scripts;
     } catch {
-      // No readable manifest. If the dir still holds tracked TS its source gets
+      // No readable manifest. If the dir still holds TS its source gets
       // no tsc pass — a gate hole; otherwise it just isn't a client.
-      if (trackedSourceFiles(dir).length > 0)
+      if (clientSourceFiles(dir).length > 0)
         problems.push(
-          `${dir}: holds tracked TypeScript but has no readable \`package.json\` — its source gets no tsc pass. Add a client manifest with a \`typecheck\` (or exempt it).`,
+          `${dir}: holds TypeScript but has no readable \`package.json\` — its source gets no tsc pass. Add a client manifest with a \`typecheck\` (or exempt it).`,
         );
       continue;
     }
@@ -403,23 +404,23 @@ function checkingLeaves(clientDir, projects, integrity) {
   return checking;
 }
 
-/** Tracked first-party TS (`.ts`/`.tsx`/`.mts`/`.cts`) under a client (excludes build output). */
-function trackedSourceFiles(clientDir) {
-  const out = execFileSync(
-    "git",
-    ["ls-files", "*.ts", "*.tsx", "*.mts", "*.cts"],
-    { cwd: path.join(repoRoot, clientDir), encoding: "utf8" },
-  );
-  return out
-    .split("\n")
-    .filter(Boolean)
-    .map((f) => path.posix.join(clientDir, f))
+/**
+ * First-party TS (`.ts`/`.tsx`/`.mts`/`.cts`) in the repo, staged or not
+ * (#3262), as repo-relative paths (excludes build output).
+ */
+function sourceFiles() {
+  return workingTreeFiles(repoRoot, ["*.ts", "*.tsx", "*.mts", "*.cts"])
     .filter(isRequiredSource)
     .filter((f) => !f.includes("/build/") && !f.includes("/dist/"));
 }
 
+/** The {@link sourceFiles} under one client. */
+function clientSourceFiles(clientDir) {
+  return sourceFiles().filter((f) => f.startsWith(`${clientDir}/`));
+}
+
 /**
- * Tracked first-party TS that is not under a `clients/*` dir (which the
+ * First-party TS that is not under a `clients/*` dir (which the
  * per-client pass covers) — the shared surface no client owns (`test-servers/src`,
  * the root `vitest.shared.mts`), all of `core/` (which web's enrolled `tsc -b`
  * projects cover — measured, not hand-modeled), plus anything new at a fresh
@@ -431,18 +432,8 @@ function trackedSourceFiles(clientDir) {
  * the GLOBAL union of client projects, which is why a new unimported
  * `test-servers/src` bin entry or a `core` `*.tsx` web doesn't reach is caught.
  */
-function trackedNonClientSource() {
-  const out = execFileSync(
-    "git",
-    ["ls-files", "*.ts", "*.tsx", "*.mts", "*.cts"],
-    { cwd: repoRoot, encoding: "utf8" },
-  );
-  return out
-    .split("\n")
-    .filter(Boolean)
-    .filter(isRequiredSource)
-    .filter((f) => !f.includes("/build/") && !f.includes("/dist/"))
-    .filter((f) => !f.startsWith("clients/"));
+function nonClientSourceFiles() {
+  return sourceFiles().filter((f) => !f.startsWith("clients/"));
 }
 
 /**
@@ -513,30 +504,14 @@ export function main() {
 
   const testScriptIssues = testScriptProblems(
     rootPkg.scripts,
-    execFileSync("git", ["ls-files", "scripts"], {
-      cwd: repoRoot,
-      encoding: "utf8",
-    })
-      .split("\n")
-      .filter(Boolean)
-      // Extension first, and the read guarded: a file in the index but not the
-      // worktree (`rm` without `git rm`, an ordinary mid-work state) would
-      // otherwise abort phase 1 with a raw ENOENT stack, masking every real
-      // finding — the round-6 precedent, where a failed `tsc` echoes its
-      // diagnostic instead of dying.
+    // Extension first, so only JS is read. The listing already drops a file in
+    // the index but not the working tree (`rm` without `git rm`, an ordinary
+    // mid-work state), so the read cannot abort phase 1 with a raw ENOENT.
+    workingTreeFiles(repoRoot, ["scripts"])
       .filter(isJsFile)
-      .filter((f) => {
-        let src;
-        try {
-          src = readFileSync(path.join(repoRoot, f), "utf8");
-        } catch (err) {
-          console.warn(
-            `verify:typecheck-coverage — skipping tracked-but-unreadable ${f}: ${err.message}`,
-          );
-          return false;
-        }
-        return isScriptsTestFile(f, src);
-      }),
+      .filter((f) =>
+        isScriptsTestFile(f, readFileSync(path.join(repoRoot, f), "utf8")),
+      ),
   );
   integrity.push(...testScriptIssues);
 
@@ -618,7 +593,7 @@ export function main() {
   }
 
   // ---------------------------------------------------------------------------
-  // Phase 2 — file coverage: every tracked source file lands in a checking project.
+  // Phase 2 — file coverage: every source file lands in a checking project.
   // ---------------------------------------------------------------------------
   let totalChecked = 0;
   const failures = [];
@@ -631,9 +606,9 @@ export function main() {
         globalCovered.add(f);
       }
 
-    const tracked = trackedSourceFiles(clientDir);
-    totalChecked += tracked.length;
-    for (const f of tracked)
+    const sources = clientSourceFiles(clientDir);
+    totalChecked += sources.length;
+    for (const f of sources)
       if (!covered.has(f)) failures.push(`${f} — in no tsconfig project`);
   }
 
@@ -641,10 +616,10 @@ export function main() {
   // location) gets no client of its own; require each to land in the GLOBAL union
   // of client projects, so it's deny-by-default rather than an allowlist that a
   // new location could fall outside.
-  const otherTracked = trackedNonClientSource();
-  totalChecked += otherTracked.length;
+  const otherSources = nonClientSourceFiles();
+  totalChecked += otherSources.length;
   const nonClientMisses = [];
-  for (const f of otherTracked)
+  for (const f of otherSources)
     if (!globalCovered.has(f)) {
       nonClientMisses.push(f);
       failures.push(`${f} — in no client's tsconfig project`);
@@ -652,7 +627,7 @@ export function main() {
 
   if (failures.length > 0) {
     console.error(
-      `verify:typecheck-coverage — ${failures.length} tracked source file(s) get no \`tsc\` pass:\n`,
+      `verify:typecheck-coverage — ${failures.length} source file(s) get no \`tsc\` pass:\n`,
     );
     for (const f of failures) console.error("  " + f);
     console.error(
@@ -682,7 +657,7 @@ export function main() {
     .map(([dir, reason]) => `${dir} exempt: ${reason}`)
     .join("; ");
   console.log(
-    `verify:typecheck-coverage — OK: all ${totalChecked} tracked source files ` +
+    `verify:typecheck-coverage — OK: all ${totalChecked} source files ` +
       `(${CLIENTS.length} clients + non-client) get a tsc pass` +
       (exemptNote ? ` (${exemptNote}).` : "."),
   );

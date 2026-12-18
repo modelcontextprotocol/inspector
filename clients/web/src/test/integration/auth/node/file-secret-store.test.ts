@@ -33,6 +33,7 @@ import {
 import { SecretStoreUnavailableError } from "@inspector/core/auth/node/secret-store.js";
 import { SECRET_FIELD_OAUTH_CLIENT_SECRET } from "@inspector/core/auth/secret-fields.js";
 import { describeSecretStoreContract } from "./secretStoreContract.js";
+import { malformed } from "@inspector/core/__tests__/malformed.js";
 
 // These cases assert POSIX permission bits (0600 / 0644). Windows has no
 // owner/group/other split, so `readSecretFilePermissions` deliberately
@@ -243,12 +244,12 @@ describe("FileSecretStore failure handling", () => {
     const store = new FileSecretStore({ filePath: filePath() });
     await store.set("alpha", "keep", "safe");
     await expect(
-      store.set("alpha", "bad", 123 as unknown as string),
+      store.set("alpha", "bad", malformed<string>(123)),
     ).rejects.toThrow(/non-string secret value \(number\) for "bad"/);
     await expect(
       store.setMany("alpha", {
         ok: "fine",
-        worse: { nested: true } as unknown as string,
+        worse: malformed<string>({ nested: true }),
       }),
     ).rejects.toThrow(/non-string secret value \(object\) for "worse"/);
     // Nothing from the refused batch landed, and the store still works.
@@ -1522,16 +1523,11 @@ function injectOneExternalWrite(
   target: string,
   secrets: Record<string, string>,
 ): void {
-  // Double cast: `writeMap` is private, so no single cast reaches it. Safe
-  // because the asserted shape is its real signature — a rename or
-  // signature change fails this line rather than silently detaching the
-  // stub. See the note on `clobberAfterEveryWrite` below.
-  const inner = store as unknown as {
-    writeMap: (m: Record<string, string>) => Promise<void>;
-  };
-  const realWrite = inner.writeMap.bind(store);
+  // `writeMap` is private, hence the bracket access. See the note on
+  // `clobberAfterEveryWrite` below.
+  const realWrite = store["writeMap"].bind(store);
   let done = false;
-  inner.writeMap = async (map: Record<string, string>) => {
+  store["writeMap"] = async (map: Record<string, string>) => {
     await realWrite(map);
     if (done) return;
     done = true;
@@ -1562,11 +1558,8 @@ describe("descriptor and retry edge cases", () => {
     // onto, so the attempt is abandoned and the next one reports the real
     // problem instead of looping silently.
     const store = new FileSecretStore({ filePath: filePath() });
-    const inner = store as unknown as {
-      writeMap: (m: Record<string, string>) => Promise<void>;
-    };
-    const realWrite = inner.writeMap.bind(store);
-    inner.writeMap = async (map: Record<string, string>) => {
+    const realWrite = store["writeMap"].bind(store);
+    store["writeMap"] = async (map: Record<string, string>) => {
       await realWrite(map);
       await fs.writeFile(filePath(), "{ not json", "utf-8");
     };
@@ -1691,21 +1684,17 @@ describe("cross-process convergence (optimistic verify-and-retry)", () => {
   // queue and writing through one from inside a queued section would
   // deadlock on it.
   const clobberAfterEveryWrite = (store: FileSecretStore): void => {
-    // Double cast, justified per the repo's TypeScript rules. The property
-    // reached is `private`, so no single cast expresses it. What makes it
-    // safe is that the asserted shape is `writeMap`'s real signature: the
-    // replacement is checked against it, so a rename or a signature change
-    // fails this line rather than silently leaving the stub detached and the
-    // test passing for the wrong reason. The alternative — a production
+    // `writeMap` is private, so it is reached by bracket access, which
+    // TypeScript still types: the replacement is checked against the real
+    // signature, so a rename or a signature change fails this line rather
+    // than silently leaving the stub detached and the test passing for the
+    // wrong reason. The alternative — a production
     // injection seam — would add API surface existing only for this test,
     // and would let the real write path drift from the tested one, which is
     // precisely what this test exists to catch.
-    const inner = store as unknown as {
-      writeMap: (m: Record<string, string>) => Promise<void>;
-    };
-    const realWrite = inner.writeMap.bind(store);
+    const realWrite = store["writeMap"].bind(store);
     let n = 0;
-    inner.writeMap = async (map: Record<string, string>) => {
+    store["writeMap"] = async (map: Record<string, string>) => {
       await realWrite(map);
       await fs.writeFile(
         filePath(),

@@ -9,11 +9,19 @@
  *    `inputs` array we ignore) (`parseVsCodeConfig`).
  *
  * Both delegate per-server normalization to `normalizeServerType` so a missing
- * `type` defaults to `stdio` and the `http` alias maps to `streamable-http`,
- * matching how Inspector reads its own `mcp.json`.
+ * `type` defaults to `stdio` and the `http` / `streamableHttp` aliases map to
+ * `streamable-http`, matching how Inspector reads its own `mcp.json`.
+ *
+ * The one difference is an entry with a `url` and no `command`. Other clients
+ * write remote servers that way without a `type`, and which transport it means
+ * depends on the client, so the caller of `parseMcpServersConfig` names it
+ * (#3273).
  */
-import type { MCPConfig, StoredMCPServer } from "../types.js";
+import type { MCPConfig, ServerType, StoredMCPServer } from "../types.js";
 import { normalizeServerType } from "../serverList.js";
+
+/** The transport a source client uses for an entry that has only a `url`. */
+type UrlOnlyTransport = Exclude<ServerType, "stdio">;
 
 /** Parse JSON, throwing a uniform, human-readable message on failure. */
 function parseJsonObject(raw: string): Record<string, unknown> {
@@ -35,16 +43,28 @@ function parseJsonObject(raw: string): Record<string, unknown> {
  * `mcpServers`. Non-object entries are skipped (a hand-edited file can carry a
  * `null` or a stray scalar); each surviving entry has its `type` normalized and
  * any Inspector-extension fields preserved as-is on the `StoredMCPServer`.
+ *
+ * With `urlOnlyTransport`, an entry that has a `url`, no `command` and no
+ * recognized remote `type` takes that transport instead of stdio, which could
+ * never run it.
  */
 function normalizeServerMap(
   servers: Record<string, unknown>,
+  urlOnlyTransport?: UrlOnlyTransport,
 ): Record<string, StoredMCPServer> {
   const out: Record<string, StoredMCPServer> = {};
   for (const [id, raw] of Object.entries(servers)) {
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
-    const normalized = normalizeServerType(
-      raw as Record<string, unknown> & { type?: unknown },
-    );
+    const entry = raw as Record<string, unknown> & { type?: unknown };
+    let normalized = normalizeServerType(entry);
+    if (
+      urlOnlyTransport &&
+      normalized.type === "stdio" &&
+      typeof entry.url === "string" &&
+      !entry.command
+    ) {
+      normalized = normalizeServerType({ ...entry, type: urlOnlyTransport });
+    }
     // Carry through any extra keys (headers, env, oauth, …) the source file
     // had; normalizeServerType already spreads them, we just widen the type.
     out[id] = normalized as StoredMCPServer;
@@ -55,16 +75,23 @@ function normalizeServerMap(
 /**
  * Parse the common `{ mcpServers: { ... } }` config shape. Used by Claude
  * Desktop, Cursor, Cline, and Claude Code. Throws when no `mcpServers` object
- * is present.
+ * is present. `urlOnlyTransport` is what the source client means by an entry
+ * with a `url` and no `type`; leave it out for a client that has no such entry.
  */
-export function parseMcpServersConfig(raw: string): MCPConfig {
+export function parseMcpServersConfig(
+  raw: string,
+  urlOnlyTransport?: UrlOnlyTransport,
+): MCPConfig {
   const data = parseJsonObject(raw);
   const servers = data.mcpServers;
   if (!servers || typeof servers !== "object" || Array.isArray(servers)) {
     throw new Error("No 'mcpServers' object found in config file");
   }
   return {
-    mcpServers: normalizeServerMap(servers as Record<string, unknown>),
+    mcpServers: normalizeServerMap(
+      servers as Record<string, unknown>,
+      urlOnlyTransport,
+    ),
   };
 }
 
@@ -91,10 +118,14 @@ export function parseVsCodeConfig(raw: string): MCPConfig {
  * first, then VS Code's `{ servers }` form. Used by the file-upload path where
  * the source client isn't known up front. Surfaces the primary parser's error
  * message (the common case) when neither shape matches.
+ *
+ * A url-only `mcpServers` entry is read as Streamable HTTP, as Cursor means it:
+ * the file may be a Cursor one, and Cline, where it means SSE, writes a `type`
+ * on the Streamable HTTP entries it saves.
  */
 export function parseClientConfig(raw: string): MCPConfig {
   try {
-    return parseMcpServersConfig(raw);
+    return parseMcpServersConfig(raw, "streamable-http");
   } catch (mcpErr) {
     try {
       return parseVsCodeConfig(raw);

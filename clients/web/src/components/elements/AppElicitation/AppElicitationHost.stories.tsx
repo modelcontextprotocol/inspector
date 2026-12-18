@@ -1,10 +1,14 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import type { AppBridge } from "@modelcontextprotocol/ext-apps/app-bridge";
+import type {
+  AppBridge,
+  McpUiAppCapabilities,
+} from "@modelcontextprotocol/ext-apps/app-bridge";
 import type { ElicitRequest } from "@modelcontextprotocol/client";
 import { expect, fn, within } from "storybook/test";
 import type { AppElicitationEntry } from "../../../lib/appElicitationController";
 import type { BridgeFactory } from "../AppRenderer/AppRenderer";
 import { AppElicitationHost } from "./AppElicitationHost";
+import { partialMock } from "@inspector/core/__tests__/partialMock.js";
 
 const PLACEHOLDER_SANDBOX = "data:text/html,<title>Mock%20Sandbox</title>";
 
@@ -32,14 +36,18 @@ function entry(
   };
 }
 
+/** `elicitation` is the extension this host adds to the SDK's capabilities. */
+const ELICITING_APP: McpUiAppCapabilities & { elicitation: object } = {
+  elicitation: {},
+};
+
 /**
  * Partial mock: implements only the `AppBridge` members the renderer touches,
- * plus the elicitation pair. The double cast bridges the deliberately
- * incomplete shape, as in the AppRenderer stories.
+ * plus the elicitation pair.
  */
 function createMockBridge(): AppBridge {
-  return {
-    getAppCapabilities: () => ({ elicitation: {} }),
+  return partialMock<AppBridge>({
+    getAppCapabilities: () => ELICITING_APP,
     request: async () => ({
       action: "accept",
       content: { choice: "option-a" },
@@ -49,7 +57,7 @@ function createMockBridge(): AppBridge {
     removeEventListener: () => {},
     teardownResource: async () => ({}),
     close: async () => {},
-  } as unknown as AppBridge;
+  });
 }
 
 const okFactory: BridgeFactory = () => createMockBridge();

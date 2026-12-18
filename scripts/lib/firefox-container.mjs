@@ -37,7 +37,6 @@
 import { spawnSync } from "node:child_process";
 import {
   copyFileSync,
-  existsSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
@@ -48,6 +47,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { workingTreeFiles } from "./working-tree-files.mjs";
 
 /** The tracking issue every message here names. */
 export const ISSUE = "#2625";
@@ -149,29 +149,9 @@ export function dockerRunArgs({ exportDir, image, engine, owner }) {
   ];
 }
 
-/**
- * The files to export: tracked plus untracked-not-ignored, minus anything
- * tracked but deleted in the working tree. Parsed from
- * `git ls-files -z -co --exclude-standard` output.
- */
-export function exportablePaths(lsFilesOutput, exists) {
-  const unique = new Set(lsFilesOutput.split("\0").filter(Boolean));
-  return [...unique].filter((path) => exists(path));
-}
-
 /** Copy the working tree's exportable files from `repoRoot` into `dest`. */
 function exportWorkingTree(repoRoot, dest) {
-  const ls = spawnSync("git", ["ls-files", "-z", "-co", "--exclude-standard"], {
-    cwd: repoRoot,
-    encoding: "utf8",
-    maxBuffer: 64 * 1024 * 1024,
-  });
-  if (ls.status !== 0) {
-    throw new Error(`git ls-files failed: ${ls.stderr || ls.error?.message}`);
-  }
-  const paths = exportablePaths(ls.stdout, (p) =>
-    existsSync(join(repoRoot, p)),
-  );
+  const paths = workingTreeFiles(repoRoot);
   for (const path of paths) {
     const from = join(repoRoot, path);
     const to = join(dest, path);

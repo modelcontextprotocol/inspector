@@ -1,5 +1,8 @@
 import { describe, it, expect, vi } from "vitest";
 import { InspectorClient } from "@inspector/core/mcp/inspectorClient.js";
+import type { TaskEnabledSession } from "@modelcontextprotocol/ext-tasks/client";
+import { partialMock } from "@inspector/core/__tests__/partialMock.js";
+import type { Client } from "@modelcontextprotocol/client";
 
 /**
  * Unit coverage for the pagination cursor every list adapter — `tools/list`,
@@ -36,26 +39,6 @@ describe("InspectorClient list cursor handling (#2220)", () => {
     schema: unknown,
   ) => Promise<unknown>;
 
-  interface ClientInternals {
-    client: { request: SdkRequest } | null;
-  }
-
-  /**
-   * A structural view onto the private `client` field so a test can stub the
-   * SDK client without connecting.
-   *
-   * The double cast is justified rather than incidental: `InspectorClient`
-   * declares `client` `private`, so no single `as` relates it to a type that
-   * exposes it, and there is no public setter — the public path is `connect()`,
-   * which needs a transport, a live server and a handshake. It is safe because
-   * the shape asserted is exactly the shape the class declares, so a rename or
-   * a type change breaks these tests at the first use rather than silently
-   * passing. The same seam is used by `inspectorClient-skills.test.ts`.
-   */
-  function internals(client: InspectorClient): ClientInternals {
-    return client as unknown as ClientInternals;
-  }
-
   function makeClient(): InspectorClient {
     return new InspectorClient(
       { type: "stdio", command: "noop", args: [] },
@@ -73,7 +56,9 @@ describe("InspectorClient list cursor handling (#2220)", () => {
    */
   function stubRequest(client: InspectorClient, result: unknown) {
     const request = vi.fn<SdkRequest>(async () => result);
-    internals(client).client = { request };
+    client["client"] = partialMock<Client>({
+      request: request as Client["request"],
+    });
     return request;
   }
 
@@ -165,11 +150,7 @@ describe("InspectorClient list cursor handling (#2220)", () => {
         void received;
         return { tasks: [] };
       });
-      (
-        client as unknown as {
-          taskSession: { listTasks: typeof listTasks } | null;
-        }
-      ).taskSession = { listTasks };
+      client["taskSession"] = partialMock<TaskEnabledSession>({ listTasks });
 
       await client.listRequestorTasks(cursor);
 

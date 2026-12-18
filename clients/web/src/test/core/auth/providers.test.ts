@@ -111,8 +111,7 @@ describe("OAuthNavigation", () => {
     });
 
     it("should throw error in non-browser environment", () => {
-      (global as GlobalWithWindow).window =
-        undefined as unknown as GlobalWithWindow["window"];
+      Object.assign(global, { window: undefined });
       const navigation = new BrowserNavigation();
       const authUrl = new URL("http://example.com/authorize");
 
@@ -755,7 +754,9 @@ describe("OAuthNavigation", () => {
           false,
           issuer,
         );
-        expect(storage.getTokens).toHaveBeenCalledWith(SERVER, issuer);
+        expect(storage.getTokens).toHaveBeenCalledWith(SERVER, issuer, {
+          enterpriseManaged: undefined,
+        });
       });
 
       it("keys saves by ctx.issuer and defaults registration kind to dcr", async () => {

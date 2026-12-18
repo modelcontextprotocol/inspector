@@ -68,7 +68,9 @@ const VALID_ELICIT_CAPABILITIES: ReadonlySet<ElicitCapabilityMode> = new Set([
  * can carry any string, and an unknown value should read back as the default
  * rather than propagate to `createSessionClient`.
  */
-function isElicitCapability(value: unknown): value is ElicitCapabilityMode {
+export function isElicitCapability(
+  value: unknown,
+): value is ElicitCapabilityMode {
   return (
     typeof value === "string" &&
     VALID_ELICIT_CAPABILITIES.has(value as ElicitCapabilityMode)
@@ -94,6 +96,7 @@ export function isProtocolEra(value: unknown): value is ServerProtocolEra {
  * Normalizes server type:
  * - missing / unknown / non-string → "stdio" (matches Claude Desktop's default)
  * - "http" → "streamable-http" (legacy alias)
+ * - "streamableHttp" → "streamable-http" (Cline's spelling, #3273)
  * - valid ServerType → passed through unchanged
  *
  * Lives here (rather than in node/config.ts) so the file stays Node-free
@@ -101,6 +104,12 @@ export function isProtocolEra(value: unknown): value is ServerProtocolEra {
  * The "unknown → stdio" branch keeps a hand-edited file with `"type":"websocket"`
  * or `"type": 42` from leaking through `as ServerType` casts into narrowing
  * sites that would then fall through in surprising ways.
+ *
+ * A missing type means stdio even when the entry has a `url`: that is the
+ * documented `mcp.json` rule, and what a url-only entry means differs per
+ * client. The import strategies apply their client's own meaning first
+ * (`core/mcp/import/clientConfig.ts`); here such an entry stays stdio and
+ * `assertStdioCommand` refuses it when it is connected.
  */
 export function normalizeServerType(
   config: Record<string, unknown> & { type?: unknown },
@@ -109,7 +118,7 @@ export function normalizeServerType(
   let normalizedType: ServerType;
   if (typeof type !== "string") {
     normalizedType = "stdio";
-  } else if (type === "http") {
+  } else if (type === "http" || type === "streamableHttp") {
     normalizedType = "streamable-http";
   } else if (VALID_SERVER_TYPES.has(type as ServerType)) {
     normalizedType = type as ServerType;
@@ -1359,6 +1368,13 @@ export function adHocServerName(config: MCPServerConfig): string {
  * Node backend, which has it to hand. A hard-coded `/tmp` named a directory
  * that does not exist on Windows.
  *
+ * The remote seed's key says that it is remote and asks for OAuth (#3272): as
+ * `example-server-default` it gave a first-time user no hint that Connect opens
+ * a consent page. The name has to say so because the card has no signal to
+ * derive it from: a server reveals that it needs authorization only by
+ * answering 401. Catalogs seeded under the old key keep it, since a seed is
+ * written only when the file is absent.
+ *
  * The remote seed carries no `protocolEra`, so it connects under
  * `DEFAULT_PROTOCOL_ERA` (`"legacy"`) like every other entry that omits the
  * field. That matches the server, which answers the plain `initialize`
@@ -1379,7 +1395,7 @@ export function defaultSeedConfig(tempDir: string): MCPConfig {
         command: "npx",
         args: ["-y", "@modelcontextprotocol/server-everything"],
       },
-      "example-server-default": {
+      "remote-example-with-oauth-default": {
         type: "streamable-http",
         url: EXAMPLE_SERVER_URL,
       },

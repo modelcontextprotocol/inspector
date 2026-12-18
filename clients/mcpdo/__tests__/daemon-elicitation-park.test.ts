@@ -14,6 +14,7 @@ import type {
 } from "../src/daemon/protocol.js";
 import type { InspectorClient } from "@inspector/core/mcp/inspectorClient.js";
 import { partialMock } from "@inspector/core/__tests__/partialMock.js";
+import type { ConnectionRegistry } from "../src/daemon/connections.js";
 
 /**
  * Covers daemon-side elicitation parking (dual-era support, phase 2):
@@ -23,9 +24,11 @@ import { partialMock } from "@inspector/core/__tests__/partialMock.js";
  * one-parked-call-per-connection guard, and the registry/channel primitives.
  */
 
-const runMethodMock = vi.hoisted(() => ({
-  impl: undefined as unknown as (...args: unknown[]) => Promise<unknown>,
-}));
+const runMethodMock = vi.hoisted(
+  (): { impl: (...args: unknown[]) => Promise<unknown> } => ({
+    impl: () => Promise.reject(new Error("runMethod is not stubbed")),
+  }),
+);
 vi.mock("@inspector/core/cli/handlers/run-method.js", () => ({
   runMethod: (...args: unknown[]) => runMethodMock.impl(...args),
 }));
@@ -125,6 +128,19 @@ function fakeClient(): { client: InspectorClient; emit: (m: unknown) => void } {
   };
 }
 
+/** Answer every lookup with one connection named "srv" over `client`. */
+function serveClient(
+  registry: ConnectionRegistry,
+  client: InspectorClient,
+): void {
+  registry.connectionFor = () =>
+    partialMock<ReturnType<ConnectionRegistry["connectionFor"]>>({
+      name: "srv",
+      client,
+    });
+  registry.liveClientFor = async () => client;
+}
+
 describe("daemon elicitation parking", () => {
   let dir: string;
   let server: DaemonServer;
@@ -137,9 +153,7 @@ describe("daemon elicitation parking", () => {
     const fake = fakeClient();
     client = fake.client;
     emit = fake.emit;
-    const registry = server.registry as unknown as Record<string, unknown>;
-    registry.connectionFor = () => ({ name: "srv", client });
-    registry.liveClientFor = async () => client;
+    serveClient(server.registry, client);
   });
 
   afterEach(() => {
@@ -399,9 +413,7 @@ describe("daemon elicitation parking", () => {
 
   it("expires an unanswered parked elicitation and cancels the message", async () => {
     server = new DaemonServer({ dir, idleMs: 0, elicitationTtlMs: 40 });
-    const registry = server.registry as unknown as Record<string, unknown>;
-    registry.connectionFor = () => ({ name: "srv", client });
-    registry.liveClientFor = async () => client;
+    serveClient(server.registry, client);
 
     const round = makeFormMessage("elicit-x");
     runMethodMock.impl = async () => {
@@ -428,9 +440,7 @@ describe("daemon elicitation parking", () => {
 
   it("expired park cannot swallow a new call's elicitation (stale subscriber unwired)", async () => {
     server = new DaemonServer({ dir, idleMs: 0, elicitationTtlMs: 40 });
-    const registry = server.registry as unknown as Record<string, unknown>;
-    registry.connectionFor = () => ({ name: "srv", client });
-    registry.liveClientFor = async () => client;
+    serveClient(server.registry, client);
 
     // First call parks, then its park expires while the server-side call
     // keeps running (the server never gives up) — so its outcome `finally`
@@ -471,9 +481,7 @@ describe("daemon elicitation parking", () => {
 
   it("expiry cancels the abandoned server call so it can't emit a second elicitation", async () => {
     server = new DaemonServer({ dir, idleMs: 0, elicitationTtlMs: 40 });
-    const registry = server.registry as unknown as Record<string, unknown>;
-    registry.connectionFor = () => ({ name: "srv", client });
-    registry.liveClientFor = async () => client;
+    serveClient(server.registry, client);
     const cancelToolCall = vi.spyOn(client, "cancelToolCall");
 
     // The server-side call never settles on its own, so without an explicit
@@ -496,8 +504,7 @@ describe("daemon elicitation parking", () => {
   });
 
   it("disconnect cancels the parked call; respond then reports not found", async () => {
-    const registry = server.registry as unknown as Record<string, unknown>;
-    registry.disconnect = async () => ({ name: "srv" });
+    server.registry.disconnect = async () => ({ name: "srv" });
 
     const round = makeFormMessage("elicit-z");
     runMethodMock.impl = async () => {

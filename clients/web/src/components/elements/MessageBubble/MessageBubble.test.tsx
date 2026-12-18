@@ -5,6 +5,7 @@ import type {
 } from "@modelcontextprotocol/client";
 import { renderWithMantine, screen } from "../../../test/renderWithMantine";
 import { MessageBubble } from "./MessageBubble";
+import { malformed } from "@inspector/core/__tests__/malformed.js";
 
 describe("MessageBubble", () => {
   it("renders a text sampling message as markdown", () => {
@@ -102,10 +103,10 @@ describe("MessageBubble", () => {
   });
 
   it("still renders the role label for unknown content types", () => {
-    const message = {
+    const message = malformed<SamplingMessage>({
       role: "user",
       content: { type: "weird" },
-    } as unknown as SamplingMessage;
+    });
     renderWithMantine(<MessageBubble index={6} message={message} />);
     // ContentViewer returns null for unknown block types; the bubble's
     // role-label header still renders so the message isn't invisible.
@@ -115,10 +116,10 @@ describe("MessageBubble", () => {
   it("renders multiple content blocks from an array", () => {
     const message: PromptMessage = {
       role: "user",
-      content: [
+      content: malformed<PromptMessage["content"]>([
         { type: "text", text: "first" },
         { type: "text", text: "second" },
-      ] as unknown as PromptMessage["content"],
+      ]),
     };
     renderWithMantine(<MessageBubble index={7} message={message} />);
     expect(screen.getByText("first")).toBeInTheDocument();

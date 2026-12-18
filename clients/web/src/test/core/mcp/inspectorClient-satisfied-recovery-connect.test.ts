@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { AuthChallengeError } from "@inspector/core/auth/challenge.js";
+import * as emaFlow from "@inspector/core/auth/ema/emaFlow.js";
 import { InspectorClient } from "@inspector/core/mcp/inspectorClient.js";
 import { BrowserOAuthStorage } from "@inspector/core/auth/browser/storage.js";
 import type { JSONRPCMessage, Transport } from "@modelcontextprotocol/client";
@@ -231,6 +232,56 @@ describe("InspectorClient connect() after a silently satisfied auth challenge", 
       /Connection closed during authorization recovery/,
     );
     expect(client.getStatus()).not.toBe("connected");
+  });
+
+  it("mints again for the connect after one whose transport re-minted inside the handshake (#3256)", async () => {
+    const tokens = { access_token: "T", token_type: "Bearer" };
+    const mint = vi
+      .spyOn(emaFlow, "trySilentEmaAuth")
+      .mockResolvedValue({ status: "success" });
+    const refresh = vi
+      .spyOn(emaFlow, "refreshEmaResourceTokens")
+      .mockResolvedValue(tokens);
+    const oauth = oauthEnvironment();
+    const url = "https://mcp.example/ema";
+    await oauth.storage.saveTokens(url, tokens, { enterpriseManaged: true });
+
+    /** Recovers in `start()` and presents the result, as the web transport does. */
+    class SelfRecoveringTransport extends HandshakingTransport {
+      override async start(): Promise<void> {
+        await client.handleAuthChallenge({ reason: "invalid_token" });
+      }
+    }
+    const client: InspectorClient = new InspectorClient(
+      { type: "streamable-http", url },
+      {
+        environment: {
+          transport: () => ({ transport: new SelfRecoveringTransport() }),
+          oauth,
+        },
+        oauth: { clientId: "resource-client", enterpriseManaged: true },
+        enterpriseManagedAuth: {
+          idp: {
+            issuer: "https://idp.example",
+            clientId: "idp-client",
+            clientSecret: "idp-secret",
+          },
+        },
+      },
+    );
+
+    await client.connect();
+    expect(mint).toHaveBeenCalledTimes(1);
+    expect(refresh).toHaveBeenCalledTimes(1);
+
+    // The re-minted token was presented by that handshake, so it is not left
+    // over for this one.
+    await client.disconnect();
+    await client.connect();
+    expect(mint).toHaveBeenCalledTimes(2);
+
+    await client.disconnect();
+    vi.restoreAllMocks();
   });
 
   it("bounds nested recoveries when refreshed credentials keep being rejected", async () => {

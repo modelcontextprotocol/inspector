@@ -6,6 +6,7 @@ import {
   observeAppCapabilities,
 } from "./appCapabilities";
 import { partialMock } from "@inspector/core/__tests__/partialMock.js";
+import { malformed } from "@inspector/core/__tests__/malformed.js";
 
 function makeBridge(parsed?: Record<string, unknown>): AppBridge {
   return partialMock<AppBridge>({ getAppCapabilities: () => parsed });
@@ -90,19 +91,21 @@ describe("appCapabilities (#1854)", () => {
     const bridge = makeBridge({});
     const { transport, inner } = makeTransport();
     observeAppCapabilities(bridge, transport);
-    transport.onmessage?.("not-a-frame" as unknown as JSONRPCMessage);
-    transport.onmessage?.(null as unknown as JSONRPCMessage);
+    transport.onmessage?.(malformed<JSONRPCMessage>("not-a-frame"));
+    transport.onmessage?.(malformed<JSONRPCMessage>(null));
     transport.onmessage?.({
       jsonrpc: "2.0",
       id: 1,
       method: "ui/initialize",
     } as JSONRPCMessage);
-    transport.onmessage?.({
-      jsonrpc: "2.0",
-      id: 2,
-      method: "ui/initialize",
-      params: null,
-    } as unknown as JSONRPCMessage);
+    transport.onmessage?.(
+      malformed<JSONRPCMessage>({
+        jsonrpc: "2.0",
+        id: 2,
+        method: "ui/initialize",
+        params: null,
+      }),
+    );
     expect(appAdvertisesElicitation(bridge)).toBe(false);
     expect(inner).toHaveBeenCalledTimes(4);
   });

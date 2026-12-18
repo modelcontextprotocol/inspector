@@ -52,6 +52,9 @@ function accept(
   }>,
 ): FakeSocket {
   const socket = new FakeSocket();
+  // Double cast, not `partialMock`: the Duplex is not a subset of a Socket but a
+  // class of its own, whose chaining methods return a `FakeSocket`. The glue
+  // touches only stream members (on/once/write/destroy), which the two share.
   acceptDaemonConnection(socket as unknown as net.Socket, handle);
   return socket;
 }

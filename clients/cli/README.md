@@ -664,6 +664,11 @@ mcp-inspector --cli https://example.com/mcp --method tools/call --load \
   count), and delivery latency runs from the **first** subscriber's receipt
   of each update, so it measures the spread of the fan-out rather than its
   absolute cost.
+- Either way the run starts once every subscriber's notification stream is
+  open, so an update sent while the sessions were still being set up is not
+  counted. On a legacy-era Streamable HTTP server that stream is a separate
+  `GET`: one the server refuses (a `405`) is not waited for, and one it leaves
+  unanswered is waited for up to 5 s.
 - After the run, subscribers get `--load-subscribe-wait` seconds (default
   `2`) to catch up; whatever has not arrived by then is **missed**. The
   `fanout` block reports `updates` (expected per subscriber), `delivered`,
@@ -1314,7 +1319,7 @@ prose from stderr:
 | `0`  | Success.                                                                      |
 | `1`  | The command line was refused, or something unexpected broke. A refusal of the command line itself (`usage` — a malformed or wrongly typed `--tool-arg` / `key=value`, invalid `--tool-args-json` / `--metadata` / inline JSON, a missing required flag, an unknown or conflicting flag, a bad flag value such as an unsupported server URL scheme like `ftp://`) is refused here, before any request where it can be; fix the flags. A refusal with a more specific code keeps it (`load_flag_conflict`, `output_write_failed`, the `--load` file codes, …). Anything else is `error`, the catch-all for a failure nobody expected. |
 | `2`  | No MCP App found on the tool (`--app-info` probe).                            |
-| `3`  | Authentication failed or is required: a 401/403 or typed SDK auth error (`auth_required`), an OAuth protocol error from the authorization server (`oauth_error` — a declined consent, a token-endpoint `invalid_grant`), no OAuth callback before the deadline (`oauth_timeout`), a step-up answered **N** (`step_up_declined`), or a re-authorization that still lacks the required scopes (`insufficient_scope`). |
+| `3`  | Authentication failed or is required: a 401/403 or typed SDK auth error (`auth_required`), an OAuth protocol error from the authorization server (`oauth_error` — a declined consent, a token-endpoint `invalid_grant`), no OAuth callback before the deadline (`oauth_timeout`), a step-up answered **N** (`step_up_declined`), a re-authorization that still lacks the required scopes (`insufficient_scope`), or a server that refused an enterprise-managed token it had just been issued (`token_rejected` — signing in again does not help; check that the server trusts the issuer, audience and signing keys of the resource authorization server). |
 | `4`  | Server unreachable (DNS, connection refused, timeout, `fetch failed`).        |
 | `5`  | The server said no: a tool error (`tools/call` returned `isError:true`, or the tool was not found), or a JSON-RPC error response (`server_error` — an unknown prompt, a method the server lacks). The envelope carries the server's `jsonRpcCode` and `jsonRpcData`; see below. |
 | `6`  | `--strict` found an error-severity tool-schema portability problem (`schema_unportable` — the schema is valid JSON Schema, just not portable). |

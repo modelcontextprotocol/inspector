@@ -135,7 +135,7 @@ describe("OAuth Scope Discovery", () => {
     const resourceMetadata: OAuthProtectedResourceMetadata = {
       resource: "http://localhost:3000",
       authorization_servers: ["http://localhost:3000"],
-      scopes_supported: undefined as unknown as string[],
+      scopes_supported: undefined,
     };
 
     const scopes = await discoverScopes(

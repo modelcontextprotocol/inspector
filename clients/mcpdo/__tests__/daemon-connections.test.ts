@@ -241,39 +241,69 @@ describe("ConnectionRegistry", () => {
     expect(DEFAULT_IDLE_MS).toBe(60_000);
   });
 
-  it("disconnect returns the server URL for a URL-keyed connection (for --clear-auth)", async () => {
-    const { InspectorClient } = await import("@inspector/core/mcp/index.js");
-    const connectSpy = vi
-      .spyOn(InspectorClient.prototype, "connect")
-      .mockResolvedValue(undefined);
-    const disconnectSpy = vi
-      .spyOn(InspectorClient.prototype, "disconnect")
-      .mockResolvedValue(undefined);
-    const authSpy = vi
-      .spyOn(InspectorClient.prototype, "getOAuthState")
-      .mockResolvedValue(undefined as never);
-    const registry = new ConnectionRegistry(0);
-    try {
-      await registry.connect({
-        name: "http",
-        serverConfig: {
-          type: "streamable-http",
-          url: "https://mcp.example.com/mcp",
-        },
-        serverIdentity: "https://mcp.example.com/mcp",
-      });
-      // The URL comes back so the front-end can clear this server's stored
-      // OAuth entry; it is captured before the connection is deleted.
-      await expect(registry.disconnect("http", false)).resolves.toEqual({
-        name: "http",
-        serverUrl: "https://mcp.example.com/mcp",
-      });
-    } finally {
-      connectSpy.mockRestore();
-      disconnectSpy.mockRestore();
-      authSpy.mockRestore();
-    }
-  });
+  it.each([
+    {
+      label: "no settings",
+      serverSettings: undefined,
+      clearAuth: { revoke: true, headers: [] },
+    },
+    {
+      label: "headers and an opt-out",
+      serverSettings: {
+        headers: [{ key: "X-Environment", value: "prod" }],
+        metadata: {},
+        env: [],
+        connectionTimeout: 0,
+        requestTimeout: 0,
+        taskTtl: 0,
+        maxFetchRequests: 0,
+        roots: [],
+        oauthRevokeOnClear: false,
+      },
+      clearAuth: {
+        revoke: false,
+        headers: [{ key: "X-Environment", value: "prod" }],
+      },
+    },
+  ])(
+    "disconnect returns what --clear-auth needs for a URL-keyed connection ($label)",
+    async ({ serverSettings, clearAuth }) => {
+      const { InspectorClient } = await import("@inspector/core/mcp/index.js");
+      const connectSpy = vi
+        .spyOn(InspectorClient.prototype, "connect")
+        .mockResolvedValue(undefined);
+      const disconnectSpy = vi
+        .spyOn(InspectorClient.prototype, "disconnect")
+        .mockResolvedValue(undefined);
+      const authSpy = vi
+        .spyOn(InspectorClient.prototype, "getOAuthState")
+        .mockResolvedValue(undefined as never);
+      const registry = new ConnectionRegistry(0);
+      try {
+        await registry.connect({
+          name: "http",
+          serverConfig: {
+            type: "streamable-http",
+            url: "https://mcp.example.com/mcp",
+          },
+          serverIdentity: "https://mcp.example.com/mcp",
+          serverSettings,
+        });
+        // The URL and settings come back so the front-end can clear this
+        // server's stored OAuth entry and revoke its grant; they are captured
+        // before the connection is deleted.
+        await expect(registry.disconnect("http", false)).resolves.toEqual({
+          name: "http",
+          serverUrl: "https://mcp.example.com/mcp",
+          clearAuth,
+        });
+      } finally {
+        connectSpy.mockRestore();
+        disconnectSpy.mockRestore();
+        authSpy.mockRestore();
+      }
+    },
+  );
 
   it("disconnect omits serverUrl for a stdio connection (no URL key to clear)", async () => {
     const { command, args } = getTestMcpServerCommand();
@@ -707,11 +737,12 @@ describe("ConnectionRegistry", () => {
           serverConfig: { type: "streamable-http", url: serverUrl },
           serverIdentity: serverUrl,
           pendingOnAuthRequired: true,
+          reopen: { args: ["@p", "demo", "--catalog", "/a/mcp.json"] },
         });
         // pendingAuth is set, but NO live marker: this is a credential lapse,
         // not a sign-in in flight — so the message tells the user to connect.
         await expect(registry.liveClientFor("p", false, false)).rejects.toThrow(
-          /needs re-authentication/,
+          /needs re-authentication[^]*run:\n {2}mcpdo connect "?@p"? demo --catalog \/a\/mcp\.json$/,
         );
       } finally {
         connectSpy.mockRestore();

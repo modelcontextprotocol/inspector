@@ -125,6 +125,7 @@ export interface ConfigFile {
         advertiseOnLegacy?: boolean;
         maxStreams?: number;
         maxWebhookSubscriptions?: number;
+        requiredScopes?: Record<string, string[]>;
       };
   /** Advertise the MCP Apps `io.modelcontextprotocol/ui` extension with the nested
    * `elicitation` setting — the server half of app-rendered form elicitation

@@ -1156,7 +1156,11 @@ function setupTokenEndpoint(
         // Generate access token
         const tokenScope =
           authCodeData.scope || config.scopesSupported?.[0] || "mcp";
-        const accessToken = generateAccessToken(tokenScope, client_id);
+        const accessToken = generateAccessToken(
+          tokenScope,
+          client_id,
+          config.accessTokenClaims?.(),
+        );
         const tokenExpiration = config.tokenExpirationSeconds || 3600;
 
         const response: {
@@ -1209,7 +1213,11 @@ function setupTokenEndpoint(
 
         const tokenScope =
           refreshTokenData.scope || config.scopesSupported?.[0] || "mcp";
-        const accessToken = generateAccessToken(tokenScope, client_id);
+        const accessToken = generateAccessToken(
+          tokenScope,
+          client_id,
+          config.accessTokenClaims?.(),
+        );
         // Keep the grant linkage current so a later revocation of this refresh
         // token also kills the access token it just minted.
         refreshTokenData.accessTokens.add(accessToken);
@@ -1596,8 +1604,21 @@ function getAuthorizationCode(code: string): AuthorizationCodeData | null {
   return data;
 }
 
-function generateAccessToken(scope?: string, clientId?: string): string {
-  const token = `test_access_token_${Date.now()}_${Math.random().toString(36).substring(7)}`;
+function generateAccessToken(
+  scope?: string,
+  clientId?: string,
+  claims?: Record<string, unknown>,
+): string {
+  const id = `test_access_token_${Date.now()}_${Math.random().toString(36).substring(7)}`;
+  const token = claims
+    ? [
+        { alg: "none", typ: "at+jwt" },
+        { jti: id, client_id: clientId, scope, ...claims },
+      ]
+        .map((part) => Buffer.from(JSON.stringify(part)).toString("base64url"))
+        .concat("unsigned")
+        .join(".")
+    : id;
   accessTokens.add(token);
   accessTokenScopes.set(token, scope?.trim() || "mcp");
   if (clientId !== undefined) accessTokenClients.set(token, clientId);
@@ -1656,6 +1677,8 @@ export interface ScopeRequirementRegistry {
   resources: Map<string, string[]>;
   prompts: Map<string, string[]>;
   resourceTemplates: Map<string, string[]>;
+  /** By event type name; gates every `events/*` request that names it. */
+  events: Map<string, string[]>;
 }
 
 function resourceUriMatchesTemplate(uri: string, uriTemplate: string): boolean {
@@ -1673,6 +1696,7 @@ export function buildScopeRequirementRegistry(
     resources: new Map(),
     prompts: new Map(),
     resourceTemplates: new Map(),
+    events: new Map(),
   };
 
   for (const tool of config.tools ?? []) {
@@ -1698,6 +1722,12 @@ export function buildScopeRequirementRegistry(
       );
     }
   }
+  const { events } = config;
+  if (typeof events === "object") {
+    for (const [name, scopes] of Object.entries(events.requiredScopes ?? {})) {
+      if (scopes.length) registry.events.set(name, scopes);
+    }
+  }
 
   return registry;
 }
@@ -1709,7 +1739,8 @@ export function scopeRequirementRegistryHasEntries(
     registry.tools.size > 0 ||
     registry.resources.size > 0 ||
     registry.prompts.size > 0 ||
-    registry.resourceTemplates.size > 0
+    registry.resourceTemplates.size > 0 ||
+    registry.events.size > 0
   );
 }
 
@@ -1734,6 +1765,9 @@ function parseMcpOperation(body: unknown): {
     return { method, target: params.uri };
   }
   if (method === "prompts/get" && typeof params?.name === "string") {
+    return { method, target: params.name };
+  }
+  if (method?.startsWith("events/") && typeof params?.name === "string") {
     return { method, target: params.name };
   }
 
@@ -1782,6 +1816,8 @@ export function createScopeCheckMiddleware(
       }
     } else if (method === "prompts/get") {
       requiredScopes = registry.prompts.get(target);
+    } else if (method.startsWith("events/")) {
+      requiredScopes = registry.events.get(target);
     }
 
     if (!requiredScopes?.length) {

@@ -8,9 +8,11 @@
 
 import { useEffect, useRef, type ReactNode } from "react";
 import {
+  Anchor,
   Badge,
   Button,
   Card,
+  Code,
   Group,
   Stack,
   Text,
@@ -25,6 +27,11 @@ import { ServerStatusIndicator } from "../../elements/ServerStatusIndicator/Serv
 import { TransportBadge } from "../../elements/TransportBadge/TransportBadge";
 import { ConnectionToggle } from "../../elements/ConnectionToggle/ConnectionToggle";
 import { ContentViewer } from "../../elements/ContentViewer/ContentViewer";
+import {
+  describeProtocolEraMismatch,
+  suggestedEraNames,
+  type ProtocolEraMismatch,
+} from "../../../utils/protocolEraMismatch";
 import { CARD_SCROLL_DELAY_MS } from "../../views/InspectorView/monitorColumnAnimation";
 
 export interface ServerCardProps extends ServerEntry {
@@ -77,6 +84,12 @@ export interface ServerCardProps extends ServerEntry {
    * seconds, which left a bare "Failed" with no reason once it had gone.
    */
   errorMessage?: string;
+  /**
+   * Set when that failure was the server refusing the connection's protocol
+   * version and another protocol era would reach it (#3274): shown under
+   * `errorMessage` as advice, with a link to the setting that fixes it.
+   */
+  eraMismatch?: ProtocolEraMismatch;
   /**
    * When true, this server just connected successfully: the card draws the green
    * highlight border and scrolls itself into view once the monitoring sidebar
@@ -152,6 +165,18 @@ const ConnectErrorText = Text.withProps({
   role: "alert",
 });
 
+const EraGuidanceText = Text.withProps({
+  size: "sm",
+});
+
+// Underlined because it sits inside a sentence, where color alone would mark it.
+const SettingsLink = Anchor.withProps({
+  component: "button",
+  type: "button",
+  size: "sm",
+  underline: "always",
+});
+
 const SubtleButton = Button.withProps({
   variant: "subtle",
   size: "xs",
@@ -219,6 +244,7 @@ export function ServerCard({
   highlighted = false,
   errored = false,
   errorMessage,
+  eraMismatch,
   justConnected = false,
   scrollOnHighlight = true,
   onClearHighlight,
@@ -345,6 +371,28 @@ export function ServerCard({
             has to say, and compact hides everything else below the header. */}
         {errored && errorMessage && (
           <ConnectErrorText>{errorMessage}</ConnectErrorText>
+        )}
+        {/* A read-only session has no Server Settings to link to, so it names
+            the two places its era comes from instead. */}
+        {errored && eraMismatch && (
+          <EraGuidanceText>
+            {describeProtocolEraMismatch(eraMismatch)} Set Protocol Era to{" "}
+            {suggestedEraNames(eraMismatch)}{" "}
+            {writable ? (
+              <>
+                in{" "}
+                <SettingsLink onClick={() => onSettings(id)}>
+                  Server Settings
+                </SettingsLink>
+                , then reconnect.
+              </>
+            ) : (
+              <>
+                with <Code>protocolEra</Code> in the config file, or{" "}
+                <Code>--protocol-era</Code> for an ad-hoc server, then relaunch.
+              </>
+            )}
+          </EraGuidanceText>
         )}
 
         {!compact && (

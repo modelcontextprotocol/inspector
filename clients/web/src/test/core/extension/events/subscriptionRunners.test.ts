@@ -216,10 +216,13 @@ describe("PollRunner (#3029)", () => {
     const { r, cb, poll } = runner([forbidden]);
     r.start();
     await flush();
-    expect(cb.terminated).toHaveBeenCalledWith({
-      code: EVENTS_ERROR_CODES.Forbidden,
-      message: "Forbidden",
-    });
+    expect(cb.terminated).toHaveBeenCalledWith(
+      {
+        code: EVENTS_ERROR_CODES.Forbidden,
+        message: "Forbidden",
+      },
+      undefined,
+    );
     await vi.advanceTimersByTimeAsync(60_000);
     expect(poll).toHaveBeenCalledTimes(1);
   });
@@ -772,11 +775,14 @@ describe("PushRunner (#3029)", () => {
       }),
     );
     await flush();
-    expect(cb.terminated).toHaveBeenCalledWith({
-      code: EVENTS_ERROR_CODES.Unsupported,
-      message: "no push",
-      data: { feature: "deliveryMode" },
-    });
+    expect(cb.terminated).toHaveBeenCalledWith(
+      {
+        code: EVENTS_ERROR_CODES.Unsupported,
+        message: "no push",
+        data: { feature: "deliveryMode" },
+      },
+      undefined,
+    );
     await vi.advanceTimersByTimeAsync(60_000);
     expect(opened).toHaveLength(1);
   });

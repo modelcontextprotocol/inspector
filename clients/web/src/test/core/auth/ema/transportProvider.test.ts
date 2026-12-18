@@ -1,5 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
-import type { OAuthTokens } from "@modelcontextprotocol/client";
+import { describe, it, expect, vi, beforeEach, type Mock } from "vitest";
+import type { DpopSession, OAuthTokens } from "@modelcontextprotocol/client";
 import {
   BaseOAuthClientProvider,
   CallbackNavigation,
@@ -15,6 +15,8 @@ import {
   refreshEmaResourceTokens,
   startEmaIdpAuthorization,
 } from "@inspector/core/auth/ema/emaFlow.js";
+import { partialMock } from "@inspector/core/__tests__/partialMock.js";
+import type { CompleteDpopKey } from "@inspector/core/auth/dpop.js";
 
 vi.mock("@inspector/core/auth/ema/emaFlow.js", () => ({
   refreshEmaResourceTokens: vi.fn(),
@@ -51,70 +53,63 @@ function jwtWithExp(expSec: number): string {
 const VALID_ACCESS_TOKEN = jwtWithExp(Math.floor(Date.now() / 1000) + 3600);
 const EXPIRED_ACCESS_TOKEN = jwtWithExp(Math.floor(Date.now() / 1000) - 60);
 
-interface FakeInner {
-  redirectUrl: string;
-  clientMetadataUrl: string | undefined;
-  clientMetadata: { redirect_uris: string[] };
-  state: ReturnType<typeof vi.fn>;
-  clientInformation: ReturnType<typeof vi.fn>;
-  saveClientInformation: ReturnType<typeof vi.fn>;
-  tokens: ReturnType<typeof vi.fn>;
-  saveTokens: ReturnType<typeof vi.fn>;
-  redirectToAuthorization: ReturnType<typeof vi.fn>;
-  redirectToExternalAuthorization: ReturnType<typeof vi.fn>;
-  clearCapturedAuthUrl: ReturnType<typeof vi.fn>;
-  saveCodeVerifier: ReturnType<typeof vi.fn>;
-  codeVerifier: ReturnType<typeof vi.fn>;
-  saveDiscoveryState: ReturnType<typeof vi.fn>;
-  discoveryState: ReturnType<typeof vi.fn>;
-  scopeForRefresh: ReturnType<typeof vi.fn>;
-  dpop: ReturnType<typeof vi.fn>;
-  dpopKeyForRemote: ReturnType<typeof vi.fn>;
-}
-
-function createInner(): FakeInner {
+function createInner() {
   return {
     redirectUrl: "http://127.0.0.1:3000/oauth/callback",
     clientMetadataUrl: "http://127.0.0.1:3000/client.json",
     clientMetadata: { redirect_uris: ["http://127.0.0.1:3000/oauth/callback"] },
-    state: vi.fn(() => "state-123"),
-    clientInformation: vi.fn(() => ({ client_id: "abc" })),
-    saveClientInformation: vi.fn(),
-    tokens: vi.fn(),
-    saveTokens: vi.fn(),
-    redirectToAuthorization: vi.fn(),
-    redirectToExternalAuthorization: vi.fn(),
-    clearCapturedAuthUrl: vi.fn(),
-    saveCodeVerifier: vi.fn(),
-    codeVerifier: vi.fn(() => "verifier-xyz"),
-    saveDiscoveryState: vi.fn(),
-    discoveryState: vi.fn(),
-    scopeForRefresh: vi.fn(async () => "mcp tools:read"),
-    dpop: vi.fn(async () => undefined),
-    dpopKeyForRemote: vi.fn(async () => undefined),
+    state: vi.fn<BaseOAuthClientProvider["state"]>(() => "state-123"),
+    clientInformation: vi.fn<BaseOAuthClientProvider["clientInformation"]>(
+      async () => ({ client_id: "abc" }),
+    ),
+    saveClientInformation:
+      vi.fn<BaseOAuthClientProvider["saveClientInformation"]>(),
+    tokens: vi.fn<BaseOAuthClientProvider["tokens"]>(),
+    saveTokens: vi.fn<BaseOAuthClientProvider["saveTokens"]>(),
+    redirectToAuthorization:
+      vi.fn<BaseOAuthClientProvider["redirectToAuthorization"]>(),
+    redirectToExternalAuthorization:
+      vi.fn<BaseOAuthClientProvider["redirectToExternalAuthorization"]>(),
+    clearCapturedAuthUrl:
+      vi.fn<BaseOAuthClientProvider["clearCapturedAuthUrl"]>(),
+    saveCodeVerifier: vi.fn<BaseOAuthClientProvider["saveCodeVerifier"]>(),
+    codeVerifier: vi.fn<BaseOAuthClientProvider["codeVerifier"]>(
+      async () => "verifier-xyz",
+    ),
+    saveDiscoveryState: vi.fn<BaseOAuthClientProvider["saveDiscoveryState"]>(),
+    discoveryState: vi.fn<BaseOAuthClientProvider["discoveryState"]>(),
+    scopeForRefresh: vi.fn<BaseOAuthClientProvider["scopeForRefresh"]>(
+      async () => "mcp tools:read",
+    ),
+    dpop: vi.fn<BaseOAuthClientProvider["dpop"]>(async () => undefined),
+    dpopKeyForRemote: vi.fn<BaseOAuthClientProvider["dpopKeyForRemote"]>(
+      async () => undefined,
+    ),
   };
 }
+
+type FakeInner = ReturnType<typeof createInner>;
 
 describe("EmaTransportOAuthProvider", () => {
   let inner: FakeInner;
   let emaConfig: EmaFlowConfig;
-  let saveTokensSpy: ReturnType<typeof vi.fn>;
+  let saveTokensSpy: Mock<OAuthStorage["saveTokens"]>;
   let provider: EmaTransportOAuthProvider;
 
   beforeEach(() => {
     vi.clearAllMocks();
     inner = createInner();
-    saveTokensSpy = vi.fn();
+    saveTokensSpy = vi.fn<OAuthStorage["saveTokens"]>();
     emaConfig = {
       serverUrl: SERVER_URL,
       idp: { issuer: "https://idp.test", clientId: "idp", clientSecret: "s" },
       redirectUrl: "http://127.0.0.1:3000/oauth/callback",
-      storage: {
+      storage: partialMock<EmaFlowConfig["storage"]>({
         saveTokens: saveTokensSpy,
-      } as unknown as EmaFlowConfig["storage"],
+      }),
     } as EmaFlowConfig;
     provider = new EmaTransportOAuthProvider(
-      inner as unknown as BaseOAuthClientProvider,
+      partialMock<BaseOAuthClientProvider>(inner),
       emaConfig,
     );
   });
@@ -161,7 +156,7 @@ describe("EmaTransportOAuthProvider", () => {
       provider = new EmaTransportOAuthProvider(
         // The suite's fake inner provider, bridged exactly as in the outer
         // `beforeEach`: it implements only the members these tests reach.
-        inner as unknown as BaseOAuthClientProvider,
+        partialMock<BaseOAuthClientProvider>(inner),
         { ...emaConfig, resourceExpectedIssuer: "https://as.pinned.test" },
       );
     });
@@ -199,7 +194,7 @@ describe("EmaTransportOAuthProvider", () => {
     await provider.saveDiscoveryState(state);
     expect(inner.saveDiscoveryState).toHaveBeenCalledWith(state);
 
-    inner.discoveryState.mockReturnValue(state);
+    inner.discoveryState.mockResolvedValue(state);
     expect(await provider.discoveryState()).toEqual(state);
     expect(inner.discoveryState).toHaveBeenCalled();
   });
@@ -209,8 +204,11 @@ describe("EmaTransportOAuthProvider", () => {
   // #3194: the transport presents a DPoP-bound EMA token with the inner
   // provider's session, and the web backend gets its key.
   it("delegates dpop() and dpopKeyForRemote() to the inner provider", async () => {
-    const session = { thumbprint: "tp" };
-    const key = { alg: "ES256", thumbprint: "tp" };
+    const session = partialMock<DpopSession>({ thumbprint: "tp" });
+    const key = partialMock<CompleteDpopKey>({
+      alg: "ES256",
+      thumbprint: "tp",
+    });
     inner.dpop.mockResolvedValue(session);
     inner.dpopKeyForRemote.mockResolvedValue(key);
     expect(await provider.dpop()).toBe(session);

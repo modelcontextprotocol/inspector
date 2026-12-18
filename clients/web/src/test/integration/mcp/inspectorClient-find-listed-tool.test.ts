@@ -177,7 +177,7 @@ describe("InspectorClient.findListedTool", () => {
     // Same technique as the other uninitialized-client guards: the field is
     // private and only ever null before construction finishes, so it is
     // nulled directly to reach the guard.
-    (idle as unknown as { client: unknown }).client = null;
+    idle["client"] = null;
     await expect(idle.findListedTool("x")).rejects.toThrow(
       /Client is not connected/,
     );

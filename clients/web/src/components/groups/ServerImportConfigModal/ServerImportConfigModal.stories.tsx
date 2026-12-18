@@ -48,6 +48,10 @@ const meta: Meta<typeof ServerImportConfigModal> = {
     existingIds: ["existing"],
     onClose: fn(),
     onFetchSource: fn(async () => fetchResult),
+    persistedSettings: {
+      resolve: () => undefined,
+      begin: () => ({ landed: () => true, failed: () => undefined }),
+    },
     onAddServer: fn(async () => undefined),
     onUpdateServer: fn(async () => undefined),
   },
