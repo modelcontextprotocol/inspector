@@ -2418,6 +2418,7 @@ function App() {
         bridgeFactory={elicitationBridgeFactory}
         onSettle={handleAppElicitationSettle}
         onFail={handleAppElicitationFail}
+        covered={appDownloadConfirmations.length > 0}
       />
       <AppDownloadConfirmModal
         entry={appDownloadConfirmations[0]}

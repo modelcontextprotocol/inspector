@@ -91,6 +91,16 @@ export interface AppElicitationHostProps {
   onSettle: (requestId: string, result: ElicitResult) => void;
   /** The app could not answer: fall back to the native elicitation UI. */
   onFail: (requestId: string, error: Error) => void;
+  /**
+   * Another host dialog is open above every elicitation — a download
+   * confirmation, which an app shown here may itself have asked for. While
+   * set, no elicitation modal traps focus or closes on Escape (Mantine listens
+   * for Escape on the window, so a covered modal would otherwise be dismissed
+   * by the same keypress that answers the dialog above it). The modals stay
+   * mounted, so each app keeps its bridge and its state, and the top one takes
+   * the keyboard back once this clears.
+   */
+  covered?: boolean;
 }
 
 /**
@@ -108,6 +118,7 @@ export function AppElicitationHost({
   bridgeFactory,
   onSettle,
   onFail,
+  covered = false,
 }: AppElicitationHostProps) {
   // No sandbox → nothing can render. Fail every entry immediately rather than
   // showing an empty modal the user cannot act on.
@@ -132,6 +143,7 @@ export function AppElicitationHost({
           // Only the last-rendered modal is on top, so only it may own the
           // focus trap, the Escape key and the overlay — see the prop's doc.
           isTop={index === entries.length - 1}
+          ownsKeyboard={index === entries.length - 1 && !covered}
           sandboxPath={sandboxPath}
           bridgeFactory={bridgeFactory}
           onSettle={onSettle}
@@ -154,6 +166,11 @@ interface AppElicitationFrameProps {
    * keep their bridges and their handshakes) but inert to the keyboard.
    */
   isTop: boolean;
+  /**
+   * Whether this modal may trap focus and close on Escape: it is the top one
+   * and no host dialog covers it (see `AppElicitationHostProps.covered`).
+   */
+  ownsKeyboard: boolean;
   sandboxPath: string;
   bridgeFactory: BridgeFactory;
   onSettle: (requestId: string, result: ElicitResult) => void;
@@ -171,6 +188,7 @@ interface AppElicitationFrameProps {
 function AppElicitationFrame({
   entry,
   isTop,
+  ownsKeyboard,
   sandboxPath,
   bridgeFactory,
   onSettle,
@@ -248,8 +266,8 @@ function AppElicitationFrame({
       // so baking it in leaves every call site failing TS2741.
       opened
       onClose={dismiss}
-      trapFocus={isTop}
-      closeOnEscape={isTop}
+      trapFocus={ownsKeyboard}
+      closeOnEscape={ownsKeyboard}
     >
       {isTop && <ElicitationOverlay />}
       {/* `aria-label` and the `data-*` attributes go on the CONTENT (the

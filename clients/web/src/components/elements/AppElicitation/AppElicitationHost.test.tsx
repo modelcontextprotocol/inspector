@@ -9,6 +9,8 @@ import type { ElicitRequest, ElicitResult } from "@modelcontextprotocol/client";
 import { renderWithMantine, screen } from "../../../test/renderWithMantine";
 import type { AppElicitationEntry } from "../../../lib/appElicitationController";
 import type { BridgeFactory } from "../AppRenderer/AppRenderer";
+import type { AppDownloadConfirmEntry } from "../../../lib/appDownloadConfirmController";
+import { AppDownloadConfirmModal } from "../../groups/AppDownloadConfirmModal/AppDownloadConfirmModal";
 import {
   APP_ELICITATION_INIT_TIMEOUT_MS,
   AppElicitationHost,
@@ -233,6 +235,82 @@ describe("AppElicitationHost (#1854)", () => {
     expect(onFail).toHaveBeenCalledTimes(1);
     expect(onFail.mock.calls[0][0]).toBe("req-2");
     expect(onFail.mock.calls[0][1].message).toMatch(/dismissed/);
+  });
+
+  describe("under a download confirmation", () => {
+    const download: AppDownloadConfirmEntry = {
+      id: "app-download-0",
+      appTitle: "Choose option",
+      count: 1,
+      items: ["report.csv"],
+    };
+
+    /** Both dialogs, composed the way App.tsx composes them. */
+    function Dialogs({
+      pending,
+      onDownloadSettle,
+      factory,
+    }: {
+      pending: AppDownloadConfirmEntry | undefined;
+      onDownloadSettle: (id: string, approved: boolean) => void;
+      factory: BridgeFactory;
+    }) {
+      return (
+        <>
+          <AppElicitationHost
+            entries={[makeEntry("req-1")]}
+            sandboxPath="/sandbox.html"
+            bridgeFactory={factory}
+            onSettle={onSettle}
+            onFail={onFail}
+            covered={pending !== undefined}
+          />
+          <AppDownloadConfirmModal
+            entry={pending}
+            onSettle={onDownloadSettle}
+          />
+        </>
+      );
+    }
+
+    it("lets Escape decline only the download, keeping the elicitation open", async () => {
+      const mock = createMockBridge({});
+      const factory = vi.fn(() => mock.bridge) as BridgeFactory;
+      const onDownloadSettle = vi.fn();
+      const user = userEvent.setup();
+      const { rerender } = renderWithMantine(
+        <Dialogs
+          pending={download}
+          onDownloadSettle={onDownloadSettle}
+          factory={factory}
+        />,
+      );
+      await flushAsync();
+      expect(screen.getByText("report.csv")).toBeInTheDocument();
+
+      await user.keyboard("{Escape}");
+      expect(onDownloadSettle).toHaveBeenCalledTimes(1);
+      expect(onDownloadSettle).toHaveBeenCalledWith("app-download-0", false);
+      // The elicitation is untouched: still open, still on its first bridge,
+      // which was neither torn down nor rebuilt.
+      expect(onFail).not.toHaveBeenCalled();
+      expect(screen.getByTestId("app-elicitation")).toBeInTheDocument();
+      expect(factory).toHaveBeenCalledTimes(1);
+      expect(mock.bridge.teardownResource).not.toHaveBeenCalled();
+
+      // Once the confirmation is gone the elicitation owns Escape again.
+      rerender(
+        <Dialogs
+          pending={undefined}
+          onDownloadSettle={onDownloadSettle}
+          factory={factory}
+        />,
+      );
+      await user.keyboard("{Escape}");
+      expect(onFail).toHaveBeenCalledTimes(1);
+      expect(onFail.mock.calls[0][0]).toBe("req-1");
+      expect(onDownloadSettle).toHaveBeenCalledTimes(1);
+    });
   });
 
   it("falls back when the app does not advertise elicitation", async () => {
