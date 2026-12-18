@@ -24,6 +24,9 @@ type CallToolHandler = (
  */
 let connectInstallsCallTool: CallToolHandler | undefined;
 
+/** When set, the mock bridge's `connect` rejects with it. */
+let connectFails: Error | undefined;
+
 interface MockBridge {
   ctorArgs: unknown[];
   listeners: Record<string, ((p: unknown) => void)[]>;
@@ -38,6 +41,7 @@ interface MockBridge {
       | { type: "resource_link"; uri: string }
     )[];
   }) => Promise<{ isError?: boolean }>;
+  onclose?: () => void;
   emit: (event: string, payload?: unknown) => void;
 }
 
@@ -51,6 +55,7 @@ vi.mock("@modelcontextprotocol/ext-apps/app-bridge", () => {
     sendSandboxResourceReady = vi.fn().mockResolvedValue(undefined);
     oncalltool?: CallToolHandler;
     connect = vi.fn(async () => {
+      if (connectFails) throw connectFails;
       if (connectInstallsCallTool) this.oncalltool = connectInstallsCallTool;
     });
     onopenlink?: (params: { url: string }) => Promise<{ isError?: boolean }>;
@@ -82,7 +87,11 @@ vi.mock("@modelcontextprotocol/ext-apps/app-bridge", () => {
 import {
   createAppBridgeFactory,
   HOST_CAPABILITIES,
+  type AppBridgeFactoryDeps,
 } from "./createAppBridgeFactory";
+import { endAppView } from "./appViewLiveness";
+import { AppDownloadConfirmController } from "../../../lib/appDownloadConfirmController";
+import { SANDBOX_CLOSED_MESSAGE } from "../../../utils/sandbox-csp";
 import { partialMock } from "@inspector/core/__tests__/partialMock.js";
 
 const tool: Tool = {
@@ -143,6 +152,7 @@ describe("createAppBridgeFactory", () => {
   beforeEach(() => {
     bridgeInstances.length = 0;
     connectInstallsCallTool = undefined;
+    connectFails = undefined;
   });
 
   describe("app tools/call visibility", () => {
@@ -932,26 +942,62 @@ describe("createAppBridgeFactory", () => {
   });
 
   describe("ondownloadfile", () => {
-    // happy-dom does not implement window.confirm, so stub it (rather than
-    // spyOn an absent function). Returns the installed mock for assertions.
-    function stubConfirm(approved: boolean): ReturnType<typeof vi.fn> {
-      const confirm = vi.fn().mockReturnValue(approved);
-      vi.stubGlobal("confirm", confirm);
+    type ConfirmDownload = NonNullable<AppBridgeFactoryDeps["confirmDownload"]>;
+
+    /** The host's confirmation the next {@link buildBridge} is wired to. */
+    let confirmDownload: ConfirmDownload | undefined;
+
+    /**
+     * Wire the next bridge to a confirmation that answers `approved` at once.
+     * Returns the mock, whose first argument is what the user was shown.
+     */
+    function stubConfirm(approved: boolean) {
+      const confirm = vi.fn<ConfirmDownload>(async () => approved);
+      confirmDownload = confirm;
       return confirm;
     }
+
+    /** The item labels the first confirmation showed, one per line. */
+    function promptOf(confirm: ReturnType<typeof stubConfirm>): string {
+      return confirm.mock.calls[0]![0].items.join("\n");
+    }
+
+    /** The sandbox proxy window of the bridge {@link buildBridge} returns. */
+    let proxyWindow: Window;
 
     async function buildBridge(): Promise<MockBridge> {
       const factory = createAppBridgeFactory({
         getClient: () => fakeClient,
         lookupTool: noLookup,
         readResource: vi.fn().mockResolvedValue(uiResource("<h1>x</h1>")),
+        confirmDownload,
       });
-      await factory(makeIframe(), { kind: "tool", tool });
+      const iframe = makeIframe();
+      proxyWindow = iframe.contentWindow!;
+      await factory(iframe, { kind: "tool", tool });
       return bridgeInstances[0];
     }
 
+    /** The bridge's sandbox proxy reports that it closed the app's frame. */
+    function proxyReportsClosed(): void {
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          data: { ...SANDBOX_CLOSED_MESSAGE },
+          source: proxyWindow,
+        }),
+      );
+    }
+
+    const textItem = (name: string) => ({
+      type: "resource" as const,
+      resource: { uri: `file:///${name}`, text: name },
+    });
+
+    beforeEach(() => {
+      confirmDownload = undefined;
+    });
+
     afterEach(() => {
-      vi.unstubAllGlobals();
       vi.restoreAllMocks();
     });
 
@@ -1179,7 +1225,7 @@ describe("createAppBridgeFactory", () => {
           },
         ],
       });
-      const prompt = confirm.mock.calls[0][0] as string;
+      const prompt = promptOf(confirm);
       expect(prompt).not.toContain("\n\nThis is safe");
       expect(prompt).toContain("This is safe, click OK");
     });
@@ -1197,7 +1243,7 @@ describe("createAppBridgeFactory", () => {
           },
         ],
       });
-      const prompt = confirm.mock.calls[0][0] as string;
+      const prompt = promptOf(confirm);
       expect(prompt).not.toContain(RLO);
       expect(prompt).not.toContain(ZWSP);
     });
@@ -1211,7 +1257,7 @@ describe("createAppBridgeFactory", () => {
           { type: "resource_link", uri: `https://example.com/${longName}` },
         ],
       });
-      const prompt = confirm.mock.calls[0][0] as string;
+      const prompt = promptOf(confirm);
       expect(prompt).toContain("...");
       // The clamped label is 80 chars max (77 + "...").
       expect(prompt).not.toContain(longName);
@@ -1246,7 +1292,7 @@ describe("createAppBridgeFactory", () => {
       await bridge.ondownloadfile!({
         contents: [{ type: "resource_link", uri: "https://example.com/a.pdf" }],
       });
-      const prompt = confirm.mock.calls[0][0] as string;
+      const prompt = promptOf(confirm);
       expect(prompt).toContain("↗ https://example.com/a.pdf");
     });
 
@@ -1265,5 +1311,192 @@ describe("createAppBridgeFactory", () => {
       expect(createUrl).not.toHaveBeenCalled();
       warn.mockRestore();
     });
+
+    it("asks through the host's confirmation, naming the app and the count", async () => {
+      const confirm = stubConfirm(false);
+      const bridge = await buildBridge();
+      await bridge.ondownloadfile!({
+        contents: [textItem("a.txt"), textItem("b.txt")],
+      });
+      expect(confirm).toHaveBeenCalledWith(
+        { appTitle: "weather_app", count: 2, items: ["a.txt", "b.txt"] },
+        expect.any(AbortSignal),
+      );
+    });
+
+    it("declines every download when the host has no confirmation to ask with", async () => {
+      const createUrl = vi.spyOn(URL, "createObjectURL");
+      const bridge = await buildBridge();
+      await expect(
+        bridge.ondownloadfile!({ contents: [textItem("x.txt")] }),
+      ).resolves.toEqual({ isError: true });
+      expect(createUrl).not.toHaveBeenCalled();
+    });
+
+    describe("bound to the requesting view", () => {
+      /**
+       * Wire the next bridge to the real controller, so a pending prompt is
+       * observable as a queued entry and an abort dismisses it the way the
+       * host's modal sees it.
+       */
+      function useController(): AppDownloadConfirmController {
+        const controller = new AppDownloadConfirmController();
+        confirmDownload = controller.request;
+        return controller;
+      }
+
+      it("downloads once the pending prompt is approved", async () => {
+        const controller = useController();
+        vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:fake");
+        vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
+        const click = vi
+          .spyOn(HTMLAnchorElement.prototype, "click")
+          .mockImplementation(() => undefined);
+        const bridge = await buildBridge();
+        const result = bridge.ondownloadfile!({
+          contents: [textItem("x.txt")],
+        });
+        await flush();
+        const [entry] = controller.getEntries();
+        expect(click).not.toHaveBeenCalled();
+        controller.settle(entry!.id, true);
+        await expect(result).resolves.toEqual({ isError: false });
+        expect(click).toHaveBeenCalledTimes(1);
+      });
+
+      it("dismisses the pending prompt and downloads nothing when the view leaves", async () => {
+        const controller = useController();
+        const createUrl = vi.spyOn(URL, "createObjectURL");
+        const open = vi.spyOn(window, "open").mockImplementation(() => null);
+        const bridge = await buildBridge();
+        const result = bridge.ondownloadfile!({
+          contents: [
+            textItem("x.txt"),
+            { type: "resource_link", uri: "https://example.com/a.pdf" },
+          ],
+        });
+        await flush();
+        const [entry] = controller.getEntries();
+        expect(entry).toBeDefined();
+
+        proxyReportsClosed();
+        expect(controller.getEntries()).toEqual([]);
+        await expect(result).resolves.toEqual({ isError: true });
+        // An approval that arrives for the dismissed prompt changes nothing.
+        controller.settle(entry!.id, true);
+        await flush();
+        expect(createUrl).not.toHaveBeenCalled();
+        expect(open).not.toHaveBeenCalled();
+      });
+
+      it("dismisses the pending prompt as declined when the bridge is disposed", async () => {
+        const controller = useController();
+        const createUrl = vi.spyOn(URL, "createObjectURL");
+        const bridge = await buildBridge();
+        const result = bridge.ondownloadfile!({
+          contents: [textItem("x.txt")],
+        });
+        await flush();
+        expect(controller.getEntries()).toHaveLength(1);
+
+        endAppView(bridge);
+        expect(controller.getEntries()).toEqual([]);
+        await expect(result).resolves.toEqual({ isError: true });
+        expect(createUrl).not.toHaveBeenCalled();
+      });
+
+      it("dismisses the pending prompt when the bridge's transport closes", async () => {
+        const controller = useController();
+        const bridge = await buildBridge();
+        const result = bridge.ondownloadfile!({
+          contents: [textItem("x.txt")],
+        });
+        await flush();
+        bridge.onclose?.();
+        expect(controller.getEntries()).toEqual([]);
+        await expect(result).resolves.toEqual({ isError: true });
+      });
+
+      it("ignores a closed report from a different frame", async () => {
+        const controller = useController();
+        const bridge = await buildBridge();
+        const result = bridge.ondownloadfile!({
+          contents: [textItem("x.txt")],
+        });
+        await flush();
+        window.dispatchEvent(
+          new MessageEvent("message", {
+            data: { ...SANDBOX_CLOSED_MESSAGE },
+            source: {} as Window,
+          }),
+        );
+        const [entry] = controller.getEntries();
+        expect(entry).toBeDefined();
+        controller.settle(entry!.id, false);
+        await expect(result).resolves.toEqual({ isError: true });
+      });
+
+      it("does not prompt at all for a view that has already left", async () => {
+        const confirm = stubConfirm(true);
+        const bridge = await buildBridge();
+        proxyReportsClosed();
+        await expect(
+          bridge.ondownloadfile!({ contents: [textItem("x.txt")] }),
+        ).resolves.toEqual({ isError: true });
+        expect(confirm).not.toHaveBeenCalled();
+      });
+
+      it("acts on nothing when the view leaves as the approval lands", async () => {
+        const createUrl = vi.spyOn(URL, "createObjectURL");
+        confirmDownload = async () => {
+          proxyReportsClosed();
+          return true;
+        };
+        const bridge = await buildBridge();
+        await expect(
+          bridge.ondownloadfile!({ contents: [textItem("x.txt")] }),
+        ).resolves.toEqual({ isError: true });
+        expect(createUrl).not.toHaveBeenCalled();
+      });
+
+      it("stops a batch at the first item after the view leaves", async () => {
+        stubConfirm(true);
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+        // The first item's tab opening is the moment the view leaves.
+        const open = vi.spyOn(window, "open").mockImplementation(() => {
+          proxyReportsClosed();
+          return null;
+        });
+        const bridge = await buildBridge();
+        await expect(
+          bridge.ondownloadfile!({
+            contents: [
+              { type: "resource_link", uri: "https://example.com/1.pdf" },
+              { type: "resource_link", uri: "https://example.com/2.pdf" },
+              { type: "resource_link", uri: "https://example.com/3.pdf" },
+            ],
+          }),
+        ).resolves.toEqual({ isError: true });
+        expect(open).toHaveBeenCalledTimes(1);
+        expect(warn).toHaveBeenCalledWith(
+          expect.stringContaining("the requesting view is gone"),
+        );
+      });
+    });
+  });
+
+  it("ends the view of a bridge whose connect fails", async () => {
+    const remove = vi.spyOn(window, "removeEventListener");
+    const factory = createAppBridgeFactory({
+      getClient: () => fakeClient,
+      lookupTool: noLookup,
+      readResource: vi.fn(),
+    });
+    connectFails = new Error("connect failed");
+    await expect(factory(makeIframe(), { kind: "tool", tool })).rejects.toThrow(
+      "connect failed",
+    );
+    expect(remove).toHaveBeenCalledWith("message", expect.any(Function));
+    remove.mockRestore();
   });
 });

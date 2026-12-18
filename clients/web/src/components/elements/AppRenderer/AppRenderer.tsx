@@ -27,6 +27,7 @@ import type {
   LoggingMessageNotification,
 } from "@modelcontextprotocol/client";
 import { requestAppElicitation } from "./requestAppElicitation";
+import { endAppView } from "./appViewLiveness";
 import {
   appSourceTitle,
   sameAppSource,
@@ -155,6 +156,11 @@ function dropUndeliverable(sent: Promise<void> | void): void {
 }
 
 async function disposeBridge(bridge: AppBridge): Promise<void> {
+  // The view is gone from the host's side the moment disposal starts — before
+  // the teardown round-trip below, which a view that has already left never
+  // answers — so anything still pending for it (a download confirmation) is
+  // dropped now rather than when that request finally times out.
+  endAppView(bridge);
   // Best-effort: still close the transport even if teardownResource fails,
   // otherwise the iframe unmount would leak MessagePort listeners.
   try {

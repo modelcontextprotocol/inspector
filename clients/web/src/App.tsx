@@ -97,6 +97,7 @@ import type {
 } from "./components/views/InspectorView/types";
 import type { ReadResourceState } from "./components/screens/ResourcesScreen/ResourcesScreen";
 import { AppElicitationHost } from "./components/elements/AppElicitation/AppElicitationHost";
+import { AppDownloadConfirmModal } from "./components/groups/AppDownloadConfirmModal/AppDownloadConfirmModal";
 import type { LogEntryData } from "./components/elements/LogEntry/LogEntry";
 import {
   ServerConfigModal,
@@ -681,6 +682,8 @@ function App() {
     newAppElicitationSession,
     handleAppElicitationSettle,
     handleAppElicitationFail,
+    appDownloadConfirmations,
+    handleAppDownloadSettle,
   } = useMcpApps({ inspectorClient, configBaseUrl, resources });
 
   // Deep-link parameters parsed once from the initial URL. Security gating
@@ -2415,6 +2418,10 @@ function App() {
         bridgeFactory={elicitationBridgeFactory}
         onSettle={handleAppElicitationSettle}
         onFail={handleAppElicitationFail}
+      />
+      <AppDownloadConfirmModal
+        entry={appDownloadConfirmations[0]}
+        onSettle={handleAppDownloadSettle}
       />
       <ServerConfigModal
         opened={configModal !== null}

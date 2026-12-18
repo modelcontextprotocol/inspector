@@ -27,6 +27,10 @@ import {
   type AppElicitationEntry,
   type AppElicitationSession,
 } from "../lib/appElicitationController";
+import {
+  AppDownloadConfirmController,
+  type AppDownloadConfirmEntry,
+} from "../lib/appDownloadConfirmController";
 import { getAuthToken } from "../lib/authToken";
 import { errorMessage } from "../utils/errorFormat";
 
@@ -61,6 +65,13 @@ export interface McpApps {
   newAppElicitationSession: () => AppElicitationSession;
   handleAppElicitationSettle: (requestId: string, result: ElicitResult) => void;
   handleAppElicitationFail: (requestId: string, error: Error) => void;
+  /**
+   * Download confirmations awaiting the user, oldest first, for
+   * `AppDownloadConfirmModal`. An entry leaves on its own once the view that
+   * asked is gone.
+   */
+  appDownloadConfirmations: AppDownloadConfirmEntry[];
+  handleAppDownloadSettle: (id: string, approved: boolean) => void;
 }
 
 /**
@@ -110,6 +121,19 @@ export function useMcpApps({
   useLayoutEffect(() => {
     listedResourcesRef.current = resources;
   }, [resources]);
+
+  // Download confirmations (`ui/download-file`) from either factory, answered
+  // by `AppDownloadConfirmModal`. Create-once, like the elicitation controller
+  // below; each request carries its view's signal, so a prompt whose view is
+  // gone is dismissed without the user's answer.
+  const [appDownloadController] = useState(
+    () => new AppDownloadConfirmController(),
+  );
+  const appDownloadConfirmations = useSyncExternalStore(
+    appDownloadController.subscribe,
+    appDownloadController.getEntries,
+  );
+
   // Best-effort by construction: this reads the list as it stands when the app
   // opens, and does not distinguish "no entry for this URI" from "the list
   // hasn't arrived yet". Both yield no hints, which is the same outcome as
@@ -158,6 +182,7 @@ export function useMcpApps({
       // eslint-disable-next-line react-hooks/refs -- justified directly above
       createAppBridgeFactory({
         publishAppDocument: publishDocument,
+        confirmDownload: appDownloadController.request,
         getClient: () => inspectorClient?.getAppRendererClient() ?? null,
         lookupTool,
         getListedResourceMeta,
@@ -180,7 +205,13 @@ export function useMcpApps({
           });
         },
       }),
-    [inspectorClient, lookupTool, getListedResourceMeta, publishDocument],
+    [
+      inspectorClient,
+      lookupTool,
+      getListedResourceMeta,
+      publishDocument,
+      appDownloadController,
+    ],
   );
 
   // App-rendered form elicitations (#1854). The controller is created once and
@@ -213,6 +244,7 @@ export function useMcpApps({
       createAppBridgeFactory({
         advertiseElicitation: true,
         publishAppDocument: publishDocument,
+        confirmDownload: appDownloadController.request,
         getClient: () => inspectorClient?.getAppRendererClient() ?? null,
         lookupTool,
         getListedResourceMeta,
@@ -232,7 +264,13 @@ export function useMcpApps({
           });
         },
       }),
-    [inspectorClient, lookupTool, getListedResourceMeta, publishDocument],
+    [
+      inspectorClient,
+      lookupTool,
+      getListedResourceMeta,
+      publishDocument,
+      appDownloadController,
+    ],
   );
 
   const newAppElicitationSession = useCallback(() => {
@@ -266,5 +304,7 @@ export function useMcpApps({
     newAppElicitationSession,
     handleAppElicitationSettle,
     handleAppElicitationFail,
+    appDownloadConfirmations,
+    handleAppDownloadSettle: appDownloadController.settle,
   };
 }

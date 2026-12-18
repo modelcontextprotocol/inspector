@@ -38,7 +38,10 @@ import { snapshotHostContext } from "./hostContext";
 import { observeAppCapabilities } from "./appCapabilities";
 import { gateAppToolCalls } from "./appToolVisibility";
 import type { ServerToolLookup } from "./appToolVisibility";
+import { endAppView, watchAppView } from "./appViewLiveness";
+import { appSourceTitle } from "./appRenderSource";
 import type { AppRenderSource, BridgeFactory } from "./AppRenderer";
+import type { AppDownloadConfirmRequest } from "../../../lib/appDownloadConfirmController";
 
 /**
  * The `ui://` resource a render source loads, or `undefined` for an App tool
@@ -139,6 +142,21 @@ export interface AppBridgeFactoryDeps {
     html: string;
     csp?: string;
   }) => Promise<string | null>;
+  /**
+   * Ask the user to approve a view's `ui/download-file` request, resolving
+   * `true` only on an explicit approval.
+   *
+   * Asynchronous by contract: the prompt must leave the host's event loop
+   * running, so the sandbox proxy's report that the view has left
+   * ({@link watchAppView}) is still processed while it is open. `signal` aborts
+   * when that happens, or when the bridge is disposed, and the prompt is then
+   * dismissed and resolves `false`. Omitted, every download is declined — a
+   * host that cannot ask the user must not act without asking.
+   */
+  confirmDownload?: (
+    request: AppDownloadConfirmRequest,
+    signal: AbortSignal,
+  ) => Promise<boolean>;
 }
 
 /**
@@ -309,9 +327,10 @@ function downloadResourceItem(item: EmbeddedResource | ResourceLink): boolean {
  *     resource and pushes its HTML + sandbox/permissions/CSP into the inner
  *     iframe, echoing the applied sandbox config back via hostCapabilities,
  *  3. handles `openLinks` by opening http(s) URLs in a new tab,
- *  4. handles `downloadFile` by confirming with the user, then writing each
- *     embedded resource to disk via an object-URL anchor (resource links are
- *     opened in a new tab),
+ *  4. handles `downloadFile` by confirming with the user through
+ *     `deps.confirmDownload`, then writing each embedded resource to disk via
+ *     an object-URL anchor (resource links are opened in a new tab), for as
+ *     long as the requesting view is still the one the bridge serves,
  *  5. connects a {@link PostMessageTransport} to the iframe, restricts the
  *     app's `tools/call` to tools whose visibility includes "app", and returns
  *     the live bridge.
@@ -352,6 +371,10 @@ export function createAppBridgeFactory(
     const bridge = new AppBridge(client, HOST_INFO, hostCapabilities, {
       hostContext: snapshotHostContext(iframe, HOST_AVAILABLE_DISPLAY_MODES),
     });
+    // Aborts once the view this bridge was built for is gone: the proxy closed
+    // its frame, the host disposed the bridge, or the transport closed. Host
+    // work the view asked for is bound to it (see `ondownloadfile`).
+    const viewGone = watchAppView(bridge, targetWindow);
 
     // The double-iframe proxy posts `sandboxready` once it can receive content.
     // Read the tool's UI resource and hand its HTML (plus any sandbox/permission
@@ -466,6 +489,13 @@ export function createAppBridgeFactory(
     // requires a host-mediated confirmation — then write each item out. A
     // declined prompt, an empty/oversized payload, or a thrown error all
     // return isError.
+    //
+    // The request is bound to the view that made it. The prompt is the host's
+    // own asynchronous dialog (never a blocking native one, which would stall
+    // the event loop and with it the proxy's report that the view has left),
+    // and it is dismissed as declined once the view is gone. The view is
+    // re-checked after approval and before every item, so a view that leaves
+    // mid-batch gets nothing more acted on for it.
     bridge.ondownloadfile = async ({ contents }) => {
       if (!Array.isArray(contents) || contents.length === 0) {
         return { isError: true };
@@ -479,16 +509,28 @@ export function createAppBridgeFactory(
         );
         return { isError: true };
       }
-      const summary = contents
-        .map((item) => sanitizeDownloadLabel(describeDownloadItem(item, true)))
-        .join("\n");
-      const approved = window.confirm(
-        `This MCP App wants to download or open ${contents.length} item(s):\n\n${summary}`,
+      if (!deps.confirmDownload || viewGone.aborted) return { isError: true };
+      const items = contents.map((item) =>
+        sanitizeDownloadLabel(describeDownloadItem(item, true)),
       );
-      if (!approved) return { isError: true };
+      const approved = await deps.confirmDownload(
+        {
+          appTitle: sanitizeDownloadLabel(appSourceTitle(source)),
+          count: contents.length,
+          items,
+        },
+        viewGone,
+      );
+      if (!approved || viewGone.aborted) return { isError: true };
       let succeeded = 0;
       const skipped: string[] = [];
       for (const item of contents) {
+        if (viewGone.aborted) {
+          console.warn(
+            "[mcp-app] the requesting view is gone; the rest of the download batch was not acted on",
+          );
+          return { isError: true };
+        }
         try {
           if (downloadResourceItem(item)) {
             succeeded++;
@@ -510,7 +552,14 @@ export function createAppBridgeFactory(
     };
 
     const transport = new PostMessageTransport(targetWindow, targetWindow);
-    await bridge.connect(transport);
+    try {
+      await bridge.connect(transport);
+    } catch (err) {
+      // No renderer will ever hold (and so dispose) this bridge: end its view
+      // here so the departure listener does not outlive it.
+      endAppView(bridge);
+      throw err;
+    }
     // Record the view's raw `ui/initialize` capabilities before the bridge's
     // own schema strips the keys it predates (#1854). Must follow `connect`,
     // which is what installs the handler this wraps.
