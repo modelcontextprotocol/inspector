@@ -237,6 +237,16 @@ export function escapeHtmlAttr(s: string): string {
 export const SANDBOX_DEPARTURE_MESSAGE = { mcpInspectorSandbox: "departing" };
 
 /**
+ * The message the sandbox proxy posts to the HOST once it has closed the frame
+ * (static/sandbox_proxy.html's `closeNavigatedFrame`, which spells the same
+ * literal): the view the bridge was built for is gone, so anything still
+ * pending for it — a download confirmation above all — must be dropped rather
+ * than acted on. Not JSON-RPC, so the bridge's transport ignores it. An app can
+ * post the same shape through the relay, which only ends its own view.
+ */
+export const SANDBOX_CLOSED_MESSAGE = { mcpInspectorSandbox: "closed" };
+
+/**
  * `value` as a JavaScript literal that is safe to splice into an inline
  * `<script>`: `JSON.stringify`, with `<`, `>` and the two line separators
  * escaped so no value can close the element or end the statement early.

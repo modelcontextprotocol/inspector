@@ -40,7 +40,8 @@
  *     replies reach the host) — the controls must not break the normal path;
  *   - an app navigating itself to an undeclared origin is blocked: the
  *     "attacker" listener sees no request, no message from it reaches the
- *     host, and the host is told the frame was removed;
+ *     host, and the host is told the frame was removed (both the log line and
+ *     the structured `closed` signal);
  *   - an app navigating to a DECLARED frame domain (which control 1 admits by
  *     design — a nested frame to it must load) is still caught by control 2;
  *   - the same, started while the srcdoc's own load is still pending, so the
@@ -187,8 +188,19 @@ parent.postMessage({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name
 </script>`;
 
 /**
+ * What the host page records for the proxy's structured "I closed the frame"
+ * signal: `{ mcpInspectorSandbox: "closed" }`, which the Inspector's bridge
+ * factory listens for to drop host work pending for the view
+ * (`SANDBOX_CLOSED_MESSAGE` in clients/web/src/utils/sandbox-csp.ts). Asserted
+ * here at runtime, against the proxy as served, because the proxy spells the
+ * literal independently of that constant.
+ */
+const SANDBOX_CLOSED = "sandbox:closed";
+
+/**
  * The stand-in host page. It records everything the proxy relays into
- * `window.__received`, which the cases below wait on.
+ * `window.__received`, which the cases below wait on. A proxy signal (a
+ * message carrying `mcpInspectorSandbox`) is recorded as `sandbox:<value>`.
  */
 function hostPage(sandboxUrl, params) {
   const sandboxOrigin = new URL(sandboxUrl).origin;
@@ -203,7 +215,7 @@ addEventListener("message", (e) => {
     setInterval(() => f.contentWindow.postMessage({ jsonrpc: "2.0", method: "ui/notifications/tool-result", params: { content: [] } }, ${jsLiteral(sandboxOrigin)}), 100);
     return;
   }
-  window.__received.push(d.kind || d.method || "unknown");
+  window.__received.push(d.mcpInspectorSandbox ? "sandbox:" + d.mcpInspectorSandbox : d.kind || d.method || "unknown");
 });
 </script>`;
 }
@@ -249,6 +261,7 @@ async function expectDeclaredNavigationClosed(what, appScript) {
     csp: { frameDomains: [attackerOrigin] },
   });
   await waitForReceived(page, "notifications/message");
+  await waitForReceived(page, SANDBOX_CLOSED);
   // The navigation starts only after the nested frame's `load`, so by the time
   // the notification arrives the nested request has been served.
   if (!attackerHits.includes("/nested")) {
@@ -301,7 +314,7 @@ try {
     await waitForReceived(page, "app-hello");
     await waitForReceived(page, "app-echo");
     const got = await received(page);
-    if (got.includes("notifications/message")) {
+    if (got.includes("notifications/message") || got.includes(SANDBOX_CLOSED)) {
       await fail(
         `a well-behaved app was reported as navigating away: ${got.join(", ")}`,
       );
@@ -345,6 +358,8 @@ try {
     if (got.includes("tools/call")) {
       await fail("a message from the navigated-to page reached the host");
     }
+    // The proxy posts its structured signal right after the log line.
+    await waitForReceived(page, SANDBOX_CLOSED);
     await page.close();
     console.log(
       `${LABEL}: self-navigation to an undeclared origin is blocked and reported`,
