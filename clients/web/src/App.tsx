@@ -98,6 +98,7 @@ import type {
 import type { ReadResourceState } from "./components/screens/ResourcesScreen/ResourcesScreen";
 import { AppElicitationHost } from "./components/elements/AppElicitation/AppElicitationHost";
 import { AppDownloadConfirmModal } from "./components/groups/AppDownloadConfirmModal/AppDownloadConfirmModal";
+import { HostDialogCover } from "./components/elements/HostDialogCover/HostDialogCover";
 import type { LogEntryData } from "./components/elements/LogEntry/LogEntry";
 import {
   ServerConfigModal,
@@ -2383,226 +2384,236 @@ function App() {
 
   return (
     <>
-      <Box>
-        {reAuthBanner ? (
-          <ReAuthBannerBar>
-            <ReAuthBanner
-              message={reAuthBanner.message}
-              title={reAuthBanner.title}
-              actionLabel={reAuthBanner.actionLabel}
-              onReauthenticate={onReauthenticateFromBanner}
-              onDismiss={() => setReAuthBanner(null)}
-            />
-          </ReAuthBannerBar>
-        ) : null}
-        <InspectorView
-          shell={shellProps}
-          connection={connectionProps}
-          servers={serverListProps}
-          tools={toolsPanelProps}
-          prompts={promptsPanelProps}
-          resources={resourcesPanelProps}
-          apps={appsPanelProps}
-          skills={skillsPanelProps}
-          events={eventsPanelProps}
-          tasks={tasksPanelProps}
-          logs={logsPanelProps}
-          protocol={protocolPanelProps}
-          network={networkPanelProps}
-          console={consolePanelProps}
+      {/* While a download confirmation is pending it owns the keyboard: every
+          modal and drawer under it keeps its state but stops trapping focus
+          and ignores Escape (see HostDialogCover). */}
+      <HostDialogCover covered={appDownloadConfirmations.length > 0}>
+        <Box>
+          {reAuthBanner ? (
+            <ReAuthBannerBar>
+              <ReAuthBanner
+                message={reAuthBanner.message}
+                title={reAuthBanner.title}
+                actionLabel={reAuthBanner.actionLabel}
+                onReauthenticate={onReauthenticateFromBanner}
+                onDismiss={() => setReAuthBanner(null)}
+              />
+            </ReAuthBannerBar>
+          ) : null}
+          <InspectorView
+            shell={shellProps}
+            connection={connectionProps}
+            servers={serverListProps}
+            tools={toolsPanelProps}
+            prompts={promptsPanelProps}
+            resources={resourcesPanelProps}
+            apps={appsPanelProps}
+            skills={skillsPanelProps}
+            events={eventsPanelProps}
+            tasks={tasksPanelProps}
+            logs={logsPanelProps}
+            protocol={protocolPanelProps}
+            network={networkPanelProps}
+            console={consolePanelProps}
+          />
+        </Box>
+        <AppElicitationHost
+          entries={appElicitations}
+          sandboxPath={sandboxUrl}
+          bridgeFactory={elicitationBridgeFactory}
+          onSettle={handleAppElicitationSettle}
+          onFail={handleAppElicitationFail}
         />
-      </Box>
-      <AppElicitationHost
-        entries={appElicitations}
-        sandboxPath={sandboxUrl}
-        bridgeFactory={elicitationBridgeFactory}
-        onSettle={handleAppElicitationSettle}
-        onFail={handleAppElicitationFail}
-        covered={appDownloadConfirmations.length > 0}
-      />
+        <ServerConfigModal
+          opened={configModal !== null}
+          mode={configModal?.mode ?? "add"}
+          initialId={configModalTarget?.id}
+          initialConfig={configModalTarget?.config}
+          existingIds={existingIds}
+          onClose={() => setConfigModal(null)}
+          // Wrapped like the settings persists: this submit carries stdio `env`
+          // values, so it can perform the pending plaintext-to-encrypted
+          // upgrade and change the descriptor the footer reports.
+          onSubmit={refreshingPersist(onConfigSubmit, refreshInitialConfig)}
+          secretStorage={secretStorage}
+        />
+        <ServerImportConfigModal
+          opened={importConfigOpen}
+          existingIds={existingIds}
+          // Refreshed once per import batch, not per entry. `useImportClientConfig`
+          // applies every addition and conflict sequentially, and on an encrypted
+          // file store each `/api/config` authenticates the whole file with a
+          // scrypt derivation — so wrapping the per-entry callbacks made a
+          // 20-server import pay 20 serialized KDFs and round trips. Closing is
+          // the batch boundary: the modal must be dismissed before the settings
+          // footer that reads this descriptor can be reached, and closing also
+          // covers a partially-failed batch (#1950 review r26).
+          onClose={onImportConfigClose}
+          onFetchSource={importSource}
+          persistedSettings={lastPersistedSettings}
+          onAddServer={addServerHighlighted}
+          onUpdateServer={updateServer}
+        />
+        <ServerImportJsonModal
+          opened={importJsonOpen}
+          existingIds={existingIds}
+          onClose={() => setImportJsonOpen(false)}
+          onAddServer={refreshingPersist(
+            addServerHighlighted,
+            refreshInitialConfig,
+          )}
+        />
+        <ServerSettingsModal
+          // Remount per open (and per target server) so the accordion resets to
+          // its initial "options" section — the body-dropped toast deep-links
+          // here expecting the Network Log Size control to be visible.
+          key={settingsModalTargetId ?? "server-settings-closed"}
+          opened={settingsModalTargetId !== undefined}
+          settings={settingsModalValue}
+          serverType={settingsModalServerType}
+          isStdio={settingsModalIsStdio}
+          // The negotiated era only applies when this settings modal targets the
+          // live-connected server; otherwise the server isn't connected and the
+          // era is unknown (#1629). Lets the form hide the modern log-level control
+          // once an `auto` server resolves to legacy.
+          negotiatedEra={
+            connectionStatus === "connected" &&
+            settingsModalTargetId === activeServerId
+              ? protocolEra
+              : undefined
+          }
+          // Apps render only with a sandbox, and the client claims the UI
+          // extension by default only then (#2403); the toggle must agree.
+          rendersApps={sandboxUrl !== undefined}
+          onClose={onSettingsModalClose}
+          onSettingsChange={onSettingsChange}
+          onClearStoredOAuth={
+            settingsModalIsStdio
+              ? undefined
+              : handleClearStoredOAuthFromSettings
+          }
+          secretStorage={secretStorage}
+        />
+        <ClientSettingsModal
+          key={
+            clientSettingsOpen
+              ? "client-settings-open"
+              : "client-settings-closed"
+          }
+          opened={clientSettingsOpen}
+          initialSection={clientSettingsSection}
+          settings={clientSettingsModalValue}
+          onClose={onClientSettingsModalClose}
+          onSettingsChange={onClientSettingsChange}
+          emaIdpLoginState={emaIdpLoginState}
+          onEmaIdpLogout={logoutEmaIdp}
+          secretStorage={secretStorage}
+          webhookReceiver={
+            webhookReceiverUrl !== undefined
+              ? {
+                  url: webhookReceiverUrl,
+                  defaultUrl: webhookReceiverDefaultUrl,
+                  onChange: async (address) => {
+                    await setWebhookReceiverUrl(address, webhookApi);
+                    refreshInitialConfig();
+                  },
+                }
+              : undefined
+          }
+        />
+        <ActiveSessionsModal
+          opened={activeSessions.opened}
+          sessions={activeSessions.sessions}
+          capturedAt={activeSessions.capturedAt}
+          loading={activeSessions.loading}
+          error={activeSessions.error}
+          terminatingId={activeSessions.terminatingId}
+          currentSessionId={
+            // Read only while the modal shows it, not on every App render.
+            activeSessions.opened
+              ? inspectorClient?.getRemoteBackendSessionId()
+              : undefined
+          }
+          onRefresh={activeSessions.refresh}
+          onTerminate={activeSessions.terminate}
+          onOpenNewTab={openNewInspectorTab}
+          connectionLimitReached={tabStarved}
+          onClose={activeSessions.close}
+        />
+        {initializeResult && activeServer && (
+          <ConnectionInfoModal
+            opened={connectionInfoModalOpen}
+            onClose={() => setConnectionInfoModalOpen(false)}
+            initializeResult={initializeResult}
+            serverInfoReported={serverInfoReported}
+            clientCapabilities={clientCapabilities}
+            transport={connectionInfoTransport}
+            protocolEra={protocolEra}
+            discoverResult={discoverResult}
+            diagnostics={connectionDiagnostics}
+            listCounts={{
+              tools: listCountOf(toolsPagination),
+              prompts: listCountOf(promptsPagination),
+              resources: listCountOf(resourcesPagination),
+            }}
+            oauth={connectionInfoOAuth}
+            onClearOAuth={
+              connectionInfoCanClearOAuth
+                ? handleClearConnectionOAuth
+                : undefined
+            }
+          />
+        )}
+        <ServerRemoveConfirmModal
+          opened={removeTarget !== null}
+          target={removeTarget}
+          onCancel={() => setRemoveTarget(null)}
+          onConfirm={onConfirmRemove}
+        />
+        {clearOAuthTarget && (
+          <ClearOAuthConfirmModal
+            opened
+            serverName={clearOAuthTarget.name}
+            disconnects={clearOAuthTargetDisconnects}
+            revokes={revokesOnClear(clearOAuthTarget)}
+            onConfirm={onConfirmClearServerOAuth}
+            onCancel={onCancelClearServerOAuth}
+          />
+        )}
+        <OutputValidationModal
+          opened={outputValidationDetails !== null}
+          toolName={outputValidationDetails?.toolName}
+          message={outputValidationDetails?.message}
+          onClose={() => setOutputValidationDetails(null)}
+        />
+        <UrlElicitationErrorModal
+          opened={urlElicitationErrorDetails !== null}
+          toolName={urlElicitationErrorDetails?.toolName}
+          details={urlElicitationErrorDetails?.details}
+          onClose={() => setUrlElicitationErrorDetails(null)}
+        />
+        <PendingClientRequestModal
+          request={pendingRequestContent}
+          serverName={activeServer?.name ?? "this server"}
+          queuePosition={queueLabel}
+          onSamplingRespond={onSamplingRespond}
+          onSamplingReject={onSamplingReject}
+          onElicitationRespond={onElicitationRespond}
+        />
+        <StepUpAuthModal
+          opened={
+            pendingStepUp !== null && pendingStepUp.serverId === activeServerId
+          }
+          challenge={pendingStepUp?.challenge ?? null}
+          authorizationScopes={pendingStepUp?.challenge?.authorizationScopes}
+          enterpriseManaged={pendingStepUp?.enterpriseManaged}
+          onAuthorize={handleStepUpAuthorize}
+          onCancel={handleStepUpCancel}
+        />
+      </HostDialogCover>
       <AppDownloadConfirmModal
         entry={appDownloadConfirmations[0]}
         onSettle={handleAppDownloadSettle}
-      />
-      <ServerConfigModal
-        opened={configModal !== null}
-        mode={configModal?.mode ?? "add"}
-        initialId={configModalTarget?.id}
-        initialConfig={configModalTarget?.config}
-        existingIds={existingIds}
-        onClose={() => setConfigModal(null)}
-        // Wrapped like the settings persists: this submit carries stdio `env`
-        // values, so it can perform the pending plaintext-to-encrypted
-        // upgrade and change the descriptor the footer reports.
-        onSubmit={refreshingPersist(onConfigSubmit, refreshInitialConfig)}
-        secretStorage={secretStorage}
-      />
-      <ServerImportConfigModal
-        opened={importConfigOpen}
-        existingIds={existingIds}
-        // Refreshed once per import batch, not per entry. `useImportClientConfig`
-        // applies every addition and conflict sequentially, and on an encrypted
-        // file store each `/api/config` authenticates the whole file with a
-        // scrypt derivation — so wrapping the per-entry callbacks made a
-        // 20-server import pay 20 serialized KDFs and round trips. Closing is
-        // the batch boundary: the modal must be dismissed before the settings
-        // footer that reads this descriptor can be reached, and closing also
-        // covers a partially-failed batch (#1950 review r26).
-        onClose={onImportConfigClose}
-        onFetchSource={importSource}
-        persistedSettings={lastPersistedSettings}
-        onAddServer={addServerHighlighted}
-        onUpdateServer={updateServer}
-      />
-      <ServerImportJsonModal
-        opened={importJsonOpen}
-        existingIds={existingIds}
-        onClose={() => setImportJsonOpen(false)}
-        onAddServer={refreshingPersist(
-          addServerHighlighted,
-          refreshInitialConfig,
-        )}
-      />
-      <ServerSettingsModal
-        // Remount per open (and per target server) so the accordion resets to
-        // its initial "options" section — the body-dropped toast deep-links
-        // here expecting the Network Log Size control to be visible.
-        key={settingsModalTargetId ?? "server-settings-closed"}
-        opened={settingsModalTargetId !== undefined}
-        settings={settingsModalValue}
-        serverType={settingsModalServerType}
-        isStdio={settingsModalIsStdio}
-        // The negotiated era only applies when this settings modal targets the
-        // live-connected server; otherwise the server isn't connected and the
-        // era is unknown (#1629). Lets the form hide the modern log-level control
-        // once an `auto` server resolves to legacy.
-        negotiatedEra={
-          connectionStatus === "connected" &&
-          settingsModalTargetId === activeServerId
-            ? protocolEra
-            : undefined
-        }
-        // Apps render only with a sandbox, and the client claims the UI
-        // extension by default only then (#2403); the toggle must agree.
-        rendersApps={sandboxUrl !== undefined}
-        onClose={onSettingsModalClose}
-        onSettingsChange={onSettingsChange}
-        onClearStoredOAuth={
-          settingsModalIsStdio ? undefined : handleClearStoredOAuthFromSettings
-        }
-        secretStorage={secretStorage}
-      />
-      <ClientSettingsModal
-        key={
-          clientSettingsOpen ? "client-settings-open" : "client-settings-closed"
-        }
-        opened={clientSettingsOpen}
-        initialSection={clientSettingsSection}
-        settings={clientSettingsModalValue}
-        onClose={onClientSettingsModalClose}
-        onSettingsChange={onClientSettingsChange}
-        emaIdpLoginState={emaIdpLoginState}
-        onEmaIdpLogout={logoutEmaIdp}
-        secretStorage={secretStorage}
-        webhookReceiver={
-          webhookReceiverUrl !== undefined
-            ? {
-                url: webhookReceiverUrl,
-                defaultUrl: webhookReceiverDefaultUrl,
-                onChange: async (address) => {
-                  await setWebhookReceiverUrl(address, webhookApi);
-                  refreshInitialConfig();
-                },
-              }
-            : undefined
-        }
-      />
-      <ActiveSessionsModal
-        opened={activeSessions.opened}
-        sessions={activeSessions.sessions}
-        capturedAt={activeSessions.capturedAt}
-        loading={activeSessions.loading}
-        error={activeSessions.error}
-        terminatingId={activeSessions.terminatingId}
-        currentSessionId={
-          // Read only while the modal shows it, not on every App render.
-          activeSessions.opened
-            ? inspectorClient?.getRemoteBackendSessionId()
-            : undefined
-        }
-        onRefresh={activeSessions.refresh}
-        onTerminate={activeSessions.terminate}
-        onOpenNewTab={openNewInspectorTab}
-        connectionLimitReached={tabStarved}
-        onClose={activeSessions.close}
-      />
-      {initializeResult && activeServer && (
-        <ConnectionInfoModal
-          opened={connectionInfoModalOpen}
-          onClose={() => setConnectionInfoModalOpen(false)}
-          initializeResult={initializeResult}
-          serverInfoReported={serverInfoReported}
-          clientCapabilities={clientCapabilities}
-          transport={connectionInfoTransport}
-          protocolEra={protocolEra}
-          discoverResult={discoverResult}
-          diagnostics={connectionDiagnostics}
-          listCounts={{
-            tools: listCountOf(toolsPagination),
-            prompts: listCountOf(promptsPagination),
-            resources: listCountOf(resourcesPagination),
-          }}
-          oauth={connectionInfoOAuth}
-          onClearOAuth={
-            connectionInfoCanClearOAuth ? handleClearConnectionOAuth : undefined
-          }
-        />
-      )}
-      <ServerRemoveConfirmModal
-        opened={removeTarget !== null}
-        target={removeTarget}
-        onCancel={() => setRemoveTarget(null)}
-        onConfirm={onConfirmRemove}
-      />
-      {clearOAuthTarget && (
-        <ClearOAuthConfirmModal
-          opened
-          serverName={clearOAuthTarget.name}
-          disconnects={clearOAuthTargetDisconnects}
-          revokes={revokesOnClear(clearOAuthTarget)}
-          onConfirm={onConfirmClearServerOAuth}
-          onCancel={onCancelClearServerOAuth}
-        />
-      )}
-      <OutputValidationModal
-        opened={outputValidationDetails !== null}
-        toolName={outputValidationDetails?.toolName}
-        message={outputValidationDetails?.message}
-        onClose={() => setOutputValidationDetails(null)}
-      />
-      <UrlElicitationErrorModal
-        opened={urlElicitationErrorDetails !== null}
-        toolName={urlElicitationErrorDetails?.toolName}
-        details={urlElicitationErrorDetails?.details}
-        onClose={() => setUrlElicitationErrorDetails(null)}
-      />
-      <PendingClientRequestModal
-        request={pendingRequestContent}
-        serverName={activeServer?.name ?? "this server"}
-        queuePosition={queueLabel}
-        onSamplingRespond={onSamplingRespond}
-        onSamplingReject={onSamplingReject}
-        onElicitationRespond={onElicitationRespond}
-      />
-      <StepUpAuthModal
-        opened={
-          pendingStepUp !== null && pendingStepUp.serverId === activeServerId
-        }
-        challenge={pendingStepUp?.challenge ?? null}
-        authorizationScopes={pendingStepUp?.challenge?.authorizationScopes}
-        enterpriseManaged={pendingStepUp?.enterpriseManaged}
-        onAuthorize={handleStepUpAuthorize}
-        onCancel={handleStepUpCancel}
       />
     </>
   );

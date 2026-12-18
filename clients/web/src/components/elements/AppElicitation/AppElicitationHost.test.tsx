@@ -11,6 +11,7 @@ import type { AppElicitationEntry } from "../../../lib/appElicitationController"
 import type { BridgeFactory } from "../AppRenderer/AppRenderer";
 import type { AppDownloadConfirmEntry } from "../../../lib/appDownloadConfirmController";
 import { AppDownloadConfirmModal } from "../../groups/AppDownloadConfirmModal/AppDownloadConfirmModal";
+import { HostDialogCover } from "../HostDialogCover/HostDialogCover";
 import {
   APP_ELICITATION_INIT_TIMEOUT_MS,
   AppElicitationHost,
@@ -257,14 +258,15 @@ describe("AppElicitationHost (#1854)", () => {
     }) {
       return (
         <>
-          <AppElicitationHost
-            entries={[makeEntry("req-1")]}
-            sandboxPath="/sandbox.html"
-            bridgeFactory={factory}
-            onSettle={onSettle}
-            onFail={onFail}
-            covered={pending !== undefined}
-          />
+          <HostDialogCover covered={pending !== undefined}>
+            <AppElicitationHost
+              entries={[makeEntry("req-1")]}
+              sandboxPath="/sandbox.html"
+              bridgeFactory={factory}
+              onSettle={onSettle}
+              onFail={onFail}
+            />
+          </HostDialogCover>
           <AppDownloadConfirmModal
             entry={pending}
             onSettle={onDownloadSettle}
@@ -287,6 +289,11 @@ describe("AppElicitationHost (#1854)", () => {
       );
       await flushAsync();
       expect(screen.getByText("report.csv")).toBeInTheDocument();
+      // Covered, the elicitation leaves the a11y tree and focus order, but its
+      // frame stays mounted.
+      const covered = screen.getByTestId("app-elicitation");
+      expect(covered.hasAttribute("inert")).toBe(true);
+      expect(covered.querySelector("iframe")).not.toBeNull();
 
       await user.keyboard("{Escape}");
       expect(onDownloadSettle).toHaveBeenCalledTimes(1);
@@ -305,6 +312,9 @@ describe("AppElicitationHost (#1854)", () => {
           onDownloadSettle={onDownloadSettle}
           factory={factory}
         />,
+      );
+      expect(screen.getByTestId("app-elicitation").hasAttribute("inert")).toBe(
+        false,
       );
       await user.keyboard("{Escape}");
       expect(onFail).toHaveBeenCalledTimes(1);
