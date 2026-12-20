@@ -281,6 +281,28 @@ describe("an idle connection", () => {
     expect(registry.connectionCount()).toBe(0);
   });
 
+  it("is held while revived for a call made before it replaced another", async () => {
+    stubClient();
+    fakeTime();
+    vi.mocked(InspectorClient.prototype.getStatus).mockReturnValue(
+      "disconnected",
+    );
+    const registry = new ConnectionRegistry(0);
+    await registry.connect(params("idle", IDLE));
+    const replacing = registry.connect(params("idle", IDLE));
+    const revived = registry.liveClientFor("idle", true);
+    const dial = deferred<undefined>();
+    await replacing;
+    vi.mocked(InspectorClient.prototype.connect).mockReturnValue(dial.promise);
+    await vi.advanceTimersByTimeAsync(2 * IDLE);
+    dial.resolve(undefined);
+    await revived;
+    await vi.advanceTimersByTimeAsync(IDLE - 1);
+    expect(registry.connectionCount()).toBe(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(registry.connectionCount()).toBe(0);
+  });
+
   it("lets the daemon's own idle timer take over once it was the last", async () => {
     stubClient();
     fakeTime();
@@ -325,6 +347,27 @@ describe("an idle connection", () => {
       expect(() => registry.resolve(undefined, false)).toThrow(
         /'default' expired/,
       );
+    }
+  });
+
+  it("is no default for the next daemon once another connection was", async () => {
+    stubClient();
+    fakeTime();
+    const file = getDaemonExpiredPath(dir);
+    const before = new ConnectionRegistry(0, file);
+    await before.connect(params("other"));
+    await before.connect(params("idle", IDLE));
+    await vi.advanceTimersByTimeAsync(IDLE);
+    before.use("other");
+    await before.disconnect("other", true);
+
+    const after = new ConnectionRegistry(0, file);
+    after.loadExpired();
+    for (const registry of [before, after]) {
+      expect(() => registry.resolve(undefined, false)).toThrow(
+        /No open connections/,
+      );
+      expect(() => registry.resolve("idle", true)).toThrow(/'idle' expired/);
     }
   });
 

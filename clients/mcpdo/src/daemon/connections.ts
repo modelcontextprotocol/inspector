@@ -138,9 +138,9 @@ export class ConnectionRegistry {
     this.expired.load();
     for (const { name, reopen, wasDefault } of this.expired.list()) {
       this.reopenRecords.set(name, reopen);
-      // The last one to expire as the default still is, as it would be under
-      // the daemon that closed it: a command that names none hears of the
-      // expiry instead of "No open connections".
+      // Still the default, as it was under the daemon that closed it: a
+      // command that names none hears of the expiry instead of "No open
+      // connections".
       if (wasDefault === true) this.mruName = name;
     }
   }
@@ -171,16 +171,16 @@ export class ConnectionRegistry {
       if (idleTimeoutMs === undefined || !this.expiry.isDue(connection)) return;
       const reopen = this.reopenRecords.get(name);
       const wasMru = this.mruName === name;
+      const closing = this.disconnectLocked(name);
+      // Not promoted to another connection, as a disconnect would: a command
+      // that names none would silently go to a different server.
+      if (wasMru) this.mruName = name;
       this.expired.add({
         name,
         idleTimeoutMs,
         ...(reopen && { reopen }),
         ...(wasMru && { wasDefault: true }),
       });
-      const closing = this.disconnectLocked(name);
-      // Not promoted to another connection, as a disconnect would: a command
-      // that names none would silently go to a different server.
-      if (wasMru) this.mruName = name;
       await closing;
     });
   }
@@ -299,6 +299,12 @@ export class ConnectionRegistry {
     return infos;
   }
 
+  /** Change the default; one that had expired stops being it for good. */
+  private setMru(name: string | null): void {
+    this.mruName = name;
+    this.expired.clearDefault();
+  }
+
   getMruName(): string | null {
     return this.mruName;
   }
@@ -373,7 +379,7 @@ export class ConnectionRegistry {
     const connection = this.connections.get(name);
     if (!connection) return;
     connection.lastAccessedAt = Date.now();
-    this.mruName = name;
+    this.setMru(name);
     this.clearIdleTimer();
     this.expiry.touch(connection);
   }
@@ -428,14 +434,9 @@ export class ConnectionRegistry {
     if (!isTerminalStatus(connection.client.getStatus())) {
       return connection.client;
     }
-    const release = this.expiry.hold(connection);
-    try {
-      return await this.withNameLock(connection.name, () =>
-        this.reviveLocked(connection.name, interactive),
-      );
-    } finally {
-      release();
-    }
+    return this.withNameLock(connection.name, () =>
+      this.reviveLocked(connection.name, interactive),
+    );
   }
 
   private async reviveLocked(
@@ -450,6 +451,19 @@ export class ConnectionRegistry {
       // A queued sibling op already revived it.
       return connection.client;
     }
+    const release = this.expiry.hold(connection);
+    try {
+      return await this.redial(connection, interactive);
+    } finally {
+      release();
+    }
+  }
+
+  /** Replace a dead client with a freshly dialed one, in place. */
+  private async redial(
+    connection: LiveConnection,
+    interactive?: boolean,
+  ): Promise<InspectorClient> {
     const dead = connection.client;
     let client: InspectorClient;
     try {
@@ -818,7 +832,7 @@ export class ConnectionRegistry {
       }
       this.reopenRecords.set(params.name, params.reopen);
       this.expired.delete(params.name);
-      this.mruName = params.name;
+      this.setMru(params.name);
 
       return {
         name: params.name,
@@ -872,7 +886,7 @@ export class ConnectionRegistry {
       const remaining = [...this.connections.values()].sort(
         (a, b) => b.lastAccessedAt - a.lastAccessedAt,
       );
-      this.mruName = remaining[0]?.name ?? null;
+      this.setMru(remaining[0]?.name ?? null);
     }
     await safeDisconnect(connection.client);
     this.armIdleTimerIfEmpty();

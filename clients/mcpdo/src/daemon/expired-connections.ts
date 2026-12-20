@@ -20,7 +20,7 @@ export type ExpiredConnection = {
   idleTimeoutMs: number;
   /** How to reopen it; holds no secrets. */
   reopen?: ReopenRecord;
-  /** It was the default (MRU) connection when it expired. */
+  /** It expired as the default (MRU) connection, and nothing has been since. */
   wasDefault?: boolean;
 };
 
@@ -71,6 +71,17 @@ export class ExpiredConnections {
   /** The name was connected again. */
   delete(name: string): void {
     if (this.byName.delete(name)) this.save();
+  }
+
+  /** Another connection became the default, or there is none any more. */
+  clearDefault(): void {
+    let changed = false;
+    for (const expired of this.byName.values()) {
+      if (expired.wasDefault === undefined) continue;
+      delete expired.wasDefault;
+      changed = true;
+    }
+    if (changed) this.save();
   }
 
   private save(): void {
