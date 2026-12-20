@@ -99,6 +99,7 @@ import {
   resolveEventArgs,
   resolveToolCallArgs,
 } from "./parse-tool-args.js";
+import { parseIdleTimeout } from "./idle-timeout.js";
 import { describeReopen } from "./reconnect-command.js";
 import { resolveCommandPath } from "./resolve-command.js";
 import {
@@ -641,6 +642,14 @@ function registerConnect(program: CommandType): void {
         "whole flow is traced here (an HTTP/SSE server with a valid stored " +
         "token makes no OAuth requests; add --relogin to trace a fresh login).",
     )
+    .option(
+      "--idle-timeout <duration>",
+      "Close this connection, and its stdio server process, once it has gone " +
+        "this long without a command (for example 90s, 10m or 2h). A queued " +
+        "or running call, an open stream and a pending elicitation keep it " +
+        "open. Without this flag it stays open until you disconnect it.",
+      parseIdleTimeout,
+    )
     .action(async (target: string[], cmdOpts) => {
       const opts = program.opts<GlobalOpts>();
       const { name: positionalConnection, rest } =
@@ -765,6 +774,7 @@ function registerConnect(program: CommandType): void {
       }
 
       const { socketPath } = await ensureDaemon();
+      const idleTimeoutMs = cmdOpts.idleTimeout as number | undefined;
       const connectParams = {
         name,
         serverConfig,
@@ -790,7 +800,9 @@ function registerConnect(program: CommandType): void {
           elicit: cmdOpts.elicit as ElicitCapabilityMode | undefined,
           ema: cmdOpts.ema === true,
           dpop: serverOptions.dpop,
+          idleTimeoutMs,
         }),
+        ...(idleTimeoutMs !== undefined && { idleTimeoutMs }),
       };
 
       let result: ConnectionInfo;

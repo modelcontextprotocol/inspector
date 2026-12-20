@@ -125,6 +125,12 @@ export type ParkedCall = {
    */
   cancelCall: () => void;
   /**
+   * Lets go of the connection, which must not idle out while the elicitation
+   * is pending (#3329). Called once the call is answered for good, expires or
+   * is cancelled. Idempotent.
+   */
+  release: () => void;
+  /**
    * `awaiting` = parked, answerable; `responding` = an `elicitation/respond`
    * is in flight for it (a concurrent respond must not double-answer).
    */
@@ -162,6 +168,7 @@ export class ElicitationParkRegistry {
     outcome: Promise<RpcResult>;
     unwire: () => void;
     cancelCall: () => void;
+    release: () => void;
   }): ParkedCall {
     const parked: ParkedCall = {
       ...entry,
@@ -206,6 +213,7 @@ export class ElicitationParkRegistry {
   finish(entry: ParkedCall): void {
     this.clearTimer(entry);
     this.byId.delete(entry.info.elicitationId);
+    entry.release();
   }
 
   /** Connection going away (disconnect / replacing connect): cancel its parked call. */

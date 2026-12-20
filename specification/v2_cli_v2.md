@@ -118,13 +118,14 @@ Anything else (e.g. `logging/tail`, `resources/subscribe`, `tasks/*`, `roots/*`)
 **IPC ops:** `ping`, `connect`, `disconnect`, `connections/list`, `connections/use`, `connections/show`, `daemon/status`, `daemon/stop`, `rpc`, `stream`.
 
 - One `InspectorClient` per named connection; auto-spawn on first need; idle exit ~60s after last disconnect **or** after a connection-less spawn with no successful connect; `daemon stop` tears down immediately.
+- `connect --idle-timeout <duration>` (opt-in, #3329) closes one connection once it has gone that long with no call queued or running, no open stream and no parked elicitation. The next command on it fails with `connection_expired`; the record is kept in `mcpdod.expired.json`, since the daemon itself may have idled out by then.
 - Socket/lock mode `0600` (best-effort). Config (incl. secrets) over IPC after listen — not on daemon argv.
 - **The client authenticates the daemon before trusting it.** Every IPC connection opens with `hello { nonce }` (32 random bytes); the daemon answers with HMAC-SHA256 over the nonce keyed by its token (`computeDaemonProof`). The client sends its token and the request only after verifying that proof, and sends nothing at all when it has no token to verify with. The token alone authenticated only the client to the daemon; on Windows the daemon's named pipe lives in a machine-wide namespace, so the endpoint name proves nothing about who answers it. `hello` is the one op the daemon answers without a token, and its answer reveals nothing about the token. A daemon from a release without `hello` fails the check (`daemon_unverified`); end its `mcpdod` process.
 - Errors that are not already `CliExitCodeError` go through `classifyError` (exit-code parity with one-shot).
 
 | Context                    | Path                                                                                                                      |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| Shared default             | `~/.mcp-inspector/mcpdod.sock` (+ `mcpdod.lock`, `mcpdod.token`, `mcpdod.log`)                                            |
+| Shared default             | `~/.mcp-inspector/mcpdod.sock` (+ `mcpdod.lock`, `mcpdod.token`, `mcpdod.log`, `mcpdod.expired.json`)                     |
 | `MCP_STORAGE_DIR`          | Socket/lock under that dir (CI isolation; same family as `oauth.json`)                                                    |
 | `MCP_INSPECTOR_DAEMON_DIR` | Wins over storage dir when set (spawn pin / private)                                                                      |
 | Private                    | `$TMPDIR/mcp-conn-<uid>/<id>/` (0700, short id — `sun_path` caps socket paths at 104 bytes on macOS) from `mcpdo private` |

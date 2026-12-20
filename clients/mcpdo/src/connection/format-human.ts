@@ -4,6 +4,7 @@
  */
 
 import { PLAIN, type Style } from "@inspector/core/cli/style.js";
+import { formatIdleTimeout } from "./idle-timeout.js";
 import { isSafeLinkTarget } from "./sanitize.js";
 import { parseFormSchema } from "./form-schema.js";
 import type { ElicitationPendingInfo } from "../daemon/protocol.js";
@@ -743,8 +744,12 @@ export function formatConnectionsListHuman(
           ? style.yellow(" (signed in — completing on next use)")
           : style.yellow(" (sign-in pending)")
         : "";
+    const idle =
+      typeof s.idleTimeoutMs === "number"
+        ? style.dim(` [idle timeout ${formatIdleTimeout(s.idleTimeoutMs)}]`)
+        : "";
     lines.push(
-      `* ${code(style, `@${String(s.name)}`)}${mru}${style.dim(` — ${String(s.serverIdentity ?? "")}`)}${era}${pending}`,
+      `* ${code(style, `@${String(s.name)}`)}${mru}${style.dim(` — ${String(s.serverIdentity ?? "")}`)}${era}${idle}${pending}`,
     );
   }
   if (connections.length === 0) lines.push(style.dim("(none — connect first)"));
@@ -800,6 +805,11 @@ export function formatConnectionInfoHuman(
       connection.pendingAuthSignedIn === true
         ? `Sign-in: ${style.green("completed")} ${style.dim("(connection finishes on next use)")}`
         : `Sign-in: ${style.yellow("pending")} ${style.dim("(completes automatically after the user signs in)")}`,
+    );
+  }
+  if (typeof connection.idleTimeoutMs === "number") {
+    lines.push(
+      `Idle timeout: ${style.dim(formatIdleTimeout(connection.idleTimeoutMs))}`,
     );
   }
   // Live transport state (`connections/show` only). Dormant is informational:
