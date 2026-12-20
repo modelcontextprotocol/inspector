@@ -2252,6 +2252,7 @@ export async function runToolLoad(
     loadArgsTemplate(flagArgs, options.argRows),
     args,
     args.toolMeta,
+    extra.formArgs,
   );
   const summary = await runLoadAcrossConnections(
     inspectorClient,
@@ -2292,6 +2293,13 @@ export type LoadRunExtras = {
    * `RunMethodOptions.parseToolArgValue` is for a single `tools/call`.
    */
   parseToolArgValue?: ToolArgValueParser;
+  /**
+   * `args.toolArg` holds a form's field values, which can be text, so each
+   * call converts its strings by the tool's schema as the form's own single
+   * call does. Set by the web load panel. Unset for the CLIs, whose arguments
+   * are already typed JSON and go out verbatim (#3328); a scenario's always do.
+   */
+  formArgs?: boolean;
 };
 
 /**
@@ -2449,18 +2457,29 @@ async function findTools(
   });
 }
 
-/** One `tools/call` of `tool`, as a load call. */
+/**
+ * One `tools/call` of `tool`, as a load call. The arguments are sent verbatim
+ * unless they are `formArgs`; see {@link LoadRunExtras.formArgs}.
+ */
 function toolCaller(
   tool: Tool,
   toolArgs: LoadTemplate<LoadArgsRow>,
   args: MethodArgs,
   toolMeta: RequestMetadata | undefined,
+  formArgs = false,
 ): (client: InspectorClient, ctx: LoadCallContext) => Promise<LoadCallOutcome> {
   // Same rule as a single `tools/call` (#2649): a tool that requires task
   // support can only be called task-augmented.
   const useTask = tool.execution?.taskSupport === "required";
   return async (client, ctx) => {
-    const params = [tool, toolArgs(ctx), args.metadata, toolMeta] as const;
+    const params = [
+      tool,
+      toolArgs(ctx),
+      args.metadata,
+      toolMeta,
+      undefined,
+      { verbatimArgs: !formArgs },
+    ] as const;
     const invocation = useTask
       ? await client.callToolStream(...params)
       : await client.callTool(...params);

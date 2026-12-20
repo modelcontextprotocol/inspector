@@ -501,6 +501,20 @@ async function closeSubscriptionBestEffort(
   }
 }
 
+/** What {@link InspectorClient.callTool} / `callToolStream` take beyond the call itself. */
+interface ToolCallOptions {
+  /** Return a result that fails the tool's `outputSchema` instead of throwing. */
+  skipOutputValidation?: boolean;
+  /**
+   * Send `args` as given, without retyping string values by the `inputSchema`
+   * (#3328). For a caller whose arguments already carry their JSON types, where
+   * retyping replaces a value with a different, schema-valid one: `"abc"` for a
+   * nullable integer becomes `null`. Unset for the web and TUI forms, which
+   * hand field values over as text.
+   */
+  verbatimArgs?: boolean;
+}
+
 /**
  * The descriptor for a single tools/call, threaded through the retry loop and
  * each attempt. Bundled into one object so `callToolWithRetries`/`attemptToolCall`
@@ -512,7 +526,7 @@ interface ToolCallRequest {
   generalMetadata?: RequestMetadata;
   toolSpecificMetadata?: RequestMetadata;
   taskOptions?: { ttl?: number };
-  options?: { skipOutputValidation?: boolean };
+  options?: ToolCallOptions;
 }
 
 /**
@@ -4294,6 +4308,7 @@ export class InspectorClient extends InspectorClientEventTarget {
    * @param generalMetadata Optional general metadata
    * @param toolSpecificMetadata Optional tool-specific metadata (takes precedence over general)
    * @param taskOptions Optional task options (e.g. ttl) for task-augmented requests
+   * @param options Optional call behavior; see {@link ToolCallOptions}
    * @returns Tool call response
    */
   async callTool(
@@ -4302,7 +4317,7 @@ export class InspectorClient extends InspectorClientEventTarget {
     generalMetadata?: RequestMetadata,
     toolSpecificMetadata?: RequestMetadata,
     taskOptions?: { ttl?: number },
-    options?: { skipOutputValidation?: boolean },
+    options?: ToolCallOptions,
   ): Promise<ToolCallInvocation> {
     if (!this.client) {
       throw new Error("Client is not connected");
@@ -4467,11 +4482,14 @@ export class InspectorClient extends InspectorClientEventTarget {
    * `inputSchema` declares (the Tools form hands everything over as text).
    * Shared by the two `tools/call` entry points — {@link attemptToolCall} and
    * {@link callToolStream} — so both put the SAME arguments on the wire.
+   * `options.verbatimArgs` skips it, for arguments that are already typed JSON.
    */
   private convertStringToolArgs(
     tool: Tool,
     args: Record<string, JsonValue>,
+    options: ToolCallOptions | undefined,
   ): Record<string, JsonValue> {
+    if (options?.verbatimArgs) return args;
     const stringArgs: Record<string, string> = {};
     for (const [key, value] of Object.entries(args)) {
       if (typeof value === "string") {
@@ -4627,7 +4645,7 @@ export class InspectorClient extends InspectorClientEventTarget {
       options,
     } = request;
     if (!this.client) throw new Error("Client is not connected");
-    const convertedArgs = this.convertStringToolArgs(tool, args);
+    const convertedArgs = this.convertStringToolArgs(tool, args, options);
     const callMetadata =
       generalMetadata || toolSpecificMetadata
         ? { ...(generalMetadata || {}), ...(toolSpecificMetadata || {}) }
@@ -4980,6 +4998,7 @@ export class InspectorClient extends InspectorClientEventTarget {
    * @param generalMetadata Optional general metadata
    * @param toolSpecificMetadata Optional tool-specific metadata (takes precedence over general)
    * @param taskOptions Optional task options (e.g. ttl) for task-augmented requests
+   * @param options Optional call behavior; see {@link ToolCallOptions}
    * @returns Tool call response
    */
   async callToolStream(
@@ -4988,9 +5007,9 @@ export class InspectorClient extends InspectorClientEventTarget {
     generalMetadata?: RequestMetadata,
     toolSpecificMetadata?: RequestMetadata,
     taskOptions?: { ttl?: number },
-    options?: { skipOutputValidation?: boolean },
+    options?: ToolCallOptions,
   ): Promise<ToolCallInvocation> {
-    const convertedArgs = this.convertStringToolArgs(tool, args);
+    const convertedArgs = this.convertStringToolArgs(tool, args, options);
     const callMetadata =
       generalMetadata || toolSpecificMetadata
         ? { ...(generalMetadata || {}), ...(toolSpecificMetadata || {}) }
