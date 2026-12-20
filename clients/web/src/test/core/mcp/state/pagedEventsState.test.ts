@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import type { InspectorServerSettings } from "@inspector/core/mcp/types.js";
 import { PagedEventsState } from "@inspector/core/mcp/state/pagedEventsState";
 import { FakeInspectorClient } from "@inspector/core/mcp/__tests__/fakeInspectorClient";
@@ -186,6 +186,119 @@ describe("PagedEventsState (#3028)", () => {
     expect(await state.loadPage()).toEqual({
       events: [],
       nextCursor: undefined,
+    });
+  });
+
+  // #3327: the session outlives a same-user sign-in, so no `connect` follows it
+  // and this store has to reload by itself.
+  describe("a sign-in that keeps the session (#3327)", () => {
+    function connected(settings?: InspectorServerSettings) {
+      const spClient = new EventsFakeClient({ serverSettings: settings });
+      spClient.setStatus("connected");
+      return { spClient, spState: new PagedEventsState(spClient) };
+    }
+
+    /** Hold the next page request open until the test settles it. */
+    function holdNextPage(spClient: EventsFakeClient) {
+      const held: {
+        resolve: (item: ReturnType<typeof eventType>) => void;
+        reject: () => void;
+      } = { resolve: () => {}, reject: () => {} };
+      spClient.listEvents.mockImplementationOnce(
+        () =>
+          new Promise((resolve, reject) => {
+            held.resolve = (item) => resolve({ events: [item], excluded: [] });
+            held.reject = () => reject(new Error("old grant"));
+          }),
+      );
+      return held;
+    }
+
+    it("reloads page 1, dropping the old grant's pages and cursor", async () => {
+      const { spClient, spState } = connected(PAGINATED);
+      spClient.eventPages.push(
+        { events: [eventType("a")], nextCursor: "old-2", excluded: [] },
+        { events: [eventType("b")], nextCursor: "old-3", excluded: [] },
+        { events: [eventType("granted")], nextCursor: "new-2", excluded: [] },
+      );
+      await spState.loadPage();
+      await spState.loadPage("old-2");
+      const errors: (Error | null)[] = [];
+      spState.addEventListener("errorChange", (e) => errors.push(e.detail));
+
+      spClient.dispatchTypedEvent("sessionReauthorized");
+      // Cleared at once: a "Load next page" on an old cursor must not be offered.
+      expect(spState.getPagination()).toEqual({
+        nextCursor: undefined,
+        pageCount: 0,
+      });
+      await vi.waitFor(() =>
+        expect(spState.getEventTypes()).toEqual([eventType("granted")]),
+      );
+      expect(spClient.listEvents).toHaveBeenLastCalledWith(
+        undefined,
+        undefined,
+      );
+      expect(spState.getPagination()).toEqual({
+        nextCursor: "new-2",
+        pageCount: 1,
+      });
+      expect(errors).toEqual([]);
+    });
+
+    it("leaves the store alone when paginated mode is off", async () => {
+      const { spClient, spState } = connected();
+      spClient.eventPages.push({ events: [eventType("a")], excluded: [] });
+      await spState.loadPage();
+      spClient.dispatchTypedEvent("sessionReauthorized");
+      expect(spClient.listEvents).toHaveBeenCalledTimes(1);
+      expect(spState.getEventTypes()).toEqual([eventType("a")]);
+    });
+
+    it("is neither held up nor overwritten by a page requested before it", async () => {
+      const { spClient, spState } = connected(PAGINATED);
+      const held = holdNextPage(spClient);
+      const stale = spState.loadPage();
+      spClient.eventPages.push({
+        events: [eventType("granted")],
+        excluded: [],
+      });
+      spClient.dispatchTypedEvent("sessionReauthorized");
+      await vi.waitFor(() =>
+        expect(spState.getEventTypes()).toEqual([eventType("granted")]),
+      );
+
+      held.resolve(eventType("stale"));
+      expect(await stale).toEqual({ events: [], nextCursor: undefined });
+      expect(spState.getEventTypes()).toEqual([eventType("granted")]);
+      expect(spState.getPagination().pageCount).toBe(1);
+    });
+
+    it("keeps an older page's failure out, and its guard release", async () => {
+      const { spClient, spState } = connected(PAGINATED);
+      const old = holdNextPage(spClient);
+      const stale = spState.loadPage();
+      const current = holdNextPage(spClient);
+      spClient.dispatchTypedEvent("sessionReauthorized");
+
+      old.reject();
+      await expect(stale).rejects.toThrow("old grant");
+      expect(spState.getError()).toBeNull();
+      // The reload still holds the double-click guard.
+      await spState.loadPage();
+      expect(spClient.listEvents).toHaveBeenCalledTimes(2);
+
+      current.resolve(eventType("granted"));
+      await vi.waitFor(() =>
+        expect(spState.getEventTypes()).toEqual([eventType("granted")]),
+      );
+    });
+
+    it("stops listening once destroyed", () => {
+      const { spClient, spState } = connected(PAGINATED);
+      spState.destroy();
+      spClient.dispatchTypedEvent("sessionReauthorized");
+      expect(spClient.listEvents).not.toHaveBeenCalled();
     });
   });
 });
