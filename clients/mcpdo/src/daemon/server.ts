@@ -82,7 +82,6 @@ import {
   DEFAULT_IDLE_MS,
   getLiveConnectionAuthInfo,
   ConnectionRegistry,
-  type LiveConnection,
 } from "./connections.js";
 import { readInspectorVersionSafe } from "@inspector/core/node/version.js";
 
@@ -719,36 +718,11 @@ export class DaemonServer {
     // A load run never parks: its elicitations are declined, not relayed
     // (see runLoadOnClient).
     const park = params.interactive === false && params.load === undefined;
-    // Resolved before the client is revived: the hold has to cover the revive
-    // and the wait in the queue, and parking needs the connection itself.
-    const connection = this.registry.connectionFor(
-      params.name,
-      params.requireExplicit,
-    );
-    const release = this.registry.hold(connection);
-    try {
-      return await this.queueRpc(
-        connection,
-        requestId,
-        params,
-        park,
-        elicitation,
-        signal,
-      );
-    } finally {
-      release();
-    }
-  }
-
-  /** {@link runRpc} once its connection is resolved and held. */
-  private async queueRpc(
-    connection: LiveConnection,
-    requestId: string,
-    params: RpcParams,
-    park: boolean,
-    elicitation: ElicitationChannel,
-    signal?: AbortSignal,
-  ): Promise<RpcResult> {
+    // Parking needs the connection *name* for the pending payload and for
+    // teardown-keyed cancellation; resolve it before reviving the client.
+    const connectionName = park
+      ? this.registry.connectionFor(params.name, params.requireExplicit).name
+      : undefined;
     // Resolved in the same synchronous step as the primary client below
     // (`liveClientFor` resolves before its first await), so the extra
     // sessions dial the server the primary is on even if the default
@@ -762,6 +736,8 @@ export class DaemonServer {
       params.requireExplicit,
       params.interactive,
     );
+    // Held from here, so the wait in the queue counts as use (#3329).
+    const release = this.registry.hold(client);
     const previous = this.rpcQueues.get(client) ?? Promise.resolve();
     const run = previous.then(() => {
       // The caller hung up while this call sat queued behind another op —
@@ -785,7 +761,7 @@ export class DaemonServer {
         );
       }
       return park
-        ? this.runRpcParked(client, connection, requestId, params)
+        ? this.runRpcParked(client, connectionName!, requestId, params)
         : this.runRpcOnClient(client, requestId, params, elicitation, signal);
     });
     // Keep the queue alive past failures; each caller still sees its own
@@ -797,7 +773,11 @@ export class DaemonServer {
         () => undefined,
       ),
     );
-    return run;
+    try {
+      return await run;
+    } finally {
+      release();
+    }
   }
 
   /**
@@ -1071,7 +1051,7 @@ export class DaemonServer {
    */
   private async runRpcParked(
     client: InspectorClient,
-    connection: LiveConnection,
+    connectionName: string,
     requestId: string,
     params: RpcParams,
   ): Promise<RpcResult> {
@@ -1116,8 +1096,8 @@ export class DaemonServer {
       cancelCall: () => {
         client.cancelToolCall();
       },
-      release: this.registry.hold(connection),
-      info: pendingInfo(first.frame, connection.name, {
+      release: this.registry.hold(client),
+      info: pendingInfo(first.frame, connectionName, {
         method: params.method,
         toolName: params.toolName,
       }),
@@ -1221,33 +1201,19 @@ export class DaemonServer {
         code: "invalid_params",
       });
     }
-    const connection = this.registry.connectionFor(
-      params.name,
-      params.requireExplicit,
-    );
-    // Held until the stream stops, or here if it never opens.
-    const release = this.registry.hold(connection);
-    try {
-      return await this.openHeldStream(id, params, release);
-    } catch (error) {
-      release();
-      throw error;
-    }
-  }
-
-  /** {@link openStream} once its connection is held; `release` lets go. */
-  private async openHeldStream(
-    id: string,
-    params: RpcParams,
-    release: () => void,
-  ): Promise<HandleOutcome> {
     const client = await this.registry.liveClientFor(
       params.name,
       params.requireExplicit,
       params.interactive,
     );
     const methodArgs = stripConnectionFields(params);
-    const outcome = await this.runMethodOn(client, methodArgs);
+    const releaseOpening = this.registry.hold(client);
+    let outcome: MethodOutcome;
+    try {
+      outcome = await this.runMethodOn(client, methodArgs);
+    } finally {
+      releaseOpening();
+    }
     if (outcome.kind !== "stream") {
       throw new CliExitCodeError(
         EXIT_CODES.USAGE,
@@ -1285,9 +1251,21 @@ export class DaemonServer {
         };
         client.addEventListener("statusChange", onStatus);
         client.addEventListener("error", onError);
+        const release = this.registry.hold(client);
+        const detach = () => {
+          release();
+          client.removeEventListener("statusChange", onStatus);
+          client.removeEventListener("error", onError);
+        };
         // `end` lets a stream finish on its own (an `events/stream` the
         // server terminated), the same way a terminal connection status does.
-        const stop = outcome.start(write, end);
+        let stop: () => void;
+        try {
+          stop = outcome.start(write, end);
+        } catch (error) {
+          detach();
+          throw error;
+        }
         // Terminal status is persistent state, not just an event: a
         // disconnect completing between runMethod() and the listener
         // install above would never fire statusChange again, leaving the
@@ -1295,9 +1273,7 @@ export class DaemonServer {
         // after installing the listener closes both sides of that race.
         if (isTerminalStatus(client.getStatus())) end();
         return () => {
-          release();
-          client.removeEventListener("statusChange", onStatus);
-          client.removeEventListener("error", onError);
+          detach();
           stop();
         };
       },

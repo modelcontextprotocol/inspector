@@ -253,7 +253,7 @@ describe("an idle connection", () => {
     await registry.connect(params("idle", IDLE));
     // Synchronous, so the expiry has fired but not yet taken the name lock.
     vi.advanceTimersByTime(IDLE);
-    const release = registry.hold(registry.connectionFor("idle", true));
+    const release = registry.hold(registry.clientFor("idle", true));
     await vi.advanceTimersByTimeAsync(IDLE);
     expect(registry.connectionCount()).toBe(1);
     release();
@@ -307,6 +307,25 @@ describe("an idle connection", () => {
     const told = /'idle' expired[^]*\n {2}mcpdo connect idle$/;
     expect(() => after.resolve("idle", true)).toThrow(told);
     expect(() => after.resolve(undefined, false)).toThrow(told);
+  });
+
+  it("is still the default for the next daemon only if it was one", async () => {
+    stubClient();
+    fakeTime();
+    const file = getDaemonExpiredPath(dir);
+    const before = new ConnectionRegistry(0, file);
+    await before.connect(params("later", 2 * IDLE));
+    await before.connect(params("default", IDLE));
+    await vi.advanceTimersByTimeAsync(2 * IDLE);
+    expect(before.connectionCount()).toBe(0);
+
+    const after = new ConnectionRegistry(0, file);
+    after.loadExpired();
+    for (const registry of [before, after]) {
+      expect(() => registry.resolve(undefined, false)).toThrow(
+        /'default' expired/,
+      );
+    }
   });
 
   it("takes its stdio server process with it", async () => {
@@ -405,6 +424,24 @@ describe("a connection in use", () => {
     });
   });
 
+  it("stays open for a call that a replacing connect overtook", async () => {
+    vi.mocked(InspectorClient.prototype.getStatus).mockReturnValue(
+      "disconnected",
+    );
+    const call = deferred<unknown>();
+    runMethodMock.impl = () => call.promise;
+    // Queued on the name first, so the call below revives onto its client.
+    const replacing = server.registry.connect(params("idle", IDLE));
+    const running = rpc(true);
+    vi.mocked(InspectorClient.prototype.getStatus).mockReturnValue("connected");
+    await replacing;
+    await vi.advanceTimersByTimeAsync(3 * IDLE);
+    expect(open()).toBe(true);
+    call.resolve({ kind: "result", result: {} });
+    expect(await running).toMatchObject({ ok: true });
+    await expectExpiresAfterInterval();
+  });
+
   it("starts its interval after a call that failed", async () => {
     runMethodMock.impl = () => Promise.reject(new Error("boom"));
     expect(await rpc(true)).toMatchObject({ ok: false });
@@ -473,6 +510,23 @@ describe("a connection in use", () => {
     expect(open()).toBe(true);
     stop();
     expect(stopProducer).toHaveBeenCalledOnce();
+    await expectExpiresAfterInterval();
+  });
+
+  it("is let go by a stream that fails to start", async () => {
+    runMethodMock.impl = async () => ({
+      kind: "stream",
+      label: "events/stream",
+      start: () => {
+        throw new Error("boom");
+      },
+    });
+    const outcome = await server.handleOutcome({
+      id: "s",
+      op: "stream",
+      params: { name: "idle", method: "events/stream" },
+    });
+    expect(() => outcome.startStream!(vi.fn(), vi.fn())).toThrow("boom");
     await expectExpiresAfterInterval();
   });
 

@@ -20,6 +20,8 @@ export type ExpiredConnection = {
   idleTimeoutMs: number;
   /** How to reopen it; holds no secrets. */
   reopen?: ReopenRecord;
+  /** It was the default (MRU) connection when it expired. */
+  wasDefault?: boolean;
 };
 
 export class ExpiredConnections {

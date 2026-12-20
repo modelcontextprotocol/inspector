@@ -193,15 +193,11 @@ describe("daemon rpc with --load", () => {
   let server: DaemonServer;
   let fake: ReturnType<typeof fakeClient>;
 
-  // `connectionFor` is stubbed only because every call resolves and holds its
-  // connection; nothing is read off it unless a test says so.
+  // Only `liveClientFor` needs replacing: a load run never parks, and the
+  // ordinary call below sends no `interactive`, so neither path resolves a
+  // connection name through `connectionFor`.
   function useClient(status?: ConnectionStatus) {
     fake = fakeClient(status);
-    vi.spyOn(server.registry, "connectionFor").mockReturnValue(
-      partialMock<ReturnType<ConnectionRegistry["connectionFor"]>>({
-        name: "srv",
-      }),
-    );
     vi.spyOn(server.registry, "liveClientFor").mockResolvedValue(fake.client);
   }
 

@@ -80,7 +80,7 @@ const CONNECTION_CLIENT_NAME = "inspector-cli";
 /** Default idle timeout after the last connection disconnects (~60s). */
 export const DEFAULT_IDLE_MS = 60_000;
 
-export type LiveConnection = {
+type LiveConnection = {
   name: string;
   serverIdentity: string;
   connectedAt: number;
@@ -136,21 +136,30 @@ export class ConnectionRegistry {
   /** Pick up the connections that expired under an earlier daemon (#3329). */
   loadExpired(): void {
     this.expired.load();
-    for (const { name, reopen } of this.expired.list()) {
+    for (const { name, reopen, wasDefault } of this.expired.list()) {
       this.reopenRecords.set(name, reopen);
-      // The latest stands in for the default connection, as it would have
-      // under the daemon that closed it: a command that names none hears of
-      // the expiry instead of "No open connections".
-      this.mruName = name;
+      // The last one to expire as the default still is, as it would be under
+      // the daemon that closed it: a command that names none hears of the
+      // expiry instead of "No open connections".
+      if (wasDefault === true) this.mruName = name;
     }
   }
 
   /**
-   * Keep `connection` from idling out until the returned function is called.
-   * For work that outlasts the request that started it, or waits in a queue.
+   * Keep the connection `client` belongs to from idling out until the returned
+   * function is called. Keyed by the client an operation is about to use, not
+   * by the name it asked for: a replacing connect may have run ahead of it.
    */
-  hold(connection: LiveConnection): () => void {
-    return this.expiry.hold(connection);
+  hold(client: InspectorClient): () => void {
+    const connection = this.connectionOf(client);
+    return connection ? this.expiry.hold(connection) : () => {};
+  }
+
+  /** The registered connection running on `client`, if it still is one. */
+  private connectionOf(client: InspectorClient): LiveConnection | undefined {
+    return [...this.connections.values()].find(
+      (candidate) => candidate.client === client,
+    );
   }
 
   /** `connection`'s idle interval ran out: close it as a disconnect would. */
@@ -161,8 +170,13 @@ export class ConnectionRegistry {
       // finished, while this waited for the lock.
       if (idleTimeoutMs === undefined || !this.expiry.isDue(connection)) return;
       const reopen = this.reopenRecords.get(name);
-      this.expired.add({ name, idleTimeoutMs, ...(reopen && { reopen }) });
       const wasMru = this.mruName === name;
+      this.expired.add({
+        name,
+        idleTimeoutMs,
+        ...(reopen && { reopen }),
+        ...(wasMru && { wasDefault: true }),
+      });
       const closing = this.disconnectLocked(name);
       // Not promoted to another connection, as a disconnect would: a command
       // that names none would silently go to a different server.
@@ -414,7 +428,7 @@ export class ConnectionRegistry {
     if (!isTerminalStatus(connection.client.getStatus())) {
       return connection.client;
     }
-    const release = this.hold(connection);
+    const release = this.expiry.hold(connection);
     try {
       return await this.withNameLock(connection.name, () =>
         this.reviveLocked(connection.name, interactive),
@@ -566,9 +580,7 @@ export class ConnectionRegistry {
     if (!authError || authError instanceof AccessTokenRejectedError) {
       return undefined;
     }
-    const connection = [...this.connections.values()].find(
-      (candidate) => candidate.client === client,
-    );
+    const connection = this.connectionOf(client);
     // Disconnected or replaced while the call ran: there is no name to give.
     if (!connection) return undefined;
     const { name } = connection;
