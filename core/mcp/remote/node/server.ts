@@ -165,6 +165,20 @@ import { ZodError } from "zod";
 const SSE_PRIMING_COMMENT = ":\n\n";
 
 /**
+ * Written to every held-open SSE stream each {@link SSE_KEEPALIVE_MS}, so a
+ * reverse proxy does not take a quiet stream for a dead one and close it
+ * (#3331). Losing `/api/tab/stream` that way ends every MCP session attached
+ * to it, and the replacement stream does not bring them back. A comment, so
+ * no client sees an event.
+ */
+const SSE_KEEPALIVE_COMMENT = ": keepalive\n\n";
+/**
+ * The interval the HTML standard suggests for this; well inside the 60 s idle
+ * timeout that nginx and AWS load balancers default to.
+ */
+export const SSE_KEEPALIVE_MS = 15_000;
+
+/**
  * How long `mcp.json` has to stay unchanged before an edit is reported, and how
  * long after the watcher's start we check for an edit it could not see.
  */
@@ -241,6 +255,10 @@ export interface PrimableSseStream {
  * handed to the stream reach the client, and the stream is closed — so a
  * terminated session does not hold its events response open until the
  * browser happens to abort it.
+ *
+ * While held, the stream also carries a comment every
+ * {@link SSE_KEEPALIVE_MS} (#3331). The timer stops with the cleanup, so it
+ * never outlives the stream.
  */
 export async function primeAndHoldSseStream(
   stream: PrimableSseStream,
@@ -252,6 +270,11 @@ export async function primeAndHoldSseStream(
   prime: () => Promise<unknown> = () => stream.write(SSE_PRIMING_COMMENT),
 ): Promise<void> {
   let done = false;
+  const keepalive = setInterval(() => {
+    stream.write(SSE_KEEPALIVE_COMMENT).catch(() => {
+      // The peer is gone; the abort listener below stops the timer.
+    });
+  }, SSE_KEEPALIVE_MS);
   // Hono's `abort()` guards its own re-entry, but the guard belongs here
   // too: this helper's contract is exactly-once teardown, and running a
   // caller's cleanup twice would double-delete a subscriber that has
@@ -259,6 +282,7 @@ export async function primeAndHoldSseStream(
   const finish = (): boolean => {
     if (done) return false;
     done = true;
+    clearInterval(keepalive);
     cleanup();
     return true;
   };

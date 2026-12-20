@@ -13,8 +13,11 @@ import { createHmac } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
-import { createRemoteApp } from "@inspector/core/mcp/remote/node/server.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  createRemoteApp,
+  SSE_KEEPALIVE_MS,
+} from "@inspector/core/mcp/remote/node/server.js";
 import { WEBHOOK_RECEIVER_PATH } from "@inspector/core/mcp/remote/constants.js";
 import { parseSSE } from "@inspector/core/mcp/remote/remoteClientTransport.js";
 import {
@@ -340,6 +343,32 @@ describe("GET /api/tab/stream + POST /api/tab/attach (#3107)", () => {
     await expect
       .poll(async () => (await attach(remote, tab.tabId, "s")).status)
       .toBe(404);
+  });
+
+  it("keeps an idle tab's stream busy with comments until it closes (#3331)", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    cleanups.push(() => {
+      vi.useRealTimers();
+    });
+    const controller = new AbortController();
+    const res = await makeRemote().app.request(
+      new Request(`http://test${TAB_STREAM_PATH}`, {
+        signal: controller.signal,
+      }),
+    );
+    const reader = res.body!.getReader();
+    const readText = async () =>
+      new TextDecoder().decode((await reader.read()).value);
+    expect(await readText()).toMatch(/^event: hello\n/);
+
+    for (let i = 0; i < 3; i++) {
+      vi.advanceTimersByTime(SSE_KEEPALIVE_MS);
+      expect(await readText()).toBe(": keepalive\n\n");
+    }
+
+    await reader.cancel();
+    controller.abort();
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it("carries mcp.json changes made on disk", async () => {
