@@ -68,9 +68,15 @@ function startMalformedServer(
     resourceTemplates?: ListPage[];
     tools?: ListPage[];
   }) => void;
+  /**
+   * Swap the tools pages once `served` more `tools/list` requests have been
+   * answered, to model a list that changes between two requests of one walk.
+   */
+  setToolsAfter: (served: number, tools: ListPage[]) => void;
 }> {
   const calls: string[] = [];
   let pages = initialPages;
+  let pendingSwap: { remaining: number; tools: ListPage[] } | undefined;
 
   const cursors: (string | undefined)[] = [];
   // Cursor string -> the page index it addresses, learned as pages are served.
@@ -164,6 +170,10 @@ function startMalformedServer(
     }
     if (body.method === "tools/list") {
       const page = pageFor("tools", body.params?.cursor);
+      if (pendingSwap && --pendingSwap.remaining === 0) {
+        pages = { ...pages, tools: pendingSwap.tools };
+        pendingSwap = undefined;
+      }
       send({
         tools: page.items,
         ...(page.nextCursor !== undefined && { nextCursor: page.nextCursor }),
@@ -188,6 +198,9 @@ function startMalformedServer(
         cursors,
         setPages: (next) => {
           pages = next;
+        },
+        setToolsAfter: (served, tools) => {
+          pendingSwap = { remaining: served, tools };
         },
         stop: () =>
           new Promise((done) => {
@@ -635,29 +648,24 @@ describe("InspectorClient list salvage (#1909)", () => {
     const connected = await connectTo(server.url, "modern");
 
     // Serve a DIFFERENT malformed shape to the scan's walk, which runs after
-    // the aggregate — so an overwrite is visible as a changed index/label.
-    let swapped = false;
-    const original = connected.listTools.bind(connected);
-    connected.listTools = async (cursor?: string, meta?: object) => {
-      if (!swapped) {
-        swapped = true;
-        server.setPages({
-          tools: [
-            {
-              items: [
-                { name: "a", inputSchema: { type: "object" } },
-                { name: "b", inputSchema: { type: "object" } },
-                { name: "later_break", inputSchema: 42 },
-              ],
-            },
-          ],
-        });
-      }
-      return original(cursor, meta as Record<string, string> | undefined);
-    };
+    // the aggregate's two requests (strict, then the salvage re-fetch) — so an
+    // overwrite is visible as a changed index/label.
+    server.setToolsAfter(2, [
+      {
+        items: [
+          { name: "a", inputSchema: { type: "object" } },
+          { name: "b", inputSchema: { type: "object" } },
+          { name: "later_break", inputSchema: 42 },
+        ],
+      },
+    ]);
 
     await connected.listAllTools();
 
+    // The scan's own strict request and re-fetch both got the changed list.
+    expect(
+      server.calls.filter((method) => method === "tools/list"),
+    ).toHaveLength(4);
     // The aggregate's finding, at the aggregate's index — not the scan's.
     expect(connected.getMalformedListItems()).toEqual([
       {
@@ -683,23 +691,15 @@ describe("InspectorClient list salvage (#1909)", () => {
 
     // Let the strict call fail, then serve a conforming list to every later
     // request — so the scan's re-fetch finds nothing per-item wrong.
-    const original = connected.listTools.bind(connected);
-    connected.listTools = async (cursor?: string, meta?: object) => {
-      try {
-        return await original(
-          cursor,
-          meta as Record<string, string> | undefined,
-        );
-      } finally {
-        server.setPages({
-          tools: [
-            { items: [{ name: "fixed", inputSchema: { type: "object" } }] },
-          ],
-        });
-      }
-    };
+    server.setToolsAfter(1, [
+      { items: [{ name: "fixed", inputSchema: { type: "object" } }] },
+    ]);
 
     await connected.refreshExcludedTools();
+    // The refused page, then the re-fetch that got the changed list.
+    expect(
+      server.calls.filter((method) => method === "tools/list"),
+    ).toHaveLength(2);
 
     const marked = log
       .getMessages()
