@@ -33,8 +33,9 @@ export interface ManagedRequestorTasksStateEventMap {
 
 /**
  * State manager that keeps the full requestor task list in sync with the
- * server. Subscribes to connect, tasksListChanged, statusChange,
- * taskStatusChange (server), requestorTaskUpdated (client), and taskCancelled.
+ * server. Subscribes to connect, sessionReauthorized, tasksListChanged,
+ * statusChange, taskStatusChange (server), requestorTaskUpdated (client), and
+ * taskCancelled.
  */
 export class ManagedRequestorTasksState extends TypedEventTarget<ManagedRequestorTasksStateEventMap> {
   private tasks: Task[] = [];
@@ -51,6 +52,11 @@ export class ManagedRequestorTasksState extends TypedEventTarget<ManagedRequesto
   // cooperative) or the in-flight tool call resolving with a result — must not
   // flip a cancelled task back to "completed". Reset on disconnect / destroy.
   private cancelledTaskIds = new Set<string>();
+  // Advanced by a disconnect, by `destroy()`, and by a sign-in the session
+  // outlived (#3327). A refresh captures it and stops once it no longer
+  // matches, so a walk begun under the old grant cannot land on the list that
+  // replaced it — the ManagedSkillsState pattern.
+  private generation = 0;
 
   constructor(client: InspectorClientProtocol) {
     super();
@@ -66,11 +72,18 @@ export class ManagedRequestorTasksState extends TypedEventTarget<ManagedRequesto
     const onConnect = (): void => {
       refreshQuietly();
     };
+    const onReauthorized = (): void => {
+      // What the list may show follows the scopes, and those may have changed
+      // (#3322). Advancing first keeps a walk under way out of this one.
+      this.generation += 1;
+      refreshQuietly();
+    };
     const onTasksListChanged = (): void => {
       refreshQuietly();
     };
     const onStatusChange = (): void => {
       if (isTerminalStatus(this.client?.getStatus())) {
+        this.generation += 1;
         this.tasks = [];
         this.dismissedTaskIds.clear();
         this.cancelledTaskIds.clear();
@@ -119,6 +132,7 @@ export class ManagedRequestorTasksState extends TypedEventTarget<ManagedRequesto
       }
     };
     this.client.addEventListener("connect", onConnect);
+    this.client.addEventListener("sessionReauthorized", onReauthorized);
     this.client.addEventListener("tasksListChanged", onTasksListChanged);
     this.client.addEventListener("statusChange", onStatusChange);
     this.client.addEventListener("taskStatusChange", onTaskStatusChange);
@@ -130,6 +144,7 @@ export class ManagedRequestorTasksState extends TypedEventTarget<ManagedRequesto
     this.unsubscribe = () => {
       if (this.client) {
         this.client.removeEventListener("connect", onConnect);
+        this.client.removeEventListener("sessionReauthorized", onReauthorized);
         this.client.removeEventListener("tasksListChanged", onTasksListChanged);
         this.client.removeEventListener("statusChange", onStatusChange);
         this.client.removeEventListener("taskStatusChange", onTaskStatusChange);
@@ -170,11 +185,13 @@ export class ManagedRequestorTasksState extends TypedEventTarget<ManagedRequesto
       this.dispatchTypedEvent("tasksChange", this.tasks);
       return this.getTasks();
     }
+    const generation = this.generation;
     this.tasks = [];
     let cursor: string | undefined;
     let pageCount = 0;
     do {
       const result = await client.listRequestorTasks(cursor);
+      if (this.generation !== generation) return this.getTasks();
       // Filter out tasks the user dismissed via clearCompleted() so a server
       // that still lists them (or an in-flight refresh) can't resurrect them.
       // For a user-cancelled task, keep it but pin its status to "cancelled":
@@ -222,7 +239,10 @@ export class ManagedRequestorTasksState extends TypedEventTarget<ManagedRequesto
     const ids = this.tasks
       .map((t) => t.taskId)
       .filter((id) => !this.dismissedTaskIds.has(id));
+    const generation = this.generation;
     for (const id of ids) {
+      // A newer refresh has taken over, or the session is gone.
+      if (this.generation !== generation) break;
       try {
         await client.getRequestorTask(id);
       } catch {
@@ -255,6 +275,7 @@ export class ManagedRequestorTasksState extends TypedEventTarget<ManagedRequesto
   }
 
   destroy(): void {
+    this.generation += 1;
     this.unsubscribe?.();
     this.unsubscribe = null;
     this.tasks = [];

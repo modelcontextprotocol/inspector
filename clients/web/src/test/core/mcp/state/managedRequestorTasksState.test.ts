@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import type { Task } from "@modelcontextprotocol/client";
 import { ManagedRequestorTasksState } from "@inspector/core/mcp/state/managedRequestorTasksState";
 import { FakeInspectorClient } from "@inspector/core/mcp/__tests__/fakeInspectorClient";
@@ -487,6 +487,105 @@ describe("ManagedRequestorTasksState", () => {
       client.queueTaskPages({ tasks: [task("done", "completed")] });
       const refreshed = await state.refresh();
       expect(refreshed.map((t) => t.taskId)).toEqual(["done"]);
+    });
+  });
+
+  // #3327: the session outlives a same-user sign-in, so no `connect` follows it
+  // and this store has to reload by itself.
+  describe("a sign-in that keeps the session (#3327)", () => {
+    /** Hold the next `tasks/list` open until the test settles it. */
+    function holdNextPage() {
+      const held: {
+        resolve: (page: { tasks: Task[]; nextCursor?: string }) => void;
+        reject: () => void;
+      } = { resolve: () => {}, reject: () => {} };
+      client.listRequestorTasks.mockImplementationOnce(
+        () =>
+          new Promise((resolve, reject) => {
+            held.resolve = resolve;
+            held.reject = () => reject(new Error("old grant"));
+          }),
+      );
+      return held;
+    }
+
+    /** Reload on a sign-in that overtakes a walk still waiting for a page. */
+    async function reloadPastSlowWalk() {
+      client.setStatus("connected");
+      const held = holdNextPage();
+      const slow = state.refresh();
+      client.queueTaskPages({ tasks: [task("granted")] });
+      const reloaded = waitForChange(state);
+      client.dispatchTypedEvent("sessionReauthorized");
+      expect(await reloaded).toEqual([task("granted")]);
+      return { slow, held };
+    }
+
+    it("reloads, and keeps an older walk's pages out", async () => {
+      const { slow, held } = await reloadPastSlowWalk();
+      held.resolve({ tasks: [task("stale")], nextCursor: "old-2" });
+      expect(await slow).toEqual([task("granted")]);
+      expect(state.getTasks()).toEqual([task("granted")]);
+      // The old walk stopped instead of following its cursor.
+      expect(client.listRequestorTasks).toHaveBeenCalledTimes(2);
+    });
+
+    it("leaves the list alone when an older walk fails", async () => {
+      const { slow, held } = await reloadPastSlowWalk();
+      held.reject();
+      await expect(slow).rejects.toThrow("old grant");
+      expect(state.getTasks()).toEqual([task("granted")]);
+    });
+
+    it("does not let a walk repopulate the list after a disconnect", async () => {
+      client.setStatus("connected");
+      const held = holdNextPage();
+      const slow = state.refresh();
+      client.setStatus("disconnected");
+      held.resolve({ tasks: [task("stale")] });
+      expect(await slow).toEqual([]);
+      expect(state.getTasks()).toEqual([]);
+    });
+
+    it("re-polls known handles again, ending the older poll loop", async () => {
+      client.taskSessionCapabilities = {
+        ...client.taskSessionCapabilities!,
+        inventory: "known-handles",
+      };
+      client.setStatus("connected");
+      for (const id of ["t1", "t2"]) {
+        client.dispatchTypedEvent("taskStatusChange", {
+          taskId: id,
+          task: task(id),
+        });
+      }
+      let release = (): void => {};
+      client.getRequestorTask.mockImplementationOnce(
+        (id) =>
+          new Promise((resolve) => {
+            release = () =>
+              resolve({ ...task(id), status: "working", ttl: null });
+          }),
+      );
+      const slow = state.refresh();
+      client.dispatchTypedEvent("sessionReauthorized");
+      await vi.waitFor(() =>
+        expect(client.getRequestorTask.mock.calls.map(([id]) => id)).toEqual([
+          "t2",
+          "t2",
+          "t1",
+        ]),
+      );
+      release();
+      await slow;
+      expect(client.getRequestorTask).toHaveBeenCalledTimes(3);
+    });
+
+    it("stops listening once destroyed", () => {
+      client.setStatus("connected");
+      state.destroy();
+      client.dispatchTypedEvent("sessionReauthorized");
+      expect(client.listRequestorTasks).not.toHaveBeenCalled();
     });
   });
 });
