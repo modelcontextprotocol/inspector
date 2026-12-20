@@ -58,7 +58,7 @@ export interface IssuerBoundOAuthState {
  * drops a mark it does not know about; a field on the entry would survive.
  * Reads strip it.
  */
-export type StoredUnkeyedTokens = OAuthTokens & {
+type StoredUnkeyedTokens = OAuthTokens & {
   issuerTokensOrdinary?: boolean;
 };
 
