@@ -15,7 +15,7 @@ import type {
 } from "./storage.js";
 import type { OAuthPersistSnapshot } from "./oauth-persist.js";
 import type { StoredDpopKey } from "./dpop.js";
-import { getOwnEntry } from "../storage/own-entry.js";
+import { getOwnEntry, setOwnEntry } from "../storage/own-entry.js";
 
 /**
  * `clientInformation` as the Inspector persists it. No SDK release
@@ -76,8 +76,17 @@ export interface ServerOAuthState {
   serverMetadata?: OAuthMetadata;
   /** RFC 9728/8414 discovery cache; persisted alongside {@link codeVerifier} (SEP-2352 callback-leg binding). */
   discoveryState?: OAuthDiscoveryState;
-  /** Set when resource tokens were minted via EMA (legs 2–3). */
+  /**
+   * Set when resource tokens were minted via EMA (legs 2–3). It describes the
+   * unkeyed {@link tokens}; see {@link issuerTokensAreOrdinary} for what it
+   * says about the ones under {@link byIssuer}.
+   */
   enterpriseManaged?: boolean;
+  /**
+   * Set with {@link enterpriseManaged} when the tokens under {@link byIssuer}
+   * are known to be ordinary grants, so IdP sign-out can keep them (#3315).
+   */
+  issuerTokensOrdinary?: boolean;
   /**
    * The DPoP proof key (RFC 9449, #2981) the server's tokens are bound to.
    * Per server rather than per issuer: the SDK asks the provider for its
@@ -94,6 +103,32 @@ export interface ServerOAuthState {
   clientRegistrationKind?: OAuthClientRegistrationKind;
   /** @deprecated Legacy unkeyed fallback — see {@link ServerOAuthState}. */
   tokens?: OAuthTokens;
+}
+
+/** Whether any issuer slot of this server holds tokens. */
+export function hasIssuerTokens(state: ServerOAuthState): boolean {
+  return Object.values(state.byIssuer ?? {}).some(
+    (slot) => slot?.tokens !== undefined,
+  );
+}
+
+/**
+ * Whether the tokens under {@link ServerOAuthState.byIssuer} are known to be
+ * ordinary grants, which IdP sign-out must leave alone (#3315).
+ *
+ * On an entry an earlier version flagged they may not be. Before #3307 an
+ * ordinary connection could read the EMA tokens, and the SDK then saved them,
+ * or a refresh of them, under the issuer. Such an entry looks the same as one
+ * with a genuine ordinary grant, so it counts as unknown, and sign-out clears
+ * it whole: losing a grant is better than keeping an EMA token.
+ *
+ * The mark counts only while the EMA tokens are there. This version drops the
+ * flag and the tokens together, so a flagged entry without them was last
+ * written by an earlier version.
+ */
+export function issuerTokensAreOrdinary(state: ServerOAuthState): boolean {
+  if (state.enterpriseManaged !== true || !hasIssuerTokens(state)) return true;
+  return state.issuerTokensOrdinary === true && state.tokens !== undefined;
 }
 
 /**
@@ -172,7 +207,18 @@ export class OAuthMemoryStore {
       clearEnterpriseManagedResourceServers: () => {
         const rest = { ...this.servers };
         for (const [url, serverState] of Object.entries(this.servers)) {
-          if (serverState.enterpriseManaged === true) {
+          if (serverState.enterpriseManaged !== true) continue;
+          if (
+            hasIssuerTokens(serverState) &&
+            issuerTokensAreOrdinary(serverState)
+          ) {
+            setOwnEntry(rest, url, {
+              ...serverState,
+              tokens: undefined,
+              enterpriseManaged: undefined,
+              issuerTokensOrdinary: undefined,
+            });
+          } else {
             delete rest[url];
           }
         }

@@ -47,6 +47,8 @@ import {
   flushStoreFileWrites,
 } from "@inspector/core/storage/store-io.js";
 import type { OAuthPersistSnapshot } from "@inspector/core/auth/oauth-persist.js";
+import { OAuthStorageBase } from "@inspector/core/auth/oauth-storage.js";
+import { OAuthMemoryStore } from "@inspector/core/auth/store.js";
 import { createStoredDpopKey } from "@inspector/core/auth/dpop.js";
 
 // These cases make a write fail by `chmod 0o555` on the directory. Windows
@@ -1444,5 +1446,34 @@ describe("saves only touch changed store fields", () => {
       TOKENS,
     );
     expect(await store.get(id, LEGACY_CLIENT_SECRET_FIELD)).toBe("cs");
+  });
+});
+
+describe("IdP sign-out on a server that also holds an ordinary grant (#3315)", () => {
+  it("deletes the EMA tokens from the secret store and keeps the ordinary ones", async () => {
+    const store = new InMemorySecretStore();
+    const storage = new OAuthStorageBase(new OAuthMemoryStore(), {
+      read: () => readOAuthStore(filePath, store),
+      write: (snapshot, sections) =>
+        writeOAuthSections(filePath, snapshot, sections, store),
+    });
+    await storage.saveTokens(SERVER, TOKENS, { issuer: ISSUER });
+    await storage.saveTokens(
+      SERVER,
+      { access_token: "ema", token_type: "Bearer" },
+      { enterpriseManaged: true },
+    );
+    const id = idOf(SERVER);
+    expect(await store.get(id, LEGACY_TOKENS_FIELD)).toContain("ema");
+
+    await storage.clearEnterpriseManagedResourceServers();
+
+    expect(await store.get(id, LEGACY_TOKENS_FIELD)).toBeNull();
+    expect(
+      JSON.parse((await store.get(id, issuerTokensField(ISSUER)))!),
+    ).toEqual(TOKENS);
+    expect(readRawFile().servers[SERVER]).not.toHaveProperty(
+      "enterpriseManaged",
+    );
   });
 });

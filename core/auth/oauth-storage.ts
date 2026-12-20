@@ -19,6 +19,8 @@ import {
 } from "@modelcontextprotocol/core";
 import type { OAuthStorage, RevocationSnapshot } from "./storage.js";
 import {
+  hasIssuerTokens,
+  issuerTokensAreOrdinary,
   type OAuthMemoryStore,
   type ServerOAuthState,
   type IssuerBoundOAuthState,
@@ -382,12 +384,23 @@ export class OAuthStorageBase implements OAuthStorage {
   ): Promise<void> {
     await this.ensureLoaded();
     const enterpriseManaged = options?.enterpriseManaged === true;
+    const ordinaryIssuerTokens = issuerTokensAreOrdinary(
+      this.memory.getState().getServerState(serverUrl),
+    );
     if (options?.issuer !== undefined && !enterpriseManaged) {
       this.updateIssuerSlot(
         serverUrl,
         options.issuer,
         { tokens },
-        { tokens: undefined },
+        {
+          tokens: undefined,
+          // The EMA tokens go with this save, so their flag does too (#3315),
+          // unless it still warns about what an earlier version left here.
+          ...(ordinaryIssuerTokens && {
+            enterpriseManaged: undefined,
+            issuerTokensOrdinary: undefined,
+          }),
+        },
       );
     } else {
       this.memory.getState().setServerState(serverUrl, {
@@ -395,6 +408,8 @@ export class OAuthStorageBase implements OAuthStorage {
         // Set either way: the flag says what the unkeyed tokens are, which
         // `getTokens` relies on.
         enterpriseManaged: enterpriseManaged || undefined,
+        issuerTokensOrdinary:
+          (enterpriseManaged && ordinaryIssuerTokens) || undefined,
       });
     }
     await this.persist({ servers: [serverUrl] });
@@ -429,10 +444,7 @@ export class OAuthStorageBase implements OAuthStorage {
 
   /** Whether any token slot of this server — keyed or legacy — is filled. */
   private hasAnyTokens(state: ServerOAuthState): boolean {
-    if (state.tokens !== undefined) return true;
-    return Object.values(state.byIssuer ?? {}).some(
-      (slot) => slot?.tokens !== undefined,
-    );
+    return state.tokens !== undefined || hasIssuerTokens(state);
   }
 
   async getDpopKey(serverUrl: string): Promise<CompleteDpopKey | undefined> {
@@ -604,7 +616,7 @@ export class OAuthStorageBase implements OAuthStorage {
     await this.ensureLoaded();
     // Capture the affected URLs *before* the clear — afterwards the
     // enterpriseManaged flags are gone from memory, and the persist needs to
-    // name each deleted entry so the merge propagates the deletions.
+    // name each affected entry so the merge propagates the change.
     const servers = Object.entries(this.memory.getState().servers)
       .filter(([, state]) => state.enterpriseManaged === true)
       .map(([url]) => url);
