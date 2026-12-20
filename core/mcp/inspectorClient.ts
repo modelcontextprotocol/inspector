@@ -5767,9 +5767,9 @@ export class InspectorClient extends InspectorClientEventTarget {
    * spec attaches to all four live in one place:
    *
    * - the connection gate ({@link assertEventsAllowed});
-   * - `params.name` taken from the event type, so the `Mcp-Name` header the
-   *   transport's fetch wrapper derives from it (`createEventsMcpNameFetch`)
-   *   always names the type the `Mcp-Param-*` headers were built from;
+   * - `params.name` taken from the event type, so the `Mcp-Name` header the SDK
+   *   transport derives from it always names the type the `Mcp-Param-*` headers
+   *   were built from;
    * - the `Mcp-Param-*` headers for annotated arguments, on the per-request
    *   `headers` option the tools path uses. Only on a modern connection — the
    *   gate already guarantees that — and harmlessly ignored on stdio.

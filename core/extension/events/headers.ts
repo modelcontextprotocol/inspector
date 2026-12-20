@@ -12,31 +12,20 @@
  *   ({@link partitionEventTypesByHeaderValidity}).
  * - `events/poll`, `events/stream`, `events/subscribe` and `events/unsubscribe`
  *   carry an `Mcp-Param-{Name}` header per annotated argument
- *   ({@link mcpParamHeadersForEvent}) and an `Mcp-Name` header equal to
- *   `params.name` ({@link createEventsMcpNameFetch}).
+ *   ({@link mcpParamHeadersForEvent}). It travels on the per-request `headers`
+ *   option exactly as the tools path sends it, which also crosses the web
+ *   client's remote relay (it forwards the `Mcp-Param-` prefix).
  *
- * **Why `Mcp-Name` is a fetch wrapper and `Mcp-Param-*` is not.** Verified
- * against `@modelcontextprotocol/client` 2.4.0's dist rather than assumed: the
- * Streamable HTTP transport derives `Mcp-Name` from a fixed table
- * (`MCP_NAME_HEADER_SOURCE`: `tools/call`, `prompts/get`, `resources/read`,
- * `tasks/*`), so an `events/*` request goes out without one. And `mcp-name` is in
- * its `RESERVED_REQUEST_HEADER_NAMES`, so the per-request `headers` option
- * silently drops it. `Mcp-Param-*` is not reserved: it travels on the per-request
- * `headers` option exactly as the tools path sends it, which also crosses the web
- * client's remote relay (it forwards the `Mcp-Param-` prefix). `Mcp-Name` has to
- * be set below the transport, on the fetch it is given.
+ * The same four requests carry `Mcp-Name: <params.name>`, which is not built
+ * here: the SDK's Streamable HTTP transport derives it from the body since 2.6.0
+ * (#3337), and owns the name, so the per-request `headers` option cannot set it.
  */
 
-import { PROTOCOL_VERSION_META_KEY } from "@modelcontextprotocol/client";
 import {
   buildMcpParamHeaders,
-  encodeMcpParamValue,
   scanXMcpHeaderDeclarations,
 } from "../../json/xMcpHeader.js";
-import { MODERN_PROTOCOL_VERSION } from "../../mcp/types.js";
-import { EVENTS_NAMED_METHODS } from "./constants.js";
 import type { EventType } from "./schemas.js";
-import { isRecord } from "../../json/isRecord.js";
 
 /** An event type left out of `events/list` for invalid annotations. */
 export interface ExcludedEventType {
@@ -77,57 +66,4 @@ export function mcpParamHeadersForEvent(
   const scan = scanXMcpHeaderDeclarations(eventType.inputSchema);
   if (!scan.valid || scan.declarations.length === 0) return {};
   return buildMcpParamHeaders(scan.declarations, args ?? {});
-}
-
-/**
- * Wrap fetch so a modern `events/*` request that names an event carries
- * `Mcp-Name: <params.name>` (spec, "Streamable HTTP: Routing Headers").
- *
- * Mirrors the SDK's own body-derived header rule so the two cannot disagree:
- * only a single JSON-RPC **request** whose `_meta` claims a modern protocol
- * version is touched, so a legacy exchange never gains a 2026 header. The name
- * is encoded with the transport's Base64 sentinel when it is not a safe plain
- * header value. Any `Mcp-Name` already on the request is overwritten: the
- * header must equal `params.name`, and a server answers a disagreeing one with
- * `400 HeaderMismatch`, so the body is the only source it may come from — the
- * same reason the SDK treats `mcp-name` as transport-owned. Anything else
- * passes through untouched — a non-POST, a batch, a non-string body, a
- * notification, `events/list`, a method outside the extension.
- */
-export function createEventsMcpNameFetch(
-  baseFetch: typeof fetch,
-): typeof fetch {
-  return (input, init) => {
-    const name = eventsRequestName(init);
-    if (name === undefined) return baseFetch(input, init);
-    const headers = new Headers(init?.headers);
-    headers.set("mcp-name", encodeMcpParamValue(name));
-    return baseFetch(input, { ...init, headers });
-  };
-}
-
-/**
- * `params.name` of a single modern `events/*` request that carries one, or
- * `undefined` for anything else.
- */
-function eventsRequestName(init: RequestInit | undefined): string | undefined {
-  if (init?.method?.toUpperCase() !== "POST") return undefined;
-  if (typeof init.body !== "string") return undefined;
-  let message: unknown;
-  try {
-    message = JSON.parse(init.body);
-  } catch {
-    return undefined;
-  }
-  if (!isRecord(message) || !("id" in message)) return undefined;
-  if (typeof message.method !== "string") return undefined;
-  if (!EVENTS_NAMED_METHODS.has(message.method)) return undefined;
-  const params = isRecord(message.params) ? message.params : undefined;
-  const meta = isRecord(params?._meta) ? params._meta : undefined;
-  const version = meta?.[PROTOCOL_VERSION_META_KEY];
-  // Dated revision tokens order lexically — the SDK's own era test.
-  if (typeof version !== "string" || version < MODERN_PROTOCOL_VERSION) {
-    return undefined;
-  }
-  return typeof params?.name === "string" ? params.name : undefined;
 }

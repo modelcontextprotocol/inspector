@@ -3,8 +3,6 @@ import { SUBSCRIPTION_ID_META_KEY } from "@modelcontextprotocol/client";
 import {
   EVENTS_ERROR_CODES,
   EVENTS_ERROR_META,
-  EVENTS_NAMED_METHODS,
-  EVENTS_LIST_METHOD,
   EVENTS_SUBSCRIPTION_ID_META_KEY,
   eventsErrorName,
 } from "@inspector/core/extension/events/constants.js";
@@ -12,7 +10,7 @@ import {
 describe("events constants (#3028)", () => {
   it("uses the core protocol's subscription-id meta key", () => {
     // The spec reuses the correlation key the core subscription streams use;
-    // restated here only because no events package exists to re-export from.
+    // restated in our constants, which do not import the SDK.
     expect(EVENTS_SUBSCRIPTION_ID_META_KEY).toBe(SUBSCRIPTION_ID_META_KEY);
   });
 
@@ -32,15 +30,5 @@ describe("events constants (#3028)", () => {
   it("names no other code", () => {
     expect(eventsErrorName(-32020)).toBeUndefined();
     expect(eventsErrorName(-32602)).toBeUndefined();
-  });
-
-  it("names every events/* request except events/list for Mcp-Name", () => {
-    expect([...EVENTS_NAMED_METHODS].sort()).toEqual([
-      "events/poll",
-      "events/stream",
-      "events/subscribe",
-      "events/unsubscribe",
-    ]);
-    expect(EVENTS_NAMED_METHODS.has(EVENTS_LIST_METHOD)).toBe(false);
   });
 });
