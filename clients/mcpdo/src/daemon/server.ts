@@ -56,6 +56,7 @@ import {
   assertSocketPathWithinLimit,
   ensureDaemonDir,
   getDaemonDir,
+  getDaemonExpiredPath,
   getDaemonLockPath,
   getDaemonSocketPath,
   getDaemonTokenPath,
@@ -81,6 +82,7 @@ import {
   DEFAULT_IDLE_MS,
   getLiveConnectionAuthInfo,
   ConnectionRegistry,
+  type LiveConnection,
 } from "./connections.js";
 import { readInspectorVersionSafe } from "@inspector/core/node/version.js";
 
@@ -212,7 +214,10 @@ export class DaemonServer {
     this.requiredToken = options.requiredToken ?? getDaemonTokenFromEnv();
     this.flushTimeoutMs =
       options.flushTimeoutMs ?? DaemonServer.FLUSH_TIMEOUT_MS;
-    this.registry = new ConnectionRegistry(options.idleMs ?? DEFAULT_IDLE_MS);
+    this.registry = new ConnectionRegistry(
+      options.idleMs ?? DEFAULT_IDLE_MS,
+      getDaemonExpiredPath(this.dir),
+    );
     this.parks = new ElicitationParkRegistry(options.elicitationTtlMs);
     this.onShutdown = options.onShutdown ?? null;
     this.registry.setIdleHandler(() => {
@@ -226,6 +231,7 @@ export class DaemonServer {
     this.acquireLock();
     try {
       await removeStaleDaemonSocket(this.socketPath);
+      this.registry.loadExpired();
 
       // Publish the IPC token (0600, inside the 0700 daemon dir) before the
       // socket exists, so a client can never connect without being able to
@@ -604,6 +610,9 @@ export class DaemonServer {
           protocolEra: client.getProtocolEra(),
           ...(auth && { auth }),
           ...(connection.pendingAuth && { pendingAuth: true }),
+          ...(connection.idleTimeoutMs !== undefined && {
+            idleTimeoutMs: connection.idleTimeoutMs,
+          }),
           // While sign-in is still in flight, surface the authorize URL so a
           // poller can relay it. Lives on the result (un-redacted), not the
           // error envelope (which would strip its query string). Absent once
@@ -710,11 +719,36 @@ export class DaemonServer {
     // A load run never parks: its elicitations are declined, not relayed
     // (see runLoadOnClient).
     const park = params.interactive === false && params.load === undefined;
-    // Parking needs the connection *name* for the pending payload and for
-    // teardown-keyed cancellation; resolve it before reviving the client.
-    const connectionName = park
-      ? this.registry.connectionFor(params.name, params.requireExplicit).name
-      : undefined;
+    // Resolved before the client is revived: the hold has to cover the revive
+    // and the wait in the queue, and parking needs the connection itself.
+    const connection = this.registry.connectionFor(
+      params.name,
+      params.requireExplicit,
+    );
+    const release = this.registry.hold(connection);
+    try {
+      return await this.queueRpc(
+        connection,
+        requestId,
+        params,
+        park,
+        elicitation,
+        signal,
+      );
+    } finally {
+      release();
+    }
+  }
+
+  /** {@link runRpc} once its connection is resolved and held. */
+  private async queueRpc(
+    connection: LiveConnection,
+    requestId: string,
+    params: RpcParams,
+    park: boolean,
+    elicitation: ElicitationChannel,
+    signal?: AbortSignal,
+  ): Promise<RpcResult> {
     // Resolved in the same synchronous step as the primary client below
     // (`liveClientFor` resolves before its first await), so the extra
     // sessions dial the server the primary is on even if the default
@@ -751,7 +785,7 @@ export class DaemonServer {
         );
       }
       return park
-        ? this.runRpcParked(client, connectionName!, requestId, params)
+        ? this.runRpcParked(client, connection, requestId, params)
         : this.runRpcOnClient(client, requestId, params, elicitation, signal);
     });
     // Keep the queue alive past failures; each caller still sees its own
@@ -1037,7 +1071,7 @@ export class DaemonServer {
    */
   private async runRpcParked(
     client: InspectorClient,
-    connectionName: string,
+    connection: LiveConnection,
     requestId: string,
     params: RpcParams,
   ): Promise<RpcResult> {
@@ -1082,7 +1116,8 @@ export class DaemonServer {
       cancelCall: () => {
         client.cancelToolCall();
       },
-      info: pendingInfo(first.frame, connectionName, {
+      release: this.registry.hold(connection),
+      info: pendingInfo(first.frame, connection.name, {
         method: params.method,
         toolName: params.toolName,
       }),
@@ -1186,6 +1221,26 @@ export class DaemonServer {
         code: "invalid_params",
       });
     }
+    const connection = this.registry.connectionFor(
+      params.name,
+      params.requireExplicit,
+    );
+    // Held until the stream stops, or here if it never opens.
+    const release = this.registry.hold(connection);
+    try {
+      return await this.openHeldStream(id, params, release);
+    } catch (error) {
+      release();
+      throw error;
+    }
+  }
+
+  /** {@link openStream} once its connection is held; `release` lets go. */
+  private async openHeldStream(
+    id: string,
+    params: RpcParams,
+    release: () => void,
+  ): Promise<HandleOutcome> {
     const client = await this.registry.liveClientFor(
       params.name,
       params.requireExplicit,
@@ -1240,6 +1295,7 @@ export class DaemonServer {
         // after installing the listener closes both sides of that race.
         if (isTerminalStatus(client.getStatus())) end();
         return () => {
+          release();
           client.removeEventListener("statusChange", onStatus);
           client.removeEventListener("error", onError);
           stop();

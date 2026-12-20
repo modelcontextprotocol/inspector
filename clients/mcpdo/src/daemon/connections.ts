@@ -2,7 +2,8 @@
  * The daemon's registry of live MCP connections (`ConnectionRegistry`) and the
  * helpers it uses to open, name and inspect them. It also arms the idle timer
  * that shuts the daemon down once the last connection has gone, so a
- * background daemon does not outlive its use.
+ * background daemon does not outlive its use, and closes a connection whose
+ * own `--idle-timeout` ran out (see connection-expiry.ts).
  */
 
 import { InspectorClient } from "@inspector/core/mcp/index.js";
@@ -64,6 +65,9 @@ import {
   CliExitCodeError,
   EXIT_CODES,
 } from "@inspector/core/cli/error-handler.js";
+import { formatIdleTimeout } from "../connection/idle-timeout.js";
+import { ConnectionExpiry } from "./connection-expiry.js";
+import { ExpiredConnections } from "./expired-connections.js";
 import type {
   DisconnectResult,
   ConnectionAuthInfo,
@@ -76,7 +80,7 @@ const CONNECTION_CLIENT_NAME = "inspector-cli";
 /** Default idle timeout after the last connection disconnects (~60s). */
 export const DEFAULT_IDLE_MS = 60_000;
 
-type LiveConnection = {
+export type LiveConnection = {
   name: string;
   serverIdentity: string;
   connectedAt: number;
@@ -93,6 +97,8 @@ type LiveConnection = {
    * completes sign-in out of band. Cleared by the first successful revive.
    */
   pendingAuth?: boolean;
+  /** See {@link ConnectParams.idleTimeoutMs}. */
+  idleTimeoutMs?: number;
 };
 
 /**
@@ -112,9 +118,57 @@ export class ConnectionRegistry {
   private idleDeadline: number | null = null;
   private onIdle: (() => void) | null = null;
   private readonly idleMs: number;
+  private readonly expiry = new ConnectionExpiry<LiveConnection>(
+    (connection) => {
+      // void: a timer cannot await; `expire` ends in `safeDisconnect`, which
+      // swallows a failed transport close.
+      void this.expire(connection);
+    },
+  );
+  private readonly expired: ExpiredConnections;
 
-  constructor(idleMs: number = DEFAULT_IDLE_MS) {
+  /** `expiredPath` is where expired connections are recorded across daemons. */
+  constructor(idleMs: number = DEFAULT_IDLE_MS, expiredPath?: string) {
     this.idleMs = idleMs;
+    this.expired = new ExpiredConnections(expiredPath);
+  }
+
+  /** Pick up the connections that expired under an earlier daemon (#3329). */
+  loadExpired(): void {
+    this.expired.load();
+    for (const { name, reopen } of this.expired.list()) {
+      this.reopenRecords.set(name, reopen);
+      // The latest stands in for the default connection, as it would have
+      // under the daemon that closed it: a command that names none hears of
+      // the expiry instead of "No open connections".
+      this.mruName = name;
+    }
+  }
+
+  /**
+   * Keep `connection` from idling out until the returned function is called.
+   * For work that outlasts the request that started it, or waits in a queue.
+   */
+  hold(connection: LiveConnection): () => void {
+    return this.expiry.hold(connection);
+  }
+
+  /** `connection`'s idle interval ran out: close it as a disconnect would. */
+  private async expire(connection: LiveConnection): Promise<void> {
+    const { name, idleTimeoutMs } = connection;
+    await this.withNameLock(name, async () => {
+      // An operation may have started, or a disconnect or replacing connect
+      // finished, while this waited for the lock.
+      if (idleTimeoutMs === undefined || !this.expiry.isDue(connection)) return;
+      const reopen = this.reopenRecords.get(name);
+      this.expired.add({ name, idleTimeoutMs, ...(reopen && { reopen }) });
+      const wasMru = this.mruName === name;
+      const closing = this.disconnectLocked(name);
+      // Not promoted to another connection, as a disconnect would: a command
+      // that names none would silently go to a different server.
+      if (wasMru) this.mruName = name;
+      await closing;
+    });
   }
 
   /** Register a callback invoked when the idle timer fires with no connections. */
@@ -199,6 +253,9 @@ export class ConnectionRegistry {
         protocolEra: s.client.getProtocolEra(),
         ...(s.auth && { auth: s.auth }),
         ...(s.pendingAuth && { pendingAuth: true }),
+        ...(s.idleTimeoutMs !== undefined && {
+          idleTimeoutMs: s.idleTimeoutMs,
+        }),
       }))
       .sort((a, b) => b.lastAccessedAt - a.lastAccessedAt);
   }
@@ -244,6 +301,7 @@ export class ConnectionRegistry {
     name: string | undefined,
     requireExplicit: boolean | undefined,
   ): LiveConnection {
+    const implicit = !name;
     if (!name) {
       if (requireExplicit) {
         throw new CliExitCodeError(
@@ -262,6 +320,20 @@ export class ConnectionRegistry {
       name = this.mruName;
     }
     const connection = this.connections.get(name);
+    const expired = connection ? undefined : this.expired.get(name);
+    if (expired) {
+      throw new CliExitCodeError(
+        EXIT_CODES.USAGE,
+        `Connection '${redactUrls(name)}' expired: it was closed after ` +
+          `${formatIdleTimeout(expired.idleTimeoutMs)} without a command (--idle-timeout). ` +
+          (implicit && this.connections.size > 0
+            ? "It was the default; to use another open connection, name it with @name. "
+            : "") +
+          `Reconnecting starts a new session, so restore any server state you ` +
+          `still need. To reconnect, run:\n${this.reconnectCommand(name)}`,
+        { code: "connection_expired" },
+      );
+    }
     if (!connection) {
       throw new CliExitCodeError(
         EXIT_CODES.USAGE,
@@ -289,6 +361,7 @@ export class ConnectionRegistry {
     connection.lastAccessedAt = Date.now();
     this.mruName = name;
     this.clearIdleTimer();
+    this.expiry.touch(connection);
   }
 
   /**
@@ -341,9 +414,14 @@ export class ConnectionRegistry {
     if (!isTerminalStatus(connection.client.getStatus())) {
       return connection.client;
     }
-    return this.withNameLock(connection.name, () =>
-      this.reviveLocked(connection.name, interactive),
-    );
+    const release = this.hold(connection);
+    try {
+      return await this.withNameLock(connection.name, () =>
+        this.reviveLocked(connection.name, interactive),
+      );
+    } finally {
+      release();
+    }
   }
 
   private async reviveLocked(
@@ -631,6 +709,9 @@ export class ConnectionRegistry {
       protocolEra: connection.client.getProtocolEra(),
       ...(connection.auth && { auth: connection.auth }),
       ...(connection.pendingAuth && { pendingAuth: true }),
+      ...(connection.idleTimeoutMs !== undefined && {
+        idleTimeoutMs: connection.idleTimeoutMs,
+      }),
     };
   }
 
@@ -706,7 +787,8 @@ export class ConnectionRegistry {
         await safeDisconnect(client);
         throw connectCancelledError();
       }
-      this.connections.set(params.name, {
+      const { idleTimeoutMs } = params;
+      const connection: LiveConnection = {
         name: params.name,
         serverIdentity: params.serverIdentity,
         connectedAt: now,
@@ -716,8 +798,14 @@ export class ConnectionRegistry {
         ...(params.serverSettings && { serverSettings: params.serverSettings }),
         ...(auth && { auth }),
         ...(pendingAuth && { pendingAuth: true }),
-      });
+        ...(idleTimeoutMs !== undefined && { idleTimeoutMs }),
+      };
+      this.connections.set(params.name, connection);
+      if (idleTimeoutMs !== undefined) {
+        this.expiry.start(connection, idleTimeoutMs);
+      }
       this.reopenRecords.set(params.name, params.reopen);
+      this.expired.delete(params.name);
       this.mruName = params.name;
 
       return {
@@ -729,6 +817,7 @@ export class ConnectionRegistry {
         protocolEra: client.getProtocolEra(),
         ...(auth && { auth }),
         ...(pendingAuth && { pendingAuth: true }),
+        ...(idleTimeoutMs !== undefined && { idleTimeoutMs }),
       };
     } finally {
       this.pendingConnects--;
@@ -765,6 +854,7 @@ export class ConnectionRegistry {
         ? cfg.url
         : undefined;
     this.connections.delete(connectionName);
+    this.expiry.stop(connection);
     if (this.mruName === connectionName) {
       // Promote the next most-recently-accessed connection, if any.
       const remaining = [...this.connections.values()].sort(

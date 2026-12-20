@@ -1,6 +1,6 @@
 /**
  * Filesystem and IPC locations for the mcpdo daemon — its directory, socket or
- * named pipe, lock, token and log — and the env vars that select them. Private
+ * named pipe, lock, token, log and expiry record — and the env vars that select them. Private
  * directories live under the tmp dir because Unix socket paths are length-capped;
  * see the comments below.
  */
@@ -142,6 +142,12 @@ export function getDaemonTokenPath(dir: string = getDaemonDir()): string {
  * that died during startup. */
 export function getDaemonLogPath(dir: string = getDaemonDir()): string {
   return path.join(dir, "mcpdod.log");
+}
+
+/** Record (0600) of the connections `--idle-timeout` closed, for the daemon
+ * after this one to report (see expired-connections.ts). */
+export function getDaemonExpiredPath(dir: string = getDaemonDir()): string {
+  return path.join(dir, "mcpdod.expired.json");
 }
 
 /**
