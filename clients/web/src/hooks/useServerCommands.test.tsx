@@ -70,6 +70,7 @@ const EMPTY_TOOLS_UI: ToolsUiState = {
   formValues: {},
   search: "",
   runAsTask: false,
+  hintCountsOpen: false,
 };
 
 const tool = (name: string, over: Partial<Tool> = {}): Tool => ({

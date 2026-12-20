@@ -807,4 +807,30 @@ describe("responsive layout (#3172)", () => {
     expect(wideAgain.results).toBe(before.results);
     expect(wideAgain.history).toBe(before.history);
   });
+
+  it("filters the list from a hint count and restores it (#3333)", async () => {
+    const annotated = tools.map((tool, index) =>
+      index === 0 ? { ...tool, annotations: { readOnlyHint: true } } : tool,
+    );
+    const onUiChange = vi.fn();
+    renderWithMantine(
+      <ControlledToolsScreen tools={annotated} onUiChange={onUiChange} />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Hint Counts" }));
+    const cell = screen.getByRole("button", {
+      name: "readOnlyHint: true, 1 tool",
+    });
+    await userEvent.click(cell);
+    expect(onUiChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        hintCountsOpen: true,
+        hintFilter: { hint: "readOnlyHint", state: "true" },
+      }),
+    );
+    expect(
+      screen.getByText(`Showing 1 of ${annotated.length} · readOnlyHint: true`),
+    ).toBeInTheDocument();
+    await userEvent.click(cell);
+    expect(screen.queryByText(/^Showing 1 of/)).not.toBeInTheDocument();
+  });
 });

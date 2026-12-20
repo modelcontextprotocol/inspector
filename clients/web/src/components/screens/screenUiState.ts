@@ -22,6 +22,8 @@ export const EMPTY_TOOLS_UI: ToolsUiState = {
   formValues: {},
   search: "",
   runAsTask: false,
+  hintCountsOpen: false,
+  hintFilter: undefined,
 };
 
 export const EMPTY_PROMPTS_UI: PromptsUiState = {
