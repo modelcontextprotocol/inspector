@@ -1,13 +1,12 @@
 /**
  * Events extension identifiers (`io.modelcontextprotocol/events`, SEP-3415).
  *
- * **Restated here, not re-exported, because nothing upstream owns them yet.**
- * The Tasks and Skills constants are re-exported from their SDK packages so a
- * spec revision lands with a dependency bump. There is no ext-events package and
- * `@modelcontextprotocol/client` has no Events API, so this module is the single
- * owner of every string the extension adds. When an upstream package lands, these
- * become re-exports and the SDK watch (`scripts/sdk-watch.mjs`) gains a group for
- * it (#3026).
+ * **Restated here, not re-exported.** The Tasks and Skills constants are
+ * re-exported from their SDK packages so a spec revision lands with a dependency
+ * bump. The SDK had no Events API when this was written (#3026); since 2.6.0 it
+ * ships an experimental one (`@modelcontextprotocol/client/ext/events`), which
+ * the Inspector does not use. Until it does, this module is the single owner of
+ * every string the extension adds.
  *
  * Everything here is a plain value: no I/O, no SDK runtime, safe in the browser
  * bundle and in the CLI alike.
@@ -55,18 +54,6 @@ export const EVENTS_STREAM_NOTIFICATIONS = [
 ] as const;
 export type EventsStreamNotificationMethod =
   (typeof EVENTS_STREAM_NOTIFICATIONS)[number];
-
-/**
- * The requests that carry `Mcp-Name` (= `params.name`) and the `Mcp-Param-*`
- * headers on Streamable HTTP — every `events/*` request except `events/list`,
- * which has no `params.name` (spec, Streamable HTTP: Routing Headers).
- */
-export const EVENTS_NAMED_METHODS: ReadonlySet<string> = new Set([
-  EVENTS_POLL_METHOD,
-  EVENTS_STREAM_METHOD,
-  EVENTS_SUBSCRIBE_METHOD,
-  EVENTS_UNSUBSCRIBE_METHOD,
-]);
 
 /** The `subscriptions/listen` filter field this extension adds. */
 export const EVENTS_LIST_CHANGED_FILTER_KEY = "eventsListChanged";

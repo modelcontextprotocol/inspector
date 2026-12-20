@@ -131,11 +131,11 @@
   },
   "dependencies": {
     "@hono/node-server": "^2.1.4",
-    "@modelcontextprotocol/client": "2.5.0",
-    "@modelcontextprotocol/core": "2.5.0",
+    "@modelcontextprotocol/client": "2.6.0",
+    "@modelcontextprotocol/core": "2.6.0",
     "@modelcontextprotocol/ext-apps": "^2.0.0",
     "@modelcontextprotocol/ext-tasks": "^0.2.2",
-    "@modelcontextprotocol/server": "2.5.0",
+    "@modelcontextprotocol/server": "2.6.0",
     "@napi-rs/keyring": "^2.1.1",
     "@vitejs/plugin-react": "^6.0.0",
     "ajv": "^8.17.1",
@@ -161,7 +161,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "@modelcontextprotocol/server-legacy": "2.5.0",
+    "@modelcontextprotocol/server-legacy": "2.6.0",
     "@types/node": "^24.12.4",
     "@types/proper-lockfile": "^4.1.4",
     "@vitest/coverage-v8": "4.1.12",
