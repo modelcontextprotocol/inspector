@@ -19,10 +19,11 @@
  * settles on its own microtask.
  */
 
-import { describe, it, expect, vi } from "vitest";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { StreamingApi } from "hono/utils/stream";
 import {
   primeAndHoldSseStream,
+  SSE_KEEPALIVE_MS,
   type PrimableSseStream,
 } from "@inspector/core/mcp/remote/node/server.js";
 
@@ -313,5 +314,69 @@ describe("primeAndHoldSseStream (#1999)", () => {
     await new Promise((resolve) => setTimeout(resolve, 10));
 
     expect(late).toBe(0);
+  });
+});
+
+describe("primeAndHoldSseStream keepalive (#3331)", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("writes a comment each interval, and stops when the client aborts", async () => {
+    const s = controllableStream();
+    const held = primeAndHoldSseStream(s.stream, () => {});
+    s.finishWrite();
+    expect(s.writes).toEqual([":\n\n"]);
+
+    vi.advanceTimersByTime(SSE_KEEPALIVE_MS * 2);
+    expect(s.writes.slice(1)).toEqual([": keepalive\n\n", ": keepalive\n\n"]);
+
+    s.abort();
+    await withinTick(held);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("stops when the server ends the stream, before the flush settles", () => {
+    const s = controllableStream();
+    const ender = new AbortController();
+    // void: the flush never settles, so this stays held for good.
+    void primeAndHoldSseStream(s.stream, () => {}, {
+      signal: ender.signal,
+      flush: () => new Promise<void>(() => {}),
+    });
+    expect(vi.getTimerCount()).toBe(1);
+    ender.abort();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("never starts ticking for a stream that was already ended", async () => {
+    const s = controllableStream();
+    const held = primeAndHoldSseStream(s.stream, () => {}, {
+      signal: AbortSignal.abort(),
+      flush: async () => {},
+    });
+    expect(vi.getTimerCount()).toBe(0);
+    s.finishWrite();
+    await withinTick(held);
+  });
+
+  it("survives a keepalive write that rejects", async () => {
+    const s = controllableStream();
+    const stream: PrimableSseStream = {
+      ...s.stream,
+      write: () => Promise.reject(new Error("peer already gone")),
+    };
+    const held = primeAndHoldSseStream(
+      stream,
+      () => {},
+      undefined,
+      () => Promise.resolve(),
+    );
+    vi.advanceTimersByTime(SSE_KEEPALIVE_MS);
+    s.abort();
+    await expect(withinTick(held)).resolves.toBeUndefined();
   });
 });
