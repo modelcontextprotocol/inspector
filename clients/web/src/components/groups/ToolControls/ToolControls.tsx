@@ -1,11 +1,13 @@
 /**
  * Sidebar for the Tools screen: the server's tools with search, the
- * list-changed indicator, pagination, load-error and malformed-entry warnings,
+ * list-changed indicator, pagination, the hint-count matrix and its filter
+ * (#3333), load-error and malformed-entry warnings,
  * and the tools excluded for invalid `x-mcp-header` annotations. Selection is
  * by row key rather than tool name, since a `tools/list` may repeat a name.
  */
 
 import {
+  Button,
   Divider,
   Group,
   ScrollArea,
@@ -28,6 +30,7 @@ import {
   ListPaginationControls,
   type ListPaginationControlsProps,
 } from "../../elements/ListPaginationControls/ListPaginationControls";
+import { ToolHintMatrix } from "../ToolHintMatrix/ToolHintMatrix";
 import { ToolListItem } from "../ToolListItem/ToolListItem";
 import { useScrollMemory } from "../../../hooks/useScrollMemory";
 import {
@@ -36,6 +39,11 @@ import {
   toolRowKey,
 } from "../../../utils/toolUtils";
 import { formatCountedLabel, listCountOf } from "../../../utils/listCount";
+import {
+  formatToolHintFilter,
+  matchesToolHint,
+  type ToolHintFilter,
+} from "../../../utils/toolHints";
 import { selectIfChanged } from "../../../utils/listSelection";
 
 export interface ToolControlsProps {
@@ -52,6 +60,10 @@ export interface ToolControlsProps {
   // Search text is controlled by the parent (App, via ToolsScreen) so it
   // persists across tab navigation within a live session — see #1417.
   searchText?: string;
+  // The hint matrix's open state and filter are lifted for the same reason.
+  hintCountsOpen?: boolean;
+  /** The matrix cell the list is narrowed to, on top of the search (#3333). */
+  hintFilter?: ToolHintFilter;
   listChanged: boolean;
   onRefreshList: () => void;
   /**
@@ -68,6 +80,8 @@ export interface ToolControlsProps {
   /** Pagination controls (#1721). */
   pagination: ListPaginationControlsProps;
   onSearchChange: (value: string) => void;
+  onHintCountsOpenChange: (open: boolean) => void;
+  onHintFilterChange: (filter: ToolHintFilter | undefined) => void;
   /** Emits the clicked row's {@link toolRowKey} (see `selectedKey`). */
   onSelectTool: (key: string) => void;
 }
@@ -119,6 +133,25 @@ const SearchInput = TextInput.withProps({
   rightSectionPointerEvents: "auto",
 });
 
+// On its own line rather than in the pagination row: "Load next page" uses the
+// space beside the switch, and that row is hidden for a single-page list.
+const HintCountsButton = Button.withProps({
+  size: "compact-sm",
+  variant: "light",
+  flex: "0 0 auto",
+});
+
+const HintFilterRow = Group.withProps({
+  justify: "space-between",
+  wrap: "nowrap",
+  gap: "xs",
+});
+
+const HintFilterText = Text.withProps({
+  size: "xs",
+  c: "var(--inspector-text-secondary)",
+});
+
 const SidebarScroll = ScrollArea.withProps({
   flex: 1,
   mih: 0,
@@ -154,12 +187,16 @@ export function ToolControls({
   excludedTools = [],
   selectedKey,
   searchText = "",
+  hintCountsOpen = false,
+  hintFilter,
   listChanged,
   onRefreshList,
   malformedListItems = [],
   loadError,
   pagination,
   onSearchChange,
+  onHintCountsOpenChange,
+  onHintFilterChange,
   onSelectTool,
 }: ToolControlsProps) {
   const viewportRef = useScrollMemory("tools-sidebar");
@@ -172,16 +209,20 @@ export function ToolControls({
       key: toolRowKey(tool.name, sourceIndex),
     }))
     .filter(({ tool }) => !searchText || matchesQuery(tool, query))
+    .filter(({ tool }) => !hintFilter || matchesToolHint(tool, hintFilter))
     .sort((a, b) => compareToolsByLabel(a.tool, b.tool));
   // Excluded tools are searchable too, matching name AND title like the main
   // list above, so a filtered view stays consistent. They sort by `name`, not
-  // the resolved label, because `name` is all an excluded row shows.
+  // the resolved label, because `name` is all an excluded row shows. The hint
+  // matrix does not count them, so a hint filter hides them.
   const filteredExcluded = excludedTools
     .map((excluded, sourceIndex) => ({
       ...excluded,
       key: excludedRowKey(excluded.tool.name, sourceIndex),
     }))
-    .filter(({ tool }) => !searchText || matchesQuery(tool, query))
+    .filter(
+      ({ tool }) => !hintFilter && (!searchText || matchesQuery(tool, query)),
+    )
     .sort((a, b) => compareToolLabels(a.tool.name, b.tool.name));
 
   // The server's total, not the search-filtered view: the header answers "how
@@ -211,6 +252,39 @@ export function ToolControls({
         }
       />
       <ListPaginationControls {...pagination} />
+      {tools.length > 0 && (
+        <Group>
+          <HintCountsButton
+            aria-expanded={hintCountsOpen}
+            onClick={() => onHintCountsOpenChange(!hintCountsOpen)}
+          >
+            Hint Counts
+          </HintCountsButton>
+        </Group>
+      )}
+      {tools.length > 0 && hintCountsOpen && (
+        <ToolHintMatrix
+          tools={tools}
+          partial={pagination.canLoadMore}
+          filter={hintFilter}
+          onFilterChange={onHintFilterChange}
+        />
+      )}
+      {hintFilter && (
+        <HintFilterRow>
+          <HintFilterText>
+            Showing {filteredTools.length} of {tools.length} ·{" "}
+            {formatToolHintFilter(hintFilter)}
+          </HintFilterText>
+          {/* Not a text input's clear button, so it keeps its tab stop. */}
+          <ClearButton
+            aria-label="Clear hint filter"
+            size="sm"
+            tabIndex={0}
+            onClick={() => onHintFilterChange(undefined)}
+          />
+        </HintFilterRow>
+      )}
       <ListLoadError error={loadError} what="tools" onRetry={onRefreshList} />
       <MalformedItemsWarning
         items={malformedListItems}

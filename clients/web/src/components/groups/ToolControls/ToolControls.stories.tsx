@@ -11,11 +11,17 @@ import { longToolList } from "../../screens/ToolsScreen/ToolsScreen.fixtures";
 // the controlled input.
 function StatefulToolControls(args: ComponentProps<typeof ToolControls>) {
   const [searchText, setSearchText] = useState(args.searchText ?? "");
+  const [open, setOpen] = useState(args.hintCountsOpen ?? false);
+  const [hintFilter, setHintFilter] = useState(args.hintFilter);
   return (
     <ToolControls
       {...args}
       searchText={searchText}
       onSearchChange={setSearchText}
+      hintCountsOpen={open}
+      onHintCountsOpenChange={setOpen}
+      hintFilter={hintFilter}
+      onHintFilterChange={setHintFilter}
     />
   );
 }
@@ -28,6 +34,8 @@ const meta: Meta<typeof ToolControls> = {
     onRefreshList: fn(),
     onSelectTool: fn(),
     onSearchChange: fn(),
+    onHintCountsOpenChange: fn(),
+    onHintFilterChange: fn(),
     listChanged: false,
   },
   render: (args) => <StatefulToolControls {...args} />,
@@ -60,6 +68,14 @@ export const WithSearch: Story = {
       await canvas.findByPlaceholderText("Search tools..."),
       "git",
     );
+  },
+};
+
+export const WithHintFilter: Story = {
+  args: {
+    tools: longToolList,
+    hintCountsOpen: true,
+    hintFilter: { hint: "readOnlyHint", state: "omitted" },
   },
 };
 

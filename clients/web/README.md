@@ -104,6 +104,19 @@ Styling follows the Mantine-first rules in [`AGENTS.md`](../../AGENTS.md) — th
 
 The Tools screen's **Load test** button opens a panel that runs the shared `--load` engine (`core/cli/handlers/load-test.ts`, the one the CLI and `mcpdo` run) **in the browser, over the tab's live `InspectorClient`** — the selected tool with the form's arguments, or a pasted scenario — and shows progress and the summary as tables. It runs here rather than on the backend because the connection being inspected (transport, OAuth tokens, headers, negotiated era) lives in this tab; a backend run would be a second session needing its own copy of all of that. Two consequences, both stated in the panel: every call crosses the browser→backend hop, and the page records each call in the monitoring sidebar, so close the sidebar for figures that measure the server rather than the page. The runtime half is `src/lib/loadTest.ts`; the form-to-options and summary-to-rows logic is `src/utils/loadTest.ts`.
 
+## Tool hint counts (`#3333`)
+
+The Tools sidebar's **Hint Counts** button opens a matrix (`ToolHintMatrix`) of
+how the loaded tools declare `readOnlyHint`, `destructiveHint`,
+`idempotentHint` and `openWorldHint`: one row per hint, with **True**,
+**False** and **Omitted** counts. Omitted means the server did not send the
+hint; the spec's defaults are not applied. Clicking a nonzero count filters the
+tool list to those tools, on top of the search, and clicking it again clears
+the filter. The counts cover every loaded tool whatever the search says, and
+the matrix notes when more pages remain. Tools in the **Excluded** section are
+not counted. The counting lives in `src/utils/toolHints.ts`; it reads the
+loaded `tools/list` results and never calls a tool.
+
 ## Tool-schema portability (`#1005`)
 
 The Tools tab flags tools whose advertised `inputSchema` / `outputSchema`
