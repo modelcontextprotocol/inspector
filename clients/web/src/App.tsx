@@ -506,7 +506,7 @@ function App() {
     protocolVersion,
     protocolEra,
     discoverResult,
-    excludedTools,
+    excludedTools: aggregateExcludedTools,
     malformedListItems,
     connectionDiagnostics,
     lastError,
@@ -563,6 +563,7 @@ function App() {
     resourceTemplatesLoadError,
     refreshResourceTemplates,
     toolsPagination,
+    excludedTools,
     promptsPagination,
     resourcesPagination,
     tasks,
@@ -586,7 +587,12 @@ function App() {
     messages,
     fetchRequests,
     stderrLogs,
-  } = useInspectorStores({ inspectorClient, connected, paginatedLists });
+  } = useInspectorStores({
+    inspectorClient,
+    connected,
+    paginatedLists,
+    aggregateExcludedTools,
+  });
 
   /**
    * Published below, once the connect path's `setupClientForServer` exists —

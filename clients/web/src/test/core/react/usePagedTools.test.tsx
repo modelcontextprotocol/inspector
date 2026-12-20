@@ -88,6 +88,21 @@ describe("usePagedTools", () => {
     expect(result.current.pageCount).toBe(1);
   });
 
+  it("exposes the excluded tools and follows their changes (#3343)", async () => {
+    const { result } = renderHook(() => usePagedTools(client, state));
+    expect(result.current.excluded).toEqual([]);
+    const excluded = [{ tool: tool("bad"), reason: "invalid" }];
+    client.queueToolPages({ tools: [tool("a")], excluded });
+    await act(async () => {
+      await result.current.loadPage();
+    });
+    expect(result.current.excluded).toEqual(excluded);
+    act(() => {
+      result.current.clear();
+    });
+    expect(result.current.excluded).toEqual([]);
+  });
+
   it("clear() proxies to the state", async () => {
     client.queueToolPages({ tools: [tool("a")] });
     await state.loadPage();

@@ -78,6 +78,68 @@ describe("PagedToolsState", () => {
     expect(state.getTools().map((t) => t.name)).toEqual(["a", "b"]);
   });
 
+  describe("excluded tools (SEP-2243, #3343)", () => {
+    const bad = (name: string) => ({ tool: tool(name), reason: "invalid" });
+    const excludedNames = () =>
+      state.getExcludedTools().map((x) => x.tool.name);
+
+    async function loadTwoPages() {
+      client.setStatus("connected");
+      client.queueToolPages(
+        { tools: [tool("a")], excluded: [bad("x")], nextCursor: "c1" },
+        { tools: [tool("b")], excluded: [bad("y")] },
+      );
+      await state.loadPage();
+      await state.loadPage("c1");
+    }
+
+    it("accumulates them across pages, beside the tools", async () => {
+      const changes: string[][] = [];
+      state.addEventListener("excludedToolsChange", (e) =>
+        changes.push(e.detail.map((x) => x.tool.name)),
+      );
+      await loadTwoPages();
+      expect(state.getTools().map((t) => t.name)).toEqual(["a", "b"]);
+      expect(excludedNames()).toEqual(["x", "y"]);
+      expect(changes).toEqual([["x"], ["x", "y"]]);
+      expect(state.getExcludedTools()).not.toBe(state.getExcludedTools());
+    });
+
+    it("replaces them when page 1 is loaded again", async () => {
+      await loadTwoPages();
+      client.queueToolPages({ tools: [tool("a")], excluded: [bad("z")] });
+      await state.loadPage();
+      expect(excludedNames()).toEqual(["z"]);
+    });
+
+    it("keeps them when a later page fails to load", async () => {
+      await loadTwoPages();
+      client.listTools.mockRejectedValueOnce(new Error("page 3 failed"));
+      await expect(state.loadPage("c2")).rejects.toThrow("page 3 failed");
+      expect(excludedNames()).toEqual(["x", "y"]);
+    });
+
+    it.each([
+      ["clear()", () => state.clear()],
+      ["a disconnect", () => client.setStatus("disconnected")],
+    ])("drops them on %s", async (_what, reset) => {
+      await loadTwoPages();
+      const changes: number[] = [];
+      state.addEventListener("excludedToolsChange", (e) =>
+        changes.push(e.detail.length),
+      );
+      reset();
+      expect(excludedNames()).toEqual([]);
+      expect(changes).toEqual([0]);
+    });
+
+    it("drops them on destroy", async () => {
+      await loadTwoPages();
+      state.destroy();
+      expect(excludedNames()).toEqual([]);
+    });
+  });
+
   it("clear empties the aggregated list and dispatches", async () => {
     client.setStatus("connected");
     client.queueToolPages({ tools: [tool("a")] });

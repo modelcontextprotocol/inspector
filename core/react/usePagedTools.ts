@@ -1,6 +1,6 @@
 /**
  * React hook over the paged tools store, used when lists are shown one page at
- * a time: the loaded tools, cursor, page count, error, and page loading.
+ * a time: the loaded tools, excluded tools, cursor, page count, error, and page loading.
  */
 
 import { useCallback } from "react";
@@ -10,6 +10,7 @@ import type {
   PagePaginationState,
   LoadPageResult,
 } from "../mcp/state/pagedToolsState.js";
+import type { ExcludedTool } from "../mcp/types.js";
 import type { Tool } from "@modelcontextprotocol/client";
 import { useListError } from "./useListError.js";
 import { useStoreSnapshot } from "./useStoreSnapshot.js";
@@ -21,13 +22,18 @@ import { NO_PAGINATION } from "./pagination.js";
  * Read-only by contract: nothing mutates a list this hook returns.
  */
 const NO_TOOLS: Tool[] = [];
+const NO_EXCLUDED: ExcludedTool[] = [];
 
 const readTools = (state: PagedToolsState): Tool[] => state.getTools();
+const readExcluded = (state: PagedToolsState): ExcludedTool[] =>
+  state.getExcludedTools();
 const readPagination = (state: PagedToolsState): PagePaginationState =>
   state.getPagination();
 
 export interface UsePagedToolsResult {
   tools: Tool[];
+  /** Tools the loaded pages excluded for invalid `x-mcp-header`s. */
+  excluded: ExcludedTool[];
   /** The server's `nextCursor` from the last page (undefined = at the end). */
   nextCursor?: string;
   /** Pages loaded since the last reset (page 1 = 1). */
@@ -58,6 +64,12 @@ export function usePagedTools(
     readTools,
     NO_TOOLS,
   );
+  const excluded = useStoreSnapshot(
+    pagedToolsState,
+    "excludedToolsChange",
+    readExcluded,
+    NO_EXCLUDED,
+  );
   const { nextCursor, pageCount } = useStoreSnapshot(
     pagedToolsState,
     "paginationChange",
@@ -81,5 +93,5 @@ export function usePagedTools(
     pagedToolsState?.clear();
   }, [pagedToolsState]);
 
-  return { tools, nextCursor, pageCount, error, loadPage, clear };
+  return { tools, excluded, nextCursor, pageCount, error, loadPage, clear };
 }

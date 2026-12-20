@@ -188,11 +188,12 @@ describe("useManagedTools", () => {
       });
       await waitFor(() => expect(result.current.listChanged).toBe(true));
 
+      type ToolsPage = { tools: Tool[]; excluded: [] };
       // Hang the user-refresh's fetch so a new change can land mid-flight.
-      let releaseRefresh: (value: { tools: Tool[] }) => void = () => {};
+      let releaseRefresh: (value: ToolsPage) => void = () => {};
       client.listTools.mockImplementationOnce(
         () =>
-          new Promise<{ tools: Tool[] }>((resolve) => {
+          new Promise<ToolsPage>((resolve) => {
             releaseRefresh = resolve;
           }),
       );
@@ -213,7 +214,7 @@ describe("useManagedTools", () => {
 
       // Completing the user refresh must NOT wipe the mid-flight change.
       await act(async () => {
-        releaseRefresh({ tools: [tool("a")] });
+        releaseRefresh({ tools: [tool("a")], excluded: [] });
         await refreshPromise;
       });
       expect(result.current.listChanged).toBe(true);
