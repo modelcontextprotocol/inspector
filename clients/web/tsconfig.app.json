@@ -52,7 +52,7 @@
       "pino": ["../../node_modules/pino"],
       "hono": ["../../node_modules/hono"],
       "hono/streaming": [
-        "../../node_modules/hono/dist/types/helper/streaming/index"
+        "../../node_modules/hono/dist/helper/streaming/index"
       ],
       "@hono/node-server": ["../../node_modules/@hono/node-server"],
       "atomically": ["../../node_modules/atomically"],
