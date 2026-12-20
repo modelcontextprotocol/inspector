@@ -52,13 +52,24 @@ describe("ensureWebBuild", () => {
     ).toThrow(/Could not build the web UI automatically/);
   });
 
-  it("throws when the build can't even run (null exit status)", () => {
-    const exists = vi.fn().mockReturnValue(false);
+  it("suggests `--dev` in a source checkout when the build can't even run (null exit status)", () => {
+    // The source entry document is there; the built one is not.
+    const exists = vi.fn((path: string) => path !== INDEX_HTML);
     const build = vi.fn().mockReturnValue(null);
 
     expect(() =>
       ensureWebBuild(WEB_ROOT, DIST_ROOT, { exists, build, log: vi.fn() }),
     ).toThrow(/`--dev`/);
+  });
+
+  it("suggests a reinstall, not `--dev`, when there is no source to build", () => {
+    const exists = vi.fn().mockReturnValue(false);
+    const build = vi.fn().mockReturnValue(1);
+    const run = () =>
+      ensureWebBuild(WEB_ROOT, DIST_ROOT, { exists, build, log: vi.fn() });
+
+    expect(run).toThrow(/Reinstall @modelcontextprotocol\/inspector/);
+    expect(run).not.toThrow(/--dev/);
   });
 
   it("throws when the build succeeds but still produces no index.html", () => {

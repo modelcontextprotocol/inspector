@@ -31,6 +31,7 @@
  *      dispatch, a real `--cli` `tools/list` over stdio, and a prod `--web` boot
  *      that must serve `/` (HTTP 200) with the injected auth-token global from
  *      the shipped `dist` — all from the INSTALLED location, not the repo —
+ *      `--web --dev` refusing in one line (#3309),
  *      plus `npm exec @modelcontextprotocol/inspector --help`, so npm's own
  *      default-bin choice is exercised and not just the bin by name (#2651);
  *      and the installed `mcpdo`: every bare import its bundle makes must
@@ -322,7 +323,7 @@ try {
   }
 
   /** Run the installed bin. Returns { status, output }. */
-  const runBin = (args, extraEnv = {}) => {
+  const runBin = (args, extraEnv = {}, options = {}) => {
     // `bin` itself is quoted too: it lives under the throwaway consumer's
     // `tmpdir()` path, and with a shell the command is joined with the argv.
     const r = spawnSync(shellArgs([bin])[0], shellArgs(args), {
@@ -330,6 +331,7 @@ try {
       encoding: "utf8",
       env: { ...process.env, ...extraEnv },
       shell: WIN_SHELL,
+      ...options,
     });
     return {
       status: r.status,
@@ -403,6 +405,20 @@ try {
       `\`npm exec @modelcontextprotocol/inspector --help\` exited ${npmExec.status} ` +
         `without the launcher's help — check the root package.json "bin" ` +
         `(scripts/lib/npx-default-bin.mjs)\n${npmExecOutput.slice(0, 800)}`,
+    );
+  }
+
+  // 4a''. `--web --dev` cannot work from an install, which ships no web source:
+  //       it must say so in one line and exit nonzero, not crash in Vite
+  //       (#3309). The timeout covers a regression that boots a server instead.
+  step("verifying `--web --dev` refuses to run from the installed package...");
+  const dev = runBin(["--web", "--dev"], {}, { timeout: 30_000 });
+  if (
+    dev.status !== 1 ||
+    !/^Error: --dev needs a source checkout[^\n]*$/.test(dev.output.trim())
+  ) {
+    fail(
+      `\`--web --dev\` exited ${dev.status} without the one-line source-checkout error\n${dev.output.slice(0, 800)}`,
     );
   }
 

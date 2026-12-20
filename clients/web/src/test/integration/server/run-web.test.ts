@@ -4,18 +4,24 @@ import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const { mockClose, startViteDevServer, startHonoServer, ensureWebBuild } =
-  vi.hoisted(() => {
-    const mockClose = vi.fn().mockResolvedValue(undefined);
-    return {
-      mockClose,
-      startViteDevServer: vi.fn().mockResolvedValue({ close: mockClose }),
-      startHonoServer: vi.fn().mockResolvedValue({ close: mockClose }),
-      // No-op by default so prod tests don't shell out to a real build; the
-      // build-on-demand contract is covered in ensure-web-build.test.ts.
-      ensureWebBuild: vi.fn(),
-    };
-  });
+const {
+  mockClose,
+  startViteDevServer,
+  startHonoServer,
+  ensureWebBuild,
+  hasWebSource,
+} = vi.hoisted(() => {
+  const mockClose = vi.fn().mockResolvedValue(undefined);
+  return {
+    mockClose,
+    hasWebSource: vi.fn(),
+    startViteDevServer: vi.fn().mockResolvedValue({ close: mockClose }),
+    startHonoServer: vi.fn().mockResolvedValue({ close: mockClose }),
+    // No-op by default so prod tests don't shell out to a real build; the
+    // build-on-demand contract is covered in ensure-web-build.test.ts.
+    ensureWebBuild: vi.fn(),
+  };
+});
 
 vi.mock("../../../../server/start-vite-dev-server.js", () => ({
   startViteDevServer,
@@ -27,6 +33,10 @@ vi.mock("../../../../server/server.js", () => ({
 
 vi.mock("../../../../server/ensure-web-build.js", () => ({
   ensureWebBuild,
+}));
+
+vi.mock("../../../../server/web-source.js", () => ({
+  hasWebSource,
 }));
 
 import * as nodeConfig from "../../../../../../core/mcp/node/config.js";
@@ -50,6 +60,7 @@ describe("runWeb", () => {
     startHonoServer.mockClear();
     ensureWebBuild.mockClear();
     ensureWebBuild.mockReset();
+    hasWebSource.mockReset().mockReturnValue(true);
     mockClose.mockClear();
     signalHandlers.clear();
     exitCode = undefined;
@@ -193,6 +204,27 @@ describe("runWeb", () => {
     expect(logLines.some((l) => l.includes("development mode"))).toBe(true);
     // --dev uses Vite directly; no static build is required or attempted.
     expect(ensureWebBuild).not.toHaveBeenCalled();
+  });
+
+  it("refuses --dev with one line when the web source is not installed", async () => {
+    hasWebSource.mockReturnValue(false);
+
+    await expect(runWeb(["node", "run-web", "--dev"])).rejects.toThrow(
+      "process.exit:1",
+    );
+
+    expect(errorLines).toHaveLength(1);
+    expect(errorLines[0]).toMatch(/^Error: --dev needs a source checkout.*$/);
+    expect(logLines).toEqual([]);
+    expect(startViteDevServer).not.toHaveBeenCalled();
+  });
+
+  it("still starts in production when the web source is not installed", async () => {
+    hasWebSource.mockReturnValue(false);
+
+    void runWeb(["node", "run-web"]);
+    await expectServerStarted(startHonoServer);
+    expect(errorLines).toEqual([]);
   });
 
   // --- ad-hoc launch → read-only in-memory session ------------------------
