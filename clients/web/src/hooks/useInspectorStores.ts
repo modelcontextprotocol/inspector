@@ -14,6 +14,7 @@ import type {
   Tool,
 } from "@modelcontextprotocol/client";
 import type {
+  ExcludedTool,
   FetchRequestEntry,
   InspectorResourceSubscription,
   MessageEntry,
@@ -105,6 +106,8 @@ export interface UseInspectorStoresParams {
   connected: boolean;
   /** The active server's `paginatedLists` setting (#1721). */
   paginatedLists: boolean;
+  /** The aggregate walk's SEP-2243 exclusions, which the client reports. */
+  aggregateExcludedTools: ExcludedTool[];
 }
 
 /** The `FetchRequestLogState` options that vary per server / per connect. */
@@ -169,6 +172,8 @@ export interface UseInspectorStoresResult {
 
   // --- The display source for each list, by mode (#1721) ---
   toolsPagination: PaginatedListModel<Tool>;
+  /** Excluded for invalid `x-mcp-header`s, from whichever source is active. */
+  excludedTools: ExcludedTool[];
   promptsPagination: PaginatedListModel<Prompt>;
   resourcesPagination: PaginatedListModel<Resource>;
 
@@ -244,6 +249,7 @@ export function useInspectorStores({
   inspectorClient,
   connected,
   paginatedLists,
+  aggregateExcludedTools,
 }: UseInspectorStoresParams): UseInspectorStoresResult {
   const [stores, setStores] = useState<InspectorStores | null>(null);
   // See `sessionNonce` above. A counter rather than the store object's identity
@@ -359,6 +365,7 @@ export function useInspectorStores({
   // states skip their all-page walk and these drive the sidebar instead (#1721).
   const {
     tools: pagedTools,
+    excluded: pagedExcludedTools,
     nextCursor: pagedToolsCursor,
     pageCount: pagedToolsPageCount,
     error: pagedToolsLoadError,
@@ -392,6 +399,11 @@ export function useInspectorStores({
     pagedError: pagedToolsLoadError,
     loadPage: loadToolsPage,
   });
+  // Chosen with the list itself, so a tool is never named by one source's list
+  // and another's exclusions (#3343).
+  const excludedTools = paginatedLists
+    ? pagedExcludedTools
+    : aggregateExcludedTools;
   const promptsPagination = usePaginatedList({
     connected,
     paginated: paginatedLists,
@@ -528,6 +540,7 @@ export function useInspectorStores({
     resourceTemplatesLoadError,
     refreshResourceTemplates,
     toolsPagination,
+    excludedTools,
     promptsPagination,
     resourcesPagination,
     tasks,

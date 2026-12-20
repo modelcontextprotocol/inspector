@@ -110,7 +110,12 @@ export interface InspectorClientProtocol extends InspectorClientEventTarget {
   listTools(
     cursor?: string,
     metadata?: RequestMetadata,
-  ): Promise<{ tools: Tool[]; nextCursor?: string }>;
+  ): Promise<{
+    tools: Tool[];
+    nextCursor?: string;
+    /** This page's tools left out of `tools` for invalid `x-mcp-header`s. */
+    excluded: ExcludedTool[];
+  }>;
   listPrompts(
     cursor?: string,
     metadata?: RequestMetadata,

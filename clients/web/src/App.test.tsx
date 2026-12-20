@@ -363,6 +363,7 @@ vi.mock("@inspector/core/react/useManagedResourceTemplates.js", () => ({
 vi.mock("@inspector/core/react/usePagedTools.js", () => ({
   usePagedTools: vi.fn(() => ({
     tools: [],
+    excluded: [],
     nextCursor: undefined,
     pageCount: 0,
     loadPage: vi.fn(() =>
@@ -4222,6 +4223,7 @@ describe("App background command rejections (#2049)", () => {
     });
     vi.mocked(usePagedTools).mockReturnValue({
       tools: [],
+      excluded: [],
       nextCursor: undefined,
       pageCount: 0,
       error: null,
@@ -4290,6 +4292,7 @@ describe("App background command rejections (#2049)", () => {
   it("does not leak an unhandled rejection when a paginated Refresh or Load-next-page fails", async () => {
     vi.mocked(usePagedTools).mockReturnValue({
       tools: [],
+      excluded: [],
       // A cursor is what makes Load-next-page actually fetch.
       nextCursor: "cursor-1",
       pageCount: 1,

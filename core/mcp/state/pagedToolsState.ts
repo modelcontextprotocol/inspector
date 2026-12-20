@@ -11,13 +11,18 @@
  * them. The caller pulls page 1 again via Refresh instead (the managed variant
  * owns the auto-refresh shape).
  *
+ * Tools the client excluded for invalid `x-mcp-header` annotations (SEP-2243)
+ * never enter the list. They accumulate here page by page, beside the tools,
+ * as `PagedEventsState` does for event types: the client's own excluded set
+ * describes the aggregate walk, not the pages this store holds (#3343).
+ *
  * Ported from v1.5/main. v2 substitutes `InspectorClientProtocol` for the
  * concrete `InspectorClient` since the runtime class is not yet ported.
  */
 
 import type { InspectorClientProtocol } from "../inspectorClientProtocol.js";
 import type { Tool } from "@modelcontextprotocol/client";
-import { isTerminalStatus } from "../types.js";
+import { isTerminalStatus, type ExcludedTool } from "../types.js";
 import { TypedEventTarget } from "../typedEventTarget.js";
 
 /** Observable pagination progress for a paged list. */
@@ -30,6 +35,7 @@ export interface PagePaginationState {
 
 export interface PagedToolsStateEventMap {
   toolsChange: Tool[];
+  excludedToolsChange: ExcludedTool[];
   paginationChange: PagePaginationState;
   /** The last page load's failure, or `null` once a load succeeds. */
   errorChange: Error | null;
@@ -42,6 +48,7 @@ export interface LoadPageResult {
 
 export class PagedToolsState extends TypedEventTarget<PagedToolsStateEventMap> {
   private tools: Tool[] = [];
+  private excluded: ExcludedTool[] = [];
   private nextCursor: string | undefined = undefined;
   private pageCount = 0;
   // Double-click guard, held as the generation whose load is in flight (or
@@ -108,6 +115,11 @@ export class PagedToolsState extends TypedEventTarget<PagedToolsStateEventMap> {
     return [...this.tools];
   }
 
+  /** Tools the loaded pages excluded, each with its reason. */
+  getExcludedTools(): ExcludedTool[] {
+    return [...this.excluded];
+  }
+
   getPagination(): PagePaginationState {
     return { nextCursor: this.nextCursor, pageCount: this.pageCount };
   }
@@ -134,9 +146,11 @@ export class PagedToolsState extends TypedEventTarget<PagedToolsStateEventMap> {
   private reset(): void {
     this.generation += 1;
     this.tools = [];
+    this.excluded = [];
     this.nextCursor = undefined;
     this.pageCount = 0;
     this.dispatchTypedEvent("toolsChange", this.tools);
+    this.dispatchTypedEvent("excludedToolsChange", this.excluded);
     this.dispatchTypedEvent("paginationChange", this.getPagination());
     // A disconnect ends the session the error belonged to — a stale
     // "couldn't load" must not outlive it into the next connect.
@@ -165,10 +179,15 @@ export class PagedToolsState extends TypedEventTarget<PagedToolsStateEventMap> {
         cursor === undefined
           ? [...result.tools]
           : [...this.tools, ...result.tools];
+      this.excluded =
+        cursor === undefined
+          ? [...result.excluded]
+          : [...this.excluded, ...result.excluded];
       this.pageCount = cursor === undefined ? 1 : this.pageCount + 1;
       this.nextCursor = result.nextCursor;
       this.setError(null);
       this.dispatchTypedEvent("toolsChange", this.tools);
+      this.dispatchTypedEvent("excludedToolsChange", this.excluded);
       this.dispatchTypedEvent("paginationChange", this.getPagination());
       return { tools: result.tools, nextCursor: result.nextCursor };
     } catch (err) {
@@ -194,6 +213,7 @@ export class PagedToolsState extends TypedEventTarget<PagedToolsStateEventMap> {
     this.unsubscribe?.();
     this.unsubscribe = null;
     this.tools = [];
+    this.excluded = [];
     this.nextCursor = undefined;
     this.pageCount = 0;
     this.error = null;
