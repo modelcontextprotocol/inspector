@@ -396,20 +396,18 @@ export class OAuthStorageBase implements OAuthStorage {
           tokens: undefined,
           // The EMA tokens go with this save, so their flag does too (#3315),
           // unless it still warns about what an earlier version left here.
-          ...(ordinaryIssuerTokens && {
-            enterpriseManaged: undefined,
-            issuerTokensOrdinary: undefined,
-          }),
+          ...(ordinaryIssuerTokens && { enterpriseManaged: undefined }),
         },
       );
     } else {
       this.memory.getState().setServerState(serverUrl, {
-        tokens,
+        tokens:
+          enterpriseManaged && ordinaryIssuerTokens
+            ? { ...tokens, issuerTokensOrdinary: true }
+            : tokens,
         // Set either way: the flag says what the unkeyed tokens are, which
         // `getTokens` relies on.
         enterpriseManaged: enterpriseManaged || undefined,
-        issuerTokensOrdinary:
-          (enterpriseManaged && ordinaryIssuerTokens) || undefined,
       });
     }
     await this.persist({ servers: [serverUrl] });

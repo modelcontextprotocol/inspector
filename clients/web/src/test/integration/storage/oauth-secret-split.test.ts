@@ -1452,11 +1452,13 @@ describe("saves only touch changed store fields", () => {
 describe("IdP sign-out on a server that also holds an ordinary grant (#3315)", () => {
   it("deletes the EMA tokens from the secret store and keeps the ordinary ones", async () => {
     const store = new InMemorySecretStore();
-    const storage = new OAuthStorageBase(new OAuthMemoryStore(), {
-      read: () => readOAuthStore(filePath, store),
-      write: (snapshot, sections) =>
-        writeOAuthSections(filePath, snapshot, sections, store),
-    });
+    const openStorage = () =>
+      new OAuthStorageBase(new OAuthMemoryStore(), {
+        read: () => readOAuthStore(filePath, store),
+        write: (snapshot, sections) =>
+          writeOAuthSections(filePath, snapshot, sections, store),
+      });
+    const storage = openStorage();
     await storage.saveTokens(SERVER, TOKENS, { issuer: ISSUER });
     await storage.saveTokens(
       SERVER,
@@ -1466,7 +1468,8 @@ describe("IdP sign-out on a server that also holds an ordinary grant (#3315)", (
     const id = idOf(SERVER);
     expect(await store.get(id, LEGACY_TOKENS_FIELD)).toContain("ema");
 
-    await storage.clearEnterpriseManagedResourceServers();
+    // As after a restart: what the sign-out knows comes from disk.
+    await openStorage().clearEnterpriseManagedResourceServers();
 
     expect(await store.get(id, LEGACY_TOKENS_FIELD)).toBeNull();
     expect(

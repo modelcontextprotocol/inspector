@@ -905,9 +905,24 @@ describe("BrowserOAuthStorage", () => {
       });
 
       it("removes them when an earlier version ran after this one", async () => {
-        // This version's mark, but the EMA tokens are gone and the flag is
-        // not: only an earlier version's ordinary save leaves that.
-        loadPersisted({ ...flagged, issuerTokensOrdinary: true });
+        await saveOrdinary("ordinary");
+        await saveEma("ema");
+        const entry: ServerOAuthState =
+          JSON.parse(persisted()).servers[testServerUrl];
+
+        // An earlier version turns the EMA tokens into issuer-keyed ones,
+        // keeping every field it does not know ...
+        const copied: ServerOAuthState = {
+          ...entry,
+          byIssuer: { [issuer]: { tokens: token("ema") } },
+          tokens: undefined,
+        };
+        loadPersisted(copied);
+        await storage.clearEnterpriseManagedResourceServers();
+        expect(persisted()).not.toContain("ema");
+
+        // ... and may then mint EMA tokens again.
+        loadPersisted({ ...copied, tokens: token("ema-2") });
         await storage.clearEnterpriseManagedResourceServers();
         expect(persisted()).not.toContain("ema");
       });

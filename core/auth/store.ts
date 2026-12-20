@@ -51,6 +51,18 @@ export interface IssuerBoundOAuthState {
 }
 
 /**
+ * The unkeyed tokens, with a mark an EMA save puts on them when the server's
+ * issuer-keyed tokens are known to be ordinary grants, so IdP sign-out can keep
+ * those (#3315). It sits on the tokens, not beside them, because an earlier
+ * version running on the same store replaces this object on every save and so
+ * drops a mark it does not know about; a field on the entry would survive.
+ * Reads strip it.
+ */
+export type StoredUnkeyedTokens = OAuthTokens & {
+  issuerTokensOrdinary?: boolean;
+};
+
+/**
  * OAuth state for a single server.
  *
  * Issuer-bound credentials (client info + tokens) live under {@link byIssuer},
@@ -83,11 +95,6 @@ export interface ServerOAuthState {
    */
   enterpriseManaged?: boolean;
   /**
-   * Set with {@link enterpriseManaged} when the tokens under {@link byIssuer}
-   * are known to be ordinary grants, so IdP sign-out can keep them (#3315).
-   */
-  issuerTokensOrdinary?: boolean;
-  /**
    * The DPoP proof key (RFC 9449, #2981) the server's tokens are bound to.
    * Per server rather than per issuer: the SDK asks the provider for its
    * session before it knows which authorization server will answer. Cleared
@@ -102,7 +109,7 @@ export interface ServerOAuthState {
   /** @deprecated Legacy unkeyed fallback — see {@link ServerOAuthState}. */
   clientRegistrationKind?: OAuthClientRegistrationKind;
   /** @deprecated Legacy unkeyed fallback — see {@link ServerOAuthState}. */
-  tokens?: OAuthTokens;
+  tokens?: StoredUnkeyedTokens;
 }
 
 /** Whether any issuer slot of this server holds tokens. */
@@ -121,14 +128,10 @@ export function hasIssuerTokens(state: ServerOAuthState): boolean {
  * or a refresh of them, under the issuer. Such an entry looks the same as one
  * with a genuine ordinary grant, so it counts as unknown, and sign-out clears
  * it whole: losing a grant is better than keeping an EMA token.
- *
- * The mark counts only while the EMA tokens are there. This version drops the
- * flag and the tokens together, so a flagged entry without them was last
- * written by an earlier version.
  */
 export function issuerTokensAreOrdinary(state: ServerOAuthState): boolean {
   if (state.enterpriseManaged !== true || !hasIssuerTokens(state)) return true;
-  return state.issuerTokensOrdinary === true && state.tokens !== undefined;
+  return state.tokens?.issuerTokensOrdinary === true;
 }
 
 /**
@@ -216,7 +219,6 @@ export class OAuthMemoryStore {
               ...serverState,
               tokens: undefined,
               enterpriseManaged: undefined,
-              issuerTokensOrdinary: undefined,
             });
           } else {
             delete rest[url];
