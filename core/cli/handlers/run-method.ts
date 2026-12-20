@@ -248,18 +248,24 @@ export async function runMethod(
           tool.inputSchema,
           options.parseToolArgValue,
         );
+        // Already typed JSON, so the client must not retype it (#3328).
+        const callOptions = { verbatimArgs: true };
         const invocation = useTask
           ? await inspectorClient.callToolStream(
               tool,
               toolArgs,
               args.metadata,
               args.toolMeta,
+              undefined,
+              callOptions,
             )
           : await inspectorClient.callTool(
               tool,
               toolArgs,
               args.metadata,
               args.toolMeta,
+              undefined,
+              callOptions,
             );
         if (invocation.result !== null) {
           result = invocation.result;

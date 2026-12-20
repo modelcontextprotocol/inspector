@@ -368,7 +368,15 @@ describe("runMethod (mocked client)", () => {
       toolArg: { message: "x" },
     });
     expect(tasked.kind).toBe("result");
-    expect(client.callToolStream).toHaveBeenCalled();
+    // The task path sends typed arguments verbatim too (#3328).
+    expect(client.callToolStream).toHaveBeenCalledWith(
+      expect.objectContaining({ name: "echo" }),
+      { message: "x" },
+      undefined,
+      undefined,
+      undefined,
+      { verbatimArgs: true },
+    );
 
     vi.mocked(client.callTool).mockResolvedValueOnce({
       result: null,

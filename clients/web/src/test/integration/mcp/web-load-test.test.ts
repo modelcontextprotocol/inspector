@@ -4,6 +4,7 @@ import { createTransportNode } from "@inspector/core/mcp/node/transport.js";
 import type { LoadProgress } from "@inspector/core/cli/handlers/load-test.js";
 import {
   createEchoTool,
+  createGetSumTool,
   createTestServerHttp,
   createTestServerInfo,
   type TestServerHttp,
@@ -41,7 +42,7 @@ describe("web load test over a live connection", () => {
   async function connect(): Promise<InspectorClient> {
     const started = createTestServerHttp({
       serverInfo: createTestServerInfo("web-load-test", "1.0.0"),
-      tools: [createEchoTool()],
+      tools: [createEchoTool(), createGetSumTool()],
     });
     await started.start();
     server = started;
@@ -75,6 +76,21 @@ describe("web load test over a live connection", () => {
       errorRate: 0,
     });
     expect(summary.latencyMs?.p50).toBeGreaterThanOrEqual(0);
+  });
+
+  it("converts the form's text values by the tool's schema (#3328)", async () => {
+    const connected = await connect();
+    const built = buildLoadTestRequest(
+      { ...DEFAULT_LOAD_TEST_FORM, concurrency: 1, requests: 1 },
+      { name: "get_sum", args: { a: "2", b: 3 }, argsReady: true },
+    );
+    if (!built.ok) throw new Error(built.error);
+    const summary = await runWebLoadTest(connected, built.request, {
+      signal: new AbortController().signal,
+      onProgress: () => {},
+    });
+    // `get_sum` refuses a string, so an unconverted "2" would be a tool error.
+    expect(summary).toMatchObject({ requests: 1, ok: 1, toolErrors: 0 });
   });
 
   it("runs a scenario and stops early when aborted", async () => {

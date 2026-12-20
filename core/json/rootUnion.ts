@@ -16,7 +16,7 @@
  *
  * Shared for the same reason {@link ./nullableUnion.ts} is: the two clients
  * would otherwise grow separate answers to "which schemas can I render", and
- * the CLI's argument coercion (`convertToolParameters`) needs the same view of
+ * their shared argument coercion (`convertToolParameters`) needs the same view of
  * where a property's schema lives.
  *
  * Deliberately **not** a JSON Schema evaluator. It rewrites nothing it cannot
@@ -841,7 +841,7 @@ export function selectBranchIndex<T extends RootUnionSchema>(
  * only one candidate declares.
  *
  * Split out because two callers need the same answer from different evidence:
- * the form holds typed values, while the CLI holds strings it has not coerced
+ * the form holds typed values, while the coercion holds strings it has not typed
  * yet, and a name is a name in both. A name more than one candidate declares is
  * ambiguous and says nothing.
  */

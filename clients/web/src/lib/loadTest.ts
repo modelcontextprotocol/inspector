@@ -50,6 +50,8 @@ export function runWebLoadTest(
     },
     request.options,
     {
+      // The Tools form's values, converted as a single Execute converts them.
+      formArgs: true,
       signal: hooks.signal,
       progress: { everyMs: LOAD_TEST_PROGRESS_MS, emit: hooks.onProgress },
     },

@@ -2048,5 +2048,20 @@ describe("DaemonServer IPC", () => {
     });
     expect(refused.ok).toBe(false);
     expect(JSON.stringify(refused)).toMatch(/tool argument \\"a\\"/);
+
+    // JSON arguments go out verbatim: the strings are not turned into the
+    // numbers the schema declares, so the server refuses them (#3328).
+    const verbatim = await server.handle({
+      id: "4",
+      op: "rpc",
+      params: {
+        method: "tools/call",
+        name: "s",
+        toolName: "get_sum",
+        toolArg: { a: "2", b: "3" },
+      },
+    });
+    expect(JSON.stringify(verbatim)).toContain('"isError":true');
+    expect(JSON.stringify(verbatim)).not.toContain('\\"result\\":5');
   });
 });

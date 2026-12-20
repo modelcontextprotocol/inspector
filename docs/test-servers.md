@@ -870,9 +870,11 @@ The **TUI** has the same gap and is worth checking against the same server (`--t
 
 The sections are not as independent as they look, which is why the select is not cosmetic: ink-form keeps one value object for the whole form, keyed by field name alone, so two branches both declaring `kind` would be **one** field and the later section's initial value would decide what the earlier one submits. Each branch's fields are therefore rendered under a prefixed name and translated back on submit, where every branch but the chosen one is dropped.
 
-The **CLI** has no form at all, but the same flattening decides how `--tool-arg` values are typed: a branch's `count: { "type": "number" }` is what turns `--tool-arg count=3` into `3` rather than `"3"`. Which branch is *inferred* rather than chosen — a discriminated union pins its discriminator with `const`, so the supplied arguments either identify one branch or they do not. When nothing identifies one, only the names every branch that declares them types the same way are coerced; a name one branch calls a number and another a boolean is passed through as the string it was typed as, rather than run through an arbitrary branch's schema.
+Both forms hand text values to the client, and the same flattening decides how those are typed: a branch's `count: { "type": "number" }` is what turns a `"3"` into `3`. Which branch is *inferred* from the values — a discriminated union pins its discriminator with `const`, so the supplied arguments either identify one branch or they do not. When nothing identifies one, only the names every branch that declares them types the same way are coerced; a name one branch calls a number and another a boolean is passed through as the string it was typed as, rather than run through an arbitrary branch's schema.
 
-All three read one helper, [`core/json/rootUnion.ts`](../core/json/rootUnion.ts), so they cannot drift on which schemas they can render.
+The **CLI** has no form at all and does not use the branches: a `--tool-arg` the root's own `properties` does not declare is JSON-parsed when it parses (`count=3` sends `3`) and sent as the text when it does not, and `--tool-args-json` is sent verbatim ([#3328](https://github.com/modelcontextprotocol/inspector/issues/3328)).
+
+Web and TUI read one helper, [`core/json/rootUnion.ts`](../core/json/rootUnion.ts), so they cannot drift on which schemas they can render.
 
 What it declines to flatten is as deliberate as what it flattens, and every case falls back to whatever the schema's own `properties` describe rather than claiming something untrue:
 
