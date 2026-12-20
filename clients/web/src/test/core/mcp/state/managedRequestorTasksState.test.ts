@@ -547,38 +547,69 @@ describe("ManagedRequestorTasksState", () => {
       expect(state.getTasks()).toEqual([]);
     });
 
-    it("re-polls known handles again, ending the older poll loop", async () => {
-      client.taskSessionCapabilities = {
-        ...client.taskSessionCapabilities!,
-        inventory: "known-handles",
-      };
-      client.setStatus("connected");
-      for (const id of ["t1", "t2"]) {
-        client.dispatchTypedEvent("taskStatusChange", {
-          taskId: id,
-          task: task(id),
-        });
+    describe("with known handles only", () => {
+      /** A refresh whose first poll (`t2`) is still waiting for its answer. */
+      function slowPoll() {
+        client.taskSessionCapabilities = {
+          ...client.taskSessionCapabilities!,
+          inventory: "known-handles",
+        };
+        client.setStatus("connected");
+        for (const id of ["t1", "t2"]) {
+          client.dispatchTypedEvent("taskStatusChange", {
+            taskId: id,
+            task: task(id),
+          });
+        }
+        // Like the real client, publish each answer before resolving.
+        const answer = (id: string, status: Task["status"]) => {
+          const polled = task(id, status);
+          client.dispatchTypedEvent("requestorTaskUpdated", {
+            taskId: id,
+            task: polled,
+          });
+          return { ...polled, status: "working" as const, ttl: null };
+        };
+        client.getRequestorTask.mockImplementation(async (id) =>
+          answer(id, "completed"),
+        );
+        let release = (): void => {};
+        client.getRequestorTask.mockImplementationOnce(
+          (id) =>
+            new Promise((resolve) => {
+              release = () => resolve(answer(id, "working"));
+            }),
+        );
+        return { slow: state.refresh(), release: () => release() };
       }
-      let release = (): void => {};
-      client.getRequestorTask.mockImplementationOnce(
-        (id) =>
-          new Promise((resolve) => {
-            release = () =>
-              resolve({ ...task(id), status: "working", ttl: null });
-          }),
-      );
-      const slow = state.refresh();
-      client.dispatchTypedEvent("sessionReauthorized");
-      await vi.waitFor(() =>
-        expect(client.getRequestorTask.mock.calls.map(([id]) => id)).toEqual([
-          "t2",
-          "t2",
-          "t1",
-        ]),
-      );
-      release();
-      await slow;
-      expect(client.getRequestorTask).toHaveBeenCalledTimes(3);
+      const polledIds = () =>
+        client.getRequestorTask.mock.calls.map(([id]) => id);
+
+      it("re-polls, ending the older loop and replacing its late answer", async () => {
+        const { slow, release } = slowPoll();
+        client.dispatchTypedEvent("sessionReauthorized");
+        await vi.waitFor(() =>
+          expect(state.getTasks().map((t) => t.status)).toEqual([
+            "completed",
+            "completed",
+          ]),
+        );
+        release();
+        await slow;
+        expect(polledIds()).toEqual(["t2", "t2", "t1", "t2"]);
+        expect(state.getTasks().map((t) => t.status)).toEqual([
+          "completed",
+          "completed",
+        ]);
+      });
+
+      it("does not ask again once the session is gone", async () => {
+        const { slow, release } = slowPoll();
+        client.setStatus("disconnected");
+        release();
+        await slow;
+        expect(polledIds()).toEqual(["t2"]);
+      });
     });
 
     it("stops listening once destroyed", () => {

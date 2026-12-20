@@ -244,7 +244,17 @@ export class ManagedRequestorTasksState extends TypedEventTarget<ManagedRequesto
       // A newer refresh has taken over, or the session is gone.
       if (this.generation !== generation) break;
       try {
-        await client.getRequestorTask(id);
+        // The client publishes an answer before this resolves, so one asked for
+        // before a sign-in may have landed on the newer one. Asking again puts
+        // the current state back (#3327).
+        let asked: number;
+        do {
+          asked = this.generation;
+          await client.getRequestorTask(id);
+        } while (
+          this.generation !== asked &&
+          this.client?.getStatus() === "connected"
+        );
       } catch {
         // Ignore a single failed poll (expired / unknown task); keep the rest.
       }
