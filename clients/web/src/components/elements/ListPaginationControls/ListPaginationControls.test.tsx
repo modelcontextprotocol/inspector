@@ -63,20 +63,28 @@ describe("ListPaginationControls", () => {
     expect(screen.getByText("1 page loaded")).toBeInTheDocument();
   });
 
-  it("hides the whole control when the list is a single page", () => {
-    // Paginated mode, page 1 loaded, no next cursor → nothing to paginate.
+  it("keeps the switch but hides the page controls when the list is a single page", async () => {
+    // Paginated mode, page 1 loaded, no next cursor → nothing to paginate, but
+    // the switch must stay so the persisted mode can be turned off (#3358).
+    const user = userEvent.setup();
+    const onPaginatedChange = vi.fn();
     renderWithMantine(
       <ListPaginationControls
         {...baseProps}
         paginated
         canLoadMore={false}
         loadedPages={1}
+        onPaginatedChange={onPaginatedChange}
       />,
     );
-    expect(screen.queryByRole("switch")).not.toBeInTheDocument();
+    const toggle = screen.getByRole("switch");
+    expect(toggle).toBeChecked();
     expect(
       screen.queryByRole("button", { name: "Load next page" }),
     ).not.toBeInTheDocument();
+    expect(screen.queryByText(/loaded/)).not.toBeInTheDocument();
+    await user.click(toggle);
+    expect(onPaginatedChange).toHaveBeenCalledWith(false);
   });
 
   it("still shows the switch while a paginated load is pending (0 pages)", () => {

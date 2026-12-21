@@ -45,3 +45,11 @@ export const SinglePageFirstPage: Story = {
     loadedPages: 1,
   },
 };
+
+export const SinglePageOnly: Story = {
+  args: {
+    paginated: true,
+    canLoadMore: false,
+    loadedPages: 1,
+  },
+};
