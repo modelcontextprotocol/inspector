@@ -184,6 +184,28 @@ export const SSE_KEEPALIVE_MS = 15_000;
  */
 const WATCH_SETTLE_MS = 100;
 
+/** What the `mcp.json` watcher compares to tell an edit from no edit (#3354). */
+interface ConfigFingerprint {
+  mtimeMs: number;
+  /** `null` when the file exists but could not be read. */
+  contents: string | null;
+}
+
+/**
+ * Whether two looks at the catalog saw the same file. Contents unread on
+ * either side leave the mtime to decide, so a read failure is never taken for
+ * an edit.
+ */
+function sameFingerprint(
+  a: ConfigFingerprint,
+  b: ConfigFingerprint | null,
+): boolean {
+  if (b === null || a.mtimeMs !== b.mtimeMs) return false;
+  return (
+    a.contents === null || b.contents === null || a.contents === b.contents
+  );
+}
+
 /** How often a missing `mcp.json` is checked for, while someone is listening. */
 const MISSING_CONFIG_POLL_MS = 250;
 
@@ -990,17 +1012,23 @@ export function createRemoteApp(
   };
 
   /**
-   * The catalog's mtime and contents right now, or `null` when it can't be
-   * read. An mtime alone cannot tell two writes apart that land in one tick of
-   * a coarse filesystem clock (Windows, #3354), so the contents decide those.
-   * The catalog is small enough to read whole.
+   * The catalog's mtime and contents right now, or `null` when it is gone. An
+   * mtime alone cannot tell two writes apart that land in one tick of a coarse
+   * filesystem clock (Windows, #3354), so the contents decide those. The
+   * catalog is small enough to read whole. `contents` is `null` when the file
+   * is there but cannot be read, which is not a deletion.
    */
-  const configFingerprint = (): string | null => {
+  const configFingerprint = (): ConfigFingerprint | null => {
+    let mtimeMs: number;
     try {
-      const { mtimeMs } = statSync(mcpConfigPath);
-      return `${mtimeMs}\n${readFileSync(mcpConfigPath, "utf-8")}`;
+      mtimeMs = statSync(mcpConfigPath).mtimeMs;
     } catch {
       return null;
+    }
+    try {
+      return { mtimeMs, contents: readFileSync(mcpConfigPath, "utf-8") };
+    } catch {
+      return { mtimeMs, contents: null };
     }
   };
 
@@ -1081,12 +1109,14 @@ export function createRemoteApp(
     watcher.on("error", handleWatcherError);
     // Looks again for as long as the file keeps changing, so a file still being
     // written is not reported.
-    const reportEditDuringStart = (lastSeen: string | null): void => {
+    const reportEditDuringStart = (
+      lastSeen: ConfigFingerprint | null,
+    ): void => {
       if (mcpConfigWatcher !== watcher) return;
       const fingerprint = configFingerprint();
       if (fingerprint === null) onEvent("unlink");
-      else if (fingerprint === fingerprintAtStart) return;
-      else if (fingerprint === lastSeen) onEvent("change");
+      else if (sameFingerprint(fingerprint, fingerprintAtStart)) return;
+      else if (sameFingerprint(fingerprint, lastSeen)) onEvent("change");
       else
         setTimeout(() => reportEditDuringStart(fingerprint), WATCH_SETTLE_MS);
     };
