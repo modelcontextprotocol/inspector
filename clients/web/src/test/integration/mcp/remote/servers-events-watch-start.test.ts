@@ -12,11 +12,13 @@
 
 import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
 import {
+  chmodSync,
   existsSync,
   mkdtempSync,
   readFileSync,
   rmSync,
   unlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -106,6 +108,49 @@ describe("mcp.json watcher start (#3320)", () => {
     control.release.forEach((attach) => attach());
     expect(await change).toContain("event: change");
   });
+
+  it("reports an edit made before the watcher has attached that keeps the mtime", async () => {
+    // A coarse filesystem clock (Windows) stamps two writes in one tick with the
+    // same mtime (#3354). Pin both to one time so every platform sees that.
+    const tick = new Date("2026-01-01T00:00:00Z");
+    writeFileSync(configPath, catalog("before"));
+    utimesSync(configPath, tick, tick);
+    control.hold = true;
+    const stream = await subscribe();
+
+    writeFileSync(configPath, catalog("external"));
+    utimesSync(configPath, tick, tick);
+    const change = stream.change();
+    control.release.forEach((attach) => attach());
+    expect(await change).toContain("event: change");
+  });
+
+  // chmod cannot make a file unreadable on Windows, or to root.
+  const canRevokeRead =
+    process.platform !== "win32" && process.getuid?.() !== 0;
+
+  it.skipIf(!canRevokeRead)(
+    "does not report a catalog it cannot read during its start as changed",
+    async () => {
+      writeFileSync(configPath, catalog("before"));
+      control.hold = true;
+      const stream = await subscribe();
+
+      chmodSync(configPath, 0o000);
+      try {
+        const next = stream.change();
+        control.release.forEach((attach) => attach());
+        // Well past the start check (WATCH_SETTLE_MS after "ready"), and well
+        // short of the 15 s keepalive.
+        const quiet = new Promise<string>((r) =>
+          setTimeout(() => r("quiet"), 1_000),
+        );
+        expect(await Promise.race([next, quiet])).toBe("quiet");
+      } finally {
+        chmodSync(configPath, 0o644);
+      }
+    },
+  );
 
   it("reports a catalog someone else creates, and later edits to it", async () => {
     const stream = await subscribe();
