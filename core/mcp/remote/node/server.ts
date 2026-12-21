@@ -989,6 +989,21 @@ export function createRemoteApp(
     }
   };
 
+  /**
+   * The catalog's mtime and contents right now, or `null` when it can't be
+   * read. An mtime alone cannot tell two writes apart that land in one tick of
+   * a coarse filesystem clock (Windows, #3354), so the contents decide those.
+   * The catalog is small enough to read whole.
+   */
+  const configFingerprint = (): string | null => {
+    try {
+      const { mtimeMs } = statSync(mcpConfigPath);
+      return `${mtimeMs}\n${readFileSync(mcpConfigPath, "utf-8")}`;
+    } catch {
+      return null;
+    }
+  };
+
   // chokidar runs only while the catalog exists. Asked to watch a missing file
   // it watches the parent directory, which on macOS goes through FSEvents: on
   // a busy machine those events come seconds late or never, so it may not learn
@@ -1034,10 +1049,11 @@ export function createRemoteApp(
   };
 
   // chokidar attaches asynchronously, and an edit made before it has is never
-  // reported. So the mtime is read synchronously here and compared once the
-  // watcher is live: every edit after this call is seen by one or the other.
+  // reported. So the file's fingerprint is read synchronously here and compared
+  // once the watcher is live: every edit after this call is seen by one or the
+  // other.
   const startWatcher = (): void => {
-    const mtimeAtStart = configMtimeMs();
+    const fingerprintAtStart = configFingerprint();
     // `awaitWriteFinish` coalesces the multi-event sequence editors produce
     // when they save via temp-file + rename (the watched path briefly
     // disappears then reappears). The stability threshold also covers our
@@ -1063,21 +1079,25 @@ export function createRemoteApp(
     };
     watcher.on("all", onEvent);
     watcher.on("error", handleWatcherError);
-    // Looks again for as long as the mtime keeps moving, so a file still being
+    // Looks again for as long as the file keeps changing, so a file still being
     // written is not reported.
-    const reportEditDuringStart = (mtimeLastSeen: number | null): void => {
+    const reportEditDuringStart = (lastSeen: string | null): void => {
       if (mcpConfigWatcher !== watcher) return;
-      const mtime = configMtimeMs();
-      if (mtime === null) onEvent("unlink");
-      else if (mtime === mtimeAtStart) return;
-      else if (mtime === mtimeLastSeen) onEvent("change");
-      else setTimeout(() => reportEditDuringStart(mtime), WATCH_SETTLE_MS);
+      const fingerprint = configFingerprint();
+      if (fingerprint === null) onEvent("unlink");
+      else if (fingerprint === fingerprintAtStart) return;
+      else if (fingerprint === lastSeen) onEvent("change");
+      else
+        setTimeout(() => reportEditDuringStart(fingerprint), WATCH_SETTLE_MS);
     };
     // Not on "ready" itself: on macOS the kernel starts reporting a file only
     // once the event loop next polls, so an edit made just after "ready" can
     // still be missed.
     watcher.on("ready", () =>
-      setTimeout(() => reportEditDuringStart(mtimeAtStart), WATCH_SETTLE_MS),
+      setTimeout(
+        () => reportEditDuringStart(fingerprintAtStart),
+        WATCH_SETTLE_MS,
+      ),
     );
   };
 

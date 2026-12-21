@@ -17,6 +17,7 @@ import {
   readFileSync,
   rmSync,
   unlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -102,6 +103,22 @@ describe("mcp.json watcher start (#3320)", () => {
     const stream = await subscribe();
 
     writeFileSync(configPath, catalog("external"));
+    const change = stream.change();
+    control.release.forEach((attach) => attach());
+    expect(await change).toContain("event: change");
+  });
+
+  it("reports an edit made before the watcher has attached that keeps the mtime", async () => {
+    // A coarse filesystem clock (Windows) stamps two writes in one tick with the
+    // same mtime (#3354). Pin both to one time so every platform sees that.
+    const tick = new Date("2026-01-01T00:00:00Z");
+    writeFileSync(configPath, catalog("before"));
+    utimesSync(configPath, tick, tick);
+    control.hold = true;
+    const stream = await subscribe();
+
+    writeFileSync(configPath, catalog("external"));
+    utimesSync(configPath, tick, tick);
     const change = stream.change();
     control.release.forEach((attach) => attach());
     expect(await change).toContain("event: change");
