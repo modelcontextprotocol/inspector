@@ -57,8 +57,9 @@ const StatusText = Text.withProps({
  * switch toggles between auto-aggregating every page and fetching one page at a
  * time; in paginated mode a "Load next page" button (to the right of the
  * switch) surfaces the server's `nextCursor` and a status shows how many pages
- * are loaded. Hidden entirely once the list is known to be a single page, since
- * there's nothing to paginate.
+ * are loaded. Once the list is known to be a single page the button and status
+ * drop away, since there's nothing to paginate — but the switch stays, so the
+ * mode can always be turned back off (#3358).
  */
 export function ListPaginationControls({
   paginated,
@@ -68,9 +69,10 @@ export function ListPaginationControls({
   onLoadMore,
 }: ListPaginationControlsProps) {
   // The list turned out to be a single page (loaded page 1, no `nextCursor`):
-  // pagination is moot, so hide the whole control rather than show a useless
-  // toggle + disabled button (#1721).
-  if (paginated && !canLoadMore && loadedPages === 1) return null;
+  // pagination is moot, so drop the disabled button and the status (#1721).
+  // The switch stays: `paginatedLists` is persisted per server, so hiding it
+  // too left no way to turn the mode back off from the sidebar (#3358).
+  const showPageControls = paginated && (canLoadMore || loadedPages !== 1);
 
   return (
     <Stack gap={4}>
@@ -80,13 +82,13 @@ export function ListPaginationControls({
           checked={paginated}
           onChange={(e) => onPaginatedChange(e.currentTarget.checked)}
         />
-        {paginated ? (
+        {showPageControls ? (
           <LoadMoreButton disabled={!canLoadMore} onClick={onLoadMore}>
             Load next page
           </LoadMoreButton>
         ) : null}
       </ControlsRow>
-      {paginated ? (
+      {showPageControls ? (
         <StatusText>
           {loadedPages} {loadedPages === 1 ? "page" : "pages"} loaded
           {canLoadMore ? "" : " · end"}
