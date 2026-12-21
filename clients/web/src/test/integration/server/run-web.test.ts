@@ -285,6 +285,41 @@ describe("runWeb", () => {
     expect(soleSeededEntry()).toMatchObject({ url: "https://example.com/mcp" });
   });
 
+  it("lists CLIENT_PORT in --help without starting a server (#3275)", async () => {
+    // Help exits 0, which the shared spy lets fall through; throw here so the
+    // run stops where commander means it to.
+    exitSpy.mockImplementation((code?: string | number | null) => {
+      throw new Error(`process.exit:${String(code)}`);
+    });
+    const written: string[] = [];
+    vi.spyOn(process.stdout, "write").mockImplementation((chunk) => {
+      written.push(String(chunk));
+      return true;
+    });
+
+    await expect(runWeb(["node", "run-web", "--help"])).rejects.toThrow(
+      "process.exit:0",
+    );
+
+    const help = written.join("");
+    expect(help).toContain("CLIENT_PORT");
+    expect(help).toContain("default 6274");
+    expect(help).toContain("CLIENT_PORT=8080 mcp-inspector --web");
+    expect(help).not.toMatch(/^\s*--port\b/m);
+    expect(startHonoServer).not.toHaveBeenCalled();
+  });
+
+  it("forwards --port after the server command to that server (#3275)", async () => {
+    void runWeb(["node", "run-web", "node", "server.js", "--port", "3000"]);
+    await expectServerStarted(startHonoServer);
+
+    expect(soleSeededEntry()).toMatchObject({
+      type: "stdio",
+      command: "node",
+      args: ["server.js", "--port", "3000"],
+    });
+  });
+
   it("fills stdio cwd when omitted", async () => {
     void runWeb(["node", "run-web", "node", "server.js"]);
     await expectServerStarted(startHonoServer);

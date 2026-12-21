@@ -65,6 +65,11 @@ if (helpOnly && !hasPrefixModeFlag) {
   console.log(
     "\nMode flags (--web, --cli, --tui) must appear before app options. All following arguments are forwarded unchanged.",
   );
+  // A bare --help never reaches the web client's own help, which is where the
+  // web UI's options and its port variable are listed (#3275).
+  console.log(
+    "\nRun `mcp-inspector --web --help` for web UI options, including CLIENT_PORT to change its port.",
+  );
   process.exit(0);
 }
 
