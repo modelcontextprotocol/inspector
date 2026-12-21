@@ -34,6 +34,19 @@ import { readInspectorVersionSafe } from "../../../core/node/version.ts";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
+/**
+ * Appended to `--help`. Lists only the variable people look for a flag for;
+ * the full set is docs/environment-variables.md, which the last line names.
+ */
+const WEB_HELP_ENVIRONMENT = `
+Environment variables:
+  CLIENT_PORT  port the web UI listens on (default 6274)
+
+Example:
+  CLIENT_PORT=8080 mcp-inspector --web
+
+For every variable, see docs/environment-variables.md in the Inspector repository.`;
+
 function ensureStdioCwd(config: MCPServerConfig): MCPServerConfig {
   if (
     (config.type === "stdio" || config.type === undefined) &&
@@ -98,6 +111,11 @@ export async function runWeb(argv: string[]): Promise<number> {
       "public base URL (a tunnel you run) MCP servers reach the Events webhook receiver at; overrides MCP_WEBHOOK_PUBLIC_ADDRESS",
     )
     .option("--dev", "run in development mode (Vite); needs a source checkout")
+    // The web UI's port is set by CLIENT_PORT, not by a flag (#3275). A
+    // `--port` option would capture a `--port` meant for the server being
+    // launched (`mcp-inspector node server.js --port 3000`), which unknown
+    // options reach today, so the variable is surfaced here instead.
+    .addHelpText("after", WEB_HELP_ENVIRONMENT)
     .parse(preArgs);
 
   const opts = program.opts() as {
