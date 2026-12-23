@@ -1,11 +1,11 @@
 /**
- * Renders a tool call's `CallToolResult`: its content blocks in order (runs of
- * `resource_link` blocks grouped into one box), the structured output, and the
- * arguments it was sent with. A dismissable panel that sits beside the input
+ * Renders a tool call's response: the arguments it was sent with, the result's
+ * content blocks in order (in a "Result" box, with runs of `resource_link`
+ * blocks grouped into one box inside it), and the structured output. A dismissable panel that sits beside the input
  * form; the scroll arrangement below avoids nested scrollbars on long results.
  */
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import {
   Alert,
   CloseButton,
@@ -125,6 +125,13 @@ const ResultStack = Stack.withProps({
   gap: "md",
 });
 
+// The "Result" box's column: heading above the content blocks. `mih: 0` lets
+// it shrink inside a filling box so the Resource Links box scrolls instead.
+const ResultInner = Stack.withProps({
+  gap: "sm",
+  mih: 0,
+});
+
 // A non-link block that shares the card with a "Resource Links" box: capped at
 // half the available height and scrollable within, so a long text block can't
 // crowd the links box out of view (it keeps the remaining space). `Autosize`
@@ -169,9 +176,11 @@ const ResourceLinksInner = Stack.withProps({
 });
 
 const ResourceLinksHeader = Title.withProps({
-  // The panel "Results" title is h2 (size h4); this sub-box heading is h3 so the
-  // heading order doesn't skip a level (axe `heading-order`).
-  order: 3,
+  // The box sits inside the "Result" box, whose heading is h3 under the panel's
+  // h2 "Tool Response" title, so this one is h4 and the heading order never
+  // skips a level (axe `heading-order`). `size` keeps it the same visual size
+  // as its sibling section headings.
+  order: 4,
   size: "h5",
 });
 
@@ -191,7 +200,7 @@ const ResourceLinksStack = Stack.withProps({
 // h2, size h4: a panel heading under the page's visually hidden h1 (#2827),
 // which also keeps request modals' `h2` `Modal.Title` from being skipped to
 // (axe `heading-order`); `size="h4"` preserves the visual size.
-const ResultsTitle = Title.withProps({
+const ToolResponseTitle = Title.withProps({
   order: 2,
   size: "h4",
 });
@@ -231,6 +240,31 @@ const ArgumentsScroll = ScrollArea.Autosize.withProps({
   type: "auto",
   scrollbars: "y",
   offsetScrollbars: true,
+});
+
+// The "Result" box holds the result's `content[]` blocks (or the error / empty
+// alert that stands in for them), styled like the "Arguments" and "Structured
+// Output" boxes so the three parts of a tool response read as siblings (#3362).
+// Its `flex` is set at the call site: beside a Resource Links box it fills the
+// card while expanded, and otherwise takes its content height.
+const ResultBox = Paper.withProps({
+  withBorder: true,
+  radius: "md",
+  p: "md",
+  variant: "panel",
+  mih: 0,
+});
+
+const ResultHeaderRow = Group.withProps({
+  justify: "space-between",
+  wrap: "nowrap",
+});
+
+// h3 (size h5), the same level as the "Arguments" and "Structured Output"
+// headings under the panel's h2 title.
+const ResultHeader = Title.withProps({
+  order: 3,
+  size: "h5",
 });
 
 const ErrorAlert = Alert.withProps({
@@ -275,6 +309,53 @@ function ResourceLinksGroup({
         </ResourceLinksScroll>
       </ResourceLinksInner>
     </ResourceLinksBox>
+  );
+}
+
+// Expanded by default: the result is what the user ran the tool to see.
+//
+// With `fill` (the result holds a Resource Links box) the expanded body must
+// fill the card so the links box can grow and scroll inside it, which a
+// `Collapse` cannot pass through — its animated wrapper has no flex height. So
+// that case hides the body with `display` instead, which also keeps it mounted
+// (and any resource link the user expanded stays expanded) across a toggle.
+function ResultSection({
+  fill,
+  children,
+}: {
+  fill: boolean;
+  children: ReactNode;
+}) {
+  const [expanded, setExpanded] = useState(true);
+  // Beside a Resource Links box the expanded box fills the card; collapsed (or
+  // without links) it takes its content height.
+  const fillCard = fill && expanded;
+  const boxFlex = fillCard ? 1 : "0 0 auto";
+  const innerFlex = fillCard ? 1 : undefined;
+  const fillDisplay = expanded ? "flex" : "none";
+  const toggleLabel = `${expanded ? "Collapse" : "Expand"} result`;
+  return (
+    // `data-testid` so tests can scope to this box without matching its
+    // heading copy; a `data-*` attribute is passed at the call site.
+    <ResultBox data-testid="tool-result" flex={boxFlex}>
+      <ResultInner flex={innerFlex}>
+        <ResultHeaderRow>
+          <ResultHeader>Result</ResultHeader>
+          <ExpandToggle
+            expanded={expanded}
+            onToggle={() => setExpanded((value) => !value)}
+            ariaLabel={toggleLabel}
+          />
+        </ResultHeaderRow>
+        {fill ? (
+          <FillStack display={fillDisplay}>{children}</FillStack>
+        ) : (
+          <Collapse in={expanded}>
+            <ResultStack>{children}</ResultStack>
+          </Collapse>
+        )}
+      </ResultInner>
+    </ResultBox>
   );
 }
 
@@ -366,8 +447,8 @@ export function ToolResultPanel({
     <PanelStack>
       <HeaderRow>
         <HeaderLeft>
-          <CloseButton aria-label="Close results" onClick={onClear} />
-          <ResultsTitle>Results</ResultsTitle>
+          <CloseButton aria-label="Close tool response" onClick={onClear} />
+          <ToolResponseTitle>Tool Response</ToolResponseTitle>
         </HeaderLeft>
         {durationMs !== undefined && (
           <DurationText>{formatDuration(durationMs)}</DurationText>
@@ -377,30 +458,38 @@ export function ToolResultPanel({
       {result.isError ? (
         <ResultScroll>
           <ResultStack>
-            <ErrorAlert>
-              {result.content
-                .filter((b) => b.type === "text")
-                .map((b) => b.text)
-                .join("\n")}
-            </ErrorAlert>
+            <ResultSection fill={false}>
+              <ErrorAlert>
+                {result.content
+                  .filter((b) => b.type === "text")
+                  .map((b) => b.text)
+                  .join("\n")}
+              </ErrorAlert>
+            </ResultSection>
             {structuredNode}
           </ResultStack>
         </ResultScroll>
-      ) : result.content.length === 0 && !structuredNode ? (
+      ) : result.content.length === 0 ? (
+        // An empty `content` array beside a structured payload shows only the
+        // Structured Output box: there is no result content to box (#1908).
         <ResultScroll>
-          <EmptyResultAlert>
-            The tool call completed successfully and returned no content.
-          </EmptyResultAlert>
+          {structuredNode ?? (
+            <ResultSection fill={false}>
+              <EmptyResultAlert>
+                The tool call completed successfully and returned no content.
+              </EmptyResultAlert>
+            </ResultSection>
+          )}
         </ResultScroll>
       ) : hasLinks ? (
         <FillStack>
-          {segmentNodes}
+          <ResultSection fill>{segmentNodes}</ResultSection>
           {structuredNode}
         </FillStack>
       ) : (
         <ResultScroll>
           <ResultStack>
-            {segmentNodes}
+            <ResultSection fill={false}>{segmentNodes}</ResultSection>
             {structuredNode}
           </ResultStack>
         </ResultScroll>

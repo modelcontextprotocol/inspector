@@ -49,7 +49,7 @@ const HeaderStack = Stack.withProps({
   gap: 2,
 });
 
-// h2, size h4 — a panel heading level with the "Results" panel beside it.
+// h2, size h4 — a panel heading level with the "Tool Response" panel beside it.
 const HistoryTitle = Title.withProps({
   order: 2,
   size: "h4",

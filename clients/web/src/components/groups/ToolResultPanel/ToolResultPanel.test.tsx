@@ -227,11 +227,116 @@ describe("ToolResultPanel", () => {
     });
   });
 
+  // #3362: the panel is the whole tool response, and the result's content
+  // blocks sit in their own "Result" box beside "Arguments" and "Structured
+  // Output" rather than bare under the panel header.
+  describe("Tool Response layout (#3362)", () => {
+    it("titles the panel Tool Response and boxes the content under Result", () => {
+      renderWithMantine(
+        <ToolResultPanel
+          result={okResult}
+          onClear={() => {}}
+          args={{ message: "hi" }}
+        />,
+      );
+      expect(
+        screen.getByRole("heading", { level: 2, name: "Tool Response" }),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole("heading", { level: 3, name: "Result" }),
+      ).toBeInTheDocument();
+      expect(screen.getByTestId("tool-result")).toHaveTextContent("ok");
+    });
+
+    it("puts the error alert inside the Result box", () => {
+      renderWithMantine(
+        <ToolResultPanel result={errorResult} onClear={() => {}} />,
+      );
+      expect(screen.getByTestId("tool-result")).toHaveTextContent("Tool Error");
+    });
+
+    it("puts the empty-result alert inside the Result box", () => {
+      renderWithMantine(
+        <ToolResultPanel result={emptyResult} onClear={() => {}} />,
+      );
+      expect(screen.getByTestId("tool-result")).toHaveTextContent(
+        "Empty result",
+      );
+    });
+
+    it("shows no Result box when only structured content came back", () => {
+      renderWithMantine(
+        <ToolResultPanel
+          result={{ content: [], structuredContent: { total: 1 } }}
+          onClear={() => {}}
+        />,
+      );
+      expect(screen.queryByTestId("tool-result")).not.toBeInTheDocument();
+    });
+
+    it("nests the Resource Links heading one level under Result", () => {
+      renderWithMantine(
+        <ToolResultPanel
+          result={{
+            content: [{ type: "resource_link", uri: "demo://r/1", name: "A" }],
+          }}
+          onClear={() => {}}
+        />,
+      );
+      expect(
+        screen.getByRole("heading", { level: 4, name: "Resource Links" }),
+      ).toBeInTheDocument();
+      expect(screen.getByTestId("tool-result")).toHaveTextContent("demo://r/1");
+    });
+
+    it("collapses and re-expands the Result box", async () => {
+      const user = userEvent.setup();
+      renderWithMantine(
+        <ToolResultPanel result={okResult} onClear={() => {}} />,
+      );
+      await user.click(screen.getByRole("button", { name: "Collapse result" }));
+      expect(
+        screen.getByRole("button", { name: "Expand result" }),
+      ).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Expand result" }));
+      expect(
+        screen.getByRole("button", { name: "Collapse result" }),
+      ).toBeInTheDocument();
+    });
+
+    // Beside a Resource Links box the body is hidden with `display`, not
+    // unmounted, so the links (and their expanded state) survive a toggle.
+    it("hides, without unmounting, a filling Result body on collapse", async () => {
+      const user = userEvent.setup();
+      renderWithMantine(
+        <ToolResultPanel
+          result={{
+            content: [{ type: "resource_link", uri: "demo://r/1", name: "A" }],
+          }}
+          onClear={() => {}}
+        />,
+      );
+      await user.click(screen.getByRole("button", { name: "Collapse result" }));
+      const links = screen.getByRole("heading", {
+        hidden: true,
+        name: "Resource Links",
+      });
+      expect(links).toBeInTheDocument();
+      expect(links).not.toBeVisible();
+      await user.click(screen.getByRole("button", { name: "Expand result" }));
+      expect(
+        screen.getByRole("heading", { name: "Resource Links" }),
+      ).toBeVisible();
+    });
+  });
+
   it("invokes onClear when the close button is clicked", async () => {
     const user = userEvent.setup();
     const onClear = vi.fn();
     renderWithMantine(<ToolResultPanel result={okResult} onClear={onClear} />);
-    await user.click(screen.getByRole("button", { name: "Close results" }));
+    await user.click(
+      screen.getByRole("button", { name: "Close tool response" }),
+    );
     expect(onClear).toHaveBeenCalledTimes(1);
   });
 

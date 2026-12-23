@@ -285,7 +285,7 @@ describe("ToolsScreen", () => {
     expect(
       screen.queryByText("Select a tool to view details"),
     ).not.toBeInTheDocument();
-    expect(screen.getByText("Results")).toBeInTheDocument();
+    expect(screen.getByText("Tool Response")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Execute/ })).toBeInTheDocument();
   });
 
@@ -316,12 +316,14 @@ describe("ToolsScreen", () => {
     }
     const user = userEvent.setup();
     renderWithMantine(<Host />);
-    expect(screen.getByText("Results")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Close results" }));
+    expect(screen.getByText("Tool Response")).toBeInTheDocument();
+    await user.click(
+      screen.getByRole("button", { name: "Close tool response" }),
+    );
     expect(
       await screen.findByRole("button", { name: /Execute/ }),
     ).toBeInTheDocument();
-    expect(screen.queryByText("Results")).toBeNull();
+    expect(screen.queryByText("Tool Response")).toBeNull();
   });
 
   it("renders a content-sized result card for a plain text result", () => {
@@ -334,9 +336,11 @@ describe("ToolsScreen", () => {
         }}
       />,
     );
-    expect(screen.getByText("Results")).toBeInTheDocument();
+    expect(screen.getByText("Tool Response")).toBeInTheDocument();
     // No links → the result card is NOT flex-filled (sizes to content).
-    const card = screen.getByText("Results").closest(".mantine-Card-root");
+    const card = screen
+      .getByText("Tool Response")
+      .closest(".mantine-Card-root");
     expect(card).not.toHaveStyle({ flex: "1" });
   });
 
@@ -361,7 +365,9 @@ describe("ToolsScreen", () => {
     ).toBeInTheDocument();
     // Links → the result card fills the pane (`flex: 1`), distinguishing this
     // branch from the content-sized text-result card above.
-    const card = screen.getByText("Results").closest(".mantine-Card-root");
+    const card = screen
+      .getByText("Tool Response")
+      .closest(".mantine-Card-root");
     expect(card).toHaveStyle({ flex: "1" });
   });
 
@@ -397,7 +403,9 @@ describe("ToolsScreen", () => {
         }}
       />,
     );
-    await user.click(screen.getByRole("button", { name: "Close results" }));
+    await user.click(
+      screen.getByRole("button", { name: "Close tool response" }),
+    );
     expect(onClearResult).toHaveBeenCalledTimes(1);
   });
 
@@ -475,8 +483,10 @@ describe("ToolsScreen", () => {
         }}
       />,
     );
-    await user.click(screen.getByRole("button", { name: "Close results" }));
-    expect(screen.getByText("Results")).toBeInTheDocument();
+    await user.click(
+      screen.getByRole("button", { name: "Close tool response" }),
+    );
+    expect(screen.getByText("Tool Response")).toBeInTheDocument();
   });
 
   it("renders a thrown error (no result) as an error panel (#1632)", () => {
@@ -722,7 +732,7 @@ describe("responsive layout (#3172)", () => {
     // The grid places the form top left, the history under it, and the
     // result down the right — in form, result, history DOM order.
     const execute = screen.getByRole("button", { name: /Execute/ });
-    const results = screen.getByText("Results");
+    const results = screen.getByText("Tool Response");
     const historyTitle = screen.getByText("History");
     expect(execute.closest('[data-variant="gridLead"]')).not.toBeNull();
     expect(results.closest('[data-variant="gridSide"]')).not.toBeNull();
@@ -742,7 +752,7 @@ describe("responsive layout (#3172)", () => {
     );
     const column = screen.getByTestId("tools-stacked-column");
     const execute = within(column).getByRole("button", { name: /Execute/ });
-    const results = within(column).getByText("Results");
+    const results = within(column).getByText("Tool Response");
     const historyTitle = within(column).getByText("History");
     expect(
       execute.compareDocumentPosition(results) &
@@ -765,7 +775,7 @@ describe("responsive layout (#3172)", () => {
       "data-layout",
       "stacked",
     );
-    expect(screen.getByText("Results")).toBeInTheDocument();
+    expect(screen.getByText("Tool Response")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Execute/ })).toBeNull();
   });
 
@@ -784,7 +794,7 @@ describe("responsive layout (#3172)", () => {
     // selection — so every one must keep its DOM node.
     const nodes = () => ({
       execute: screen.getByRole("button", { name: /Execute/ }),
-      results: screen.getByText("Results"),
+      results: screen.getByText("Tool Response"),
       history: screen.getByText("History"),
     });
     measured.width = TOOLS_STACKED_LAYOUT_BELOW;

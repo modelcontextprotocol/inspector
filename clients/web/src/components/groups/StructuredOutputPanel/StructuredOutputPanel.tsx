@@ -42,7 +42,7 @@ const HeaderRow = Group.withProps({
 });
 
 // h3 (size h5) for the same reason as the "Resource Links" heading: the panel's
-// "Results" title is h2, so a sub-box heading is h3 and the heading order never
+// "Tool Response" title is h2, so a sub-box heading is h3 and the heading order never
 // skips a level (axe `heading-order`).
 const StructuredHeader = Title.withProps({
   order: 3,
