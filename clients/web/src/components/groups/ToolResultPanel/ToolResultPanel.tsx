@@ -215,11 +215,13 @@ const DurationText = Text.withProps({
 
 // The "Arguments" box pins above the result body (`flex: 0 0 auto`) and caps
 // its own height, so expanding a long argument object can't push the result
-// out of the card.
+// out of the card. `p: "md"` matches the "Result" and "Structured Output"
+// boxes below, so the three headings, toggles and inner margins line up
+// (#3362).
 const ArgumentsBox = Paper.withProps({
   withBorder: true,
   radius: "md",
-  p: "sm",
+  p: "md",
   variant: "panel",
   flex: "0 0 auto",
 });
@@ -236,13 +238,14 @@ const ArgumentsHeader = Title.withProps({
 
 // `mt` is the same `sm` gap the Resource Links box keeps under its heading.
 // It sits on the expanded content rather than under the header row, so the
-// collapsed box stays as compact as before (#3238).
+// collapsed box stays as compact as before (#3238). No `offsetScrollbars`,
+// like the "Structured Output" scroll: the JSON reaches the box's right edge
+// as the content of the boxes below does (#3362), and the bar overlays it.
 const ArgumentsScroll = ScrollArea.Autosize.withProps({
   mt: "sm",
   mah: 200,
   type: "auto",
   scrollbars: "y",
-  offsetScrollbars: true,
 });
 
 // The "Result" box holds the result's `content[]` blocks (or the error / empty

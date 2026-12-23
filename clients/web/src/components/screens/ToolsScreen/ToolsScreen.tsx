@@ -171,6 +171,15 @@ const ContentCard = Card.withProps({
   variant: "preview",
 });
 
+// The Call History card: the `preview` card's behavior on the Monitor
+// sidebar's panel surface, so its entries (Card `inset`, like the monitor's)
+// read the same as the Protocol messages beside it (#3362).
+const HistoryCard = Card.withProps({
+  withBorder: true,
+  padding: "lg",
+  variant: "monitorPanel",
+});
+
 // Full-height card for the empty placeholder (used with `flex={1}`) so it fills
 // the screen height like the Prompts/Resources placeholders, rather than
 // shrinking to its text. The result/detail states keep the content-sized
@@ -318,13 +327,13 @@ export function ToolsScreen({
 
   const historyNode =
     selectedTool && runs.length > 0 ? (
-      <ContentCard flex={stacked ? "0 0 auto" : undefined}>
+      <HistoryCard flex={stacked ? "0 0 auto" : undefined}>
         <ToolRunHistoryPanel
           runs={runs}
           isExecuting={isExecuting}
           onRerun={(run) => handleRerun(selectedTool, run)}
         />
-      </ContentCard>
+      </HistoryCard>
     ) : null;
 
   const formNode = selectedTool ? (

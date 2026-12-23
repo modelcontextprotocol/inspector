@@ -5,20 +5,23 @@
 
 import { useMemo, useState } from "react";
 import {
+  ActionIcon,
   Badge,
-  Button,
+  Card,
   Checkbox,
   Collapse,
   Group,
   Modal,
-  Paper,
   ScrollArea,
   Stack,
   Text,
   Title,
+  Tooltip,
 } from "@mantine/core";
+import { LuDiff } from "react-icons/lu";
 import { ContentViewer } from "../../elements/ContentViewer/ContentViewer";
 import { ExpandToggle } from "../../elements/ExpandToggle/ExpandToggle";
+import { ReplayButton } from "../../elements/ReplayButton/ReplayButton";
 import type { ToolRun } from "../../../utils/toolRunHistory";
 import {
   formatDuration,
@@ -38,9 +41,12 @@ export interface ToolRunHistoryPanelProps {
   onRerun: (run: ToolRun) => void;
 }
 
+// `mih: 0` lets the panel shrink inside its card, so the run list below can
+// scroll when the side-by-side layout gives the card less than its height.
 const PanelStack = Stack.withProps({
   gap: "sm",
   miw: 0,
+  mih: 0,
 });
 
 // Title over hint rather than side by side: the history shares the screen
@@ -50,7 +56,7 @@ const HeaderStack = Stack.withProps({
 });
 
 // h2, size h4 — a panel heading level with the "Tool Response" panel beside it.
-const HistoryTitle = Title.withProps({
+const CallHistoryTitle = Title.withProps({
   order: 2,
   size: "h4",
 });
@@ -60,44 +66,61 @@ const HintText = Text.withProps({
   c: "dimmed",
 });
 
-// The run list scrolls within the card once it outgrows this cap, so a long
-// session's history can't push the diff (below it) out of view.
-const RunListScroll = ScrollArea.Autosize.withProps({
-  mah: 240,
+// The card grows with its runs rather than capping them at a fixed height
+// (#3362): `0 1 auto` sizes the list to its content, and `mih: 0` lets it
+// shrink and scroll only when the side-by-side layout gives the card less
+// room than that (the form above shares the column) — the same arrangement
+// as the tool form's body. In the stacked layout the column scrolls as a
+// whole, so the list is always at full height. No `offsetScrollbars`: its
+// reserved gutter stopped the entries short of the panel's right edge; the
+// bar overlays them instead.
+const RunListScroll = ScrollArea.withProps({
+  flex: "0 1 auto",
+  miw: 0,
+  mih: 0,
   type: "auto",
   scrollbars: "y",
-  offsetScrollbars: true,
 });
 
+// `md`, the spacing between the Monitor sidebar's Protocol entries (#3362).
 const RunList = Stack.withProps({
-  gap: "xs",
+  gap: "md",
 });
 
-const RunCard = Paper.withProps({
+// Each run is styled like a Monitor sidebar Protocol entry (`ProtocolEntry`'s
+// `EntryContainer`): the same `inset` card, padding and two-line header, so
+// the two history lists on one screen read as one design (#3362).
+const RunCard = Card.withProps({
   withBorder: true,
-  radius: "md",
-  p: "xs",
+  padding: "md",
+  variant: "inset",
 });
 
-// Two lines per run — identity and outcome, then when/how long and the
-// actions — so a narrow column wraps between them instead of clipping either.
-const RunStack = Stack.withProps({
-  gap: 4,
-});
-
-const RunSummary = Group.withProps({
+// Two lines per run, as in the monitor: identity on the left and outcome on
+// the right, then the time on the left and the actions on the right. Each
+// line wraps, so a narrow column drops its right cluster below the left one
+// instead of clipping either.
+const RunHeader = Stack.withProps({
   gap: "xs",
-  wrap: "nowrap",
 });
 
-const RunDetails = Group.withProps({
+const RunHeaderLine = Group.withProps({
   justify: "space-between",
+  wrap: "wrap",
   gap: "xs",
 });
 
-const RunActions = Group.withProps({
-  gap: 4,
+const RunLeftCluster = Group.withProps({
+  gap: "sm",
   wrap: "nowrap",
+  miw: 0,
+});
+
+// `ml: auto` keeps the cluster right-aligned when its line wraps it.
+const RunRightCluster = Group.withProps({
+  gap: "xs",
+  wrap: "nowrap",
+  ml: "auto",
 });
 
 const RunLabel = Text.withProps({
@@ -106,38 +129,45 @@ const RunLabel = Text.withProps({
   variant: "nowrap",
 });
 
-const RunMeta = Text.withProps({
-  size: "xs",
+// The monitor entries' timestamp and duration text.
+const RunTime = Text.withProps({
+  size: "sm",
+  c: "dimmed",
+  ff: "monospace",
+});
+
+const RunDuration = Text.withProps({
+  size: "sm",
   c: "dimmed",
 });
 
-const RerunButton = Button.withProps({
-  size: "compact-xs",
-  variant: "light",
-});
-
-const StatusBadge = Badge.withProps({
-  size: "sm",
-  variant: "light",
-  flex: "0 0 auto",
-});
-
+// No `offsetScrollbars`, for the same reason as the run list's scroll. The
+// `sm` gap above the expanded detail is its own `mt`, not a gap in a stack
+// shared with the collapsed `Collapse`: a zero-height collapsed wrapper would
+// otherwise still take a gap slot and leave extra space under every run
+// (#3362).
 const DetailScroll = ScrollArea.Autosize.withProps({
+  mt: "sm",
   mah: 300,
   type: "auto",
   scrollbars: "y",
-  offsetScrollbars: true,
 });
 
 const HeaderRow = Group.withProps({
   justify: "space-between",
   align: "flex-start",
   gap: "xs",
+  flex: "0 0 auto",
 });
 
-const CompareButton = Button.withProps({
-  size: "compact-sm",
-  variant: "light",
+// An icon button styled like the run entries' replay icon (`ReplayButton`),
+// in place of a text "Compare" button (#3362), shown only once two runs are
+// ticked. The accessible name stays "Compare".
+const CompareActionIcon = ActionIcon.withProps({
+  variant: "subtle",
+  color: "gray",
+  size: "md",
+  "aria-label": "Compare",
 });
 
 // The diff opens in a wide modal rather than inline: the history shares a
@@ -179,40 +209,48 @@ function RunEntry({
 }) {
   const [expanded, setExpanded] = useState(false);
   const label = `Run #${run.sequence}`;
+  const ok = run.status === "ok";
+  const statusColor = ok ? "green" : "red";
+  const statusLabel = ok ? "OK" : "Error";
+  const toggleExpanded = () => setExpanded((value) => !value);
   return (
     <RunCard data-testid="tool-run">
-      <RunStack>
-        <RunSummary>
-          <Checkbox
-            aria-label={`Compare ${label}`}
-            checked={compared}
-            onChange={onToggleCompare}
-          />
-          <RunLabel>{label}</RunLabel>
-          <StatusBadge color={run.status === "ok" ? "green" : "red"}>
-            {run.status === "ok" ? "OK" : "Error"}
-          </StatusBadge>
-        </RunSummary>
-        <RunDetails>
-          <RunMeta>
-            {runTime(run)} · {formatDuration(run.durationMs)}
-          </RunMeta>
-          <RunActions>
-            <RerunButton
-              aria-label={`Re-run ${label}`}
+      <RunHeader>
+        <RunHeaderLine>
+          <RunLeftCluster>
+            <Checkbox
+              aria-label={`Compare ${label}`}
+              checked={compared}
+              onChange={onToggleCompare}
+            />
+            <RunLabel>{label}</RunLabel>
+          </RunLeftCluster>
+          <RunRightCluster>
+            <RunDuration>{formatDuration(run.durationMs)}</RunDuration>
+            {/* The monitor's status chip, so OK / Error read the same in
+                  both lists. */}
+            <Badge color={statusColor} variant="status">
+              {statusLabel}
+            </Badge>
+          </RunRightCluster>
+        </RunHeaderLine>
+        <RunHeaderLine>
+          <RunTime>{runTime(run)}</RunTime>
+          <RunRightCluster>
+            {/* The monitor entries' replay icon, in place of a text button. */}
+            <ReplayButton
+              ariaLabel={`Re-run ${label}`}
               disabled={isExecuting}
-              onClick={onRerun}
-            >
-              Re-run
-            </RerunButton>
+              onReplay={onRerun}
+            />
             <ExpandToggle
               expanded={expanded}
-              onToggle={() => setExpanded((value) => !value)}
+              onToggle={toggleExpanded}
               ariaLabel={`${expanded ? "Collapse" : "Expand"} ${label}`}
             />
-          </RunActions>
-        </RunDetails>
-      </RunStack>
+          </RunRightCluster>
+        </RunHeaderLine>
+      </RunHeader>
       <Collapse in={expanded}>
         <DetailScroll>
           {/* Built only once expanded: serializing every retained envelope
@@ -263,19 +301,20 @@ export function ToolRunHistoryPanel({
     <PanelStack>
       <HeaderRow>
         <HeaderStack>
-          <HistoryTitle>History</HistoryTitle>
+          <CallHistoryTitle>Call History</CallHistoryTitle>
           <HintText>
             {before && after
               ? `Run #${before.sequence} and Run #${after.sequence} selected`
               : "Tick two runs to compare them"}
           </HintText>
         </HeaderStack>
-        <CompareButton
-          disabled={!comparable}
-          onClick={() => setCompareOpen(true)}
-        >
-          Compare
-        </CompareButton>
+        {comparable && (
+          <Tooltip label="Compare runs">
+            <CompareActionIcon onClick={() => setCompareOpen(true)}>
+              <LuDiff size={18} />
+            </CompareActionIcon>
+          </Tooltip>
+        )}
       </HeaderRow>
       <RunListScroll>
         <RunList>

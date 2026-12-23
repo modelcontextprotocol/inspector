@@ -51,12 +51,14 @@ const StructuredHeader = Title.withProps({
 
 // Caps the payload so a large structured result scrolls within the box instead
 // of pushing the content blocks out of view. `Autosize` sizes to the content up
-// to `mah`, so a small object still takes only what it needs.
+// to `mah`, so a small object still takes only what it needs. No
+// `offsetScrollbars`: its reserved gutter stopped the JSON short of the right
+// edge the "Result" box's content reaches (#3362); on a payload taller than
+// the cap the bar overlays the JSON's right edge instead.
 const StructuredScroll = ScrollArea.Autosize.withProps({
   mah: 400,
   type: "auto",
   scrollbars: "y",
-  offsetScrollbars: true,
 });
 
 /**

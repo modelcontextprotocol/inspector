@@ -600,7 +600,7 @@ describe("automation contract (#2148)", () => {
           ui={{ ...EMPTY_TOOLS_UI, selectedToolKey: "0:alpha" }}
         />,
       );
-      expect(screen.getByText("History")).toBeInTheDocument();
+      expect(screen.getByText("Call History")).toBeInTheDocument();
       expect(screen.getAllByTestId("tool-run")).toHaveLength(2);
       expect(
         screen.getByRole("button", { name: /Execute/ }),
@@ -615,7 +615,7 @@ describe("automation contract (#2148)", () => {
           ui={{ ...EMPTY_TOOLS_UI, selectedToolKey: "1:beta" }}
         />,
       );
-      expect(screen.queryByText("History")).toBeNull();
+      expect(screen.queryByText("Call History")).toBeNull();
     });
 
     it("re-runs a run with its arguments and loads them into the form", async () => {
@@ -733,7 +733,7 @@ describe("responsive layout (#3172)", () => {
     // result down the right — in form, result, history DOM order.
     const execute = screen.getByRole("button", { name: /Execute/ });
     const results = screen.getByText("Tool Response");
-    const historyTitle = screen.getByText("History");
+    const historyTitle = screen.getByText("Call History");
     expect(execute.closest('[data-variant="gridLead"]')).not.toBeNull();
     expect(results.closest('[data-variant="gridSide"]')).not.toBeNull();
     expect(historyTitle.closest('[data-variant="gridFollow"]')).not.toBeNull();
@@ -753,7 +753,7 @@ describe("responsive layout (#3172)", () => {
     const column = screen.getByTestId("tools-stacked-column");
     const execute = within(column).getByRole("button", { name: /Execute/ });
     const results = within(column).getByText("Tool Response");
-    const historyTitle = within(column).getByText("History");
+    const historyTitle = within(column).getByText("Call History");
     expect(
       execute.compareDocumentPosition(results) &
         Node.DOCUMENT_POSITION_FOLLOWING,
@@ -795,7 +795,7 @@ describe("responsive layout (#3172)", () => {
     const nodes = () => ({
       execute: screen.getByRole("button", { name: /Execute/ }),
       results: screen.getByText("Tool Response"),
-      history: screen.getByText("History"),
+      history: screen.getByText("Call History"),
     });
     measured.width = TOOLS_STACKED_LAYOUT_BELOW;
     const { rerender } = renderWithMantine(<ToolsScreen {...withResult} />);
