@@ -334,6 +334,7 @@ function ResultSection({
   const innerFlex = fillCard ? 1 : undefined;
   const fillDisplay = expanded ? "flex" : "none";
   const toggleLabel = `${expanded ? "Collapse" : "Expand"} result`;
+  const toggleExpanded = () => setExpanded((value) => !value);
   return (
     // `data-testid` so tests can scope to this box without matching its
     // heading copy; a `data-*` attribute is passed at the call site.
@@ -343,7 +344,7 @@ function ResultSection({
           <ResultHeader>Result</ResultHeader>
           <ExpandToggle
             expanded={expanded}
-            onToggle={() => setExpanded((value) => !value)}
+            onToggle={toggleExpanded}
             ariaLabel={toggleLabel}
           />
         </ResultHeaderRow>
