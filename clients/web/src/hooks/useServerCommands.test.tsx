@@ -121,6 +121,7 @@ function pagination<T>(
     canLoadMore: false,
     loadedPages: 1,
     loaded: true,
+    multiPage: false,
     error: null,
     onRefresh: vi.fn().mockResolvedValue(undefined),
     onLoadMore: vi.fn().mockResolvedValue(undefined),

@@ -8,6 +8,7 @@ const meta: Meta<typeof ListPaginationControls> = {
   args: {
     onPaginatedChange: fn(),
     onLoadMore: fn(),
+    multiPage: true,
   },
 };
 
@@ -51,5 +52,16 @@ export const SinglePageOnly: Story = {
     paginated: true,
     canLoadMore: false,
     loadedPages: 1,
+  },
+};
+
+// A list that fits in one page: both modes look the same, so the control
+// renders nothing (#3364).
+export const SinglePageList: Story = {
+  args: {
+    paginated: false,
+    canLoadMore: false,
+    loadedPages: 0,
+    multiPage: false,
   },
 };

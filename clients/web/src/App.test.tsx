@@ -4218,6 +4218,7 @@ describe("App background command rejections (#2049)", () => {
       error: null,
       listChanged: false,
       loaded: true,
+      multiPage: false,
       refresh: vi.fn().mockResolvedValue([]),
       clearListChanged: clearToolsListChangedSpy,
     });
@@ -4272,6 +4273,7 @@ describe("App background command rejections (#2049)", () => {
       error: LIST_FAILURE,
       listChanged: false,
       loaded: true,
+      multiPage: false,
       refresh: vi.fn().mockRejectedValue(LIST_FAILURE),
       clearListChanged: clearToolsListChangedSpy,
     });
@@ -4496,6 +4498,7 @@ function managedResourcesResult(
     resources,
     listChanged: false,
     loaded: true,
+    multiPage: false,
     refresh: vi.fn().mockResolvedValue(resources),
     clearListChanged: vi.fn(),
   };

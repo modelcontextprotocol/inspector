@@ -29,6 +29,15 @@ export interface PaginatedListModel<T> {
    */
   loaded: boolean;
   /**
+   * Whether the list is known to span more than one page: the aggregate walk
+   * asked for a page by cursor, or the paged store holds a `nextCursor` or
+   * more than one page. The active store decides once it has loaded; the
+   * other only stands in before then. Only then does the sidebar offer the
+   * Paginated switch — on a single-page list both modes make the same request
+   * and show the same list (#3364).
+   */
+  multiPage: boolean;
+  /**
    * Paginated mode: fetch the next page (no-op otherwise). Returns the load
    * promise so the caller can wrap it in auth recovery.
    */
@@ -62,6 +71,8 @@ export interface UsePaginatedListParams<T> {
   managedError: Error | null;
   /** Whether the aggregate store has committed a list (all-pages mode). */
   managedLoaded: boolean;
+  /** Whether the aggregate store's last walk ran past page one (#3364). */
+  managedMultiPage: boolean;
   /** The accumulated paged list (paginated mode display source). */
   pagedItems: T[];
   /** The paged store's current `nextCursor` (undefined = at the end). */
@@ -93,6 +104,7 @@ export function usePaginatedList<T>({
   managedRefresh,
   managedError,
   managedLoaded,
+  managedMultiPage,
   pagedItems,
   pagedNextCursor,
   pagedPageCount,
@@ -108,6 +120,8 @@ export function usePaginatedList<T>({
     return paginated ? loadPage(undefined) : managedRefresh();
   }, [paginated, loadPage, managedRefresh]);
 
+  const pagedMultiPage = pagedNextCursor !== undefined || pagedPageCount > 1;
+
   return {
     items: paginated ? pagedItems : managedItems,
     error: paginated ? pagedError : managedError,
@@ -118,6 +132,19 @@ export function usePaginatedList<T>({
     loadedPages: connected ? pagedPageCount : 0,
     // The paged store counts page 1 as its first committed page.
     loaded: connected && (paginated ? pagedPageCount > 0 : managedLoaded),
+    // The active store's evidence once it has loaded: a list that shrank to one
+    // page must hide the switch, whatever the other store last saw. Until it
+    // has loaded (right after a mode switch), the other store's evidence
+    // stands in, so the switch the user just pressed doesn't vanish mid-load.
+    multiPage:
+      connected &&
+      (paginated
+        ? pagedPageCount > 0
+          ? pagedMultiPage
+          : managedMultiPage
+        : managedLoaded
+          ? managedMultiPage
+          : pagedMultiPage),
     onLoadMore,
     onRefresh,
   };

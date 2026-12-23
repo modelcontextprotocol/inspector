@@ -1,8 +1,8 @@
 /**
  * Sidebar for the Prompts screen: the server's prompts with search, the
- * list-changed indicator, pagination, and warnings for a failed load or entries
- * dropped for failing the MCP schema, so an empty panel never stands in for an
- * error.
+ * list-changed indicator, warnings for a failed load or entries dropped for
+ * failing the MCP schema (so an empty panel never stands in for an error), and
+ * pagination at the foot of the card.
  */
 
 import { Group, ScrollArea, Stack, TextInput, Title } from "@mantine/core";
@@ -116,7 +116,6 @@ export function PromptControls({
           searchText ? <ClearButton onClick={() => onSearchChange("")} /> : null
         }
       />
-      <ListPaginationControls {...pagination} />
       <ListLoadError error={loadError} what="prompts" onRetry={onRefreshList} />
       <MalformedItemsWarning
         items={malformedListItems}
@@ -137,6 +136,8 @@ export function PromptControls({
           ))}
         </Stack>
       </ListScroll>
+      {/* Last, below the list, so it sits at the foot of the card. */}
+      <ListPaginationControls {...pagination} />
     </SidebarStack>
   );
 }

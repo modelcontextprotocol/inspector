@@ -331,6 +331,7 @@ export function useInspectorStores({
     error: toolsLoadError,
     listChanged: toolsListChanged,
     loaded: managedToolsLoaded,
+    multiPage: managedToolsMultiPage,
     refresh: refreshTools,
     clearListChanged: clearToolsListChanged,
   } = useManagedTools(inspectorClient, stores?.managedToolsState ?? null);
@@ -339,6 +340,7 @@ export function useInspectorStores({
     error: promptsLoadError,
     listChanged: promptsListChanged,
     loaded: managedPromptsLoaded,
+    multiPage: managedPromptsMultiPage,
     refresh: refreshPrompts,
     clearListChanged: clearPromptsListChanged,
   } = useManagedPrompts(inspectorClient, stores?.managedPromptsState ?? null);
@@ -347,6 +349,7 @@ export function useInspectorStores({
     error: resourcesLoadError,
     listChanged: resourcesListChanged,
     loaded: managedResourcesLoaded,
+    multiPage: managedResourcesMultiPage,
     refresh: refreshResources,
     clearListChanged: clearResourcesListChanged,
   } = useManagedResources(
@@ -393,6 +396,7 @@ export function useInspectorStores({
     managedRefresh: refreshTools,
     managedError: toolsLoadError,
     managedLoaded: managedToolsLoaded,
+    managedMultiPage: managedToolsMultiPage,
     pagedItems: pagedTools,
     pagedNextCursor: pagedToolsCursor,
     pagedPageCount: pagedToolsPageCount,
@@ -411,6 +415,7 @@ export function useInspectorStores({
     managedRefresh: refreshPrompts,
     managedError: promptsLoadError,
     managedLoaded: managedPromptsLoaded,
+    managedMultiPage: managedPromptsMultiPage,
     pagedItems: pagedPrompts,
     pagedNextCursor: pagedPromptsCursor,
     pagedPageCount: pagedPromptsPageCount,
@@ -424,6 +429,7 @@ export function useInspectorStores({
     managedRefresh: refreshResources,
     managedError: resourcesLoadError,
     managedLoaded: managedResourcesLoaded,
+    managedMultiPage: managedResourcesMultiPage,
     pagedItems: pagedResources,
     pagedNextCursor: pagedResourcesCursor,
     pagedPageCount: pagedResourcesPageCount,
@@ -455,6 +461,7 @@ export function useInspectorStores({
     error: eventsLoadError,
     listChanged: eventsListChanged,
     loaded: managedEventsLoaded,
+    multiPage: managedEventsMultiPage,
     refresh: refreshEvents,
     clearListChanged: clearEventsListChanged,
   } = useManagedEvents(inspectorClient, stores?.managedEventsState ?? null);
@@ -473,6 +480,7 @@ export function useInspectorStores({
     managedRefresh: refreshEvents,
     managedError: eventsLoadError,
     managedLoaded: managedEventsLoaded,
+    managedMultiPage: managedEventsMultiPage,
     pagedItems: pagedEventTypes,
     pagedNextCursor: pagedEventsCursor,
     pagedPageCount: pagedEventsPageCount,

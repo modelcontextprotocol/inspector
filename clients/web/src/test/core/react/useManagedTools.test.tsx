@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { Tool } from "@modelcontextprotocol/client";
 import { FakeInspectorClient } from "@inspector/core/mcp/__tests__/fakeInspectorClient";
@@ -219,5 +219,17 @@ describe("useManagedTools", () => {
       });
       expect(result.current.listChanged).toBe(true);
     });
+  });
+
+  // #3364: read through on the same change event as `loaded`.
+  it("reports whether the list spans more than one page", () => {
+    vi.spyOn(state, "isMultiPage").mockReturnValue(true);
+    const { result } = renderHook(() => useManagedTools(client, state));
+    expect(result.current.multiPage).toBe(true);
+  });
+
+  it("reports a single page when state is null", () => {
+    const { result } = renderHook(() => useManagedTools(client, null));
+    expect(result.current.multiPage).toBe(false);
   });
 });

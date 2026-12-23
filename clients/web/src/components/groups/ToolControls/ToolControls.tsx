@@ -1,9 +1,10 @@
 /**
  * Sidebar for the Tools screen: the server's tools with search, the
- * list-changed indicator, pagination, the hint-count matrix and its filter
- * (#3333), load-error and malformed-entry warnings,
- * and the tools excluded for invalid `x-mcp-header` annotations. Selection is
- * by row key rather than tool name, since a `tools/list` may repeat a name.
+ * list-changed indicator, the hint-count matrix and its filter (#3333),
+ * load-error and malformed-entry warnings, the tools excluded for invalid
+ * `x-mcp-header` annotations, and pagination at the foot of the card.
+ * Selection is by row key rather than tool name, since a `tools/list` may
+ * repeat a name.
  */
 
 import {
@@ -133,8 +134,8 @@ const SearchInput = TextInput.withProps({
   rightSectionPointerEvents: "auto",
 });
 
-// On its own line rather than in the pagination row: "Load next page" uses the
-// space beside the switch, and that row is hidden for a single-page list.
+// On its own line: the pagination controls sit at the foot of the sidebar,
+// below the list, and are hidden entirely for a single-page list (#3364).
 const HintCountsButton = Button.withProps({
   size: "compact-sm",
   variant: "light",
@@ -251,7 +252,6 @@ export function ToolControls({
           searchText ? <ClearButton onClick={() => onSearchChange("")} /> : null
         }
       />
-      <ListPaginationControls {...pagination} />
       {tools.length > 0 && (
         <Group>
           <HintCountsButton
@@ -318,6 +318,8 @@ export function ToolControls({
           )}
         </Stack>
       </SidebarScroll>
+      {/* Last, below the scroll region, so it sits at the foot of the card. */}
+      <ListPaginationControls {...pagination} />
     </SidebarStack>
   );
 }

@@ -523,6 +523,160 @@ describe("ManagedToolsState", () => {
     });
   });
 
+  // #3364: the sidebar offers the Paginated switch only for a list that spans
+  // more than one page. The SDK walks the pages inside `listAllTools`, so the
+  // state reads the count off the requests the walk sends; these tests have the
+  // fake's `listAllTools` emit those requests the way the real walk does.
+  describe("multiPage (#3364)", () => {
+    let nextId = 0;
+    function sendRequest(
+      method: string,
+      params?: Record<string, unknown>,
+      origin: "client" | "server" = "client",
+    ): void {
+      nextId += 1;
+      client.dispatchTypedEvent("message", {
+        id: `m${nextId}`,
+        timestamp: new Date(),
+        direction: "request",
+        origin,
+        message: { jsonrpc: "2.0", id: nextId, method, params },
+      });
+    }
+    // One `listAllTools` call that sends `cursors.length` requests: page one
+    // with no cursor, then one per cursor after it (`undefined` = page one).
+    function walk(...cursors: Array<string | undefined>): void {
+      client.listAllTools.mockImplementationOnce(async () => {
+        for (const cursor of cursors) {
+          sendRequest("tools/list", cursor === undefined ? {} : { cursor });
+        }
+        return { tools: [tool("a")] };
+      });
+    }
+
+    beforeEach(() => {
+      client.setStatus("connected");
+    });
+
+    it("starts false", () => {
+      expect(state.isMultiPage()).toBe(false);
+    });
+
+    it("stays false for a walk that ends on page one", async () => {
+      walk(undefined);
+      await state.refresh();
+      expect(state.isMultiPage()).toBe(false);
+    });
+
+    it("is true for a walk that asks for a page by cursor", async () => {
+      walk(undefined, "c1", "c2");
+      await state.refresh();
+      expect(state.isMultiPage()).toBe(true);
+    });
+
+    it("is already true when toolsChange fires", async () => {
+      walk(undefined, "c1");
+      let atDispatch: boolean | undefined;
+      state.addEventListener("toolsChange", () => {
+        atDispatch = state.isMultiPage();
+      });
+      await state.refresh();
+      expect(atDispatch).toBe(true);
+    });
+
+    it("counts an empty-string cursor, which is a valid one", async () => {
+      walk(undefined, "");
+      await state.refresh();
+      expect(state.isMultiPage()).toBe(true);
+    });
+
+    it("drops back to false when a later walk ends on page one", async () => {
+      walk(undefined, "c1");
+      await state.refresh();
+      walk(undefined);
+      await state.refresh();
+      expect(state.isMultiPage()).toBe(false);
+    });
+
+    it("keeps the last answer when the SDK serves the list from its cache", async () => {
+      walk(undefined, "c1");
+      await state.refresh();
+      // No request at all: the aggregate came from the response cache.
+      client.listAllTools.mockResolvedValueOnce({ tools: [tool("a")] });
+      await state.refresh();
+      expect(state.isMultiPage()).toBe(true);
+    });
+
+    it("ignores cursors on other methods and on the server's own requests", async () => {
+      client.listAllTools.mockImplementationOnce(async () => {
+        sendRequest("tools/list", {});
+        sendRequest("prompts/list", { cursor: "p1" });
+        sendRequest("tools/list", { cursor: "s1" }, "server");
+        client.dispatchTypedEvent("message", {
+          id: "n1",
+          timestamp: new Date(),
+          direction: "notification",
+          origin: "client",
+          message: {
+            jsonrpc: "2.0",
+            method: "notifications/cancelled",
+            params: {},
+          },
+        });
+        return { tools: [tool("a")] };
+      });
+      await state.refresh();
+      expect(state.isMultiPage()).toBe(false);
+    });
+
+    it("ignores requests sent after the walk finished", async () => {
+      walk(undefined);
+      await state.refresh();
+      sendRequest("tools/list", { cursor: "late" });
+      client.listAllTools.mockResolvedValueOnce({ tools: [tool("a")] });
+      await state.refresh();
+      expect(state.isMultiPage()).toBe(false);
+    });
+
+    it("keeps the last answer when a walk fails", async () => {
+      walk(undefined, "c1");
+      await state.refresh();
+      client.listAllTools.mockImplementationOnce(async () => {
+        sendRequest("tools/list", {});
+        throw new Error("boom");
+      });
+      await expect(state.refresh()).rejects.toThrow("boom");
+      expect(state.isMultiPage()).toBe(true);
+    });
+
+    it("is false for a server without the capability", async () => {
+      const toolless = new FakeInspectorClient({ capabilities: {} });
+      toolless.setStatus("connected");
+      const toollessState = new ManagedToolsState(toolless, 0);
+      await toollessState.refresh();
+      expect(toollessState.isMultiPage()).toBe(false);
+    });
+
+    it("is cleared by a disconnect, before toolsChange fires", async () => {
+      walk(undefined, "c1");
+      await state.refresh();
+      let atDispatch: boolean | undefined;
+      state.addEventListener("toolsChange", () => {
+        atDispatch = state.isMultiPage();
+      });
+      client.setStatus("disconnected");
+      expect(atDispatch).toBe(false);
+      expect(state.isMultiPage()).toBe(false);
+    });
+
+    it("is cleared by destroy", async () => {
+      walk(undefined, "c1");
+      await state.refresh();
+      state.destroy();
+      expect(state.isMultiPage()).toBe(false);
+    });
+  });
+
   describe("load errors", () => {
     const boom = new Error("Invalid result for tools/list: ttlMs required");
 
