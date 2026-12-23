@@ -29,9 +29,10 @@ export interface PaginatedListModel<T> {
    */
   loaded: boolean;
   /**
-   * Whether the list is known to span more than one page, from either store:
-   * the aggregate walk asked for a page by cursor, or the paged store holds a
-   * `nextCursor` or more than one page. Only then does the sidebar offer the
+   * Whether the list is known to span more than one page: the aggregate walk
+   * asked for a page by cursor, or the paged store holds a `nextCursor` or
+   * more than one page. The active store decides once it has loaded; the
+   * other only stands in before then. Only then does the sidebar offer the
    * Paginated switch — on a single-page list both modes make the same request
    * and show the same list (#3364).
    */
@@ -119,6 +120,8 @@ export function usePaginatedList<T>({
     return paginated ? loadPage(undefined) : managedRefresh();
   }, [paginated, loadPage, managedRefresh]);
 
+  const pagedMultiPage = pagedNextCursor !== undefined || pagedPageCount > 1;
+
   return {
     items: paginated ? pagedItems : managedItems,
     error: paginated ? pagedError : managedError,
@@ -129,12 +132,19 @@ export function usePaginatedList<T>({
     loadedPages: connected ? pagedPageCount : 0,
     // The paged store counts page 1 as its first committed page.
     loaded: connected && (paginated ? pagedPageCount > 0 : managedLoaded),
-    // Either store's evidence counts, whichever mode is on: right after a mode
-    // switch the newly active store has not loaded yet, and reading only it
-    // would hide the switch the user just pressed until the load lands.
+    // The active store's evidence once it has loaded: a list that shrank to one
+    // page must hide the switch, whatever the other store last saw. Until it
+    // has loaded (right after a mode switch), the other store's evidence
+    // stands in, so the switch the user just pressed doesn't vanish mid-load.
     multiPage:
       connected &&
-      (managedMultiPage || pagedNextCursor !== undefined || pagedPageCount > 1),
+      (paginated
+        ? pagedPageCount > 0
+          ? pagedMultiPage
+          : managedMultiPage
+        : managedLoaded
+          ? managedMultiPage
+          : pagedMultiPage),
     onLoadMore,
     onRefresh,
   };

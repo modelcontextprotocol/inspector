@@ -159,7 +159,7 @@ describe("usePaginatedList", () => {
     expect(result.current.loaded).toBe(false);
   });
 
-  // #3364: either store's evidence counts, in either mode.
+  // #3364: the active store decides once loaded; the other stands in before.
   describe("multiPage", () => {
     it("is false for a single-page list in both stores", () => {
       const all = renderHook(() => usePaginatedList(makeParams()));
@@ -207,6 +207,39 @@ describe("usePaginatedList", () => {
             pagedPageCount: 0,
             managedMultiPage: true,
           }),
+        ),
+      );
+      expect(result.current.multiPage).toBe(true);
+    });
+
+    it("lets the paged store's fresh single page override the aggregate", () => {
+      // Multi-page aggregate, then paginated mode reloads a list that has
+      // shrunk to one page: the stale aggregate evidence must not keep it.
+      const { result } = renderHook(() =>
+        usePaginatedList(
+          makeParams({
+            paginated: true,
+            pagedPageCount: 1,
+            managedMultiPage: true,
+          }),
+        ),
+      );
+      expect(result.current.multiPage).toBe(false);
+    });
+
+    it("lets a loaded single-page aggregate override stale paged evidence", () => {
+      const { result } = renderHook(() =>
+        usePaginatedList(
+          makeParams({ pagedPageCount: 3, pagedNextCursor: "c3" }),
+        ),
+      );
+      expect(result.current.multiPage).toBe(false);
+    });
+
+    it("uses paged evidence in all-pages mode until the aggregate loads", () => {
+      const { result } = renderHook(() =>
+        usePaginatedList(
+          makeParams({ managedLoaded: false, pagedPageCount: 2 }),
         ),
       );
       expect(result.current.multiPage).toBe(true);
