@@ -110,8 +110,8 @@ const ExcludedName = Text.withProps({
 
 /**
  * The Events sidebar (SEP-3415, #3030): the server's event types with their
- * delivery modes, a search, the list-changed indicator, pagination, and the
- * types excluded for invalid header annotations.
+ * delivery modes, a search, the list-changed indicator, the types excluded for
+ * invalid header annotations, and pagination at the foot of the card.
  */
 export function EventControls({
   eventTypes,
@@ -162,7 +162,6 @@ export function EventControls({
           searchText ? <ClearButton onClick={() => onSearchChange("")} /> : null
         }
       />
-      <ListPaginationControls {...pagination} />
       <ListLoadError error={loadError} what="events" onRetry={onRefreshList} />
       <SidebarScroll viewportRef={viewportRef}>
         <Stack gap="xs">
@@ -196,6 +195,8 @@ export function EventControls({
           )}
         </Stack>
       </SidebarScroll>
+      {/* Last, below the list, so it sits at the foot of the card. */}
+      <ListPaginationControls {...pagination} />
     </SidebarStack>
   );
 }
