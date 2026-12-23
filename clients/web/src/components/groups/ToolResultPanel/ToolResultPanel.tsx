@@ -102,14 +102,17 @@ const HeaderLeft = Group.withProps({
 });
 
 // Body scroll region for non-resource-link results: fills the card and scrolls
-// within it when the content is taller than the available space.
+// within it when the content is taller than the available space. No
+// `offsetScrollbars`: the gutter it reserves made the "Result" and "Structured
+// Output" boxes inside narrower than the "Arguments" box above, which sits
+// outside this region (#3362). The scrollbar overlays the boxes' right padding
+// instead.
 const ResultScroll = ScrollArea.withProps({
   flex: 1,
   miw: 0,
   mih: 0,
   type: "auto",
   scrollbars: "y",
-  offsetScrollbars: true,
 });
 
 // Every scroll region in this panel (`ResultScroll`, `NonLinkCap`) already
