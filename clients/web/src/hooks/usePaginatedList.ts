@@ -29,6 +29,14 @@ export interface PaginatedListModel<T> {
    */
   loaded: boolean;
   /**
+   * Whether the list is known to span more than one page, from either store:
+   * the aggregate walk asked for a page by cursor, or the paged store holds a
+   * `nextCursor` or more than one page. Only then does the sidebar offer the
+   * Paginated switch — on a single-page list both modes make the same request
+   * and show the same list (#3364).
+   */
+  multiPage: boolean;
+  /**
    * Paginated mode: fetch the next page (no-op otherwise). Returns the load
    * promise so the caller can wrap it in auth recovery.
    */
@@ -62,6 +70,8 @@ export interface UsePaginatedListParams<T> {
   managedError: Error | null;
   /** Whether the aggregate store has committed a list (all-pages mode). */
   managedLoaded: boolean;
+  /** Whether the aggregate store's last walk ran past page one (#3364). */
+  managedMultiPage: boolean;
   /** The accumulated paged list (paginated mode display source). */
   pagedItems: T[];
   /** The paged store's current `nextCursor` (undefined = at the end). */
@@ -93,6 +103,7 @@ export function usePaginatedList<T>({
   managedRefresh,
   managedError,
   managedLoaded,
+  managedMultiPage,
   pagedItems,
   pagedNextCursor,
   pagedPageCount,
@@ -118,6 +129,12 @@ export function usePaginatedList<T>({
     loadedPages: connected ? pagedPageCount : 0,
     // The paged store counts page 1 as its first committed page.
     loaded: connected && (paginated ? pagedPageCount > 0 : managedLoaded),
+    // Either store's evidence counts, whichever mode is on: right after a mode
+    // switch the newly active store has not loaded yet, and reading only it
+    // would hide the switch the user just pressed until the load lands.
+    multiPage:
+      connected &&
+      (managedMultiPage || pagedNextCursor !== undefined || pagedPageCount > 1),
     onLoadMore,
     onRefresh,
   };

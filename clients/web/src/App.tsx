@@ -1217,6 +1217,7 @@ function App() {
     onPaginatedChange: onTogglePaginatedLists,
     canLoadMore: toolsPagination.canLoadMore,
     loadedPages: toolsPagination.loadedPages,
+    multiPage: toolsPagination.multiPage,
     loaded: toolsPagination.loaded,
     onLoadMore: onLoadMoreTools,
   };
@@ -1225,6 +1226,7 @@ function App() {
     onPaginatedChange: onTogglePaginatedLists,
     canLoadMore: promptsPagination.canLoadMore,
     loadedPages: promptsPagination.loadedPages,
+    multiPage: promptsPagination.multiPage,
     loaded: promptsPagination.loaded,
     onLoadMore: onLoadMorePrompts,
   };
@@ -1233,6 +1235,7 @@ function App() {
     onPaginatedChange: onTogglePaginatedLists,
     canLoadMore: resourcesPagination.canLoadMore,
     loadedPages: resourcesPagination.loadedPages,
+    multiPage: resourcesPagination.multiPage,
     onLoadMore: onLoadMoreResources,
   };
   const eventsPaginationControls: ListPaginationControlsProps = {
@@ -1240,6 +1243,7 @@ function App() {
     onPaginatedChange: onTogglePaginatedLists,
     canLoadMore: eventsPagination.canLoadMore,
     loadedPages: eventsPagination.loadedPages,
+    multiPage: eventsPagination.multiPage,
     loaded: eventsPagination.loaded,
     onLoadMore: onLoadMoreEvents,
   };

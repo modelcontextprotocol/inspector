@@ -778,7 +778,7 @@ Open the Network tab to see the mirrored `Mcp-*` headers highlighted, sentinel v
 - `invalid_header_tool` — an annotation using the header name `"Bad Header"`. The space makes it an invalid RFC 9110 token, so the whole tool definition is invalid.
 - `trigger_invalid_params` — answered with a real `-32602 Invalid params` error whose message is _not_ about a missing tool.
 
-Open the Tools tab: `get_weather`'s detail panel shows a **"Mirrored request headers (SEP-2243)"** section (`city → Mcp-Param-City`), and `invalid_header_tool` appears struck-through under an **"Excluded (SEP-2243)"** divider with the reason on hover. A conforming Streamable HTTP client MUST drop it from `tools/list`; the Inspector surfaces _why_. Turn on **Paginated** and the list, its count and the Excluded section stay the same ([#3343](https://github.com/modelcontextprotocol/inspector/issues/3343)); only the pages loaded so far contribute to them.
+Open the Tools tab: `get_weather`'s detail panel shows a **"Mirrored request headers (SEP-2243)"** section (`city → Mcp-Param-City`), and `invalid_header_tool` appears struck-through under an **"Excluded (SEP-2243)"** divider with the reason on hover. A conforming Streamable HTTP client MUST drop it from `tools/list`; the Inspector surfaces _why_. Turn on **"Fetch Lists One Page at a Time"** in Server Settings and the list, its count and the Excluded section stay the same ([#3343](https://github.com/modelcontextprotocol/inspector/issues/3343)); only the pages loaded so far contribute to them. (This list fits in one page, so the sidebar shows no **Paginated** switch for it — [#3364](https://github.com/modelcontextprotocol/inspector/issues/3364).)
 
 Under SDK v2 a `tools/call` rejecting with `-32602` renders as a distinct error panel rather than an `isError` result — headed **"Unknown Tool"** when the message names a missing tool, or **"Invalid Parameters"** otherwise (run `trigger_invalid_params`).
 
@@ -816,7 +816,7 @@ mcp-inspector --cli http://localhost:3240/mcp --transport http \
 
 `pagination-http.json` serves 12 tools, 12 resources, and 12 prompts (presets `numbered_tools` / `numbered_resources` / `numbered_prompts`, `count: 12`) with a `maxPageSize` of 4 each, so every list paginates into three pages.
 
-Turn on **"Fetch Lists One Page at a Time"** (Server Settings — the `paginatedLists` setting, or the **Paginated** switch in a list sidebar) and the lists load page 1 only (4 items) with a **Load next page** control and an _N pages loaded_ status. Each click fetches the next 4 and appends them; Refresh resets to page 1. With the switch off (the default), the same lists auto-aggregate all three pages on connect.
+Turn on **"Fetch Lists One Page at a Time"** (Server Settings — the `paginatedLists` setting, or the **Paginated** switch in a list sidebar) and the lists load page 1 only (4 items) with a **Load next page** control and an _N pages loaded_ status. Each click fetches the next 4 and appends them; Refresh resets to page 1. With the switch off (the default), the same lists auto-aggregate all three pages on connect. The sidebar switch appears only for a list that spans more than one page, which every list here does; a single-page list shows none, since both modes would make the same request ([#3364](https://github.com/modelcontextprotocol/inspector/issues/3364)).
 
 ### The empty-string cursor
 

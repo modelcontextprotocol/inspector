@@ -12,11 +12,15 @@
  */
 
 import type { InspectorClientProtocol } from "../inspectorClientProtocol.js";
-import type { InspectorClientEventMap } from "../inspectorClientEventTarget.js";
+import type {
+  InspectorClientEventMap,
+  TypedEvent,
+} from "../inspectorClientEventTarget.js";
 import type {
   CacheMode,
   ServerCapabilities,
 } from "@modelcontextprotocol/client";
+import { isRecord } from "../../json/isRecord.js";
 import { isClientDecodeRejection } from "../listSalvage.js";
 import { isTerminalStatus } from "../types.js";
 import type { RequestMetadata } from "../types.js";
@@ -98,6 +102,12 @@ export interface ManagedListConfig<T, M extends ManagedListEventMap> {
   debounceMs: number;
 }
 
+/** A fetched list, and whether fetching it walked past page one (#3364). */
+interface FetchOutcome<T> {
+  items: T[];
+  multiPage: boolean;
+}
+
 export abstract class ManagedListState<
   T,
   M extends ManagedListEventMap,
@@ -117,6 +127,12 @@ export abstract class ManagedListState<
   // count of the list cannot make from `items` alone (#2607). Set and cleared
   // just before the `*Change` dispatch, so a reader keyed on that event sees it.
   private loaded = false;
+  // Whether the last fetch that reached the wire walked past page one — what
+  // decides whether the sidebar offers the Paginated switch (#3364). The SDK
+  // walks the pages inside its aggregate verb, so the count is read off the
+  // requests the walk sends, not off a result. Committed with the list, like
+  // `loaded`, so it never flips mid-walk.
+  private multiPage = false;
   private readonly config: ManagedListConfig<T, M>;
   // Debounce a burst of `list_changed` notifications into a single
   // refresh (or one indicator light) once it settles.
@@ -182,6 +198,7 @@ export abstract class ManagedListState<
         }
         this.items = [];
         this.loaded = false;
+        this.multiPage = false;
         this.dispatchChange();
         this.setListChanged(false);
         // A disconnect ends the session the error belonged to — a stale
@@ -271,6 +288,16 @@ export abstract class ManagedListState<
     return this.loaded;
   }
 
+  /**
+   * Whether the list spans more than one page: the last fetch that reached the
+   * wire asked for a page by cursor. A fetch the SDK served from its cache
+   * sends nothing and leaves the previous answer in place. Changes only
+   * alongside the `*Change` event (#3364).
+   */
+  isMultiPage(): boolean {
+    return this.multiPage;
+  }
+
   /** Whether a `list_changed` arrived since the last refresh (indicator on). */
   getListChanged(): boolean {
     return this.listChanged;
@@ -338,7 +365,7 @@ export abstract class ManagedListState<
     metadata?: RequestMetadata,
     cacheMode?: CacheMode,
   ): Promise<T[]> {
-    let next: T[] | null;
+    let next: FetchOutcome<T> | null;
     const grant = this.grant;
     try {
       next = await this.fetchItems(metadata, cacheMode);
@@ -365,7 +392,7 @@ export abstract class ManagedListState<
     this.setError(null);
     // `null` means not connected — leave the current list untouched.
     if (next === null) return this.getItems();
-    this.applyItems(next);
+    this.applyItems(next.items, next.multiPage);
     return this.getItems();
   }
 
@@ -379,7 +406,7 @@ export abstract class ManagedListState<
   private async fetchItems(
     metadata: RequestMetadata | undefined,
     cacheMode: CacheMode | undefined,
-  ): Promise<T[] | null> {
+  ): Promise<FetchOutcome<T> | null> {
     const client = this.client;
     if (!client || client.getStatus() !== "connected") return null;
     const { supported } = this.config;
@@ -387,15 +414,41 @@ export abstract class ManagedListState<
       typeof supported === "function"
         ? supported(client)
         : Boolean(client.getCapabilities()?.[supported]);
-    if (!isSupported) return [];
+    if (!isSupported) return { items: [], multiPage: false };
     const effectiveMetadata = metadata ?? this._metadata;
-    return this.config.fetchAll(client, cacheMode, effectiveMetadata);
+    // Watch the walk's own requests: one asking for a page by cursor means the
+    // server returned a `nextCursor`. No request at all means the SDK answered
+    // from its cache, which says nothing new about the page count.
+    const { listMethod } = this.config;
+    let sentRequest = false;
+    let sentCursor = false;
+    const onMessage = (event: TypedEvent<"message">): void => {
+      const { direction, origin, message } = event.detail;
+      if (direction !== "request" || origin === "server") return;
+      if (!("method" in message) || message.method !== listMethod) return;
+      sentRequest = true;
+      if (isRecord(message.params) && message.params.cursor !== undefined) {
+        sentCursor = true;
+      }
+    };
+    client.addEventListener("message", onMessage);
+    try {
+      const items = await this.config.fetchAll(
+        client,
+        cacheMode,
+        effectiveMetadata,
+      );
+      return { items, multiPage: sentRequest ? sentCursor : this.multiPage };
+    } finally {
+      client.removeEventListener("message", onMessage);
+    }
   }
 
   /** Commit a fetched list as the current one and notify subscribers. */
-  private applyItems(items: T[]): void {
+  private applyItems(items: T[], multiPage: boolean): void {
     this.items = items;
     this.loaded = true;
+    this.multiPage = multiPage;
     this.dispatchChange();
   }
 
@@ -409,5 +462,6 @@ export abstract class ManagedListState<
     this.unsubscribe = null;
     this.items = [];
     this.loaded = false;
+    this.multiPage = false;
   }
 }

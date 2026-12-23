@@ -24,6 +24,9 @@ const readListChanged = (state: ManagedToolsState): boolean =>
 // Keyed on the `toolsChange` signal: the state flips `loaded` just before it
 // dispatches that event, so the snapshot re-reads it on the same change.
 const readLoaded = (state: ManagedToolsState): boolean => state.isLoaded();
+// Committed alongside `loaded`, on the same change event (#3364).
+const readMultiPage = (state: ManagedToolsState): boolean =>
+  state.isMultiPage();
 
 export interface UseManagedToolsResult {
   /**
@@ -41,6 +44,11 @@ export interface UseManagedToolsResult {
    * a server that has none (#2607).
    */
   loaded: boolean;
+  /**
+   * True when the list spans more than one page — the last fetch that
+   * reached the wire asked for a page by cursor (#3364).
+   */
+  multiPage: boolean;
   refresh: () => Promise<Tool[]>;
   /**
    * Acknowledge the list-changed indicator without fetching the aggregate.
@@ -76,6 +84,12 @@ export function useManagedTools(
     readLoaded,
     false,
   );
+  const multiPage = useStoreSnapshot(
+    managedToolsState,
+    "toolsChange",
+    readMultiPage,
+    false,
+  );
 
   const error = useListError(managedToolsState);
 
@@ -99,5 +113,13 @@ export function useManagedTools(
     managedToolsState?.clearListChanged();
   }, [managedToolsState]);
 
-  return { tools, error, listChanged, loaded, refresh, clearListChanged };
+  return {
+    tools,
+    error,
+    listChanged,
+    loaded,
+    multiPage,
+    refresh,
+    clearListChanged,
+  };
 }

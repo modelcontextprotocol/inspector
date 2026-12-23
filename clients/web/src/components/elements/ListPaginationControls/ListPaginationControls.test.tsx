@@ -9,6 +9,7 @@ const baseProps = {
   canLoadMore: false,
   loadedPages: 0,
   onLoadMore: () => {},
+  multiPage: true,
 };
 
 describe("ListPaginationControls", () => {
@@ -21,6 +22,27 @@ describe("ListPaginationControls", () => {
       screen.queryByRole("button", { name: "Load next page" }),
     ).not.toBeInTheDocument();
   });
+
+  // #3364: on a single-page list both modes make the same request and show the
+  // same list, so there is nothing for the switch to change.
+  it.each([false, true])(
+    "renders nothing for a list not known to span pages (paginated: %s)",
+    (paginated) => {
+      const { container } = renderWithMantine(
+        <ListPaginationControls
+          {...baseProps}
+          paginated={paginated}
+          loadedPages={1}
+          multiPage={false}
+        />,
+      );
+      expect(screen.queryByRole("switch")).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: "Load next page" }),
+      ).not.toBeInTheDocument();
+      expect(container).not.toHaveTextContent(/loaded/);
+    },
+  );
 
   it("toggles paginated mode via the switch", async () => {
     const user = userEvent.setup();
@@ -64,8 +86,9 @@ describe("ListPaginationControls", () => {
   });
 
   it("keeps the switch but hides the page controls when the list is a single page", async () => {
-    // Paginated mode, page 1 loaded, no next cursor → nothing to paginate, but
-    // the switch must stay so the persisted mode can be turned off (#3358).
+    // Known multi-page (say, from an earlier aggregate walk), but paginated
+    // page 1 came back with no next cursor: nothing left to load, so the page
+    // controls go, and the switch stays so the mode can be turned off (#3358).
     const user = userEvent.setup();
     const onPaginatedChange = vi.fn();
     renderWithMantine(

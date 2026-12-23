@@ -25,6 +25,9 @@ const readListChanged = (state: ManagedEventsState): boolean =>
 // Keyed on `eventTypesChange`: the store flips `loaded` just before it
 // dispatches that event, so the snapshot re-reads it on the same change.
 const readLoaded = (state: ManagedEventsState): boolean => state.isLoaded();
+// Committed alongside `loaded`, on the same change event (#3364).
+const readMultiPage = (state: ManagedEventsState): boolean =>
+  state.isMultiPage();
 
 export interface UseManagedEventsResult {
   /** The full event-type list (`events/list`, every page). */
@@ -35,6 +38,11 @@ export interface UseManagedEventsResult {
   listChanged: boolean;
   /** True once a walk has committed the list this connection. */
   loaded: boolean;
+  /**
+   * True when the list spans more than one page — the last fetch that
+   * reached the wire asked for a page by cursor (#3364).
+   */
+  multiPage: boolean;
   /** Re-walk the list, acknowledging the list-changed indicator first. */
   refresh: () => Promise<EventType[]>;
   /**
@@ -71,6 +79,12 @@ export function useManagedEvents(
     readLoaded,
     false,
   );
+  const multiPage = useStoreSnapshot(
+    managedEventsState,
+    "eventTypesChange",
+    readMultiPage,
+    false,
+  );
   const error = useListError(managedEventsState);
 
   const refresh = useCallback(async (): Promise<EventType[]> => {
@@ -85,5 +99,13 @@ export function useManagedEvents(
     managedEventsState?.clearListChanged();
   }, [managedEventsState]);
 
-  return { eventTypes, error, listChanged, loaded, refresh, clearListChanged };
+  return {
+    eventTypes,
+    error,
+    listChanged,
+    loaded,
+    multiPage,
+    refresh,
+    clearListChanged,
+  };
 }
