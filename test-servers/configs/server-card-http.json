@@ -1,0 +1,16 @@
+{
+  "serverInfo": {
+    "name": "io.modelcontextprotocol.inspector/server-card-fixture",
+    "version": "1.0.0"
+  },
+  "tools": [
+    {
+      "preset": "echo"
+    }
+  ],
+  "serverCard": true,
+  "transport": {
+    "type": "streamable-http",
+    "port": 3260
+  }
+}
