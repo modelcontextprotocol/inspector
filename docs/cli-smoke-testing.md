@@ -226,6 +226,7 @@ one-line `ErrorEnvelope` to **stderr**:
 | `12` | The OAuth destination guard refused a URL (`fetch_refused`) |
 | `13` | `--verify` had nothing to verify: `skills/list` returned no skills |
 | `14` | A stdio server never came up: its command could not be spawned, or it exited before answering (`server_exited`) |
+| `15` | `server-card/check` found a failing Server Card hosting check (`server_card_check_failed`) |
 
 [`clients/cli/README.md`](../clients/cli/README.md#exit-codes--error-envelopes)
 owns this table; treat it as the source of truth if the two ever disagree.

@@ -31,6 +31,8 @@
  *  - 13: `--verify` had nothing to verify: `skills/list` returned no skills
  *  - 14: the stdio server process could not be started, or exited before
  *        answering (`server_exited`)
+ *  - 15: `server-card/check` found a failing Server Card hosting check
+ *        (`server_card_check_failed`)
  *  - 130: a `--load` run was interrupted by Ctrl+C / SIGTERM
  *
  * Note 6 is `SCHEMA_UNPORTABLE`, not "invalid": the whole premise of the lint
@@ -156,6 +158,16 @@ export const EXIT_CODES = {
    * it is already on the terminal above the envelope (`--quiet` discards it).
    */
   SERVER_EXITED: 14,
+  /**
+   * `--method server-card/check` found at least one failing hosting check
+   * (#3369): an unreachable card, a schema error, missing CORS headers. The
+   * report is printed on stdout first. Warnings (a wrong media type, plain
+   * HTTP, a `Cache-Control` other than `public, max-age=3600`) do not fail it,
+   * so a job can gate on 15 without failing on advice. Its own code, like
+   * `--strict`'s 6, because the host broke a rule rather than the CLI or the
+   * network failing; the envelope `code` is `server_card_check_failed`.
+   */
+  SERVER_CARD_CHECK_FAILED: 15,
   /**
    * A `--load` run was interrupted by SIGINT or SIGTERM (#2834). The partial
    * summary has already been printed, marked `stoppedEarly.reason:
