@@ -927,6 +927,33 @@ describe("useServerJsonImport — remote inputs (#3367)", () => {
     );
   });
 
+  it("masks a defaulted secret URL variable while a required header is still empty (#3391)", () => {
+    const { result } = setup();
+    typeAndFlush(
+      result,
+      JSON.stringify({
+        name: "io.github.acme/secret-default",
+        remotes: [
+          {
+            type: "streamable-http",
+            url: "https://api.acme.test/mcp?key={key}",
+            variables: { key: { isSecret: true, default: "doc-secret" } },
+            headers: [{ name: "X-Tenant", isRequired: true }],
+          },
+        ],
+      }),
+    );
+    expect(result.current.canAdd).toBe(false);
+    expect(JSON.stringify(result.current.launchPreview)).not.toContain(
+      "doc-secret",
+    );
+    expect(result.current.launchPreview).toEqual({
+      kind: "url",
+      value: `https://api.acme.test/mcp?key=${SECRET_MASK}`,
+      env: [],
+    });
+  });
+
   it("refuses to submit while a required remote input is empty", async () => {
     const { result, onAddServer } = setup();
     typeAndFlush(result, REMOTE_SERVER_JSON);
