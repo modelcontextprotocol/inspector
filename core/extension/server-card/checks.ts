@@ -129,8 +129,9 @@ export type BrowserCorsProbeResult =
   | { readable: false; error: string };
 
 /**
- * Fetches `url` from the page itself, as a browser client would. `signal` is
- * the run's: a probe rejects with it when the run is cancelled.
+ * Fetches `url` from the page itself, as a browser client would. `signal`
+ * carries the run's cancellation and the request deadline: a probe rejects
+ * once it aborts, rather than reporting an unreadable document.
  */
 export type BrowserCorsProbe = (
   url: string,
@@ -166,6 +167,11 @@ export interface HostingCheckOptions {
   compare?: (card: ServerCard) => HostingConsistencyFinding[];
   /** The most catalog entries checked; the rest are reported as skipped. */
   maxCatalogEntries?: number;
+  /**
+   * How long one request may take, body included, before it is reported as
+   * failed. Defaults to {@link DEFAULT_REQUEST_TIMEOUT_MS}.
+   */
+  requestTimeoutMs?: number;
 }
 
 /** The `Origin` header the backend probes send by default. */
@@ -186,6 +192,12 @@ export const HOSTING_CHECK_GROUP_TITLES: Readonly<
 const MAX_REDIRECTS = 3;
 const MAX_BODY_BYTES = 1_048_576;
 const DEFAULT_MAX_CATALOG_ENTRIES = 20;
+/**
+ * Per request, body included: a host that streams a body slowly, below the
+ * size cap, would otherwise hold the report (and every later catalog entry)
+ * forever, and the CLI has no other way to stop it.
+ */
+const DEFAULT_REQUEST_TIMEOUT_MS = 10_000;
 const MAX_SCHEMA_ERRORS = 5;
 /** The headers the preflight asks for, as conformance#605 sends them. */
 const PREFLIGHT_REQUEST_HEADERS = ["content-type", "if-none-match"];
@@ -240,15 +252,38 @@ export function parseHostingCheckTarget(input: string): HostingCheckTarget {
 /** Per-run state: the fetch to use and the request log. */
 interface RunContext {
   fetch: typeof fetch;
+  /** The caller's: aborting it ends the run rather than failing a check. */
   signal?: AbortSignal;
   origin: string;
   requests: HostingCheckRequest[];
+  /** A whole number of milliseconds; `AbortSignal.timeout` rejects fractions. */
+  requestTimeoutMs: number;
+}
+
+/**
+ * One request's signal: the caller's cancellation plus a deadline. It goes to
+ * `fetch`, which also aborts the body stream with it, so the deadline covers
+ * the body read too. Only the caller's own abort ends the run; an expired
+ * deadline surfaces as a failed request.
+ */
+function requestSignal(ctx: RunContext): AbortSignal {
+  const deadline = AbortSignal.timeout(ctx.requestTimeoutMs);
+  return ctx.signal === undefined
+    ? deadline
+    : AbortSignal.any([ctx.signal, deadline]);
 }
 
 type Sent = { response: Response } | { error: string };
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/** A failure's message, naming the deadline when that is what expired. */
+function failureMessage(ctx: RunContext, error: unknown): string {
+  return error instanceof Error && error.name === "TimeoutError"
+    ? `No complete answer within ${ctx.requestTimeoutMs} ms`
+    : errorMessage(error);
 }
 
 /** One credential-free request with redirects left to the caller. */
@@ -267,14 +302,14 @@ async function send(
       headers,
       redirect: "manual",
       credentials: "omit",
-      signal: ctx.signal,
+      signal: requestSignal(ctx),
     });
     entry.status = response.status;
     return { response };
   } catch (error) {
     // A cancelled run is not a finding; let it end the run.
     if (ctx.signal?.aborted) throw error;
-    entry.error = errorMessage(error);
+    entry.error = failureMessage(ctx, error);
     return { error: entry.error };
   }
 }
@@ -577,7 +612,7 @@ async function reach(
         "reachable",
         label,
         "fail",
-        `The body could not be read: ${errorMessage(error)}`,
+        `The body could not be read: ${failureMessage(ctx, error)}`,
       ),
       skipReason: "The document could not be read",
     };
@@ -890,11 +925,11 @@ async function browserRows(
 ): Promise<HostingCheck[]> {
   let result: BrowserCorsProbeResult;
   try {
-    result = await probe(url, accept, ctx.signal);
+    result = await probe(url, accept, requestSignal(ctx));
   } catch (error) {
     // A cancelled run is not a finding; let it end the run.
     if (ctx.signal?.aborted) throw error;
-    result = { readable: false, error: errorMessage(error) };
+    result = { readable: false, error: failureMessage(ctx, error) };
   }
   if (!result.readable) {
     return [
@@ -1291,6 +1326,10 @@ export async function runHostingChecks(
     signal: options.signal,
     origin: options.origin ?? HOSTING_CHECK_ORIGIN,
     requests: [],
+    requestTimeoutMs: Math.max(
+      1,
+      Math.round(options.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS),
+    ),
   };
   const { checks, validated, finalUrl } = await checkDocument(
     ctx,

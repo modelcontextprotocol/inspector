@@ -437,6 +437,62 @@ describe("runHostingChecks: Reachable", () => {
     ).rejects.toThrow("aborted");
   });
 
+  it("fails a request whose body never finishes once its deadline passes", async () => {
+    const fetchFn = vi.fn<typeof fetch>(
+      async (_input, init) =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(new TextEncoder().encode("{"));
+              init?.signal?.addEventListener("abort", () =>
+                controller.error(init.signal?.reason),
+              );
+            },
+          }),
+          { status: 200 },
+        ),
+    );
+    const report = await runHostingChecks(CARD_URL, {
+      fetch: fetchFn,
+      requestTimeoutMs: 20.4,
+    });
+    expect(find(report, "document", "reachable")).toMatchObject({
+      status: "fail",
+      detail: "The body could not be read: No complete answer within 20 ms",
+    });
+  });
+
+  it("fails a request that never answers, and the browser probe likewise", async () => {
+    const hang = (_input: RequestInfo | URL, init?: RequestInit) =>
+      new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () =>
+          reject(init.signal?.reason),
+        );
+      });
+    const silent = await runHostingChecks(CARD_URL, {
+      fetch: vi.fn<typeof fetch>(hang),
+      requestTimeoutMs: 20,
+    });
+    expect(find(silent, "document", "reachable").detail).toBe(
+      "No complete answer within 20 ms",
+    );
+
+    const { fetchFn } = fakeHost({ [CARD_URL]: goodRoute() });
+    const probed = await runHostingChecks(CARD_URL, {
+      fetch: fetchFn,
+      requestTimeoutMs: 20,
+      browserProbe: (url, accept, signal) =>
+        hang(url, { signal, headers: { Accept: accept } }).then(() => ({
+          readable: true as const,
+          etagVisible: true,
+        })),
+    });
+    expect(find(probed, "corsBrowser", "readable")).toMatchObject({
+      status: "fail",
+      detail: "No complete answer within 20 ms",
+    });
+  });
+
   it("reports a thrown non-Error as text", async () => {
     const fetchFn = vi.fn<typeof fetch>(async () => {
       throw "socket hang up";
@@ -692,7 +748,7 @@ describe("runHostingChecks: the browser probe", () => {
     expect(browserProbe).toHaveBeenCalledWith(
       CARD_URL,
       SERVER_CARD_MEDIA_TYPE,
-      undefined,
+      expect.any(AbortSignal),
     );
     expect(find(report, "corsBrowser", "readable").detail).toContain(
       location.origin,
@@ -751,11 +807,9 @@ describe("runHostingChecks: the browser probe", () => {
         signal: controller.signal,
       }),
     ).rejects.toThrow("probe aborted");
-    expect(browserProbe.mock.calls[0]).toEqual([
-      CARD_URL,
-      SERVER_CARD_MEDIA_TYPE,
-      controller.signal,
-    ]);
+    const handed = browserProbe.mock.calls[0]?.[2];
+    expect(handed?.aborted).toBe(true);
+    expect(handed?.reason).toBe(controller.signal.reason);
   });
 
   it("fails Readable with the browser's error, thrown or reported", async () => {
