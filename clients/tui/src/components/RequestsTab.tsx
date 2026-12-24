@@ -13,6 +13,14 @@ import type { FetchRequestEntry } from "@inspector/core/mcp/index.js";
 import { useSelectableList } from "../hooks/useSelectableList.js";
 import { BodyLines } from "./BodyLines.js";
 
+// Four-column list labels, one per fetch category; `DISC` is a Server Card or
+// AI Catalog request (#3368).
+const CATEGORY_LABELS: Record<FetchRequestEntry["category"], string> = {
+  auth: "AUTH",
+  transport: "MCP ",
+  discovery: "DISC",
+};
+
 interface RequestsTabProps {
   serverName: string | null;
   requests: FetchRequestEntry[];
@@ -146,7 +154,7 @@ export function RequestsTab({
                     ? "ERROR"
                     : "...";
 
-                const categoryLabel = req.category === "auth" ? "AUTH" : "MCP ";
+                const categoryLabel = CATEGORY_LABELS[req.category];
                 const methodPadded = req.method === "GET" ? "GET " : req.method;
                 return (
                   <Box key={req.id} paddingY={0} flexShrink={0}>
@@ -199,10 +207,7 @@ export function RequestsTab({
               {/* Category */}
               <Box marginTop={1} flexShrink={0}>
                 <Text bold>
-                  Category:{" "}
-                  <Text>
-                    {selectedRequest.category === "auth" ? "auth" : "transport"}
-                  </Text>
+                  Category: <Text>{selectedRequest.category}</Text>
                 </Text>
               </Box>
 

@@ -371,6 +371,7 @@ const serversArgs: ServerListProps = {
   onServerAdd: fn(),
   onServerImportConfig: fn(),
   onServerImportJson: fn(),
+  onServerImportCard: fn(),
   onServerExport: fn(),
   onConnectionInfo: fn(),
   onServerSettings: fn(),

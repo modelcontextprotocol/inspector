@@ -22,6 +22,8 @@ import {
 import { redactEnv } from "@inspector/core/mcp/redactEnv.js";
 import { isSensitiveHeaderName } from "@inspector/core/mcp/sensitiveNames.js";
 import type { Root } from "@modelcontextprotocol/client";
+import type { ServerCardDocumentState } from "@inspector/core/extension/server-card/serverCardDocument.js";
+import { ServerCardBlock } from "./ServerCardBlock.js";
 
 interface InfoTabProps {
   serverName: string | null;
@@ -39,6 +41,13 @@ interface InfoTabProps {
   roots?: Root[];
   /** Open the roots editor — bound to `e` while this pane is focused. */
   onEditRoots?: () => void;
+  /**
+   * The connected server's Server Card (#3368). The block renders only when
+   * this is supplied, which the owner does for a connected HTTP server.
+   */
+  serverCard?: ServerCardDocumentState;
+  /** Revalidate the Server Card — bound to `c` while this pane is focused. */
+  onRefreshServerCard?: () => void;
 }
 
 /**
@@ -69,6 +78,8 @@ export function InfoTab({
   focused = false,
   roots = [],
   onEditRoots,
+  serverCard,
+  onRefreshServerCard,
 }: InfoTabProps) {
   const headerPairs = serverSettings?.headers ?? [];
   // Shared header display for the sse / streamable-http branches (identical for
@@ -87,6 +98,8 @@ export function InfoTab({
       if (focused) {
         if (input === "e" && onEditRoots) {
           onEditRoots();
+        } else if (input === "c" && onRefreshServerCard) {
+          onRefreshServerCard();
         } else {
           scrollByKey(scrollViewRef.current, key);
         }
@@ -235,6 +248,7 @@ export function InfoTab({
                   <Text dimColor>Server not connected</Text>
                 </Box>
               )}
+              {serverCard && <ServerCardBlock state={serverCard} />}
               {/* Roots advertised to the server (#2432) */}
               <Box flexShrink={0} marginTop={2}>
                 <Text bold>Roots ({roots.length})</Text>
@@ -270,6 +284,7 @@ export function InfoTab({
               <Text bold color="white">
                 ↑/↓ to scroll, + to zoom
                 {onEditRoots ? ", e to edit roots" : ""}
+                {onRefreshServerCard ? ", c to refresh card" : ""}
               </Text>
             </Box>
           )}

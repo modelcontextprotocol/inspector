@@ -56,6 +56,8 @@ import {
   createTransportNode,
 } from "@inspector/core/mcp/node/index.js";
 import { useInspectorClient } from "@inspector/core/react/useInspectorClient.js";
+import { useServerCardDocument } from "@inspector/core/react/useServerCardDocument.js";
+import { ServerCardDocument } from "@inspector/core/extension/server-card/serverCardDocument.js";
 import { useManagedTools } from "@inspector/core/react/useManagedTools.js";
 import { compareToolsByName } from "@inspector/core/mcp/toolOrder.js";
 import { useManagedResources } from "@inspector/core/react/useManagedResources.js";
@@ -799,6 +801,32 @@ function App({
     disconnect: disconnectInspector,
     lastError: inspectorLastError,
   } = useInspectorClient(selectedInspectorClient);
+
+  // The connected server's Server Card (#3368): one store per client, shown
+  // in the Info tab for a connected HTTP server. Loaded when that tab shows
+  // one (a card is fetched from the server's host, so this effect syncs with
+  // an external system), through the shared cache, so revisiting the tab
+  // does not re-fetch a fresh card. Nothing polls.
+  const serverCardDocument = useMemo(
+    () =>
+      selectedInspectorClient
+        ? new ServerCardDocument(selectedInspectorClient)
+        : null,
+    [selectedInspectorClient],
+  );
+  const serverCardState = useServerCardDocument(serverCardDocument);
+  const showServerCard =
+    inspectorStatus === "connected" &&
+    (selectedServerConfig?.type === "streamable-http" ||
+      selectedServerConfig?.type === "sse");
+  useEffect(() => {
+    // void: `load` catches its own failures into the store's error state.
+    if (activeTab === "info" && showServerCard) void serverCardDocument?.load();
+  }, [activeTab, showServerCard, serverCardDocument]);
+  const refreshServerCard = useCallback(() => {
+    // void: `load` catches its own failures into the store's error state.
+    void serverCardDocument?.load({ refresh: true });
+  }, [serverCardDocument]);
 
   // Log state from managers (per-server)
   const selectedMessageLogState = useMemo(
@@ -1683,8 +1711,7 @@ function App({
       </Box>
       <Box marginTop={1} flexShrink={0}>
         <Text bold>
-          Category:{" "}
-          <Text>{request.category === "auth" ? "auth" : "transport"}</Text>
+          Category: <Text>{request.category}</Text>
         </Text>
       </Box>
       {request.responseStatus !== undefined ? (
@@ -2533,6 +2560,10 @@ function App({
                   !rootsModalOpen
                 }
                 roots={advertisedRoots}
+                serverCard={showServerCard ? serverCardState : undefined}
+                onRefreshServerCard={
+                  showServerCard ? refreshServerCard : undefined
+                }
                 onEditRoots={
                   selectedInspectorClient
                     ? () => setRootsModalOpen(true)

@@ -10,6 +10,7 @@ describe("ServerAddMenu", () => {
         onAddManually={() => {}}
         onImportConfig={() => {}}
         onImportServerJson={() => {}}
+        onImportServerCard={() => {}}
       />,
     );
     expect(
@@ -25,6 +26,7 @@ describe("ServerAddMenu", () => {
         onAddManually={onAddManually}
         onImportConfig={() => {}}
         onImportServerJson={() => {}}
+        onImportServerCard={() => {}}
       />,
     );
     await user.click(screen.getByRole("button", { name: /Add Servers/ }));
@@ -44,6 +46,7 @@ describe("ServerAddMenu", () => {
         onAddManually={() => {}}
         onImportConfig={onImportConfig}
         onImportServerJson={() => {}}
+        onImportServerCard={() => {}}
       />,
     );
     await user.click(screen.getByRole("button", { name: /Add Servers/ }));
@@ -63,6 +66,7 @@ describe("ServerAddMenu", () => {
         onAddManually={() => {}}
         onImportConfig={() => {}}
         onImportServerJson={onImportServerJson}
+        onImportServerCard={() => {}}
       />,
     );
     await user.click(screen.getByRole("button", { name: /Add Servers/ }));
@@ -72,5 +76,25 @@ describe("ServerAddMenu", () => {
     });
     await user.click(item);
     expect(onImportServerJson).toHaveBeenCalledTimes(1);
+  });
+
+  it("invokes onImportServerCard when 'Import from Server Card…' is clicked", async () => {
+    const user = userEvent.setup();
+    const onImportServerCard = vi.fn();
+    renderWithMantine(
+      <ServerAddMenu
+        onAddManually={() => {}}
+        onImportConfig={() => {}}
+        onImportServerJson={() => {}}
+        onImportServerCard={onImportServerCard}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: /Add Servers/ }));
+    const item = screen.getByRole("menuitem", {
+      name: /Import from Server Card/,
+      hidden: true,
+    });
+    await user.click(item);
+    expect(onImportServerCard).toHaveBeenCalledTimes(1);
   });
 });

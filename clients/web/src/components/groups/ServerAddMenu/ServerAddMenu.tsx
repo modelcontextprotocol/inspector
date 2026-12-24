@@ -1,6 +1,7 @@
 /**
  * The server list's Add Server dropdown: add a server manually, import from a
- * client config, or import a registry `server.json`. Presentational; each
+ * client config, import a registry `server.json`, or import from a Server
+ * Card (#3367). Presentational; each
  * choice is a callback the parent wires to its modal.
  */
 
@@ -11,12 +12,15 @@ export interface AddServerMenuProps {
   onAddManually: () => void;
   onImportConfig: () => void;
   onImportServerJson: () => void;
+  /** Opens the Server Card import (#3367). */
+  onImportServerCard: () => void;
 }
 
 export function ServerAddMenu({
   onAddManually,
   onImportConfig,
   onImportServerJson,
+  onImportServerCard,
 }: AddServerMenuProps) {
   const Icon = RiArrowDownSLine;
   return (
@@ -31,6 +35,9 @@ export function ServerAddMenu({
         </Menu.Item>
         <Menu.Item onClick={onImportServerJson}>
           Import from registry config
+        </Menu.Item>
+        <Menu.Item onClick={onImportServerCard}>
+          Import from Server Card…
         </Menu.Item>
       </Menu.Dropdown>
     </Menu>

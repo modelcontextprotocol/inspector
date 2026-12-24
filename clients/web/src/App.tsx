@@ -44,6 +44,8 @@ import { formatClientConfigLoadError } from "@inspector/core/client/config-parse
 import { setOAuthCallbackPath } from "./lib/oauthCallbackPath";
 import type { FetchRequestLogStateEventMap } from "@inspector/core/mcp/state/fetchRequestLogState.js";
 import { useInspectorClient } from "@inspector/core/react/useInspectorClient.js";
+import { useServerCardDocument } from "@inspector/core/react/useServerCardDocument.js";
+import { ServerCardDocument } from "@inspector/core/extension/server-card/serverCardDocument.js";
 import { animationFrameScheduler } from "@inspector/core/react/notifyScheduler.js";
 import {
   ServerListReloadError,
@@ -115,6 +117,7 @@ import {
 } from "./components/groups/ClientSettingsForm/clientSettingsValues";
 import { ServerImportConfigModal } from "./components/groups/ServerImportConfigModal/ServerImportConfigModal";
 import { ServerImportJsonModal } from "./components/groups/ServerImportJsonModal/ServerImportJsonModal";
+import { ServerImportCardModal } from "./components/groups/ServerImportCardModal/ServerImportCardModal";
 import { ConnectionInfoModal } from "./components/groups/ConnectionInfoModal/ConnectionInfoModal";
 import { ServerCardChecksModal } from "./components/groups/ServerCardChecksModal/ServerCardChecksModal";
 import { createWebHostingChecksStore } from "./lib/serverCardChecks";
@@ -242,6 +245,7 @@ function App() {
   // import).
   const [importConfigOpen, setImportConfigOpen] = useState(false);
   const [importJsonOpen, setImportJsonOpen] = useState(false);
+  const [importCardOpen, setImportCardOpen] = useState(false);
   // Ids of freshly-added servers (manual or import) — their cards draw an
   // animated border (and the first scrolls into view) until clicked. A batch
   // import accumulates all of its ids here; opening an add/import modal starts a
@@ -988,6 +992,22 @@ function App() {
   // guard below).
   const connectionInfoTransport: ServerType =
     activeServer?.config.type ?? "stdio";
+
+  // The connected server's Server Card (#3368): one store per client, loaded
+  // when the Connection Info modal opens (never polled) and shown only for an
+  // HTTP transport, the only kind that can publish one.
+  const serverCardDocument = useMemo(
+    () => (inspectorClient ? new ServerCardDocument(inspectorClient) : null),
+    [inspectorClient],
+  );
+  const serverCardState = useServerCardDocument(serverCardDocument);
+  const connectionInfoShowsServerCard =
+    connectionInfoTransport === "streamable-http" ||
+    connectionInfoTransport === "sse";
+  const refreshServerCard = useCallback(() => {
+    // void: `load` catches its own failures into the store's error state.
+    void serverCardDocument?.load({ refresh: true });
+  }, [serverCardDocument]);
 
   const connectionInfoCanClearOAuth =
     connectionStatus === "connected" &&
@@ -2003,6 +2023,11 @@ function App() {
     setImportJsonOpen(true);
   }, []);
 
+  const onServerImportCard = useCallback(() => {
+    setHighlightedServerIds([]);
+    setImportCardOpen(true);
+  }, []);
+
   const onServerEdit = useCallback((id: string) => {
     setConfigModal({ mode: "edit", targetId: id });
   }, []);
@@ -2055,10 +2080,12 @@ function App() {
   useEffect(() => {
     if (tabStarved) openActiveSessions();
   }, [tabStarved, openActiveSessions]);
-  const openConnectionInfo = useCallback(
-    () => setConnectionInfoModalOpen(true),
-    [],
-  );
+  const openConnectionInfo = useCallback(() => {
+    setConnectionInfoModalOpen(true);
+    // void: `load` catches its own failures into the store's error state; a
+    // cached card is reused, so reopening the modal does not re-fetch it.
+    if (connectionInfoShowsServerCard) void serverCardDocument?.load();
+  }, [connectionInfoShowsServerCard, serverCardDocument]);
   const openServerSettings = useCallback(
     (id: string) => setSettingsModalTargetId(id),
     [],
@@ -2193,6 +2220,7 @@ function App() {
     onServerAdd,
     onServerImportConfig,
     onServerImportJson,
+    onServerImportCard,
     onServerExport,
     onConnectionInfo: openConnectionInfo,
     onServerSettings: openServerSettings,
@@ -2489,6 +2517,15 @@ function App() {
             refreshInitialConfig,
           )}
         />
+        <ServerImportCardModal
+          opened={importCardOpen}
+          existingIds={existingIds}
+          onClose={() => setImportCardOpen(false)}
+          onAddServer={refreshingPersist(
+            addServerHighlighted,
+            refreshInitialConfig,
+          )}
+        />
         <ServerSettingsModal
           // Remount per open (and per target server) so the accordion resets to
           // its initial "options" section — the body-dropped toast deep-links
@@ -2588,6 +2625,10 @@ function App() {
                 ? handleClearConnectionOAuth
                 : undefined
             }
+            serverCard={
+              connectionInfoShowsServerCard ? serverCardState : undefined
+            }
+            onRefreshServerCard={refreshServerCard}
           />
         )}
         <ServerCardChecksModal

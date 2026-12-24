@@ -24,7 +24,7 @@ const meta: Meta<typeof NetworkStreamPanel> = {
   parameters: { layout: "fullscreen" },
   args: {
     filterText: "",
-    visibleCategories: { auth: true, transport: true },
+    visibleCategories: { auth: true, transport: true, discovery: true },
     onClear: fn(),
     onExport: fn(),
     sortDirection: "newest-first",
@@ -142,6 +142,7 @@ function EmbeddedDemo(props: NetworkStreamPanelProps) {
   const [visibleCategories, setVisibleCategories] = useState({
     auth: true,
     transport: true,
+    discovery: true,
   });
   const [sortDirection, setSortDirection] =
     useState<SortDirection>("newest-first");
@@ -164,8 +165,8 @@ function EmbeddedDemo(props: NetworkStreamPanelProps) {
       onToggleAllCategories={() =>
         setVisibleCategories((prev) =>
           prev.auth && prev.transport
-            ? { auth: false, transport: false }
-            : { auth: true, transport: true },
+            ? { auth: false, transport: false, discovery: false }
+            : { auth: true, transport: true, discovery: true },
         )
       }
     />

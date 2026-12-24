@@ -231,6 +231,8 @@ export interface ServerListProps {
   onServerAdd: () => void;
   onServerImportConfig: () => void;
   onServerImportJson: () => void;
+  /** Opens the Server Card import (#3367). */
+  onServerImportCard: () => void;
   /** Download the current server list as a canonical `mcp.json` file. */
   onServerExport: () => void;
   onConnectionInfo: (id: string) => void;
