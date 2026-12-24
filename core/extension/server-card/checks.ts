@@ -46,7 +46,7 @@ import {
   SERVER_CARD_MEDIA_TYPE,
   SERVER_CARD_SCHEMA_URL,
 } from "./constants.js";
-import { NO_CARD_STATUSES } from "./fetchCard.js";
+import { DISCOVERY_REQUEST_TIMEOUT_MS, NO_CARD_STATUSES } from "./fetchCard.js";
 import {
   AICatalogSchema,
   ServerCardSchema,
@@ -195,9 +195,10 @@ const DEFAULT_MAX_CATALOG_ENTRIES = 20;
 /**
  * Per request, body included: a host that streams a body slowly, below the
  * size cap, would otherwise hold the report (and every later catalog entry)
- * forever, and the CLI has no other way to stop it.
+ * forever, and the CLI has no other way to stop it. The card cache's loads
+ * share the bound.
  */
-const DEFAULT_REQUEST_TIMEOUT_MS = 10_000;
+const DEFAULT_REQUEST_TIMEOUT_MS = DISCOVERY_REQUEST_TIMEOUT_MS;
 const MAX_SCHEMA_ERRORS = 5;
 /** The headers the preflight asks for, as conformance#605 sends them. */
 const PREFLIGHT_REQUEST_HEADERS = ["content-type", "if-none-match"];

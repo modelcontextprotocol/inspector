@@ -37,6 +37,14 @@
  * abort signal, and a Refresh, runs alone. Nothing here polls: a load happens when a surface
  * opens or the user asks.
  *
+ * **Deadline.** Every fetch a load makes, its body read included, must settle
+ * within {@link DISCOVERY_REQUEST_TIMEOUT_MS}, or the load rejects with a
+ * `network-error` `ServerCardError` (#3388). The deadline is raced against
+ * the fetch rather than trusted to the fetch's own signal handling, so it
+ * holds even for a fetch that ignores its signal. A timed-out load is never
+ * cached, and a shared load that times out rejects every waiter with that same
+ * error: they asked for the same request.
+ *
  * Browser-safe: no Node built-ins. The Node guard is passed in, never
  * imported.
  */
@@ -68,6 +76,15 @@ const NO_CATALOG_STATUSES: ReadonlySet<number> = new Set([404, 410]);
 
 /** How long a miss is reused before the next load probes again. */
 export const MISS_TTL_MS = 5 * 60 * 1000;
+
+/**
+ * How long one discovery request may take, redirects and body included,
+ * before it fails (#3388). The body cap bounds size, not time, so without it a
+ * host answering 200 with a body that never ends (an MCP endpoint answering
+ * the `/server-card` probe with an SSE stream) held a load pending forever.
+ * The hosting checks use the same bound per request.
+ */
+export const DISCOVERY_REQUEST_TIMEOUT_MS = 10_000;
 
 /** What a card or catalog load needs from its client. */
 export interface ServerCardFetchSetup {
@@ -218,6 +235,7 @@ class DocumentCache<T extends object> {
   private readonly generations = new Map<string, number>();
 
   private readonly now: () => number;
+  private readonly timeoutMs: number;
   private readonly missStatuses: ReadonlySet<number>;
   private readonly fetchDocument: (
     url: string,
@@ -231,6 +249,7 @@ class DocumentCache<T extends object> {
   // properties.
   constructor(
     now: () => number,
+    timeoutMs: number,
     missStatuses: ReadonlySet<number>,
     fetchDocument: (
       url: string,
@@ -239,6 +258,7 @@ class DocumentCache<T extends object> {
     payloadOf: (fetched: Fetched<T> & { notModified: false }) => T,
   ) {
     this.now = now;
+    this.timeoutMs = timeoutMs;
     this.missStatuses = missStatuses;
     this.fetchDocument = fetchDocument;
     this.payloadOf = payloadOf;
@@ -385,6 +405,11 @@ class DocumentCache<T extends object> {
    * One fetch of `url`, recording every hop it makes. A 304 carries no
    * provenance of its own (the fetchers drop it), so the hops are what tell
    * which resource answered and whether it stayed on one origin.
+   *
+   * Bounded by {@link DISCOVERY_REQUEST_TIMEOUT_MS} (see the module header).
+   * The fetch gets its own signal, aborted on the deadline or on the caller's
+   * abort, so a real request is torn down either way; the race is what
+   * guarantees the load settles.
    */
   private async attempt(
     url: string,
@@ -397,12 +422,45 @@ class DocumentCache<T extends object> {
       hops.push(new URL(input).href);
       return options.fetch(input, init);
     };
-    const fetched = await this.fetchDocument(url, {
-      ...options,
-      fetch: tracked,
-      ...(etag === undefined ? {} : { etag }),
+    const request = new AbortController();
+    let fail: (reason: unknown) => void = () => {};
+    const stopped = new Promise<never>((_, reject) => {
+      fail = reject;
     });
-    return { fetched, hops };
+    const stop = (reason: unknown) => {
+      request.abort(reason);
+      fail(reason);
+    };
+    const caller = setup.signal;
+    const onCallerAbort = () => stop(caller?.reason);
+    if (caller?.aborted) onCallerAbort();
+    else caller?.addEventListener("abort", onCallerAbort, { once: true });
+    const timer = setTimeout(
+      () =>
+        stop(
+          new ServerCardError(
+            "network-error",
+            `${url} did not finish answering within ${this.timeoutMs / 1000} s`,
+            { url },
+          ),
+        ),
+      this.timeoutMs,
+    );
+    try {
+      const fetched = await Promise.race([
+        this.fetchDocument(url, {
+          ...options,
+          fetch: tracked,
+          signal: request.signal,
+          ...(etag === undefined ? {} : { etag }),
+        }),
+        stopped,
+      ]);
+      return { fetched, hops };
+    } finally {
+      clearTimeout(timer);
+      caller?.removeEventListener("abort", onCallerAbort);
+    }
   }
 
   /**
@@ -435,15 +493,19 @@ type CatalogPayload = { catalog: AICatalog };
 /**
  * The per-process Server Card and AI Catalog cache. Use the
  * {@link serverCardCache} singleton; construct one directly only in tests,
- * where `now` is the clock.
+ * where `now` is the clock and `timeoutMs` the per-request deadline.
  */
 export class ServerCardCache {
   private readonly cards: DocumentCache<CardPayload>;
   private readonly catalogs: DocumentCache<CatalogPayload>;
 
-  constructor(now: () => number = Date.now) {
+  constructor(
+    now: () => number = Date.now,
+    timeoutMs: number = DISCOVERY_REQUEST_TIMEOUT_MS,
+  ) {
     this.cards = new DocumentCache<CardPayload>(
       now,
+      timeoutMs,
       NO_CARD_STATUSES,
       fetchServerCard,
       (fetched) => ({
@@ -455,6 +517,7 @@ export class ServerCardCache {
     );
     this.catalogs = new DocumentCache<CatalogPayload>(
       now,
+      timeoutMs,
       NO_CATALOG_STATUSES,
       // The whole catalog, bounded by the body cap rather than an entry
       // count: the fetcher's default truncates to 100 entries before any type
