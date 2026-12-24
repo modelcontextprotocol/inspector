@@ -99,6 +99,11 @@ export interface FoundServerCard {
   reconciliation: ServerCardReconciliation;
   /** Every `extensionsInfo` entry, for display. Never act on these. */
   extensionsInfo: ExtensionsInfoEntry[];
+  /**
+   * The URL of the connection the card was reconciled with: the origin the
+   * use path (`usableExtensionsInfo`) checks a matched remote against (#3370).
+   */
+  connectedUrl?: string;
 }
 
 /** How the fetch's redirect path relates to its first origin. */
@@ -364,6 +369,7 @@ export class ServerCardDocument extends TypedEventTarget<ServerCardDocumentEvent
         matchedRemote: reconciliation.matchedRemote,
         connectedUrl: endpoint.url,
       }),
+      connectedUrl: endpoint.url,
       ...meta,
     };
   }

@@ -1,4 +1,4 @@
-import { createHmac } from "node:crypto";
+import { createHmac, generateKeyPairSync, sign } from "node:crypto";
 import { describe, it, expect } from "vitest";
 import { createRemoteApp } from "@inspector/core/mcp/remote/node/server.js";
 import { WEBHOOK_RECEIVER_PATH } from "@inspector/core/mcp/remote/constants.js";
@@ -11,6 +11,13 @@ import { parseSSE } from "@inspector/core/mcp/remote/remoteClientTransport.js";
  */
 
 const RECEIVER = "http://localhost:6274/webhooks/events";
+const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+const CARD_KEY = {
+  kty: "OKP",
+  crv: "Ed25519",
+  kid: "k1",
+  x: publicKey.export({ format: "jwk" }).x!,
+};
 const SECRET = `whsec_${Buffer.from("k".repeat(32)).toString("base64")}`;
 
 function app(options: { webhookReceiverDefaultUrl?: string } = {}) {
@@ -98,6 +105,18 @@ describe("webhook receiver routes", () => {
       "with a non-string subscription id",
       { secret: SECRET, subscriptionId: 7 },
     ],
+    [
+      "with signingKeys that are not a list",
+      { secret: SECRET, signingKeys: {} },
+    ],
+    [
+      "with a signing key that is not ed25519",
+      { secret: SECRET, signingKeys: [{ kty: "RSA" }] },
+    ],
+    [
+      "with too many signing keys",
+      { secret: SECRET, signingKeys: Array(17).fill(CARD_KEY) },
+    ],
   ])("refuses a secret that is %s", async (_name, body) => {
     const res = await app().app.request(
       json("POST", "/api/events/webhook/secrets", body),
@@ -120,6 +139,7 @@ describe("webhook receiver routes", () => {
       json("POST", "/api/events/webhook/secrets", {
         secret: SECRET,
         subscriptionId: "sub_1",
+        signingKeys: [CARD_KEY],
       }),
     );
     expect(registered.status).toBe(204);
@@ -152,7 +172,7 @@ describe("webhook receiver routes", () => {
         headers: {
           "webhook-id": "msg_1",
           "webhook-timestamp": ts,
-          "webhook-signature": `v1,${signature}`,
+          "webhook-signature": `v1,${signature} v1a,${sign(null, Buffer.from(`msg_1.${ts}.${body}`), privateKey).toString("base64")}`,
           "x-mcp-subscription-id": "sub_1",
         },
         body,
@@ -167,6 +187,7 @@ describe("webhook receiver routes", () => {
       type: "delivery",
       subscriptionId: "sub_1",
       body: JSON.parse(body),
+      serverIdentity: "verified",
     });
     controller.abort();
     await reader.cancel().catch(() => {});

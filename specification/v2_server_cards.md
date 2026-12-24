@@ -51,9 +51,9 @@ card, shares the card view and is described in its own section.
 | [ext-server-card](https://github.com/modelcontextprotocol/ext-server-card) (normative text: `schema.ts`, `docs/discovery.md`)                           | Experimental; v1 schema pre-release            | Everything. Re-read before each implementation issue starts                                                 |
 | [typescript-sdk#2527](https://github.com/modelcontextprotocol/typescript-sdk/pull/2527) (`ext/server-card` subpaths)                                    | Open (#3407 merged into its branch)            | Nothing is blocked: #3376 ships a local shim of its API. #3374 adopts the released SDK and deletes the shim |
 | [conformance#605](https://github.com/modelcontextprotocol/conformance/pull/605) (`sep-2127-server-card` scenario)                                       | Open                                           | Nothing is blocked: #3369 grades against its commit `057e2a560`. #3375 re-syncs the grading once it merges  |
-| [SEP-3415](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/3415) defining `extensionsInfo["io.modelcontextprotocol/events"].webhooks` | Agreed in the WG, not yet written into the SEP | #3370                                                                                                       |
+| [SEP-3415](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/3415) defining `extensionsInfo["io.modelcontextprotocol/events"].webhooks` | Merged 2026-11-28 (`signingKeys`, `egressIpRanges`) | Nothing is blocked: #3370 reads the entry through the shim's `trustedExtensionsInfo` |
 
-Only #3370 waits on an upstream change. The rest is built now:
+Nothing waits on an upstream change. Everything is built now:
 
 - **The SDK API is shimmed.** `core/extension/server-card/sdkShim.ts` is a port
   of #2527's `ext/serverCard` sources at the commit recorded in `constants.ts`'s header,
@@ -607,13 +607,17 @@ entry.
 
 ## Events: trusted `extensionsInfo` (#3370)
 
-The SEP-3415 working group agreed that webhook receivers get the server's
-**ed25519 signing keys (a JWK set)** and optional **egress IP ranges** from
-`remotes[].extensionsInfo["io.modelcontextprotocol/events"].webhooks`. The
-Inspector's Events support today uses the client-generated `whsec_` symmetric
-secret (`core/extension/events/webhookSecret.ts`), which needs nothing from a
-card. So **#3370 waits until SEP-3415 specifies the `webhooks` entry**, and what
-follows is the display contract that work must meet.
+SEP-3415 ("Webhook security") gives webhook receivers the server's **ed25519
+signing keys (a JWK set, `signingKeys`)** and optional **egress IP ranges
+(`egressIpRanges`)** at
+`remotes[].extensionsInfo["io.modelcontextprotocol/events"].webhooks`, for an
+optional `v1a,` signature sent alongside the `v1,` HMAC over the
+client-generated `whsec_` secret. #3370 implements it in
+`core/extension/events/serverIdentity.ts` (reading and checking the entry) and
+the backend receiver (`core/mcp/remote/node/webhookReceiver.ts`, checking
+`v1a,`). The HMAC stays the authority: a `v1a,` result is reported per
+delivery (verified, failed, absent, or no trusted keys) and never refuses one.
+Egress ranges are shown and not enforced.
 
 - Displaying an entry and using it are separate reads (see
   [Core module](#core-module)). The card section lists every raw entry, including
@@ -626,9 +630,11 @@ follows is the display contract that work must meet.
     "redirected from another origin" or "inline catalog entry".
 - An untrusted value is shown for information and is never passed to the
   webhook receiver.
-- When asymmetric signing lands, the Events tab's subscription card shows which
-  key verified each delivery and where the key came from ("Server Card,
-  trusted"), next to the existing delivery log.
+- The webhook subscribe form shows the trusted card's keys (by `kid`) and
+  egress ranges, or why the entry is not used; each webhook occurrence in the
+  log carries a `v1a` badge. A Standard Webhooks `v1a,` signature names no key,
+  so the badge reports the outcome against the trusted card's keys rather than
+  which one matched.
 - Whether the server supports Events is still decided by negotiated
   capabilities. A card entry never enables or hides the Events tab.
 

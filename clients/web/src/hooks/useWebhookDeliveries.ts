@@ -54,7 +54,11 @@ export function useWebhookDeliveries({
       const event = parseWebhookStreamEvent(data);
       if (!event) return;
       if (event.type === "delivery") {
-        store.receiveWebhookDelivery(event.subscriptionId, event.body);
+        store.receiveWebhookDelivery(
+          event.subscriptionId,
+          event.body,
+          event.serverIdentity,
+        );
       } else if (
         !store.receiveWebhookRejection(
           event.subscriptionId,

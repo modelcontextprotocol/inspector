@@ -21,3 +21,15 @@ export const FilteredToOne: Story = {
     filteredTo: "email.received (poll)",
   },
 };
+/** Webhook occurrences badged with the receiver's v1a check (#3370). */
+export const WebhookServerIdentity: Story = {
+  args: {
+    entries: (["verified", "failed", "absent", "no-keys"] as const).map(
+      (serverIdentity, i) => ({
+        ...eventLog.find((e) => e.kind === "event")!,
+        seq: 900 + i,
+        serverIdentity,
+      }),
+    ),
+  },
+};

@@ -78,6 +78,7 @@ import type {
 import type { ProtocolUiState } from "../../screens/ProtocolScreen/ProtocolScreen";
 import type { NetworkUiState } from "../../screens/NetworkScreen/NetworkScreen";
 import type { ConsoleUiState } from "../../screens/ConsoleScreen/ConsoleScreen";
+import type { CardWebhookIdentity } from "@inspector/core/extension/events/serverIdentity.js";
 
 /**
  * App chrome and the few things that belong to no single screen: the active
@@ -445,6 +446,12 @@ export interface EventsPanelProps {
   onRefreshWebhook?: (id: string) => void;
   /** The backend's webhook receiver URL (#3064), when it runs one. */
   webhookReceiverUrl?: string;
+  /**
+   * What the connected server's Server Card says about webhook server
+   * identity (#3370): the trusted keys the receiver checks `v1a,` against,
+   * or why an entry is not used. Shown only with the Inspector's receiver.
+   */
+  webhookServerIdentity?: CardWebhookIdentity;
   /** Opens Client Settings at the webhook receiver section (#3137). */
   onSetWebhookReceiverAddress?: () => void;
 }

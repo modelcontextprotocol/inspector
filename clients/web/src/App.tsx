@@ -45,7 +45,15 @@ import { setOAuthCallbackPath } from "./lib/oauthCallbackPath";
 import type { FetchRequestLogStateEventMap } from "@inspector/core/mcp/state/fetchRequestLogState.js";
 import { useInspectorClient } from "@inspector/core/react/useInspectorClient.js";
 import { useServerCardDocument } from "@inspector/core/react/useServerCardDocument.js";
-import { ServerCardDocument } from "@inspector/core/extension/server-card/serverCardDocument.js";
+import {
+  SERVER_CARD_IDLE,
+  ServerCardDocument,
+  type ServerCardDocumentState,
+} from "@inspector/core/extension/server-card/serverCardDocument.js";
+import {
+  cardWebhookIdentity,
+  trustedSigningKeys,
+} from "@inspector/core/extension/events/serverIdentity.js";
 import { animationFrameScheduler } from "@inspector/core/react/notifyScheduler.js";
 import {
   ServerListReloadError,
@@ -57,6 +65,7 @@ import { useEmaIdpLoginState } from "@inspector/core/react/useEmaIdpLoginState.j
 import { useLastPersistedSettings } from "./hooks/useLastPersistedSettings";
 import { usePaginatedListsOverride } from "./hooks/usePaginatedListsOverride";
 import { useValueChange } from "./hooks/useValueChange";
+import { useServerWebhookSecret } from "./hooks/useServerWebhookSecret";
 import { useThemeToggle } from "./hooks/useThemeToggle";
 import { usePageHideRelease } from "./hooks/usePageHideRelease";
 import { useTabUiState } from "./hooks/useTabUiState";
@@ -176,7 +185,6 @@ import { ReAuthBannerBar } from "./components/groups/ReAuthBanner/ReAuthBannerBa
 import type { ConnectError } from "./utils/connectError";
 import { errorMessage } from "./utils/errorFormat";
 import { runWebLoadTest, type RunLoadTest } from "./lib/loadTest";
-import { generateWebhookSecret } from "@inspector/core/extension/events/webhookSecret.js";
 
 /**
  * Terminates a dispatched handler's promise by reporting the failure, for the
@@ -271,11 +279,6 @@ function App() {
   const [clientSettingsSection, setClientSettingsSection] = useState<
     ClientSettingsSection | undefined
   >(undefined);
-  // The signing secret the next Events webhook subscribe sends (#3031). Held
-  // here, not in the Events tab's lifted UI state, because that state is
-  // snapshotted to sessionStorage across an OAuth redirect; generated from the
-  // CSPRNG, never typed, and regenerated only on request.
-  const [webhookSecret, setWebhookSecret] = useState(generateWebhookSecret);
   const [connectionInfoModalOpen, setConnectionInfoModalOpen] = useState(false);
   const closeConnectionInfoModal = useCallback(
     () => setConnectionInfoModalOpen(false),
@@ -321,6 +324,15 @@ function App() {
   const [activeServerId, setActiveServerId] = useState<string | undefined>(
     undefined,
   );
+  // The signing secret the next Events webhook subscribe sends (#3031): one
+  // per server for the page's life, reused on a reconnect (#3370). Held here,
+  // not in the Events tab's lifted UI state, because that state is
+  // snapshotted to sessionStorage across an OAuth redirect.
+  const {
+    secret: webhookSecret,
+    regenerate: regenerateWebhookSecret,
+    rename: renameWebhookSecret,
+  } = useServerWebhookSecret(activeServerId);
 
   // Id of the server whose last connection attempt failed (#1621). Drives the
   // red border on that ServerCard. It is deliberately NOT reset by
@@ -1016,6 +1028,31 @@ function App() {
   const connectionInfoShowsServerCard =
     connectionInfoTransport === "streamable-http" ||
     connectionInfoTransport === "sse";
+  // The card's webhook server identity (#3370), for the subscribe form.
+  const webhookServerIdentity = useMemo(
+    () => cardWebhookIdentity(serverCardState),
+    [serverCardState],
+  );
+  // The settled card state a webhook registration reads its keys from.
+  // `load` settles either way (a failure lands in the store's error state),
+  // but a load another one superseded resolves while the newer one is still
+  // running, so wait for the store to leave `loading` before reading it.
+  const loadServerCardForWebhook =
+    async (): Promise<ServerCardDocumentState> => {
+      const doc = serverCardDocument;
+      if (!connectionInfoShowsServerCard || !doc) return SERVER_CARD_IDLE;
+      await doc.load();
+      if (doc.getState().status !== "loading") return doc.getState();
+      return new Promise((resolve) => {
+        const onChange = (): void => {
+          const state = doc.getState();
+          if (state.status === "loading") return;
+          doc.removeEventListener("serverCardDocumentChange", onChange);
+          resolve(state);
+        };
+        doc.addEventListener("serverCardDocumentChange", onChange);
+      });
+    };
   const refreshServerCard = useCallback(() => {
     // void: `load` catches its own failures into the store's error state.
     void serverCardDocument?.load({ refresh: true });
@@ -1418,6 +1455,9 @@ function App() {
       if (configModal?.mode === "edit" && configModal.targetId) {
         const originalId = configModal.targetId;
         const followRename = () => {
+          // The server's webhook secret follows its id (#3370), so a grant
+          // made before the rename still verifies after a reconnect.
+          renameWebhookSecret(originalId, id);
           if (originalId === activeServerId && id !== originalId) {
             setActiveServerId(id);
           }
@@ -1440,7 +1480,13 @@ function App() {
       // add or clone
       await addServerHighlighted(id, config);
     },
-    [configModal, addServerHighlighted, updateServer, activeServerId],
+    [
+      configModal,
+      addServerHighlighted,
+      updateServer,
+      activeServerId,
+      renameWebhookSecret,
+    ],
   );
 
   // Derive the existingIds list the modal uses for uniqueness validation.
@@ -2356,15 +2402,28 @@ function App() {
   const webhookApi = { baseUrl: configBaseUrl, authToken: getAuthToken() };
   // `previousId` is the server id an earlier grant of the same subscription
   // returned, re-bound to this secret (it may have been regenerated).
+  // The registration carries the trusted Server Card's signing keys (#3370),
+  // so the receiver can check `v1a,` signatures; the card is looked up first
+  // (a cached one is reused) on an HTTP transport, the only kind with one.
   const withWebhookSecret = (
     secret: string | undefined,
     previousId: string | undefined,
     run: () => void,
   ): void | Promise<void> =>
     webhookReceiverUrl && secret
-      ? registerWebhookSecret(secret, webhookApi, previousId).then(run)
+      ? loadServerCardForWebhook()
+          .then((cardState) =>
+            registerWebhookSecret(
+              secret,
+              webhookApi,
+              previousId,
+              trustedSigningKeys(cardWebhookIdentity(cardState)),
+            ),
+          )
+          .then(run)
       : run();
   const eventsPanelProps: EventsPanelProps = {
+    webhookServerIdentity,
     eventTypes: eventsPagination.items,
     excludedEventTypes,
     eventsListChanged,
@@ -2401,7 +2460,7 @@ function App() {
     onRemoveEventSubscription: (id) => eventSubscriptionsState?.remove(id),
     onClearEventLog: () => eventSubscriptionsState?.clearLog(),
     webhookSecret,
-    onRegenerateWebhookSecret: () => setWebhookSecret(generateWebhookSecret()),
+    onRegenerateWebhookSecret: regenerateWebhookSecret,
     getWebhookSecret: (id) => eventSubscriptionsState?.getWebhookSecret(id),
     onRefreshWebhook: (id) => {
       eventSubscriptionsState?.refreshWebhook(id);
