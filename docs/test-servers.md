@@ -503,11 +503,16 @@ one byte of the secret to see the `401` logged as an error on that
 subscription.
 
 **Server identity (`v1a,`, [#3370](https://github.com/modelcontextprotocol/inspector/issues/3370)).**
-The fixture's Server Card publishes one ed25519 signing key (`kid`
-`fixture-2026-12`) and two egress ranges under its Events `extensionsInfo`.
-The key is RFC 8032's first test vector, so its private seed is public and a
-delivery can be signed with it by hand: add
-`v1a,<sig>` after the `v1,` part, where `<sig>` is
+The Inspector checks a `v1a,` signature only against keys from a **trusted**
+Server Card: one fetched over HTTPS from the connection's own origin, on the
+remote matching the connection. No showcase config serves both Events and a
+card, and the Server Card fixture's card is plain HTTP and names the local
+listener's origin, so locally every occurrence is badged **v1a not checked**,
+and the `v1,` HMAC alone decides whether it is accepted. The fixture card
+(`server-card-http.json`) still shows its key (`kid` `fixture-2026-12`) and egress
+ranges in the subscribe form as an entry that is not used, with the reason. The key is
+RFC 8032's first test vector, so its private seed is public; a `v1a,<sig>`
+part after the `v1,` one in the script above is signed with
 
 ```js
 const { createPrivateKey, sign } = require("node:crypto");
@@ -517,13 +522,11 @@ const ed = createPrivateKey({ key: der, format: "der", type: "pkcs8" });
 sign(null, Buffer.from(`${id}.${ts}.${body}`), ed).toString("base64");
 ```
 
-The Inspector uses card keys only from a **trusted** card, one fetched over
-HTTPS from the connection's own origin, so against the plain-HTTP fixture the
-subscribe form shows the entry as not used ("Card fetched over HTTP") and the
-occurrence is badged **v1a not checked**. Serve the fixture through an `https`
-tunnel and connect to the tunnel's URL to see **v1a verified** (or **v1a
-failed**, with a signature over other bytes). Either way the `v1,` HMAC
-decides whether the delivery is accepted. A real server needs an `https` tunnel to the receiver instead:
+The **v1a verified** and **v1a failed** paths need a real HTTPS server whose
+card lists that key on the connected remote; they are covered end to end in
+`clients/web/src/test/integration/mcp/remote/webhook-routes.test.ts`.
+
+A real server needs an `https` tunnel to the receiver instead:
 tunnel the UI listener's port (`ngrok http 127.0.0.1:6274`, or
 `cloudflared tunnel --url http://127.0.0.1:6274`), give the Inspector the
 tunnel's URL with `--webhook-public-address https://<tunnel host>` (or set it
