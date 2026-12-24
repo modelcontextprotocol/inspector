@@ -243,8 +243,14 @@ class DocumentCache<T extends object> {
     // started before whatever made the user ask for fresh data.
     const pending = options.refresh ? undefined : this.inFlight.get(url);
     if (pending !== undefined) return pending;
-    const request = this.revalidate(url, setup, cached).finally(() => {
-      this.inFlight.delete(url);
+    const request: Promise<FoundLoad<T> | MissLoad> = this.revalidate(
+      url,
+      setup,
+      cached,
+    ).finally(() => {
+      // Only its own entry: a Refresh started meanwhile has replaced it, and
+      // later loads must still find that one.
+      if (this.inFlight.get(url) === request) this.inFlight.delete(url);
     });
     this.inFlight.set(url, request);
     return request;
