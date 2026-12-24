@@ -57,6 +57,27 @@ describe("EventLogPanel", () => {
     expect(document.querySelector("b")).toBeNull();
   });
 
+  it("badges a webhook occurrence's v1a check, with what it means (#3370)", async () => {
+    const event = eventLog.find((e) => e.kind === "event")!;
+    const entries = (["verified", "failed", "absent", "no-keys"] as const).map(
+      (serverIdentity, i) => ({ ...event, seq: 900 + i, serverIdentity }),
+    );
+    renderWithMantine(
+      <EventLogPanel
+        entries={[...entries, event]}
+        subscriptions={subscriptions}
+        onClear={vi.fn()}
+      />,
+    );
+    expect(
+      screen.getAllByTestId("server-identity-badge").map((b) => b.textContent),
+    ).toEqual(["v1a not checked", "v1a absent", "v1a failed", "v1a verified"]);
+    await userEvent.hover(screen.getByText("v1a failed"));
+    expect(
+      await screen.findByText(/none verified against the trusted Server Card/),
+    ).toBeInTheDocument();
+  });
+
   it("badges the recorded payload verdict: invalid, valid, or not checked", async () => {
     renderWithMantine(
       <EventLogPanel

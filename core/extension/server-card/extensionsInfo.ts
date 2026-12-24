@@ -7,7 +7,8 @@
  * what their card says and why the Inspector will not act on it.
  *
  * **Use.** {@link usableExtensionsInfo} is the only path for anything that
- * acts on a value (the Events webhook receiver, #3370). It goes through the
+ * acts on a value (the Events webhook signing keys, `core/extension/events/serverIdentity.ts`,
+ * #3370). It goes through the
  * SDK's `trustedExtensionsInfo`, which returns nothing unless the card came
  * over HTTPS from the remote URL's own origin with no cross-origin redirect.
  * Inline catalog entries never qualify: they carry no `trustedOrigin`.

@@ -45,7 +45,14 @@ import { setOAuthCallbackPath } from "./lib/oauthCallbackPath";
 import type { FetchRequestLogStateEventMap } from "@inspector/core/mcp/state/fetchRequestLogState.js";
 import { useInspectorClient } from "@inspector/core/react/useInspectorClient.js";
 import { useServerCardDocument } from "@inspector/core/react/useServerCardDocument.js";
-import { ServerCardDocument } from "@inspector/core/extension/server-card/serverCardDocument.js";
+import {
+  SERVER_CARD_IDLE,
+  ServerCardDocument,
+} from "@inspector/core/extension/server-card/serverCardDocument.js";
+import {
+  cardWebhookIdentity,
+  trustedSigningKeys,
+} from "@inspector/core/extension/events/serverIdentity.js";
 import { animationFrameScheduler } from "@inspector/core/react/notifyScheduler.js";
 import {
   ServerListReloadError,
@@ -1016,6 +1023,16 @@ function App() {
   const connectionInfoShowsServerCard =
     connectionInfoTransport === "streamable-http" ||
     connectionInfoTransport === "sse";
+  // The card's webhook server identity (#3370), for the subscribe form.
+  const webhookServerIdentity = useMemo(
+    () => cardWebhookIdentity(serverCardState),
+    [serverCardState],
+  );
+  // `load` settles either way: a failure lands in the store's error state.
+  const loadServerCardForWebhook = (): Promise<void> =>
+    connectionInfoShowsServerCard && serverCardDocument
+      ? serverCardDocument.load()
+      : Promise.resolve();
   const refreshServerCard = useCallback(() => {
     // void: `load` catches its own failures into the store's error state.
     void serverCardDocument?.load({ refresh: true });
@@ -2356,15 +2373,32 @@ function App() {
   const webhookApi = { baseUrl: configBaseUrl, authToken: getAuthToken() };
   // `previousId` is the server id an earlier grant of the same subscription
   // returned, re-bound to this secret (it may have been regenerated).
+  // The registration carries the trusted Server Card's signing keys (#3370),
+  // so the receiver can check `v1a,` signatures; the card is looked up first
+  // (a cached one is reused) on an HTTP transport, the only kind with one.
   const withWebhookSecret = (
     secret: string | undefined,
     previousId: string | undefined,
     run: () => void,
   ): void | Promise<void> =>
     webhookReceiverUrl && secret
-      ? registerWebhookSecret(secret, webhookApi, previousId).then(run)
+      ? loadServerCardForWebhook()
+          .then(() =>
+            registerWebhookSecret(
+              secret,
+              webhookApi,
+              previousId,
+              trustedSigningKeys(
+                cardWebhookIdentity(
+                  serverCardDocument?.getState() ?? SERVER_CARD_IDLE,
+                ),
+              ),
+            ),
+          )
+          .then(run)
       : run();
   const eventsPanelProps: EventsPanelProps = {
+    webhookServerIdentity,
     eventTypes: eventsPagination.items,
     excludedEventTypes,
     eventsListChanged,

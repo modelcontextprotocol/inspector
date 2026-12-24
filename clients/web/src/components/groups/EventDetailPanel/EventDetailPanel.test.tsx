@@ -289,6 +289,32 @@ describe("EventDetailPanel", () => {
       expect(use).toBeDisabled();
     });
 
+    it("shows the card's webhook server identity only with the receiver (#3370)", () => {
+      const { unmount } = renderWithMantine(
+        <Stateful
+          eventType={webhookOnlyType}
+          mode="webhook"
+          webhookReceiverUrl="https://t.example/webhooks/events"
+          webhookServerIdentity={{ kind: "none" }}
+        />,
+      );
+      expect(screen.getByTestId("webhook-server-identity")).toHaveAttribute(
+        "data-kind",
+        "none",
+      );
+      unmount();
+      renderWithMantine(
+        <Stateful
+          eventType={webhookOnlyType}
+          mode="webhook"
+          webhookServerIdentity={{ kind: "none" }}
+        />,
+      );
+      expect(
+        screen.queryByTestId("webhook-server-identity"),
+      ).not.toBeInTheDocument();
+    });
+
     it("does not offer a local receiver URL the form would refuse (#3137)", async () => {
       const receiver = "http://127.0.0.1:6274/webhooks/events";
       const onSetAddress = vi.fn();

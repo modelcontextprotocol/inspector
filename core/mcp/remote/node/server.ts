@@ -37,6 +37,11 @@ import {
 } from "./webhookReceiver.js";
 import { WEBHOOK_RECEIVER_PATH } from "../constants.js";
 import {
+  checkEd25519Jwk,
+  MAX_SIGNING_KEYS,
+  type Ed25519Jwk,
+} from "../../../extension/events/serverIdentity.js";
+import {
   findFetchTargetError,
   guardedFetch,
   normalizeFetchHeaders,
@@ -4278,14 +4283,33 @@ export function createRemoteApp(
   };
 }
 
-/** Upper bound on a `POST /api/events/webhook/*` body: a secret or a URL. */
+/** Upper bound on a `POST /api/events/webhook/*` body: a secret (with its card keys) or a URL. */
 const MAX_WEBHOOK_API_BODY_BYTES = 16 * 1024;
+
+/**
+ * The `signingKeys` of a secret registration (#3370): absent means none, and
+ * anything else must be an array of ed25519 public JWKs within the cap. The
+ * browser sends only keys it read through the trusted-card path; this checks
+ * the shape again because the route is the boundary. Undefined on a refusal.
+ */
+function signingKeysOf(value: unknown): Ed25519Jwk[] | undefined {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > MAX_SIGNING_KEYS)
+    return undefined;
+  const keys: Ed25519Jwk[] = [];
+  for (const item of value) {
+    const checked = checkEd25519Jwk(item);
+    if ("problem" in checked) return undefined;
+    keys.push(checked.key);
+  }
+  return keys;
+}
 
 /**
  * The authenticated half of the webhook receiver (#3064), under the app's
  * origin and token middleware like every other `/api/*` route:
  *
- * - `POST /api/events/webhook/secrets` `{ secret, subscriptionId? }` — accept
+ * - `POST /api/events/webhook/secrets` `{ secret, subscriptionId?, signingKeys? }` — accept
  *   deliveries signed with it. The browser calls this before each webhook
  *   subscribe, since the server's verification challenge arrives during the
  *   subscribe; `subscriptionId` is the id a previous grant of the same
@@ -4309,11 +4333,16 @@ function registerWebhookRoutes(
   });
 
   app.post("/api/events/webhook/secrets", limit, async (c) => {
-    let body: { secret?: unknown; subscriptionId?: unknown };
+    let body: {
+      secret?: unknown;
+      subscriptionId?: unknown;
+      signingKeys?: unknown;
+    };
     try {
       body = (await c.req.json()) as {
         secret?: unknown;
         subscriptionId?: unknown;
+        signingKeys?: unknown;
       };
     } catch {
       return c.json({ error: "Invalid JSON body" }, 400);
@@ -4324,9 +4353,20 @@ function registerWebhookRoutes(
     ) {
       return c.json({ error: "subscriptionId must be a string" }, 400);
     }
+    const signingKeys = signingKeysOf(body.signingKeys);
+    if (signingKeys === undefined) {
+      return c.json(
+        {
+          error: `signingKeys must be an array of at most ${MAX_SIGNING_KEYS} ed25519 public JWKs`,
+        },
+        400,
+      );
+    }
+    // Keys `signingKeysOf` passed always import, so a refusal here is the
+    // secret's.
     if (
       typeof body.secret !== "string" ||
-      !receiver.register(body.secret, body.subscriptionId)
+      !receiver.register(body.secret, body.subscriptionId, signingKeys)
     ) {
       return c.json({ error: "secret must be a whsec_ webhook secret" }, 400);
     }

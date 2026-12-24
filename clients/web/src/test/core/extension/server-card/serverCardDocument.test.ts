@@ -148,6 +148,8 @@ describe("ServerCardDocument", () => {
     expect(state.reconciliation.differences).toEqual([]);
     expect(state.extensionsInfo).toHaveLength(1);
     expect(state.extensionsInfo[0]?.trust).toEqual({ trusted: true });
+    // The use path checks a matched remote against this (#3370).
+    expect(state.connectedUrl).toBe(ENDPOINT);
   });
 
   it("uses a saved card URL", async () => {

@@ -1,4 +1,4 @@
-import { createHmac } from "node:crypto";
+import { createHmac, generateKeyPairSync, sign as edSign } from "node:crypto";
 import { describe, it, expect, vi } from "vitest";
 import {
   createWebhookReceiverApp,
@@ -12,6 +12,7 @@ import {
   type WebhookReceiverEvent,
 } from "@inspector/core/mcp/remote/node/webhookReceiver.js";
 import { WEBHOOK_RECEIVER_PATH } from "@inspector/core/mcp/remote/constants.js";
+import type { Ed25519Jwk } from "@inspector/core/extension/events/serverIdentity.js";
 
 /**
  * The backend webhook receiver (#3064): Standard Webhooks verification,
@@ -113,6 +114,7 @@ describe("WebhookReceiver", () => {
         webhookId: "msg_1",
         receivedAt: new Date(NOW).toISOString(),
         body: JSON.parse(occurrence),
+        serverIdentity: "no-keys",
       },
     ]);
   });
@@ -467,5 +469,109 @@ describe("resolveWebhookReceiverUrl", () => {
   ])("refuses %s", (raw, reason) => {
     const result = resolveWebhookReceiverUrl(raw, WEBHOOK_RECEIVER_PATH);
     expect("reason" in result && result.reason).toMatch(reason);
+  });
+});
+
+/** An ed25519 key pair, with the public half as the card would publish it. */
+function edKeyPair(kid?: string) {
+  const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+  const { x } = publicKey.export({ format: "jwk" });
+  const jwk: Ed25519Jwk = {
+    kty: "OKP",
+    crv: "Ed25519",
+    x: x!,
+    ...(kid !== undefined && { kid }),
+  };
+  const v1a = (id: string, ts: string, body: string): string =>
+    `v1a,${edSign(null, Buffer.from(`${id}.${ts}.${body}`), privateKey).toString("base64")}`;
+  return { jwk, v1a };
+}
+
+describe("WebhookReceiver server identity (v1a, #3370)", () => {
+  async function deliver(
+    receiver: WebhookReceiver,
+    signature: string,
+  ): Promise<number> {
+    return (
+      await receiver.receive({
+        headers: signedHeaders(SECRET_A, occurrence, { signature }),
+        body: enc(occurrence),
+      })
+    ).status;
+  }
+  const hmac = `v1,${sign(SECRET_A, "msg_1", TS, occurrence)}`;
+
+  it("reports verified when a v1a signature matches a registered key", async () => {
+    const { receiver, events } = receiverWithListener();
+    const old = edKeyPair("old");
+    const current = edKeyPair("new");
+    expect(receiver.register(SECRET_A, undefined, [old.jwk, current.jwk])).toBe(
+      true,
+    );
+    expect(
+      await deliver(
+        receiver,
+        `${hmac} ${current.v1a("msg_1", TS, occurrence)}`,
+      ),
+    ).toBe(204);
+    expect(events[0]).toMatchObject({ serverIdentity: "verified" });
+  });
+
+  it("reports failed for a v1a over other content, or malformed, but still accepts", async () => {
+    const { receiver, events } = receiverWithListener();
+    const pair = edKeyPair();
+    receiver.register(SECRET_A, undefined, [pair.jwk]);
+    expect(
+      await deliver(
+        receiver,
+        `${hmac} ${pair.v1a("msg_1", TS, "other")} v1a,%%%`,
+      ),
+    ).toBe(204);
+    expect(events[0]).toMatchObject({ serverIdentity: "failed" });
+  });
+
+  it("reports failed for a signature by a key the card does not publish", async () => {
+    const { receiver, events } = receiverWithListener();
+    receiver.register(SECRET_A, undefined, [edKeyPair().jwk]);
+    await deliver(
+      receiver,
+      `${hmac} ${edKeyPair().v1a("msg_1", TS, occurrence)}`,
+    );
+    expect(events[0]).toMatchObject({ serverIdentity: "failed" });
+  });
+
+  it("reports absent when keys exist but no v1a was sent", async () => {
+    const { receiver, events } = receiverWithListener();
+    receiver.register(SECRET_A, undefined, [edKeyPair().jwk]);
+    await deliver(receiver, hmac);
+    expect(events[0]).toMatchObject({ serverIdentity: "absent" });
+  });
+
+  it("keeps HMAC the authority: a valid v1a never rescues a bad v1", async () => {
+    const { receiver, events } = receiverWithListener();
+    const pair = edKeyPair();
+    receiver.register(SECRET_A, undefined, [pair.jwk]);
+    expect(
+      await deliver(receiver, `v1,AAAA ${pair.v1a("msg_1", TS, occurrence)}`),
+    ).toBe(401);
+    expect(events[0]).toMatchObject({ type: "rejected" });
+  });
+
+  it("replaces a secret's keys on re-registration, and drops them when none are sent", async () => {
+    const { receiver, events } = receiverWithListener();
+    const pair = edKeyPair();
+    receiver.register(SECRET_A, undefined, [pair.jwk]);
+    receiver.register(SECRET_A);
+    await deliver(receiver, `${hmac} ${pair.v1a("msg_1", TS, occurrence)}`);
+    expect(events[0]).toMatchObject({ serverIdentity: "no-keys" });
+  });
+
+  it("refuses a registration whose key will not import", () => {
+    const receiver = new WebhookReceiver({ now: () => NOW });
+    expect(
+      receiver.register(SECRET_A, undefined, [
+        { kty: "OKP", crv: "Ed25519", x: "AAAA" },
+      ]),
+    ).toBe(false);
   });
 });

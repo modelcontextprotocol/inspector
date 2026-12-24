@@ -500,7 +500,30 @@ fetch("http://localhost:6274/webhooks/events", { method: "POST", body, headers: 
 
 A `204` and a new occurrence in the log mean it verified and was routed; change
 one byte of the secret to see the `401` logged as an error on that
-subscription. A real server needs an `https` tunnel to the receiver instead:
+subscription.
+
+**Server identity (`v1a,`, [#3370](https://github.com/modelcontextprotocol/inspector/issues/3370)).**
+The fixture's Server Card publishes one ed25519 signing key (`kid`
+`fixture-2026-12`) and two egress ranges under its Events `extensionsInfo`.
+The key is RFC 8032's first test vector, so its private seed is public and a
+delivery can be signed with it by hand: add
+`v1a,<sig>` after the `v1,` part, where `<sig>` is
+
+```js
+const { createPrivateKey, sign } = require("node:crypto");
+const seed = Buffer.from("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60", "hex");
+const der = Buffer.concat([Buffer.from("302e020100300506032b657004220420", "hex"), seed]);
+const ed = createPrivateKey({ key: der, format: "der", type: "pkcs8" });
+sign(null, Buffer.from(`${id}.${ts}.${body}`), ed).toString("base64");
+```
+
+The Inspector uses card keys only from a **trusted** card, one fetched over
+HTTPS from the connection's own origin, so against the plain-HTTP fixture the
+subscribe form shows the entry as not used ("Card fetched over HTTP") and the
+occurrence is badged **v1a not checked**. Serve the fixture through an `https`
+tunnel and connect to the tunnel's URL to see **v1a verified** (or **v1a
+failed**, with a signature over other bytes). Either way the `v1,` HMAC
+decides whether the delivery is accepted. A real server needs an `https` tunnel to the receiver instead:
 tunnel the UI listener's port (`ngrok http 127.0.0.1:6274`, or
 `cloudflared tunnel --url http://127.0.0.1:6274`), give the Inspector the
 tunnel's URL with `--webhook-public-address https://<tunnel host>` (or set it

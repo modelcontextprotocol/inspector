@@ -29,6 +29,7 @@ import {
 } from "../../../utils/eventsUtils";
 import { useStackedLayout } from "../../../hooks/useStackedLayout";
 import { ScreenLayout } from "../screenLayout";
+import type { CardWebhookIdentity } from "@inspector/core/extension/events/serverIdentity.js";
 
 /**
  * The Events tab's selection, form and filter state, lifted to App so it
@@ -89,6 +90,12 @@ export interface EventsScreenProps {
    * URL; absent on a backend that runs none.
    */
   webhookReceiverUrl?: string;
+  /**
+   * What the connected server's Server Card says about webhook server
+   * identity (#3370): the trusted keys the receiver checks `v1a,` against,
+   * or why an entry is not used. Shown only with the Inspector's receiver.
+   */
+  webhookServerIdentity?: CardWebhookIdentity;
   /** Opens Client Settings at the webhook receiver section (#3137). */
   onSetWebhookReceiverAddress?: () => void;
 }
@@ -239,6 +246,7 @@ export function EventsScreen({
   getWebhookSecret,
   onRefreshWebhook,
   webhookReceiverUrl,
+  webhookServerIdentity,
   onSetWebhookReceiverAddress,
 }: EventsScreenProps) {
   const selected = eventTypes.find((e) => e.name === ui.selectedEventName);
@@ -339,6 +347,7 @@ export function EventsScreen({
         webhookSecret={webhookSecret}
         onRegenerateWebhookSecret={onRegenerateWebhookSecret}
         webhookReceiverUrl={webhookReceiverUrl}
+        webhookServerIdentity={webhookServerIdentity}
         onSetWebhookReceiverAddress={onSetWebhookReceiverAddress}
       />
     </ContentCard>
