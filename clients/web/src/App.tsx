@@ -48,6 +48,7 @@ import { useServerCardDocument } from "@inspector/core/react/useServerCardDocume
 import {
   SERVER_CARD_IDLE,
   ServerCardDocument,
+  type ServerCardDocumentState,
 } from "@inspector/core/extension/server-card/serverCardDocument.js";
 import {
   cardWebhookIdentity,
@@ -1028,11 +1029,26 @@ function App() {
     () => cardWebhookIdentity(serverCardState),
     [serverCardState],
   );
-  // `load` settles either way: a failure lands in the store's error state.
-  const loadServerCardForWebhook = (): Promise<void> =>
-    connectionInfoShowsServerCard && serverCardDocument
-      ? serverCardDocument.load()
-      : Promise.resolve();
+  // The settled card state a webhook registration reads its keys from.
+  // `load` settles either way (a failure lands in the store's error state),
+  // but a load another one superseded resolves while the newer one is still
+  // running, so wait for the store to leave `loading` before reading it.
+  const loadServerCardForWebhook =
+    async (): Promise<ServerCardDocumentState> => {
+      const doc = serverCardDocument;
+      if (!connectionInfoShowsServerCard || !doc) return SERVER_CARD_IDLE;
+      await doc.load();
+      if (doc.getState().status !== "loading") return doc.getState();
+      return new Promise((resolve) => {
+        const onChange = (): void => {
+          const state = doc.getState();
+          if (state.status === "loading") return;
+          doc.removeEventListener("serverCardDocumentChange", onChange);
+          resolve(state);
+        };
+        doc.addEventListener("serverCardDocumentChange", onChange);
+      });
+    };
   const refreshServerCard = useCallback(() => {
     // void: `load` catches its own failures into the store's error state.
     void serverCardDocument?.load({ refresh: true });
@@ -1846,6 +1862,12 @@ function App() {
   useValueChange(activeServerId, (id) => {
     if (id !== undefined) setSelectedServerId(id);
     setClearOAuthTargetId(undefined);
+    // A fresh webhook secret per server (#3370): the receiver holds a
+    // secret's trusted card keys, so a secret shared across servers would
+    // let one server's registration replace the other's keys. Grants already
+    // made keep their own secret. A replayed render only draws another
+    // unused secret, which is equally valid.
+    if (id !== undefined) setWebhookSecret(generateWebhookSecret());
   });
   const selectedServer = servers.find((s) => s.id === selectedServerId);
   // Removed from the catalog: nothing is selected any more.
@@ -2383,16 +2405,12 @@ function App() {
   ): void | Promise<void> =>
     webhookReceiverUrl && secret
       ? loadServerCardForWebhook()
-          .then(() =>
+          .then((cardState) =>
             registerWebhookSecret(
               secret,
               webhookApi,
               previousId,
-              trustedSigningKeys(
-                cardWebhookIdentity(
-                  serverCardDocument?.getState() ?? SERVER_CARD_IDLE,
-                ),
-              ),
+              trustedSigningKeys(cardWebhookIdentity(cardState)),
             ),
           )
           .then(run)

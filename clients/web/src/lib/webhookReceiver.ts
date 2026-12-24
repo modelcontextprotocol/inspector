@@ -103,7 +103,11 @@ export async function registerWebhookSecret(
     body: {
       secret,
       ...(subscriptionId !== undefined && { subscriptionId }),
-      ...(signingKeys.length > 0 && { signingKeys }),
+      // Only what verification uses: a `kid` is unbounded card text, and
+      // the receiver tries every key anyway (`v1a,` names none).
+      ...(signingKeys.length > 0 && {
+        signingKeys: signingKeys.map(({ kty, crv, x }) => ({ kty, crv, x })),
+      }),
     },
   });
   if (!res.ok) {

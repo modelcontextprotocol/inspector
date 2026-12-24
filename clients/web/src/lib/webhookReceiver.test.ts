@@ -34,7 +34,7 @@ describe("registerWebhookSecret", () => {
       JSON.stringify({
         secret: SECRET,
         subscriptionId: "s1",
-        signingKeys: [key],
+        signingKeys: [{ kty: "OKP", crv: "Ed25519", x: "x" }],
       }),
       JSON.stringify({ secret: SECRET, subscriptionId: "s1" }),
     ]);
