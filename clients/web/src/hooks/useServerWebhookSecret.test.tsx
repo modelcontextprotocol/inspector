@@ -5,8 +5,8 @@ import { useServerWebhookSecret } from "./useServerWebhookSecret";
 
 /**
  * One webhook secret per server entry (#3370), across each event in an
- * entry's life: add, reconnect, a second server, rename, remove, and an id
- * reused after a remove. (A page reload drops the hook's state with the page.)
+ * entry's life: add, reconnect, a second server, rename, and a remove
+ * followed by a re-add under the same id. (A page reload drops the hook's state with the page.)
  */
 
 function render(serverId: string | undefined) {
@@ -65,15 +65,15 @@ describe("useServerWebhookSecret (#3370)", () => {
     expect(hook.result.current.secret).not.toBe(a);
   });
 
-  it("remove, then an id reused: the new entry gets a fresh secret", () => {
+  it("remove, then the same id re-added: the secret is kept", () => {
+    // Removal is not an event the hook sees: re-adding the endpoint under
+    // the same id resubscribes to the same deterministic id, which the
+    // receiver still has bound to this secret.
     const hook = render("a");
     const a = hook.result.current.secret;
     hook.rerender({ id: undefined });
-    act(() => hook.result.current.forget("a"));
-    act(() => hook.result.current.forget("a")); // already gone: a no-op
     hook.rerender({ id: "a" });
-    expect(isWebhookSecret(hook.result.current.secret)).toBe(true);
-    expect(hook.result.current.secret).not.toBe(a);
+    expect(hook.result.current.secret).toBe(a);
   });
 
   it("regenerate: replaces only the current server's secret", () => {

@@ -17,8 +17,6 @@ export interface ServerWebhookSecret {
   regenerate: () => void;
   /** Carry a server's secret to its new id when the entry's id is edited. */
   rename: (fromId: string, toId: string) => void;
-  /** Drop a removed server's secret. */
-  forget: (id: string) => void;
 }
 
 /**
@@ -35,9 +33,13 @@ export interface ServerWebhookSecret {
  *   that id and cannot ask the receiver to re-bind it, so a changed secret
  *   would be refused with a 401 on every challenge and delivery.
  * - **Rename: carried** to the new id (`rename`), for the same reason.
- * - **Remove: dropped** (`forget`). A later entry that reuses the id is a
- *   different server and gets a fresh secret, so it cannot replace the
- *   removed server's keys on a secret that server may still deliver to.
+ * - **Remove: kept.** The receiver keeps a subscription id bound to the
+ *   secret it was granted with, and re-adding the same endpoint resubscribes
+ *   to the same deterministic id, so a fresh secret would be refused with a
+ *   401. An entry that reuses the id for a different server shares the
+ *   secret, but its subscriptions get ids of their own; at worst a removed
+ *   server's surviving grants report `v1a` against the new server's keys,
+ *   which is informational and never refuses a delivery.
  * - **Page reload: lost.** Held in memory only, never in the session snapshot
  *   an OAuth redirect restores, as before #3370; the subscription store does
  *   not survive a reload either.
@@ -62,7 +64,7 @@ export function useServerWebhookSecret(
   }
   const regenerate = (): void =>
     setSecrets((current) => new Map(current).set(key, generateWebhookSecret()));
-  // Stable, as App's config-submit and remove callbacks depend on them.
+  // Stable, as App's config-submit callback depends on it.
   const rename = useCallback(
     (fromId: string, toId: string): void =>
       setSecrets((current) => {
@@ -74,15 +76,5 @@ export function useServerWebhookSecret(
       }),
     [],
   );
-  const forget = useCallback(
-    (id: string): void =>
-      setSecrets((current) => {
-        if (!current.has(id)) return current;
-        const next = new Map(current);
-        next.delete(id);
-        return next;
-      }),
-    [],
-  );
-  return { secret, regenerate, rename, forget };
+  return { secret, regenerate, rename };
 }

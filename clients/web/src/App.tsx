@@ -332,7 +332,6 @@ function App() {
     secret: webhookSecret,
     regenerate: regenerateWebhookSecret,
     rename: renameWebhookSecret,
-    forget: forgetWebhookSecret,
   } = useServerWebhookSecret(activeServerId);
 
   // Id of the server whose last connection attempt failed (#1621). Drives the
@@ -1408,8 +1407,6 @@ function App() {
     // file-backed store is a write — and a write is what performs the pending
     // plaintext-to-encrypted upgrade (#1950 review r22).
     await refreshingPersist(removeServer, refreshInitialConfig)(id);
-    // A later entry reusing the id is a different server (#3370).
-    forgetWebhookSecret(id);
     setRemoveTarget(null);
   }, [
     removeTarget,
@@ -1418,7 +1415,6 @@ function App() {
     destroyStores,
     removeServer,
     refreshInitialConfig,
-    forgetWebhookSecret,
   ]);
 
   // Submit handler for the Add / Edit / Clone modal. Add and Clone both go
