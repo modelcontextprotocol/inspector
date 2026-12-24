@@ -506,9 +506,13 @@ modal again reuses the cache.
 - **Not offered** (400/404/405/406/410) is a neutral state, never a warning.
   Most servers will be in it.
 - **A card reached through a cross-origin redirect** is still shown, because a
-  card is advisory, but its source line says "Redirected from another origin",
-  and every `extensionsInfo` entry on it is marked **[Untrusted]** and never
-  used. The hosting checks still grade the redirect as a failure.
+  card is advisory, but its source line names every origin the fetch passed
+  through ("Redirected: https://a.example → https://b.example"), and every
+  `extensionsInfo` entry on it is marked **[Untrusted]** and never used. The
+  hosting checks still grade the redirect as a failure. The line reads off the
+  hops the cache records, so it is just as exact for plain HTTP, where trust
+  is never granted: an HTTP card that stayed put says "Same origin", and one
+  that left and came back says so too (#3383).
 - **Any other status, or an invalid card**, shows as an error, with a pointer to
   **Run hosting checks** for the details.
 

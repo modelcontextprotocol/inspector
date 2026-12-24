@@ -5,6 +5,8 @@ import {
   ServerCardSection,
 } from "./ServerCardSection";
 import {
+  FOUND_HTTP_BOUNCED,
+  FOUND_HTTP_SAME_ORIGIN,
   FOUND_INLINE,
   FOUND_MATCHING,
   FOUND_REDIRECTED_UNTRUSTED,
@@ -38,6 +40,30 @@ export const Differences: Story = {
 /** Reached through a cross-origin redirect: shown, never trusted. */
 export const RedirectedUntrusted: Story = {
   args: { state: FOUND_REDIRECTED_UNTRUSTED },
+};
+
+/** Plain HTTP that never left its origin: the line says so (#3383). */
+export const HttpSameOrigin: Story = {
+  args: { state: FOUND_HTTP_SAME_ORIGIN },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      canvas.getByText(/^Same origin · HTTP · /),
+    ).toBeInTheDocument();
+  },
+};
+
+/** Plain HTTP that left its origin and came back: every hop is named. */
+export const HttpRedirectedAndBack: Story = {
+  args: { state: FOUND_HTTP_BOUNCED },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      canvas.getByText(
+        /^Redirected: http:\/\/localhost:3260 → http:\/\/127\.0\.0\.1:3260 → http:\/\/localhost:3260 · HTTP/,
+      ),
+    ).toBeInTheDocument();
+  },
 };
 
 export const InlineCatalogEntry: Story = { args: { state: FOUND_INLINE } };

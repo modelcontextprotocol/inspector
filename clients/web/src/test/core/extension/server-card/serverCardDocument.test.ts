@@ -265,6 +265,10 @@ describe("ServerCardDocument", () => {
     expect(state.status).toBe("found");
     if (state.status !== "found") return;
     expect(state.originPath).toBe("redirected");
+    expect(state.originChain).toEqual([
+      "https://weather.example.com",
+      "https://cdn.example.net",
+    ]);
     expect(state.extensionsInfo[0]?.trust).toEqual({
       trusted: false,
       reason: "redirected",
@@ -289,10 +293,11 @@ describe("ServerCardDocument", () => {
     expect(doc.getState()).toMatchObject({
       status: "found",
       originPath: "redirected",
+      originChain: ["http://weather.example.com", "http://cdn.example.net"],
     });
   });
 
-  it("leaves a plain HTTP fetch ending on its own origin unverified", async () => {
+  it("knows a plain HTTP fetch that never left its origin stayed put", async () => {
     const start = "http://weather.example.com/mcp/server-card";
     const doc = documentFor({
       config: {
@@ -304,7 +309,38 @@ describe("ServerCardDocument", () => {
     await doc.load();
     expect(doc.getState()).toMatchObject({
       status: "found",
-      originPath: "unverified",
+      originPath: "same",
+      originChain: ["http://weather.example.com"],
+    });
+  });
+
+  it("marks an HTTP fetch that left its origin and came back", async () => {
+    const start = "http://weather.example.com/mcp/server-card";
+    const away = "http://cdn.example.net/bounce";
+    const back = "http://weather.example.com/card";
+    const doc = documentFor({
+      config: {
+        type: "streamable-http",
+        url: "http://weather.example.com/mcp",
+      },
+      fetch: routedFetch({
+        [start]: () =>
+          new Response(null, { status: 302, headers: { location: away } }),
+        [away]: () =>
+          new Response(null, { status: 302, headers: { location: back } }),
+        [back]: () => json(CARD, SERVER_CARD_MEDIA_TYPE),
+      }),
+    });
+    await doc.load();
+    expect(doc.getState()).toMatchObject({
+      status: "found",
+      cardUrl: back,
+      originPath: "redirected",
+      originChain: [
+        "http://weather.example.com",
+        "http://cdn.example.net",
+        "http://weather.example.com",
+      ],
     });
   });
 
@@ -344,6 +380,7 @@ describe("ServerCardDocument", () => {
     expect(state.status).toBe("found");
     if (state.status !== "found") return;
     expect(state.provenance).toEqual({ kind: "inline" });
+    expect(state.originChain).toEqual([]);
     expect(state.cardUrl).toBeUndefined();
     expect(state.extensionsInfo[0]?.trust).toEqual({
       trusted: false,
