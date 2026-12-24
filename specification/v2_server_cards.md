@@ -46,17 +46,26 @@ card, shares the card view and is described in its own section.
 
 ## Status and dependencies
 
-| Dependency | State (2026-12-23) | What waits on it |
-| --- | --- | --- |
-| [ext-server-card](https://github.com/modelcontextprotocol/ext-server-card) (normative text: `schema.ts`, `docs/discovery.md`) | Experimental; v1 schema pre-release | Everything. Re-read before each implementation issue starts |
-| [typescript-sdk#2527](https://github.com/modelcontextprotocol/typescript-sdk/pull/2527) (`ext/server-card` subpaths) | Open (#3407 merged into its branch) | #3367, #3368, #3369, #3370 |
-| [conformance#605](https://github.com/modelcontextprotocol/conformance/pull/605) (`sep-2127-server-card` scenario) | Open | The check list in #3369 |
-| [SEP-3415](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/3415) defining `extensionsInfo["io.modelcontextprotocol/events"].webhooks` | Agreed in the WG, not yet written into the SEP | #3370 |
+| Dependency                                                                                                                                              | State (2026-12-23)                             | What waits on it                                                                                            |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| [ext-server-card](https://github.com/modelcontextprotocol/ext-server-card) (normative text: `schema.ts`, `docs/discovery.md`)                           | Experimental; v1 schema pre-release            | Everything. Re-read before each implementation issue starts                                                 |
+| [typescript-sdk#2527](https://github.com/modelcontextprotocol/typescript-sdk/pull/2527) (`ext/server-card` subpaths)                                    | Open (#3407 merged into its branch)            | Nothing is blocked: #3376 ships a local shim of its API. #3374 adopts the released SDK and deletes the shim |
+| [conformance#605](https://github.com/modelcontextprotocol/conformance/pull/605) (`sep-2127-server-card` scenario)                                       | Open                                           | Nothing is blocked: #3369 grades against its commit `057e2a560`. #3375 re-syncs the grading once it merges  |
+| [SEP-3415](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/3415) defining `extensionsInfo["io.modelcontextprotocol/events"].webhooks` | Agreed in the WG, not yet written into the SEP | #3370                                                                                                       |
 
-This spec does not depend on any of them being merged. It is written against
-the SDK's planned client API as documented in `docs/advanced/server-cards.md` on
-#2527's branch. If that API changes before release, update this spec in the
-same PR that adopts the SDK.
+Only #3370 waits on an upstream change. The rest is built now:
+
+- **The SDK API is shimmed.** `core/extension/server-card/sdkShim.ts` is a port
+  of #2527's `ext/serverCard` sources at the commit recorded in `constants.ts`'s header,
+  under the SDK's exported names and signatures, so #3374 is a file delete plus
+  an import swap. Nothing the Inspector adds goes in that file.
+- **The hosting checks are graded against a pinned commit** of conformance#605,
+  recorded in `checks.ts`. Each grade there is marked as either a requirement of
+  `docs/discovery.md` or a grading choice taken from #605; only the second kind
+  can drift, and #3375 re-syncs them when #605 merges.
+
+If the SDK API changes before release, #3374 updates this spec along with the
+code.
 
 ## Background: what a Server Card is
 
@@ -129,13 +138,13 @@ The rules that shape a client:
 (`clients/web/src/components/groups/ServerCard/`). The two must never be
 confused in code or in the UI.
 
-| Where | Name |
-| --- | --- |
-| UI copy, first mention on a surface | **Server Card (SEP-2127)** |
-| UI copy, after that | **Server Card**, always capitalized |
-| `core/` namespace | `core/extension/server-card/` |
-| Types and hooks | always qualified: `ServerCardDocument`, `ServerCardCheck`, `useServerCardDocument`. Never a bare `ServerCard` or `ServerCardProps`, which are the UI component's |
-| Web components | `CardImportPanel`, `ServerCardSection`, `CardChecksReport` |
+| Where                               | Name                                                                                                                                                             |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| UI copy, first mention on a surface | **Server Card (SEP-2127)**                                                                                                                                       |
+| UI copy, after that                 | **Server Card**, always capitalized                                                                                                                              |
+| `core/` namespace                   | `core/extension/server-card/`                                                                                                                                    |
+| Types and hooks                     | always qualified: `ServerCardDocument`, `ServerCardCheck`, `useServerCardDocument`. Never a bare `ServerCard` or `ServerCardProps`, which are the UI component's |
+| Web components                      | `CardImportPanel`, `ServerCardSection`, `CardChecksReport`                                                                                                       |
 
 The existing component keeps its name. Renaming it would touch every server list
 test and story for no gain.
@@ -145,17 +154,39 @@ test and story for no gain.
 ### Core module
 
 `core/extension/server-card/` holds everything the clients share, following the
-`core/extension/<name>/` convention (`skills/`, `events/`, `tasks/`). It wraps
-the SDK's `ext/server-card` client API rather than reimplementing it:
+`core/extension/<name>/` convention (`skills/`, `events/`, `tasks/`). It builds on
+the SDK's `ext/server-card` client API, shimmed locally until the SDK ships it
+(see [Status and dependencies](#status-and-dependencies)). #3376 lands the
+first four files; each feature issue adds its own:
 
-| File | Owns |
-| --- | --- |
-| `constants.ts` | Extension identifier, media type, reserved suffix, v1 `$schema` URL |
-| `fetchCard.ts` | `fetchServerCard` / `discoverServerCards` with the Inspector's fetch and options (below); returns the card, its source URL, `trustedOrigin`, `etag`, `cacheControl` |
-| `importCard.ts` | Card remote → `MCPServerConfig`, using `requiredRemoteInputs` and `resolveRemote` |
-| `reconcile.ts` | `reconcileServerCard` against the live session, plus the transport and protocol-version comparisons the SDK leaves to the caller |
-| `checks.ts` | The hosting checks: a structured finding list, like `core/extension/skills/conformance.ts` |
+| File                | Owns                                                                                                                                                                                                                                                                                                                                                            |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `constants.ts`      | Media types, reserved suffix, well-known catalog path, v1 `$schema` URL; its header records the upstream commits the shim follows (#3376)                                                                                                                                                                                                                       |
+| `sdkShim.ts`        | The SDK API, ported: card and catalog schemas, `ServerCardError`, `fetchServerCard`, `fetchAICatalog`, `getAICatalogUrl`, `discoverServerCards`, `requiredRemoteInputs`, `resolveRemote`, `reconcileServerCard`, `trustedExtensionsInfo`. Deleted by #3374 (#3376)                                                                                              |
+| `fetchCard.ts`      | `inspectorDiscoveryOptions` (the Inspector's fetch and options, below), the per-process card and catalog cache (`serverCardCache`, see [Caching](#caching)), and `NO_CARD_STATUSES` (#3376)                                                                                                                                                                     |
+| `source.ts`         | `ServerCardSource`, the card source saved on a server's settings, its guard, and `reservedServerCardUrl` (`<endpoint>/server-card`) (#3376)                                                                                                                                                                                                                     |
+| `importCard.ts`     | Card remote → `MCPServerConfig`, using `requiredRemoteInputs` and `resolveRemote`                                                                                                                                                                                                                                                                               |
+| `reconcile.ts`      | `reconcileServerCard` against the live session, plus the transport and protocol-version comparisons the SDK leaves to the caller                                                                                                                                                                                                                                |
+| `checks.ts`         | The hosting checks: a structured finding list, like `core/extension/skills/conformance.ts`                                                                                                                                                                                                                                                                      |
 | `extensionsInfo.ts` | Two separate reads. **Display:** every raw `extensionsInfo` entry with its provenance and trust verdict (trusted, or the reason it is not), so untrusted and inline entries can still be listed. **Use:** only through `trustedExtensionsInfo`, which returns nothing for an untrusted card; this is the only path any consumer that acts on the value may call |
+
+**The saved card source** is the `serverCard` field of a server's settings
+(`InspectorServerSettings.serverCard`, `serverCard` in `mcp.json`):
+`{ kind: "url", cardUrl }`, or `{ kind: "inline", catalogUrl, identifier }` for a
+card embedded in a catalog. #3367 writes it on import and #3368 reads it. A
+value of any other shape is dropped on read and refused by the settings route.
+
+**Hand-off points between the feature issues.** #3367, #3368 and #3369 are
+built in parallel, so each UI entry point that one surface offers into another
+is an optional prop, rendered only when supplied:
+
+- #3368's card section renders **Run hosting checks** when given an
+  `onRunHostingChecks` callback.
+- #3367's step 1 renders **Check a Server Card…** when given an `onCheckCard`
+  callback.
+
+#3369 supplies both, where the modals are composed. Neither surface imports the
+other's components.
 
 The existing `server.json` parser (`core/mcp/import/serverJson.ts`) stays where
 it is. It gains one thing: its remote handling uses the same input mapping as
@@ -165,10 +196,10 @@ only from `default`).
 
 ### Where requests run
 
-| Client | Card, catalog and check requests |
-| --- | --- |
-| Web | Through the backend's existing `/api/fetch` relay (`createRemoteFetch`), never straight from the browser. The one exception is the browser probe in the hosting checks, which only means something from a real browser origin |
-| CLI, mcpdo, TUI | Directly, through the same guarded fetch OAuth discovery uses (`core/mcp/node/fetchGuard.ts`) |
+| Client          | Card, catalog and check requests                                                                                                                                                                                              |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Web             | Through the backend's existing `/api/fetch` relay (`createRemoteFetch`), never straight from the browser. The one exception is the browser probe in the hosting checks, which only means something from a real browser origin |
+| CLI, mcpdo, TUI | Directly, through the same guarded fetch OAuth discovery uses (`core/mcp/node/fetchGuard.ts`)                                                                                                                                 |
 
 **SDK options.** The SDK fetchers block private, loopback and link-local hosts
 by default (with `localhost`, `127.0.0.1` and `[::1]` exempt) and refuse plain
@@ -189,10 +220,14 @@ fetch, so a user can see the exact request and response.
 
 ### Caching
 
-One cache per client process, keyed by URL, holding the body, `etag`,
-`cacheControl` and fetch time. A fresh entry (within `max-age`) is reused; a
+One cache per client process (`serverCardCache` in `fetchCard.ts`), keyed by
+URL, holding the body, `etag`, `cacheControl` and fetch time. A fresh entry (within `max-age`) is reused; a
 stale one is revalidated with `If-None-Match`. Misses (no catalog, no card) are
-cached too, per the spec. Nothing polls: a fetch happens when a surface opens or
+cached too, for five minutes (`MISS_TTL_MS`), so reopening a surface for a
+server without a card does not re-probe it. A card endpoint's "no card" is any
+of 400, 404, 405, 406 or 410 (`NO_CARD_STATUSES`, as conformance#605 grades it);
+a catalog's is 404 or 410. Transport and validation errors are not cached, and
+concurrent loads of one URL share a request. Nothing polls: a fetch happens when a surface opens or
 the user presses **Refresh**, and **Refresh** always revalidates. The cache is
 in-memory only. A card is public metadata, but persisting it would add a store
 for no user-visible benefit.
@@ -350,17 +385,17 @@ adds is shown below.
 
 Mapping from the card's input fields to the form:
 
-| Card input | Form |
-| --- | --- |
-| `isRequired: true` | `*` after the label; **Add Server** stays disabled until it is filled |
-| `isSecret: true` | `PasswordInput` with a reveal toggle; masked in the preview |
-| `choices` | `Select` restricted to them |
-| `default` | Pre-filled |
-| `placeholder` | Placeholder text |
-| `value` (fixed) | Shown as read-only text, not a field; its own `{var}` references are filled from its `variables` |
-| `description` | Help text under the field |
-| `format: "number" \| "boolean"` | `NumberInput` / `Switch`, converted to the string forms the spec names |
-| `format: "filepath"` | Plain text field. A remote header has no file to read, so this is shown as a validation warning |
+| Card input                      | Form                                                                                             |
+| ------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `isRequired: true`              | `*` after the label; **Add Server** stays disabled until it is filled                            |
+| `isSecret: true`                | `PasswordInput` with a reveal toggle; masked in the preview                                      |
+| `choices`                       | `Select` restricted to them                                                                      |
+| `default`                       | Pre-filled                                                                                       |
+| `placeholder`                   | Placeholder text                                                                                 |
+| `value` (fixed)                 | Shown as read-only text, not a field; its own `{var}` references are filled from its `variables` |
+| `description`                   | Help text under the field                                                                        |
+| `format: "number" \| "boolean"` | `NumberInput` / `Switch`, converted to the string forms the spec names                           |
+| `format: "filepath"`            | Plain text field. A remote header has no file to read, so this is shown as a validation warning  |
 
 The saved config is an ordinary `streamable-http` or `sse` server with `url` and
 `headers`. Nothing about the card is stored with it except, in the server's
@@ -377,14 +412,14 @@ guessing. The card source takes one of two forms:
 
 All shown in place of step 2 or 3's body, with **Back** and **Retry**:
 
-| Condition | Message |
-| --- | --- |
-| Domain has no catalog (400/404/405/406/410) | "No AI Catalog at https://acme.com/.well-known/ai-catalog.json. Try the server's card URL or MCP URL instead." |
-| Catalog has no card entries | "The AI Catalog at … lists no Server Cards." |
-| URL is not a card, and `<url>/server-card` is not either | "No Server Card at … or at …/server-card." with the status of each |
-| Card fails schema validation | Step 3 is shown with the errors under Validation Results and **Add Server** disabled |
-| Destination refused by the fetch guard | The refusal message, as OAuth discovery shows it |
-| Timeout or network error | The error, plus a link to the request in the Network tab |
+| Condition                                                | Message                                                                                                        |
+| -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| Domain has no catalog (400/404/405/406/410)              | "No AI Catalog at https://acme.com/.well-known/ai-catalog.json. Try the server's card URL or MCP URL instead." |
+| Catalog has no card entries                              | "The AI Catalog at … lists no Server Cards."                                                                   |
+| URL is not a card, and `<url>/server-card` is not either | "No Server Card at … or at …/server-card." with the status of each                                             |
+| Card fails schema validation                             | Step 3 is shown with the errors under Validation Results and **Add Server** disabled                           |
+| Destination refused by the fetch guard                   | The refusal message, as OAuth discovery shows it                                                               |
+| Timeout or network error                                 | The error, plus a link to the request in the Network tab                                                       |
 
 ## Surface 2: The connected server's card (#3368)
 
@@ -526,20 +561,20 @@ by `core/extension/server-card/checks.ts`, so the CLI can print the same list
 
 **The checks**, following conformance#605's grading:
 
-| Group | Check | Pass | Fail / warn |
-| --- | --- | --- | --- |
-| Card | Reachable | 2xx on a plain GET without `Origin`; same-origin redirects followed (up to 3) | 400/404/405/406/410 → every other check **skipped** ("no card offered"); any other status, a cross-origin redirect or no answer → **fail** |
-| Card | Schema | Valid against the v1 `$schema` | Errors listed (fail) |
-| Card | Media type | Response `Content-Type` is `application/mcp-server-card+json` when requested with that `Accept` | Warn |
-| Card | HTTPS | HTTPS | HTTP → warn ("local development only") |
-| CORS preflight (backend) | Status, Allow-Origin, Allow-Methods, Allow-Headers | An `OPTIONS` request with `Origin`, `Access-Control-Request-Method: GET` and `Access-Control-Request-Headers: content-type, if-none-match` (both, as conformance#605 sends, since a handler may echo back only the headers requested) gets a 2xx and the spec's `Allow-*` values | Fail, naming what is missing |
-| CORS on GET (backend) | Allow-Origin, Expose-Headers | A `GET` with an `Origin` header returns `Access-Control-Allow-Origin`, and an `Access-Control-Expose-Headers` whose comma-separated tokens include `ETag` (case-insensitive) or `*`. The wildcard exposes every header to a credential-free fetch, which a card fetch is, and conformance#605 accepts it | Fail, naming what is missing |
-| CORS (browser) | Readable | A real `fetch` from the Inspector page reads the body | Fail with the browser's error. **Web only** |
-| CORS (browser) | ETag visible | Checked only when the backend's GET received an `ETag`: the page can read it too | Fail. With no `ETag` at all this row is skipped and the Caching group's ETag warning covers it. **Web only** |
-| Caching | Cache-Control | `public` and `max-age=3600` | Warn, naming the actual value |
-| Caching | ETag | Present | Warn |
-| Caching | 304 | `If-None-Match` with the returned ETag → 304 | Warn |
-| Consistency | The surface 2 comparisons | No differences | Warn per difference. Skipped without a connection |
+| Group                    | Check                                              | Pass                                                                                                                                                                                                                                                                                                     | Fail / warn                                                                                                                                |
+| ------------------------ | -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| Card                     | Reachable                                          | 2xx on a plain GET without `Origin`; same-origin redirects followed (up to 3)                                                                                                                                                                                                                            | 400/404/405/406/410 → every other check **skipped** ("no card offered"); any other status, a cross-origin redirect or no answer → **fail** |
+| Card                     | Schema                                             | Valid against the v1 `$schema`                                                                                                                                                                                                                                                                           | Errors listed (fail)                                                                                                                       |
+| Card                     | Media type                                         | Response `Content-Type` is `application/mcp-server-card+json` when requested with that `Accept`                                                                                                                                                                                                          | Warn                                                                                                                                       |
+| Card                     | HTTPS                                              | HTTPS                                                                                                                                                                                                                                                                                                    | HTTP → warn ("local development only")                                                                                                     |
+| CORS preflight (backend) | Status, Allow-Origin, Allow-Methods, Allow-Headers | An `OPTIONS` request with `Origin`, `Access-Control-Request-Method: GET` and `Access-Control-Request-Headers: content-type, if-none-match` (both, as conformance#605 sends, since a handler may echo back only the headers requested) gets a 2xx and the spec's `Allow-*` values                         | Fail, naming what is missing                                                                                                               |
+| CORS on GET (backend)    | Allow-Origin, Expose-Headers                       | A `GET` with an `Origin` header returns `Access-Control-Allow-Origin`, and an `Access-Control-Expose-Headers` whose comma-separated tokens include `ETag` (case-insensitive) or `*`. The wildcard exposes every header to a credential-free fetch, which a card fetch is, and conformance#605 accepts it | Fail, naming what is missing                                                                                                               |
+| CORS (browser)           | Readable                                           | A real `fetch` from the Inspector page reads the body                                                                                                                                                                                                                                                    | Fail with the browser's error. **Web only**                                                                                                |
+| CORS (browser)           | ETag visible                                       | Checked only when the backend's GET received an `ETag`: the page can read it too                                                                                                                                                                                                                         | Fail. With no `ETag` at all this row is skipped and the Caching group's ETag warning covers it. **Web only**                               |
+| Caching                  | Cache-Control                                      | `public` and `max-age=3600`                                                                                                                                                                                                                                                                              | Warn, naming the actual value                                                                                                              |
+| Caching                  | ETag                                               | Present                                                                                                                                                                                                                                                                                                  | Warn                                                                                                                                       |
+| Caching                  | 304                                                | `If-None-Match` with the returned ETag → 304                                                                                                                                                                                                                                                             | Warn                                                                                                                                       |
+| Consistency              | The surface 2 comparisons                          | No differences                                                                                                                                                                                                                                                                                           | Warn per difference. Skipped without a connection                                                                                          |
 
 **Why CORS is checked twice:** the backend probes (the preflight and the GET,
 graded separately because `Allow-Methods` and `Allow-Headers` belong to the
@@ -592,11 +627,11 @@ follows is the display contract that work must meet.
 The core module is shared, so these are thin. None is in #3367–#3369's scope.
 Each is a follow-up issue filed once the web surfaces land.
 
-| Client | Proposal |
-| --- | --- |
-| CLI | `--server-card <url>` resolves a card into the connection, and errors on a missing required input, naming every one (the SDK's `missing-input` error carries them all). Inputs come from `--header` and a new `--card-var name=value`. A `server-card/check <url-or-domain>` method prints the hosting-check findings and exits non-zero on any failure, like `--strict` |
-| mcpdo | The same flag on `connect`, and a `card` command that prints the connected server's card and its differences |
-| TUI | A **Server Card** block in the Info tab (`InfoTab.tsx`) with the source, trust and differences, matching surface 2. The TUI has no Add Server flow, so no import |
+| Client | Proposal                                                                                                                                                                                                                                                                                                                                                                 |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| CLI    | `--server-card <url>` resolves a card into the connection, and errors on a missing required input, naming every one (the SDK's `missing-input` error carries them all). Inputs come from `--header` and a new `--card-var name=value`. A `server-card/check <url-or-domain>` method prints the hosting-check findings and exits non-zero on any failure, like `--strict` |
+| mcpdo  | The same flag on `connect`, and a `card` command that prints the connected server's card and its differences                                                                                                                                                                                                                                                             |
+| TUI    | A **Server Card** block in the Info tab (`InfoTab.tsx`) with the source, trust and differences, matching surface 2. The TUI has no Add Server flow, so no import                                                                                                                                                                                                         |
 
 Discovery by domain stays web-only to begin with. It needs a picker, and a
 terminal flag would have to pick for the user.
@@ -639,13 +674,16 @@ host.
 
 ## Issue map
 
-| Issue | Covers | Sections |
-| --- | --- | --- |
-| #3366 | Parent | All |
-| #3372 | This spec | All |
-| #3367 | Import | [Surface 1](#surface-1-import-from-a-card-or-a-domain-3367), [Architecture](#architecture), open questions 1–2 |
-| #3368 | The connected server's card | [Surface 2](#surface-2-the-connected-servers-card-3368), [Caching](#caching) |
-| #3369 | Hosting checks | [Surface 3](#surface-3-hosting-checks-3369) |
-| #3370 | Events `extensionsInfo` | [Events](#events-trusted-extensionsinfo-3370) |
-| #3371 | Test fixtures | [Test fixtures](#test-fixtures-3371) |
-| (follow-ups) | TUI, CLI, mcpdo | [TUI, CLI and mcpdo](#tui-cli-and-mcpdo) |
+| Issue        | Covers                                                 | Sections                                                                                                       |
+| ------------ | ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
+| #3366        | Parent                                                 | All                                                                                                            |
+| #3372        | This spec                                              | All                                                                                                            |
+| #3376        | Shared core module and SDK shim                        | [Status and dependencies](#status-and-dependencies), [Architecture](#architecture), [Caching](#caching)        |
+| #3367        | Import                                                 | [Surface 1](#surface-1-import-from-a-card-or-a-domain-3367), [Architecture](#architecture), open questions 1–2 |
+| #3368        | The connected server's card                            | [Surface 2](#surface-2-the-connected-servers-card-3368), [Caching](#caching)                                   |
+| #3369        | Hosting checks                                         | [Surface 3](#surface-3-hosting-checks-3369)                                                                    |
+| #3370        | Events `extensionsInfo`                                | [Events](#events-trusted-extensionsinfo-3370)                                                                  |
+| #3371        | Test fixtures                                          | [Test fixtures](#test-fixtures-3371)                                                                           |
+| #3374        | Adopt the released SDK, delete the shim                | [Status and dependencies](#status-and-dependencies)                                                            |
+| #3375        | Re-sync the hosting-check grading with conformance#605 | [Surface 3](#surface-3-hosting-checks-3369)                                                                    |
+| (follow-ups) | TUI, CLI, mcpdo                                        | [TUI, CLI and mcpdo](#tui-cli-and-mcpdo)                                                                       |

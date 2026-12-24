@@ -430,6 +430,70 @@ describe("serverEntriesToMcpConfig", () => {
     expect("cookieJar" in (round.mcpServers.unsticky ?? {})).toBe(false);
   });
 
+  it("round-trips a url serverCard source (#3376)", () => {
+    const original: MCPConfig = {
+      mcpServers: {
+        carded: {
+          type: "streamable-http",
+          url: "https://x.test/mcp",
+          serverCard: {
+            kind: "url",
+            cardUrl: "https://x.test/mcp/server-card",
+          },
+        },
+      },
+    };
+    const [entry] = mcpConfigToServerEntries(original);
+    expect(entry?.settings?.serverCard).toEqual({
+      kind: "url",
+      cardUrl: "https://x.test/mcp/server-card",
+    });
+    const round = serverEntriesToMcpConfig(mcpConfigToServerEntries(original));
+    expect(round).toEqual(original);
+  });
+
+  it("round-trips an inline serverCard source and strips stray keys (#3376)", () => {
+    const original = {
+      mcpServers: {
+        inline: {
+          type: "streamable-http",
+          url: "https://x.test/mcp",
+          serverCard: {
+            kind: "inline",
+            catalogUrl: "https://x.test/.well-known/ai-catalog.json",
+            identifier: "urn:air:x.test:mcp:weather",
+            stray: true,
+          },
+        },
+      },
+      // Single cast: the stray key is the point, so the literal cannot type.
+    } as MCPConfig;
+    const round = serverEntriesToMcpConfig(mcpConfigToServerEntries(original));
+    expect(round.mcpServers.inline?.serverCard).toEqual({
+      kind: "inline",
+      catalogUrl: "https://x.test/.well-known/ai-catalog.json",
+      identifier: "urn:air:x.test:mcp:weather",
+    });
+  });
+
+  it("drops a malformed serverCard source on read (#3376)", () => {
+    const original = {
+      mcpServers: {
+        bad: {
+          type: "streamable-http",
+          url: "https://x.test/mcp",
+          serverCard: { kind: "url" },
+        },
+      },
+      // Single cast: a malformed source is the point, so the literal cannot type.
+    } as MCPConfig;
+    const [entry] = mcpConfigToServerEntries(original);
+    expect(entry?.settings).toBeDefined();
+    expect(entry?.settings?.serverCard).toBeUndefined();
+    const round = serverEntriesToMcpConfig(mcpConfigToServerEntries(original));
+    expect("serverCard" in (round.mcpServers.bad ?? {})).toBe(false);
+  });
+
   it("round-trips advertisedExtensions: lifts a non-empty map to settings and back to disk", () => {
     const original: MCPConfig = {
       mcpServers: {

@@ -100,6 +100,10 @@ import {
   stripInspectorFields,
 } from "../../serverList.js";
 import { toRecord } from "../../../json/jsonUtils.js";
+import {
+  isServerCardSource,
+  normalizeServerCardSource,
+} from "../../../extension/server-card/source.js";
 import { isSkillCatalogLimit } from "../../../extension/skills/conformance.js";
 import { resolveImportSource } from "../../import/resolveSource.js";
 import { RemoteSession, type SessionEvent } from "./remote-session.js";
@@ -2713,6 +2717,14 @@ export function createRemoteApp(
         error: "settings.cookieJar must be a boolean",
       };
     }
+    // Optional on the wire; one of the two source shapes when present (#3376).
+    if (obj.serverCard !== undefined && !isServerCardSource(obj.serverCard)) {
+      return {
+        ok: false,
+        error:
+          'settings.serverCard must be { kind: "url", cardUrl } or { kind: "inline", catalogUrl, identifier }',
+      };
+    }
     // maxFetchRequests is optional on the wire (older clients won't send it);
     // when present it must be a non-negative number (0 = unlimited), otherwise
     // it defaults below.
@@ -2913,6 +2925,11 @@ export function createRemoteApp(
       }),
       // Absent → unset (off); only an explicit true is carried (#2936).
       ...(obj.cookieJar === true && { cookieJar: true }),
+      // Validated above; rebuilt so a stray key on the source never reaches
+      // disk (#3376).
+      ...(isServerCardSource(obj.serverCard) && {
+        serverCard: normalizeServerCardSource(obj.serverCard),
+      }),
       // Absent → product default, matching the read side. The default is the
       // omit-sentinel in inspectorSettingsToStoredFields, so a client that
       // didn't send one writes no spurious maxFetchRequests to disk.

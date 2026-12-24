@@ -49,6 +49,7 @@ import type {
 import type { OAuthStorage } from "../auth/storage.js";
 import type { PkceFlowStore } from "../auth/pkce-flow-store.js";
 import type { AuthChallenge } from "../auth/challenge.js";
+import type { ServerCardSource } from "../extension/server-card/source.js";
 
 /**
  * Requester task shape rendered by Inspector surfaces: a narrow normalized
@@ -206,6 +207,14 @@ export type StoredMCPServer = MCPServerConfig & {
    * Inspector-specific. Omitted on disk when false (the default). (#2936)
    */
   cookieJar?: boolean;
+  /**
+   * Where this server's Server Card (SEP-2127) came from, recorded when the
+   * server was imported from a card (#3367): a card URL, or a catalog URL plus
+   * the entry identifier for a card embedded in the catalog. See
+   * {@link InspectorServerSettings.serverCard}. Inspector-specific. Omitted on
+   * disk when the server was not imported from a card.
+   */
+  serverCard?: ServerCardSource;
   /**
    * Per-extension overrides for which extensions the Inspector advertises to
    * this server (keyed by extension id; a present key wins over the registry
@@ -1182,6 +1191,15 @@ export interface InspectorServerSettings {
    * another origin. Read at connect time; no effect on stdio. Default false.
    */
   cookieJar?: boolean;
+  /**
+   * Where this server's Server Card came from, when it was imported from one
+   * (#3367): `{ kind: "url", cardUrl }`, or `{ kind: "inline", catalogUrl,
+   * identifier }` for a card embedded in an AI Catalog. The connected server's
+   * card view (#3368) re-reads the card from here, and falls back to
+   * `<connected-url>/server-card` when it is absent. A pointer only: the card
+   * itself is never persisted. See `core/extension/server-card/source.ts`.
+   */
+  serverCard?: ServerCardSource;
   /**
    * Maximum number of HTTP fetch requests retained in the Network log for this
    * server. When exceeded, the oldest entries rotate out (and any deferred

@@ -58,6 +58,9 @@ inspector/
 │   │   │             exists yet, so its identifiers, schemas and subscription runners live in this folder
 │   │   ├── skills/   What the SDK's Skills client leaves to an inspector: permissive entry schemas, the
 │   │   │             per-check conformance + verification report, SKILL.md frontmatter parsing
+│   │   ├── server-card/  Server Cards (SEP-2127): a temporary shim of the unreleased SDK
+│   │   │             `ext/server-card` API (sdkShim.ts, removed by #3374), the card cache and fetch
+│   │   │             options, the saved card source
 │   │   └── tasks/    The Inspector's glue around `@modelcontextprotocol/ext-tasks` (raw dispatch, progress routing)
 │   ├── json/         JSON/schema utilities shared by all three form builders
 │   ├── logging/      Silent pino logger singleton
