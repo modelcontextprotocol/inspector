@@ -6,6 +6,7 @@
  */
 
 import { useEffect, useMemo, useState } from "react";
+import { useValueChange } from "./useValueChange";
 import {
   parseServerJson,
   buildServerConfigForSelection,
@@ -362,13 +363,27 @@ export function useServerJsonImport({
   // edit has not been shown to the user and must not be submittable.
   const previewIsCurrent = draft.rawText === debouncedText;
 
-  // A remote's inputs share the draft's override map with a package's env
-  // vars: one option is selected at a time, and each reads only its own keys.
+  // A remote's inputs live in `remoteEntered`, apart from a package's env
+  // overrides, and belong to one remote declaration.
   const selectedRemote = selectedOption?.remote;
   const form = useMemo(
     () => (selectedRemote ? remoteForm(selectedRemote) : undefined),
     [selectedRemote],
   );
+  // Clear the typed remote values whenever the selected remote's declaration
+  // changes, not only on an explicit option pick: a paste, an edit or a picked
+  // file can swap in a document whose remote at the same index declares the
+  // same key without `isSecret`, which would show a secret typed for the old
+  // one in clear text (#3384). Keyed on the index plus the declaration's JSON,
+  // a primitive, so an edit elsewhere in the document keeps what was typed.
+  const remoteIdentity = useMemo(
+    () =>
+      selectedRemote
+        ? `${selectedIndex}:${JSON.stringify(selectedRemote)}`
+        : "",
+    [selectedIndex, selectedRemote],
+  );
+  useValueChange(remoteIdentity, clearRemoteEntered);
   const remoteValues = form ? remoteFormValues(form, remoteEntered) : undefined;
   const resolution: RemoteResolution | undefined =
     selectedRemote && remoteValues
@@ -511,9 +526,13 @@ export function useServerJsonImport({
     if (!content.trim()) setFileContentsOpen(true);
   }
 
+  function clearRemoteEntered() {
+    setRemoteEntered({});
+  }
+
   function selectPackage(index: number) {
     setDraft((d) => ({ ...d, selectedPackageIndex: index }));
-    setRemoteEntered({});
+    clearRemoteEntered();
   }
 
   function setEnvVar(name: string, value: string) {
