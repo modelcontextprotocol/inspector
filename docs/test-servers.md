@@ -80,6 +80,7 @@ Only `serverInfo` and `transport` are required.
 | `skills` | boolean | Advertise the Skills extension and serve the fixture skills. See [Skills](#skills-sep-2640). |
 | `skillsRequireClientExtension` | boolean | With `skills`, refuse the skills methods to a client that did not declare the extension. |
 | `events` | boolean \| object | Serve the Events extension (`io.modelcontextprotocol/events`) and register its control tools. HTTP only. See [Events (SEP-3415)](#events-sep-3415). |
+| `serverCard` | boolean \| object | Serve a Server Card at `<mcp-url>/server-card`, an AI Catalog and one broken card per hosting check. Streamable HTTP only. See [Server Cards (SEP-2127)](#server-cards-sep-2127). |
 | `appElicitation` | boolean | Advertise the MCP Apps UI extension with its nested `elicitation` setting. See [App-rendered form elicitations](#app-rendered-form-elicitations). |
 | `maxPageSize` | `{ tools?, resources?, resourceTemplates?, prompts? }` | Paginate each named list at this page size. Unset means the list is not paginated. |
 | `emptyStringCursor` | boolean | Hand out `""` as the cursor for page two of every paginated list. See [The empty-string cursor](#the-empty-string-cursor). |
@@ -329,6 +330,9 @@ as a missing capability rather than an error.
 | `skills-strict-{legacy,modern}-http.json` **(era per file)** | The same skills, served only to a client that **declared** `io.modelcontextprotocol/skills` itself (SEP-2133) | [#2373](https://github.com/modelcontextprotocol/inspector/issues/2373) |
 | `events-modern-http.json` **(modern era)** | Events extension: `events/list`, poll, push, webhook management, `list_changed`, and every failure preset | [#3027](https://github.com/modelcontextprotocol/inspector/issues/3027) |
 | `events-legacy-http.json` **(legacy era)** | A legacy server that (non-conformantly) advertises Events, to prove the client never sends `events/*` on a legacy connection | [#3027](https://github.com/modelcontextprotocol/inspector/issues/3027) |
+| `server-card-http.json` **(legacy era)** | Server Cards: a valid card, an AI Catalog (by URL, inline, second origin, missing), and every broken hosting variant | [#3371](https://github.com/modelcontextprotocol/inspector/issues/3371) |
+| `server-card-modern-http.json` **(modern era)** | The valid card for a modern server (`2026-07-28` first in `supportedProtocolVersions`) | [#3371](https://github.com/modelcontextprotocol/inspector/issues/3371) |
+| `server-card-version-mismatch-http.json` **(legacy era)** | A card whose `version` and `title` disagree with the live `serverInfo` | [#3371](https://github.com/modelcontextprotocol/inspector/issues/3371) |
 
 ## Events (SEP-3415)
 
@@ -504,6 +508,61 @@ in **Client Settings → Webhook receiver (Events)**), and use **Use the
 Inspector's receiver** on the subscribe form. The full steps, and what a tunnel
 exposes, are in the web client README under
 [Setting up a tunnel to the receiver](../clients/web/README.md#the-events-tab).
+
+## Server Cards (SEP-2127)
+
+`"serverCard": true` serves the `io.modelcontextprotocol/server-card` documents
+next to the MCP endpoint, ahead of OAuth (a card is public), on either era. The
+code is `test-servers/src/server-card.ts`; its first half stands in for the TS
+SDK's server-side helpers until #3374 swaps them in.
+
+The object form takes three keys, each optional:
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `variant` | `"valid"` | What the reserved location serves: any variant name below |
+| `catalog` | `true` | Serve the AI Catalog at `/.well-known/ai-catalog.json` |
+| `variants` | `true` | Also serve every variant at `/server-card-variants/<variant>/server-card` |
+
+The card's `name` is `serverInfo.name`, so that has to be reverse-DNS with one
+slash (`io.modelcontextprotocol.inspector/server-card-fixture` in the showcase
+configs); the card path answers 500 otherwise. A card always describes the
+origin it was fetched from, so `localhost:<port>` and `127.0.0.1:<port>` each
+get a card for their own remote. Every origin is plain HTTP, which is **never
+a trusted origin** for `extensionsInfo`, so no fixture card shows as trusted.
+
+### What `server-card-http.json` serves
+
+Started on port 3260 (the announced URL is the one to use):
+
+| URL path | What it shows |
+| --- | --- |
+| `/mcp/server-card` | The valid card: templated URL `…/mcp?region={region}` with `choices` `us`/`eu`, a required secret header `X-Fixture-Api-Key`, a fixed header `X-Fixture-Client: inspector`, `supportedProtocolVersions`, and an `io.modelcontextprotocol/events` `extensionsInfo` entry. Correct CORS (preflight and GET), `Cache-Control: public, max-age=3600`, a strong `ETag`, and 304 on `If-None-Match` |
+| `/.well-known/ai-catalog.json` | The catalog. Four entries, each with its own identifier: the card **by URL**, the same card **inline**, a card on a **second origin** (served from the other host, `localhost` ↔ `127.0.0.1`, describing this host's remote), and a **missing** card whose URL answers 404 |
+| `/server-card-variants/<variant>/server-card` | One variant per hosting check (below) |
+
+| Variant | Broken in this one way |
+| --- | --- |
+| `valid` | Nothing |
+| `invalid-schema` | `name` not reverse-DNS, `version` a range, no `description` |
+| `wrong-media-type` | Served as `application/json` |
+| `no-cors` | No CORS headers on the preflight or the GET |
+| `no-expose-etag` | `ETag` sent without `Access-Control-Expose-Headers: ETag` |
+| `no-etag` | No `ETag` (so no 304 either) |
+| `no-304` | `ETag` sent, `If-None-Match` ignored |
+| `wrong-cache-control` | `Cache-Control: no-store` |
+| `version-mismatch` | Card `version` `0.0.0-stale-card` and `title` disagree with `serverInfo` |
+| `cross-origin-redirect` | 302 to the valid card on the other host |
+| `second-origin` | A valid card describing the remote on the other host |
+| `not-found` | 404 ("no card offered": the hosting checks skip the rest) |
+| `method-not-allowed` | 405 ("no card offered") |
+
+To see the card view and the reconcile differences of a **connected** server,
+connect to the config whose reserved location serves what you want:
+`server-card-http.json` (no differences), `server-card-version-mismatch-http.json`
+(version and title differ) or `server-card-modern-http.json` (connect with
+**Protocol Era = Modern**). Any config without `serverCard` is a server that
+offers no card.
 
 ## Skills (SEP-2640)
 

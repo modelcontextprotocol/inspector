@@ -41,6 +41,10 @@ import {
   createScopeCheckMiddleware,
 } from "./test-server-oauth.js";
 import {
+  createServerCardHandler,
+  normalizeServerCardConfig,
+} from "./server-card.js";
+import {
   setTestServerControl,
   type ServerControl,
 } from "./test-server-control.js";
@@ -625,12 +629,55 @@ export class TestServerHttp {
     });
   }
 
+  /**
+   * Mount the `serverCard` fixture (see `server-card.ts`) when the config asks
+   * for it. The handler is web-standard, like the SDK responders it stands in
+   * for, so it is adapted to Express here and falls through to `next()` for
+   * every path it does not own.
+   */
+  private mountServerCard(app: express.Express): void {
+    const cardConfig = normalizeServerCardConfig(this.config.serverCard);
+    if (!cardConfig) return;
+    const handler = createServerCardHandler(cardConfig, () => ({
+      serverInfo: this.config.serverInfo,
+      modern: this.config.modern,
+      baseUrl: this.baseUrl!,
+    }));
+    const fail = (res: Response, error: unknown): void => {
+      res.status(500).json({
+        error: error instanceof Error ? error.message : String(error),
+      });
+    };
+    app.use((req: Request, res: Response, next: express.NextFunction) => {
+      let served: Promise<globalThis.Response> | undefined;
+      try {
+        // Building the card can throw (a `serverInfo.name` that is not a
+        // valid card name), and does so before any promise exists.
+        served = handler(toWebRequest(req, res));
+      } catch (error) {
+        fail(res, error);
+        return;
+      }
+      if (!served) {
+        next();
+        return;
+      }
+      served
+        .then((webResponse) => writeWebResponse(res, webResponse))
+        .catch((error: unknown) => fail(res, error));
+    });
+  }
+
   private async startHttp(port: number): Promise<number> {
     const app = express();
     app.use(express.json());
 
     // Create HTTP server
     this.httpServer = createHttpServer(app);
+
+    // Server Card fixture (#3371): ahead of OAuth and the MCP routes, because a
+    // card is public metadata — a client reads it before it has any token.
+    this.mountServerCard(app);
 
     // Set up OAuth if enabled (BEFORE MCP routes)
     if (this.config.oauth?.enabled) {
@@ -821,6 +868,10 @@ export class TestServerHttp {
   }
 
   private async startSse(port: number): Promise<number> {
+    if (this.config.serverCard) {
+      // The reserved location is defined for a streamable-HTTP endpoint only.
+      throw new Error("serverCard needs a streamable-http transport, not sse");
+    }
     const app = express();
     app.use(express.json());
 
