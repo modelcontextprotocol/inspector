@@ -823,6 +823,18 @@ describe("useServerJsonImport — remote inputs (#3367)", () => {
     });
   });
 
+  it("keeps remote inputs apart from env overrides and clears them on a new selection", () => {
+    const { result } = setup();
+    typeAndFlush(result, REMOTE_SERVER_JSON);
+    act(() => result.current.setRemoteInput("X-Api-Key", "k-1"));
+    const keyValue = () =>
+      result.current.remoteInputs?.fields.find((f) => f.key === "X-Api-Key")
+        ?.value;
+    expect(keyValue()).toBe("k-1");
+    act(() => result.current.selectPackage(0));
+    expect(keyValue()).toBe("");
+  });
+
   it("submits the resolved config with its headers as settings", async () => {
     const { result, onAddServer } = setup();
     typeAndFlush(result, REMOTE_SERVER_JSON);

@@ -166,6 +166,21 @@ describe("useServerCardImport", () => {
     );
   });
 
+  it("clears entered values when the remote changes, not when it is re-selected", async () => {
+    const { result } = setup({ [CARD_URL]: cardAnswer() });
+    await fetchFor(result, CARD_URL);
+    act(() => result.current.setRemoteInput("X-Api-Key", "k-1"));
+    act(() => result.current.selectRemote(0));
+    const keyValue = () =>
+      configureOf(result.current).remoteInputs.fields.find(
+        (field) => field.key === "X-Api-Key",
+      )?.value;
+    expect(keyValue()).toBe("k-1");
+    act(() => result.current.selectRemote(1));
+    act(() => result.current.selectRemote(0));
+    expect(keyValue()).toBe("");
+  });
+
   it("switches remotes and honours a server name override", async () => {
     const { result, onAddServer } = setup(
       { [CARD_URL]: cardAnswer() },

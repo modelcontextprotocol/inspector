@@ -341,4 +341,14 @@ describe("review fixes (#3379)", () => {
       { key: "plain", control: "text", secret: false, required: false },
     ]);
   });
+
+  it("masks a promptable header that shares its name with a secret key", () => {
+    const remote: ServerCardRemote = {
+      type: "streamable-http",
+      url: "https://host.test/{token}/mcp",
+      variables: { token: { isSecret: true } },
+      headers: [{ name: "token" }, { name: "X-Plain" }],
+    };
+    expect([...secretHeaderNames(remote)]).toEqual(["token"]);
+  });
 });

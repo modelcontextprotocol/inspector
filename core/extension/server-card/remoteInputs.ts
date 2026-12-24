@@ -201,7 +201,12 @@ export function secretHeaderNames(remote: ServerCardRemote): Set<string> {
     const referencesSecret = [...keys].some(
       (key) => header.value?.includes(`{${key}}`) === true,
     );
-    if (header.isSecret === true || referencesSecret) names.add(header.name);
+    // A promptable header is itself a key in the namespace, so a secret
+    // declared under its name elsewhere fills it too.
+    const sharesSecretKey = header.value === undefined && keys.has(header.name);
+    if (header.isSecret === true || referencesSecret || sharesSecretKey) {
+      names.add(header.name);
+    }
   }
   return names;
 }

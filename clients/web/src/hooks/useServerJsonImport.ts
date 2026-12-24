@@ -276,6 +276,12 @@ export function useServerJsonImport({
   onAddServer,
 }: UseServerJsonImportOptions): ServerJsonImportViewModel {
   const [draft, setDraft] = useState<InspectorServerJsonDraft>(EMPTY_DRAFT);
+  // A remote's inputs, kept apart from the package env overrides and scoped
+  // to the selected option: another option may declare the same key without
+  // `isSecret`, and must not show a credential entered for this one.
+  const [remoteEntered, setRemoteEntered] = useState<Record<string, string>>(
+    {},
+  );
   const [submitError, setSubmitError] = useState<string | undefined>(undefined);
   // Debounced copy of the raw text that drives parsing/validation, so typing
   // doesn't re-parse on every keystroke. The textarea stays bound to live text.
@@ -299,6 +305,7 @@ export function useServerJsonImport({
     setPrevOpened(opened);
     if (opened) {
       setDraft(EMPTY_DRAFT);
+      setRemoteEntered({});
       setSubmitError(undefined);
       setDebouncedText(EMPTY_DRAFT.rawText);
       setFileContentsOpen(true);
@@ -362,9 +369,7 @@ export function useServerJsonImport({
     () => (selectedRemote ? remoteForm(selectedRemote) : undefined),
     [selectedRemote],
   );
-  const remoteValues = form
-    ? remoteFormValues(form, draft.envOverrides)
-    : undefined;
+  const remoteValues = form ? remoteFormValues(form, remoteEntered) : undefined;
   const resolution: RemoteResolution | undefined =
     selectedRemote && remoteValues
       ? resolveRemoteImport(selectedRemote, remoteValues)
@@ -508,6 +513,7 @@ export function useServerJsonImport({
 
   function selectPackage(index: number) {
     setDraft((d) => ({ ...d, selectedPackageIndex: index }));
+    setRemoteEntered({});
   }
 
   function setEnvVar(name: string, value: string) {
@@ -518,7 +524,7 @@ export function useServerJsonImport({
   }
 
   function setRemoteInput(key: string, value: string) {
-    setEnvVar(key, value);
+    setRemoteEntered((entered) => ({ ...entered, [key]: value }));
   }
 
   function setServerName(name: string) {
@@ -575,7 +581,7 @@ export function useServerJsonImport({
     if (remote) {
       const live = resolveRemoteImport(
         remote,
-        remoteFormValues(remoteForm(remote), draft.envOverrides),
+        remoteFormValues(remoteForm(remote), remoteEntered),
       );
       if (!live.ok) {
         setSubmitError(live.message);

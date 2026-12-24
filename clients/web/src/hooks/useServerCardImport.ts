@@ -532,7 +532,13 @@ export function useServerCardImport({
   }
 
   function selectRemote(index: number) {
-    updateDraft((draft) => ({ ...draft, selectedRemoteIndex: index }));
+    // Clear the entered values: another remote may declare the same key
+    // without `isSecret`, and must not show a credential entered for this one.
+    updateDraft((draft) =>
+      draft.selectedRemoteIndex === index
+        ? draft
+        : { ...draft, selectedRemoteIndex: index, entered: {} },
+    );
   }
 
   function setRemoteInput(key: string, value: string) {
