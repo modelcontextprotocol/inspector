@@ -27,6 +27,7 @@ import { getWebProxiedFetch } from "./webProxiedFetch";
 export const probeServerCardFromBrowser: BrowserCorsProbe = async (
   url,
   accept,
+  signal,
 ): Promise<BrowserCorsProbeResult> => {
   let response: Response;
   try {
@@ -34,8 +35,13 @@ export const probeServerCardFromBrowser: BrowserCorsProbe = async (
       headers: { Accept: accept },
       credentials: "omit",
       mode: "cors",
+      // Re-run must see the host's current headers, not a cached answer.
+      cache: "no-store",
+      signal,
     });
   } catch (error) {
+    // A cancelled run is not a finding; let it end the run.
+    if (signal?.aborted) throw error;
     const message = error instanceof Error ? error.message : String(error);
     return {
       readable: false,
@@ -54,6 +60,7 @@ export const probeServerCardFromBrowser: BrowserCorsProbe = async (
   try {
     await response.text();
   } catch (error) {
+    if (signal?.aborted) throw error;
     const message = error instanceof Error ? error.message : String(error);
     return { readable: false, error: `The body could not be read: ${message}` };
   }

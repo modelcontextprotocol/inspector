@@ -18,6 +18,7 @@ import {
   type HostingCheck,
   type HostingCheckGroup,
   type HostingCheckReport,
+  type HostingCheckRequest,
 } from "@inspector/core/extension/server-card/checks.js";
 import {
   CliExitCodeError,
@@ -76,16 +77,27 @@ export function formatHostingCheckReport(report: HostingCheckReport): string {
       `Entry ${name}, ${entry.carriage === "inline" ? "inline card" : entry.report.url}: ${formatHostingCheckSummary(entry.report.summary)}`,
       ...formatChecks(entry.report.checks, "  "),
     );
+    if (entry.report.requests.length > 0) {
+      lines.push(
+        "",
+        "  Requests",
+        ...formatRequests(entry.report.requests, "    "),
+      );
+    }
   }
-  lines.push("", "Requests");
-  for (const request of report.requests) {
+  lines.push("", "Requests", ...formatRequests(report.requests, "  "));
+  return lines.join("\n");
+}
+
+function formatRequests(
+  requests: readonly HostingCheckRequest[],
+  indent: string,
+): string[] {
+  return requests.map((request) => {
     const outcome =
       request.status ?? `no answer (${request.error ?? "unknown error"})`;
-    lines.push(
-      `  ${request.method} ${request.url} → ${outcome} · ${request.purpose}`,
-    );
-  }
-  return lines.join("\n");
+    return `${indent}${request.method} ${request.url} → ${outcome} · ${request.purpose}`;
+  });
 }
 
 /** What the CLI hands the check. */

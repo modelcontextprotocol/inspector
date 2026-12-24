@@ -193,7 +193,14 @@ describe("formatHostingCheckReport", () => {
               source: "discovery",
             },
           ],
-          requests: [],
+          requests: [
+            {
+              purpose: "Plain GET",
+              method: "GET",
+              url: "https://x.test/w",
+              status: 200,
+            },
+          ],
           summary: { pass: 0, warn: 0, fail: 1, skip: 0 },
         },
       },
@@ -222,5 +229,9 @@ describe("formatHostingCheckReport", () => {
       "GET https://x.test/a → no answer (reset) · Plain GET",
     );
     expect(text).toContain("no answer (unknown error)");
+    // An entry's own requests are listed under it, not dropped.
+    expect(text).toMatch(
+      /\n {2}Requests\n {4}GET https:\/\/x\.test\/w → 200 · Plain GET/,
+    );
   });
 });

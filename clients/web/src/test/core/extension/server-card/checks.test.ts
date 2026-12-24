@@ -4,6 +4,7 @@ import {
   hostingChecksFailed,
   parseHostingCheckTarget,
   runHostingChecks,
+  type BrowserCorsProbe,
   type HostingCheck,
   type HostingCheckReport,
 } from "@inspector/core/extension/server-card/checks.js";
@@ -200,13 +201,10 @@ describe("runHostingChecks: a well-hosted card", () => {
     expect(report.requests[0]?.error).toBe("refused: link-local");
   });
 
-  it("accepts an exact Allow-Origin echo and Expose-Headers: *", async () => {
+  it("accepts an origin echo on the preflight and Expose-Headers: *", async () => {
     const { fetchFn } = fakeHost({
       [CARD_URL]: {
-        get: json(CARD, {
-          "access-control-allow-origin": "https://inspector.invalid",
-          "access-control-expose-headers": "*",
-        }),
+        get: json(CARD, { "access-control-expose-headers": "*" }),
         options: empty(200, {
           ...GOOD_PREFLIGHT,
           "access-control-allow-origin": "https://inspector.invalid",
@@ -220,7 +218,39 @@ describe("runHostingChecks: a well-hosted card", () => {
     expect(report.summary.fail).toBe(0);
     expect(find(report, "corsGet", "exposeHeaders").status).toBe("pass");
   });
+
+  it("requires * on the GET, where an origin echo is not enough", async () => {
+    const { fetchFn } = fakeHost({
+      [CARD_URL]: {
+        ...goodRoute(),
+        get: json(CARD, {
+          "access-control-allow-origin": "https://inspector.invalid",
+        }),
+      },
+    });
+    const report = await runHostingChecks(CARD_URL, { fetch: fetchFn });
+    expect(find(report, "corsGet", "allowOrigin")).toMatchObject({
+      status: "fail",
+      detail: "Access-Control-Allow-Origin is https://inspector.invalid, not *",
+    });
+  });
 });
+
+/** Bodies whose `cancel()` was called, across a describe block. */
+const cancelled: Response[] = [];
+
+/** Records `response` in {@link cancelled} when its body is cancelled. */
+function trackCancel(response: Response): Response {
+  const body = response.body;
+  if (body !== null) {
+    const cancel = body.cancel.bind(body);
+    vi.spyOn(body, "cancel").mockImplementation((reason) => {
+      cancelled.push(response);
+      return cancel(reason);
+    });
+  }
+  return response;
+}
 
 describe("runHostingChecks: Reachable", () => {
   it.each([400, 404, 405, 406, 410])(
@@ -254,7 +284,7 @@ describe("runHostingChecks: Reachable", () => {
     const moved = "https://x.test/cards/weather.json";
     const { fetchFn } = fakeHost({
       [CARD_URL]: {
-        get: empty(302, { location: "/cards/weather.json" }),
+        get: empty(302, { location: "/cards/weather.json", ...GOOD_CORS }),
         options: empty(204, GOOD_PREFLIGHT),
       },
       [moved]: goodRoute(),
@@ -262,6 +292,84 @@ describe("runHostingChecks: Reachable", () => {
     const report = await runHostingChecks(CARD_URL, { fetch: fetchFn });
     expect(find(report, "document", "reachable").detail).toContain(moved);
     expect(report.summary.fail).toBe(0);
+  });
+
+  it("fails Allow-Origin on a redirect hop that lacks it, and drains the hop", async () => {
+    const moved = "https://x.test/cards/weather.json";
+    const hops: Response[] = [];
+    const before = cancelled.length;
+    const { fetchFn } = fakeHost({
+      [CARD_URL]: {
+        get: () => {
+          const hop = new Response("moved", {
+            status: 302,
+            headers: { location: "/cards/weather.json" },
+          });
+          hops.push(hop);
+          return trackCancel(hop);
+        },
+        options: empty(204, GOOD_PREFLIGHT),
+      },
+      [moved]: goodRoute(),
+    });
+    const report = await runHostingChecks(CARD_URL, { fetch: fetchFn });
+    expect(find(report, "corsGet", "allowOrigin")).toMatchObject({
+      status: "fail",
+      detail: `Missing Access-Control-Allow-Origin on ${CARD_URL} (every response of the redirect chain needs it), so browser clients can't read the card`,
+    });
+    expect(hops.length).toBeGreaterThan(0);
+    expect(cancelled.length - before).toBe(hops.length);
+  });
+
+  it("drains the body of a status it does not read", async () => {
+    const before = cancelled.length;
+    const { fetchFn } = fakeHost({
+      [CARD_URL]: {
+        get: () => trackCancel(new Response("oops", { status: 500 })),
+      },
+    });
+    await runHostingChecks(CARD_URL, { fetch: fetchFn });
+    expect(cancelled.length).toBe(before + 1);
+  });
+
+  it("fails Reachable when the body breaks off mid-read", async () => {
+    const broken = () =>
+      new Response(
+        new ReadableStream({
+          pull(controller) {
+            controller.error(new Error("connection reset"));
+          },
+        }),
+        { status: 200 },
+      );
+    const { fetchFn } = fakeHost({ [CARD_URL]: { get: broken } });
+    const report = await runHostingChecks(CARD_URL, { fetch: fetchFn });
+    expect(find(report, "document", "reachable")).toMatchObject({
+      status: "fail",
+      detail: "The body could not be read: connection reset",
+    });
+    expect(find(report, "document", "schema").detail).toBe(
+      "The document could not be read",
+    );
+  });
+
+  it("propagates an abort that breaks off the body", async () => {
+    const controller = new AbortController();
+    const fetchFn = vi.fn<typeof fetch>(
+      async () =>
+        new Response(
+          new ReadableStream({
+            pull(stream) {
+              controller.abort(new Error("cancelled"));
+              stream.error(new Error("aborted mid-body"));
+            },
+          }),
+          { status: 200 },
+        ),
+    );
+    await expect(
+      runHostingChecks(CARD_URL, { fetch: fetchFn, signal: controller.signal }),
+    ).rejects.toThrow("aborted mid-body");
   });
 
   it("fails a cross-origin redirect and skips the rest", async () => {
@@ -485,8 +593,8 @@ describe("runHostingChecks: CORS", () => {
     expect(find(report, "corsPreflight", "allowHeaders").detail).toBe(
       "Access-Control-Allow-Headers is missing if-none-match",
     );
-    expect(find(report, "corsGet", "allowOrigin").detail).toMatch(
-      /which does not allow/,
+    expect(find(report, "corsGet", "allowOrigin").detail).toBe(
+      "Access-Control-Allow-Origin is https://a.test, not *",
     );
     expect(find(report, "corsGet", "exposeHeaders")).toMatchObject({
       status: "fail",
@@ -509,6 +617,27 @@ describe("runHostingChecks: CORS", () => {
     expect(find(report, "corsGet", "allowOrigin").detail).toMatch(
       /^Missing Access-Control-Allow-Origin/,
     );
+  });
+
+  it("fails the GET group when the Origin GET is not a 2xx", async () => {
+    let n = 0;
+    const fetchFn = vi.fn<typeof fetch>(async (_input, init) => {
+      const origin = new Headers(init?.headers).get("origin");
+      if (init?.method === "OPTIONS") return empty(204, GOOD_PREFLIGHT)();
+      if (origin !== null) {
+        n += 1;
+        return empty(403, GOOD_CORS)();
+      }
+      return json(CARD)();
+    });
+    const report = await runHostingChecks(CARD_URL, { fetch: fetchFn });
+    expect(n).toBe(1);
+    for (const id of ["allowOrigin", "exposeHeaders"]) {
+      expect(find(report, "corsGet", id)).toMatchObject({
+        status: "fail",
+        detail: "The GET with Origin answered 403",
+      });
+    }
   });
 
   it("fails both backend CORS groups when those requests get no answer", async () => {
@@ -560,7 +689,11 @@ describe("runHostingChecks: the browser probe", () => {
       fetch: fetchFn,
       browserProbe,
     });
-    expect(browserProbe).toHaveBeenCalledWith(CARD_URL, SERVER_CARD_MEDIA_TYPE);
+    expect(browserProbe).toHaveBeenCalledWith(
+      CARD_URL,
+      SERVER_CARD_MEDIA_TYPE,
+      undefined,
+    );
     expect(find(report, "corsBrowser", "readable").detail).toContain(
       location.origin,
     );
@@ -602,6 +735,27 @@ describe("runHostingChecks: the browser probe", () => {
     expect(find(skipped, "caching", "cacheControl").detail).toMatch(
       /^No Cache-Control/,
     );
+  });
+
+  it("hands the probe the run's signal, and ends the run when it aborts", async () => {
+    const controller = new AbortController();
+    const { fetchFn } = fakeHost({ [CARD_URL]: goodRoute() });
+    const browserProbe = vi.fn<BrowserCorsProbe>(async () => {
+      controller.abort(new Error("cancelled"));
+      throw new Error("probe aborted");
+    });
+    await expect(
+      runHostingChecks(CARD_URL, {
+        fetch: fetchFn,
+        browserProbe,
+        signal: controller.signal,
+      }),
+    ).rejects.toThrow("probe aborted");
+    expect(browserProbe.mock.calls[0]).toEqual([
+      CARD_URL,
+      SERVER_CARD_MEDIA_TYPE,
+      controller.signal,
+    ]);
   });
 
   it("fails Readable with the browser's error, thrown or reported", async () => {
@@ -789,6 +943,63 @@ describe("runHostingChecks: an AI Catalog", () => {
     const bad = await runHostingChecks(CATALOG_URL, { fetch: invalid.fetchFn });
     expect(find(bad, "document", "schema").status).toBe("fail");
     expect(bad.entries).toBeUndefined();
+  });
+
+  it("grades only Server Card entries, and counts only them toward the cap", async () => {
+    const mixed = {
+      specVersion: "1.0",
+      entries: [
+        {
+          identifier: "agent",
+          type: "application/a2a-agent-card+json",
+          data: {},
+        },
+        catalog.entries[1],
+      ],
+    };
+    const { fetchFn } = fakeHost({
+      [CATALOG_URL]: {
+        get: json(mixed, { "content-type": AI_CATALOG_MEDIA_TYPE }),
+        options: empty(204, GOOD_PREFLIGHT),
+        revalidate: empty(304),
+      },
+    });
+    const report = await runHostingChecks(CATALOG_URL, {
+      fetch: fetchFn,
+      maxCatalogEntries: 1,
+    });
+    expect(report.entries?.map((e) => e.identifier)).toEqual(["inline"]);
+    expect(report.entries?.[0]?.report.checks[0]?.status).toBe("pass");
+  });
+
+  it("resolves relative entries against the catalog's final URL", async () => {
+    const moved = "https://x.test/catalog/index.json";
+    const relative = {
+      specVersion: "1.0",
+      entries: [
+        {
+          identifier: "weather",
+          type: SERVER_CARD_MEDIA_TYPE,
+          url: "weather.json",
+        },
+      ],
+    };
+    const { fetchFn } = fakeHost({
+      [CATALOG_URL]: {
+        get: empty(302, { location: "/catalog/index.json", ...GOOD_CORS }),
+        options: empty(204, GOOD_PREFLIGHT),
+      },
+      [moved]: {
+        get: json(relative, { "content-type": AI_CATALOG_MEDIA_TYPE }),
+        revalidate: empty(304),
+      },
+      "https://x.test/catalog/weather.json": goodRoute(),
+    });
+    const report = await runHostingChecks(CATALOG_URL, { fetch: fetchFn });
+    expect(report.entries?.[0]?.report.url).toBe(
+      "https://x.test/catalog/weather.json",
+    );
+    expect(report.entries?.[0]?.report.summary.fail).toBe(0);
   });
 
   it("counts one entry in the singular", async () => {

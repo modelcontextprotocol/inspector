@@ -32,7 +32,32 @@ describe("probeServerCardFromBrowser", () => {
       headers: { Accept: ACCEPT },
       credentials: "omit",
       mode: "cors",
+      cache: "no-store",
+      signal: undefined,
     });
+  });
+
+  it("passes the run's signal and rethrows once it aborts", async () => {
+    const controller = new AbortController();
+    const fetchFn = stubFetch(async () => {
+      controller.abort();
+      throw new DOMException("aborted", "AbortError");
+    });
+    await expect(
+      probeServerCardFromBrowser(URL_, ACCEPT, controller.signal),
+    ).rejects.toThrow("aborted");
+    expect(fetchFn.mock.calls[0]?.[1]?.signal).toBe(controller.signal);
+
+    const mid = new AbortController();
+    const broken = new Response("{}", { status: 200 });
+    vi.spyOn(broken, "text").mockImplementation(async () => {
+      mid.abort();
+      throw new Error("aborted mid-body");
+    });
+    stubFetch(async () => broken);
+    await expect(
+      probeServerCardFromBrowser(URL_, ACCEPT, mid.signal),
+    ).rejects.toThrow("aborted mid-body");
   });
 
   it("reports a hidden ETag", async () => {

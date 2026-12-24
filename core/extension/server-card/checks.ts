@@ -128,10 +128,14 @@ export type BrowserCorsProbeResult =
   | { readable: true; etagVisible: boolean }
   | { readable: false; error: string };
 
-/** Fetches `url` from the page itself, as a browser client would. */
+/**
+ * Fetches `url` from the page itself, as a browser client would. `signal` is
+ * the run's: a probe rejects with it when the run is cancelled.
+ */
 export type BrowserCorsProbe = (
   url: string,
   accept: string,
+  signal?: AbortSignal,
 ) => Promise<BrowserCorsProbeResult>;
 
 /** A difference between the card and the live connection. */
@@ -276,7 +280,13 @@ async function send(
 }
 
 type Followed =
-  | { kind: "response"; response: Response; url: string }
+  | {
+      kind: "response";
+      response: Response;
+      url: string;
+      /** The redirect responses before it, in order, for per-hop grading. */
+      hops: { url: string; headers: Headers }[];
+    }
   | { kind: "crossOrigin"; from: string; to: string }
   | { kind: "error"; error: string };
 
@@ -288,13 +298,16 @@ async function getFollowingSameOrigin(
   headers: Record<string, string>,
 ): Promise<Followed> {
   let current = url;
+  const hops: { url: string; headers: Headers }[] = [];
   for (let hop = 0; ; hop++) {
     const sent = await send(ctx, purpose, "GET", current, headers);
     if ("error" in sent) return { kind: "error", error: sent.error };
     const { response } = sent;
     if (!REDIRECT_STATUSES.has(response.status)) {
-      return { kind: "response", response, url: current };
+      return { kind: "response", response, url: current, hops };
     }
+    discardBody(response);
+    hops.push({ url: current, headers: response.headers });
     const location = response.headers.get("location");
     if (location === null) {
       return {
@@ -316,6 +329,13 @@ async function getFollowingSameOrigin(
     }
     current = next.href;
   }
+}
+
+/** Release a body nobody will read, so the host's connection is not held. */
+function discardBody(response: Response): void {
+  // void: the body's content is not needed, and `cancel()` adopts the
+  // source's promise, which may never settle; its rejection is caught.
+  void response.body?.cancel().catch(() => {});
 }
 
 /** The body as text, refusing more than {@link MAX_BODY_BYTES}. */
@@ -514,6 +534,7 @@ async function reach(
     };
   }
   const { response } = followed;
+  if (response.status < 200 || response.status > 299) discardBody(response);
   const noDocument =
     kind === "card"
       ? NO_CARD_STATUSES.has(response.status)
@@ -544,7 +565,23 @@ async function reach(
       skipReason: `The document answered ${response.status}`,
     };
   }
-  const text = await readCapped(response);
+  let text: string | undefined;
+  try {
+    text = await readCapped(response);
+  } catch (error) {
+    // A cancelled run is not a finding; let it end the run.
+    if (ctx.signal?.aborted) throw error;
+    return {
+      row: check(
+        "document",
+        "reachable",
+        label,
+        "fail",
+        `The body could not be read: ${errorMessage(error)}`,
+      ),
+      skipReason: "The document could not be read",
+    };
+  }
   if (text === undefined) {
     return {
       row: check(
@@ -673,9 +710,7 @@ async function preflightRows(
   }
   const { response } = sent;
   const headers = response.headers;
-  // void: a preflight answer's body means nothing, and `cancel()` may never
-  // settle; its rejection is caught.
-  void response.body?.cancel().catch(() => {});
+  discardBody(response);
   const rows: HostingCheck[] = [];
   rows.push(
     response.status >= 200 && response.status <= 299
@@ -782,29 +817,48 @@ async function corsGetRows(
       ),
     ];
   }
-  const headers = followed.response.headers;
-  // void: only the headers are graded here, and the body's `cancel()` adopts
-  // the source's promise, which may never settle; its rejection is caught.
-  void followed.response.body?.cancel().catch(() => {});
-  const allowOrigin = headers.get("access-control-allow-origin");
+  const { response } = followed;
+  const headers = response.headers;
+  // Only the headers are graded here.
+  discardBody(response);
+  if (response.status < 200 || response.status > 299) {
+    const reason = `The GET with Origin answered ${response.status}`;
+    return [
+      check("corsGet", "allowOrigin", "Allow-Origin", "fail", reason),
+      check(
+        "corsGet",
+        "exposeHeaders",
+        "Expose-Headers",
+        "fail",
+        reason,
+        "conformance-605",
+      ),
+    ];
+  }
+  // Under Fetch every response of a CORS request, each redirect included,
+  // needs Allow-Origin; discovery.md (and #605) require the wildcard on the
+  // GET, where only the preflight may echo the origin.
+  const chain = [...followed.hops, { url: followed.url, headers }];
+  const missing = chain.find(
+    (hop) => hop.headers.get("access-control-allow-origin")?.trim() !== "*",
+  );
+  const allowOrigin = missing?.headers.get("access-control-allow-origin");
+  const where =
+    chain.length > 1 && missing !== undefined
+      ? ` on ${missing.url} (every response of the redirect chain needs it)`
+      : "";
   const exposed = tokens(headers.get("access-control-expose-headers"));
   return [
-    allowOriginOk(allowOrigin, ctx.origin)
-      ? check(
-          "corsGet",
-          "allowOrigin",
-          "Allow-Origin",
-          "pass",
-          allowOrigin ?? "",
-        )
+    missing === undefined
+      ? check("corsGet", "allowOrigin", "Allow-Origin", "pass", "*")
       : check(
           "corsGet",
           "allowOrigin",
           "Allow-Origin",
           "fail",
-          allowOrigin === null
-            ? "Missing Access-Control-Allow-Origin, so browser clients can't read the card"
-            : `Access-Control-Allow-Origin is ${allowOrigin}, which does not allow ${ctx.origin}`,
+          allowOrigin === null || allowOrigin === undefined
+            ? `Missing Access-Control-Allow-Origin${where}, so browser clients can't read the card`
+            : `Access-Control-Allow-Origin is ${allowOrigin}, not *${where}`,
         ),
     exposed.includes("etag") || exposed.includes("*")
       ? check(
@@ -827,6 +881,7 @@ async function corsGetRows(
 }
 
 async function browserRows(
+  ctx: RunContext,
   probe: BrowserCorsProbe,
   url: string,
   accept: string,
@@ -835,8 +890,10 @@ async function browserRows(
 ): Promise<HostingCheck[]> {
   let result: BrowserCorsProbeResult;
   try {
-    result = await probe(url, accept);
+    result = await probe(url, accept, ctx.signal);
   } catch (error) {
+    // A cancelled run is not a finding; let it end the run.
+    if (ctx.signal?.aborted) throw error;
     result = { readable: false, error: errorMessage(error) };
   }
   if (!result.readable) {
@@ -951,9 +1008,7 @@ async function cachingRows(
     );
     return rows;
   }
-  // void: as in corsGetRows, the body is not read and `cancel()` may never
-  // settle; its rejection is caught.
-  void sent.response.body?.cancel().catch(() => {});
+  discardBody(sent.response);
   rows.push(
     sent.response.status === 304
       ? check(
@@ -1046,7 +1101,12 @@ async function checkDocument(
   kind: "card" | "catalog",
   options: HostingCheckOptions,
   withConsistency: boolean,
-): Promise<{ checks: HostingCheck[]; validated: Validated }> {
+): Promise<{
+  checks: HostingCheck[];
+  validated: Validated;
+  /** Where the document was found, after same-origin redirects. */
+  finalUrl: string;
+}> {
   const accept =
     kind === "card" ? SERVER_CARD_MEDIA_TYPE : AI_CATALOG_MEDIA_TYPE;
   const withBrowser = options.browserProbe !== undefined;
@@ -1062,6 +1122,7 @@ async function checkDocument(
         ),
       ],
       validated: { kind },
+      finalUrl: url,
     };
   }
   const { fetched } = reached;
@@ -1077,6 +1138,7 @@ async function checkDocument(
   if (options.browserProbe !== undefined) {
     checks.push(
       ...(await browserRows(
+        ctx,
         options.browserProbe,
         url,
         accept,
@@ -1094,7 +1156,7 @@ async function checkDocument(
       ),
     );
   }
-  return { checks, validated };
+  return { checks, validated, finalUrl: fetched.url };
 }
 
 /** The page's own origin, named in the browser rows. */
@@ -1112,7 +1174,12 @@ async function checkEntries(
 ): Promise<HostingCheckEntry[]> {
   const max = options.maxCatalogEntries ?? DEFAULT_MAX_CATALOG_ENTRIES;
   const results: HostingCheckEntry[] = [];
-  for (const [index, entry] of entries.entries()) {
+  // A catalog may list other kinds of artifact; only Server Cards are graded,
+  // and only they count toward the cap, as in `discoverServerCards`.
+  const cards = entries.filter(
+    (entry) => entry.type === SERVER_CARD_MEDIA_TYPE,
+  );
+  for (const [index, entry] of cards.entries()) {
     const base = {
       identifier: entry.identifier,
       ...(entry.displayName !== undefined && {
@@ -1225,16 +1292,17 @@ export async function runHostingChecks(
     origin: options.origin ?? HOSTING_CHECK_ORIGIN,
     requests: [],
   };
-  const { checks, validated } = await checkDocument(
+  const { checks, validated, finalUrl } = await checkDocument(
     ctx,
     url,
     kind,
     options,
     kind === "card",
   );
+  // Relative entry URLs resolve against where the catalog was served.
   const entries =
     validated.kind === "catalog" && validated.entries !== undefined
-      ? await checkEntries(ctx, url, validated.entries, options)
+      ? await checkEntries(ctx, finalUrl, validated.entries, options)
       : undefined;
   return {
     kind,
