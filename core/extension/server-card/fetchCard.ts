@@ -24,8 +24,15 @@
  * one is revalidated with `If-None-Match` when it has an `ETag`; `refresh`
  * always revalidates. A miss ("no card offered") is cached too, for
  * {@link MISS_TTL_MS}, so reopening a surface for a server without a card does
- * not re-probe it. Transport and validation errors are not cached. Nothing
- * here polls: a load happens when a surface opens or the user asks.
+ * not re-probe it. Transport and validation errors are not cached, and a
+ * `no-store` response is never retained. A 304 renews an entry only when this
+ * request sent its `ETag` and it came from the resource the entry was fetched
+ * from (a redirect that now lands elsewhere is fetched again in full); a 304
+ * reached through another origin renews it untrusted. Only the newest load
+ * started for a URL writes its entry, so a slow older load cannot overwrite a
+ * Refresh. Signal-free loads of one URL share a request; a load with its own
+ * abort signal runs alone. Nothing here polls: a load happens when a surface
+ * opens or the user asks.
  *
  * Browser-safe: no Node built-ins. The Node guard is passed in, never
  * imported.
@@ -72,7 +79,7 @@ export interface ServerCardFetchSetup {
 /** The SDK fetch options the Inspector uses for every discovery request. */
 export function inspectorDiscoveryOptions(
   setup: ServerCardFetchSetup,
-): DiscoveryFetchOptions {
+): DiscoveryFetchOptions & Required<Pick<DiscoveryFetchOptions, "fetch">> {
   return {
     fetch:
       setup.onRefusal === undefined
@@ -138,6 +145,14 @@ export function maxAgeMs(cacheControl: string | undefined): number | undefined {
   return match?.[1] === undefined ? undefined : Number(match[1]) * 1000;
 }
 
+/** Whether a `Cache-Control` value forbids storing the response. */
+function isNoStore(cacheControl: string | undefined): boolean {
+  return (
+    cacheControl !== undefined &&
+    /(?:^|,)\s*no-store\s*(?:,|$)/i.test(cacheControl)
+  );
+}
+
 /** The parts of a found result the cache revalidates. */
 interface Validators {
   etag?: string;
@@ -153,6 +168,18 @@ type FoundLoad<T> = LoadMeta & { status: "found"; url: string } & Validators &
   T;
 type MissLoad = LoadMeta & { status: "none"; httpStatus: number };
 
+/** One fetch and the URL of every hop it made, in order. */
+interface Attempt<T> {
+  fetched: Fetched<T>;
+  hops: string[];
+}
+
+/** Whether every hop stayed on the first hop's origin. */
+function sameOrigin(hops: readonly string[]): boolean {
+  const origins = new Set(hops.map((hop) => new URL(hop).origin));
+  return origins.size <= 1;
+}
+
 /**
  * One keyed store for one document kind. Card and catalog loads share this
  * logic and differ only in the fetcher, the miss statuses and the payload.
@@ -163,6 +190,8 @@ class DocumentCache<T extends object> {
     string,
     Promise<FoundLoad<T> | MissLoad>
   >();
+  /** The newest load started per URL; only it may write the entry. */
+  private readonly generations = new Map<string, number>();
 
   private readonly now: () => number;
   private readonly missStatuses: ReadonlySet<number>;
@@ -204,7 +233,11 @@ class DocumentCache<T extends object> {
     if (cached !== undefined && !options.refresh && this.isFresh(cached)) {
       return Promise.resolve({ ...cached, fromCache: true });
     }
-    // Concurrent loads of one URL share a request: two surfaces opening
+    // A load with its own abort signal is never shared: sharing would let one
+    // caller's abort cancel the other's load, and leave the other's abort
+    // cancelling nothing.
+    if (setup.signal !== undefined) return this.revalidate(url, setup, cached);
+    // Signal-free loads of one URL share a request: two surfaces opening
     // together must not probe the host twice.
     const pending = this.inFlight.get(url);
     if (pending !== undefined) return pending;
@@ -226,13 +259,28 @@ class DocumentCache<T extends object> {
     setup: ServerCardFetchSetup,
     cached: FoundLoad<T> | MissLoad | undefined,
   ): Promise<FoundLoad<T> | MissLoad> {
-    const etag = cached?.status === "found" ? cached.etag : undefined;
-    let fetched: Fetched<T>;
+    // Loads that are not shared can finish out of order; only the newest one
+    // started for a URL may write its entry.
+    const generation = (this.generations.get(url) ?? 0) + 1;
+    this.generations.set(url, generation);
+    const keep = (entry: FoundLoad<T> | MissLoad) =>
+      this.store(url, entry, generation);
+
+    let etag = cached?.status === "found" ? cached.etag : undefined;
+    let attempt: Attempt<T>;
     try {
-      fetched = await this.fetchDocument(url, {
-        ...inspectorDiscoveryOptions(setup),
-        ...(etag === undefined ? {} : { etag }),
-      });
+      attempt = await this.attempt(url, setup, etag);
+      // A validator speaks only for the resource that issued it. When the
+      // redirect now lands somewhere else, that resource's 304 says nothing
+      // about the cached body, so the document is fetched again in full.
+      if (
+        attempt.fetched.notModified &&
+        cached?.status === "found" &&
+        attempt.hops.at(-1) !== cached.url
+      ) {
+        etag = undefined;
+        attempt = await this.attempt(url, setup, etag);
+      }
     } catch (error) {
       if (
         error instanceof ServerCardError &&
@@ -240,7 +288,7 @@ class DocumentCache<T extends object> {
         error.status !== undefined &&
         this.missStatuses.has(error.status)
       ) {
-        return this.store(url, {
+        return keep({
           status: "none",
           httpStatus: error.status,
           requestUrl: url,
@@ -250,8 +298,9 @@ class DocumentCache<T extends object> {
       }
       throw error;
     }
+    const { fetched, hops } = attempt;
     if (fetched.notModified) {
-      if (cached?.status !== "found") {
+      if (etag === undefined || cached?.status !== "found") {
         // A 304 to a request that sent no validator is a host bug; it confirms
         // nothing, so it is reported rather than cached.
         throw new ServerCardError(
@@ -260,8 +309,15 @@ class DocumentCache<T extends object> {
           { url, status: 304 },
         );
       }
-      return this.store(url, {
-        ...cached,
+      const renewed = { ...cached };
+      // Revalidated through another origin (off and back included): the 304
+      // no longer proves the card came from its own origin, so the renewed
+      // entry is untrusted.
+      if (!sameOrigin(hops)) {
+        Reflect.deleteProperty(renewed, "trustedOrigin");
+      }
+      return keep({
+        ...renewed,
         ...(fetched.etag === undefined ? {} : { etag: fetched.etag }),
         ...(fetched.cacheControl === undefined
           ? {}
@@ -270,7 +326,7 @@ class DocumentCache<T extends object> {
         fromCache: true,
       });
     }
-    return this.store(url, {
+    return keep({
       ...this.payloadOf(fetched),
       status: "found",
       url: fetched.url,
@@ -284,11 +340,48 @@ class DocumentCache<T extends object> {
     });
   }
 
+  /**
+   * One fetch of `url`, recording every hop it makes. A 304 carries no
+   * provenance of its own (the fetchers drop it), so the hops are what tell
+   * which resource answered and whether it stayed on one origin.
+   */
+  private async attempt(
+    url: string,
+    setup: ServerCardFetchSetup,
+    etag: string | undefined,
+  ): Promise<Attempt<T>> {
+    const options = inspectorDiscoveryOptions(setup);
+    const hops: string[] = [];
+    const tracked: typeof options.fetch = (input, init) => {
+      hops.push(new URL(input).href);
+      return options.fetch(input, init);
+    };
+    const fetched = await this.fetchDocument(url, {
+      ...options,
+      fetch: tracked,
+      ...(etag === undefined ? {} : { etag }),
+    });
+    return { fetched, hops };
+  }
+
+  /**
+   * Keeps `entry`, unless it was served `no-store`: such a document is
+   * returned to its caller and never retained, and any older entry for the
+   * URL is dropped, so no later 304 can revive it.
+   */
   private store(
     url: string,
     entry: FoundLoad<T> | MissLoad,
+    generation: number,
   ): FoundLoad<T> | MissLoad {
-    this.entries.set(url, entry);
+    // Superseded by a newer load of the URL: its caller still gets this
+    // result, but it must not overwrite the newer one.
+    if (generation !== this.generations.get(url)) return entry;
+    if (entry.status === "found" && isNoStore(entry.cacheControl)) {
+      this.entries.delete(url);
+    } else {
+      this.entries.set(url, entry);
+    }
     return entry;
   }
 }
@@ -322,7 +415,14 @@ export class ServerCardCache {
     this.catalogs = new DocumentCache<CatalogPayload>(
       now,
       NO_CATALOG_STATUSES,
-      fetchAICatalog,
+      // The whole catalog, bounded by the body cap rather than an entry
+      // count: the fetcher's default truncates to 100 entries before any type
+      // filter, which could drop the entry a saved inline source names.
+      (url, options) =>
+        fetchAICatalog(url, {
+          ...options,
+          maxEntries: Number.POSITIVE_INFINITY,
+        }),
       (fetched) => ({ catalog: fetched.catalog }),
     );
   }

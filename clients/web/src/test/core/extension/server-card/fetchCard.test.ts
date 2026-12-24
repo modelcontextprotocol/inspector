@@ -228,6 +228,165 @@ describe("ServerCardCache card loads", () => {
     expect(fetchFn).toHaveBeenCalledTimes(1);
   });
 
+  it("renews a 304 untrusted when revalidation went off-origin and back", async () => {
+    const { cache } = cacheAt();
+    const { fetchFn } = queuedFetch(
+      card({ etag: '"v1"' }),
+      status(302, { location: "https://elsewhere.test/card" }),
+      status(302, { location: CARD_URL }),
+      status(304),
+    );
+    const first = await cache.loadServerCard(CARD_URL, { fetch: fetchFn });
+    expect(first.status === "found" && first.trustedOrigin).toBe(
+      "https://x.test",
+    );
+    const renewed = await cache.loadServerCard(CARD_URL, { fetch: fetchFn });
+    expect(renewed).toMatchObject({ status: "found", fromCache: true });
+    expect("trustedOrigin" in renewed).toBe(false);
+  });
+
+  it("keeps trust on a same-origin 304", async () => {
+    const { cache } = cacheAt();
+    const { fetchFn } = queuedFetch(card({ etag: '"v1"' }), status(304));
+    await cache.loadServerCard(CARD_URL, { fetch: fetchFn });
+    const renewed = await cache.loadServerCard(CARD_URL, { fetch: fetchFn });
+    expect(renewed.status === "found" && renewed.trustedOrigin).toBe(
+      "https://x.test",
+    );
+  });
+
+  it("rejects a 304 when the cached card had no ETag to send", async () => {
+    const { cache } = cacheAt();
+    const { fetchFn, sent } = queuedFetch(card(), status(304));
+    await cache.loadServerCard(CARD_URL, { fetch: fetchFn });
+    await expect(
+      cache.loadServerCard(CARD_URL, { fetch: fetchFn }),
+    ).rejects.toMatchObject({ code: "http-error", status: 304 });
+    expect(sent[1]).not.toHaveProperty("If-None-Match");
+  });
+
+  it("never retains a no-store card, and drops an entry that turns no-store", async () => {
+    const { cache } = cacheAt();
+    const { fetchFn, sent } = queuedFetch(
+      card({ etag: '"v1"', "cache-control": "no-store" }),
+      card({ etag: '"v2"', "cache-control": "max-age=0" }),
+      status(304, { "cache-control": "no-store" }),
+      card(),
+    );
+    await cache.loadServerCard(CARD_URL, { fetch: fetchFn });
+    await cache.loadServerCard(CARD_URL, { fetch: fetchFn });
+    // Nothing was kept from the no-store response, so no validator went out.
+    expect(sent[1]).not.toHaveProperty("If-None-Match");
+    const turned = await cache.loadServerCard(CARD_URL, { fetch: fetchFn });
+    expect(turned).toMatchObject({ status: "found", cacheControl: "no-store" });
+    await cache.loadServerCard(CARD_URL, { fetch: fetchFn });
+    expect(sent[3]).not.toHaveProperty("If-None-Match");
+  });
+
+  it("fetches again in full when the redirect now lands on another resource", async () => {
+    const { cache } = cacheAt();
+    const v2 = { ...CARD, description: "Weather data, v2." };
+    const { fetchFn, sent } = queuedFetch(
+      status(302, { location: "/v1/card" }),
+      card({ etag: '"1"' }),
+      status(302, { location: "/v2/card" }),
+      status(304),
+      status(302, { location: "/v2/card" }),
+      () =>
+        new Response(JSON.stringify(v2), {
+          headers: { "content-type": SERVER_CARD_MEDIA_TYPE, etag: '"1"' },
+        }),
+    );
+    await cache.loadServerCard(CARD_URL, { fetch: fetchFn });
+    const again = await cache.loadServerCard(CARD_URL, { fetch: fetchFn });
+    expect(again).toMatchObject({
+      status: "found",
+      url: "https://x.test/v2/card",
+      fromCache: false,
+    });
+    expect(again.status === "found" && again.card.description).toBe(
+      v2.description,
+    );
+    // The full re-fetch sent no validator.
+    expect(sent[4]).not.toHaveProperty("If-None-Match");
+    expect(sent[5]).not.toHaveProperty("If-None-Match");
+  });
+
+  it("renews a bare-host URL on a 304", async () => {
+    const { cache } = cacheAt();
+    const { fetchFn } = queuedFetch(card({ etag: '"v1"' }), status(304));
+    await cache.loadServerCard("x.test/mcp/server-card", { fetch: fetchFn });
+    const renewed = await cache.loadServerCard("x.test/mcp/server-card", {
+      fetch: fetchFn,
+    });
+    expect(renewed).toMatchObject({
+      status: "found",
+      fromCache: true,
+      trustedOrigin: "https://x.test",
+    });
+  });
+
+  it("lets only the newest load write the entry when loads finish out of order", async () => {
+    const { cache } = cacheAt();
+    const v2 = { ...CARD, description: "Weather data, v2." };
+    let releaseOld: (response: Response) => void = () => {};
+    const held = new Promise<Response>((resolve) => {
+      releaseOld = resolve;
+    });
+    const answers: (() => Promise<Response>)[] = [
+      () => held,
+      async () =>
+        new Response(JSON.stringify(v2), {
+          headers: {
+            "content-type": SERVER_CARD_MEDIA_TYPE,
+            "cache-control": "max-age=60",
+          },
+        }),
+    ];
+    const fetchFn = vi.fn(async () => {
+      const next = answers.shift();
+      if (next === undefined) throw new Error("no more answers queued");
+      return next();
+    });
+    const old = cache.loadServerCard(CARD_URL, {
+      fetch: fetchFn,
+      signal: new AbortController().signal,
+    });
+    const newest = await cache.loadServerCard(
+      CARD_URL,
+      { fetch: fetchFn, signal: new AbortController().signal },
+      { refresh: true },
+    );
+    releaseOld(card({ "cache-control": "max-age=60" })());
+    const stale = await old;
+    expect(stale.status === "found" && stale.card.description).toBe(
+      CARD.description,
+    );
+    const read = await cache.loadServerCard(CARD_URL, { fetch: fetchFn });
+    expect(read).toMatchObject({ fromCache: true });
+    expect(read.status === "found" && read.card.description).toBe(
+      newest.status === "found" ? newest.card.description : "",
+    );
+    expect(read.status === "found" && read.card.description).toBe(
+      v2.description,
+    );
+  });
+
+  it("does not share a load that carries its own abort signal", async () => {
+    const { cache } = cacheAt();
+    const { fetchFn } = queuedFetch(card(), card());
+    const controller = new AbortController();
+    const [a, b] = await Promise.all([
+      cache.loadServerCard(CARD_URL, {
+        fetch: fetchFn,
+        signal: controller.signal,
+      }),
+      cache.loadServerCard(CARD_URL, { fetch: fetchFn }),
+    ]);
+    expect(a).not.toBe(b);
+    expect(fetchFn).toHaveBeenCalledTimes(2);
+  });
+
   it("forgets everything on clear", async () => {
     const { cache } = cacheAt();
     const { fetchFn } = queuedFetch(
@@ -274,6 +433,25 @@ describe("ServerCardCache catalog loads", () => {
     await expect(
       cache.loadAICatalog("https://z.test/c.json", { fetch: missing.fetchFn }),
     ).rejects.toMatchObject({ code: "http-error", status: 405 });
+  });
+});
+
+describe("ServerCardCache catalog size", () => {
+  it("keeps every entry of a large catalog, card entries past 100 included", async () => {
+    const { cache } = cacheAt();
+    const entries = Array.from({ length: 150 }, (_, n) => ({
+      identifier: `e${n}`,
+      type: n < 120 ? "application/a2a+json" : SERVER_CARD_MEDIA_TYPE,
+      url: `https://x.test/${n}`,
+    }));
+    const { fetchFn } = queuedFetch(
+      () =>
+        new Response(JSON.stringify({ specVersion: "1.0", entries }), {
+          headers: { "content-type": AI_CATALOG_MEDIA_TYPE },
+        }),
+    );
+    const load = await cache.loadAICatalog(CATALOG_URL, { fetch: fetchFn });
+    expect(load.status === "found" && load.catalog.entries).toHaveLength(150);
   });
 });
 
