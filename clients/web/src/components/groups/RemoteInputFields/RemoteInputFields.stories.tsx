@@ -59,6 +59,7 @@ const meta: Meta<typeof RemoteInputFields> = {
   component: RemoteInputFields,
   args: {
     fields: FIELDS,
+    fixedVariables: [],
     fixedHeaders: [{ name: "X-Client", value: "inspector" }],
     warnings: [],
     onChange: fn(),

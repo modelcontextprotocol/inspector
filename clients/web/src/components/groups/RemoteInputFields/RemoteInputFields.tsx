@@ -25,7 +25,7 @@ import {
   Title,
 } from "@mantine/core";
 import type {
-  FixedHeader,
+  FixedInput,
   RemoteField,
 } from "@inspector/core/extension/server-card/remoteInputs.js";
 
@@ -36,16 +36,17 @@ export interface RemoteFieldView extends RemoteField {
 
 export interface RemoteInputFieldsProps {
   fields: RemoteFieldView[];
-  fixedHeaders: FixedHeader[];
+  fixedVariables: FixedInput[];
+  fixedHeaders: FixedInput[];
   warnings: string[];
   onChange: (key: string, value: string) => void;
 }
 
 const SectionStack = Stack.withProps({ gap: "sm" });
 
-const FixedHeaderRow = Group.withProps({ gap: "xs", wrap: "nowrap" });
+const FixedRow = Group.withProps({ gap: "xs", wrap: "nowrap" });
 
-const FixedHeaderNote = Text.withProps({ size: "sm", c: "dimmed" });
+const FixedNote = Text.withProps({ size: "sm", c: "dimmed" });
 
 const WarningAlert = Alert.withProps({ variant: "warning" });
 
@@ -118,8 +119,18 @@ function RemoteFieldInput({ field, onChange }: FieldProps) {
   }
 }
 
+function FixedInputRow({ input }: { input: FixedInput }) {
+  return (
+    <FixedRow>
+      <Code>{`${input.name}: ${input.value}`}</Code>
+      <FixedNote>(fixed by the card)</FixedNote>
+    </FixedRow>
+  );
+}
+
 export function RemoteInputFields({
   fields,
+  fixedVariables,
   fixedHeaders,
   warnings,
   onChange,
@@ -128,7 +139,7 @@ export function RemoteInputFields({
   const headers = fields.filter((field) => field.section === "header");
   return (
     <SectionStack>
-      {variables.length > 0 && (
+      {(variables.length > 0 || fixedVariables.length > 0) && (
         <>
           <Title order={5}>URL Variables:</Title>
           {variables.map((field) => (
@@ -137,6 +148,9 @@ export function RemoteInputFields({
               field={field}
               onChange={onChange}
             />
+          ))}
+          {fixedVariables.map((variable) => (
+            <FixedInputRow key={variable.name} input={variable} />
           ))}
         </>
       )}
@@ -151,10 +165,7 @@ export function RemoteInputFields({
             />
           ))}
           {fixedHeaders.map((header) => (
-            <FixedHeaderRow key={header.name}>
-              <Code>{`${header.name}: ${header.value}`}</Code>
-              <FixedHeaderNote>(fixed by the card)</FixedHeaderNote>
-            </FixedHeaderRow>
+            <FixedInputRow key={header.name} input={header} />
           ))}
         </>
       )}

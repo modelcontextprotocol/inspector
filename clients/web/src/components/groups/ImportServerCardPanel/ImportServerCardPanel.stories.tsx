@@ -151,6 +151,7 @@ export const Configure: Story = {
               value: "",
             },
           ],
+          fixedVariables: [],
           fixedHeaders: [{ name: "X-Client", value: "inspector" }],
           warnings: [],
         },

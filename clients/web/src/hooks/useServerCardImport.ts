@@ -12,7 +12,7 @@
  * and the user connects to it from the server list as with any other.
  */
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   formatFetchRefusal,
   type FetchRefusal,
@@ -26,9 +26,11 @@ import {
   cardServerId,
   classifyCardTarget,
   describeCardError,
+  hasRemote,
   importedServerSettings,
   lookUpCatalog,
   lookUpServerCard,
+  NO_REMOTE_MESSAGE,
   type CatalogRow,
   type FoundCard,
 } from "@inspector/core/extension/server-card/importCard.js";
@@ -247,7 +249,7 @@ function buildConfigureView(
 
   const launchPreview: LaunchPreview = resolution.ok
     ? describeLaunch(
-        resolution.config,
+        { ...resolution.config, url: resolution.displayUrl },
         new Map(),
         resolution.headers,
         secretHeaderNames(remote),
@@ -267,6 +269,7 @@ function buildConfigureView(
         ...field,
         value: values[field.key] ?? "",
       })),
+      fixedVariables: form.fixedVariables,
       fixedHeaders: form.fixedHeaders,
       warnings: [],
     },
@@ -324,6 +327,11 @@ export function useServerCardImport({
   // latest (the user went Back, closed the modal, or looked up again) is
   // dropped instead of overwriting the newer state.
   const ticket = useRef(0);
+  // App keeps the modal mounted, so closing it must drop a lookup still in
+  // flight; otherwise it lands on the freshly reset step after a reopen.
+  useEffect(() => {
+    if (!opened) ticket.current++;
+  }, [opened]);
 
   // Reset each time the modal transitions to open, during render (React's
   // "adjust state when a prop changes" pattern).
@@ -378,6 +386,14 @@ export function useServerCardImport({
           refresh,
         });
         if (mine !== ticket.current) return;
+        if (result.status === "found" && !hasRemote(result)) {
+          setState({
+            step: "error",
+            backTo,
+            error: { message: NO_REMOTE_MESSAGE, details: [] },
+          });
+          return;
+        }
         if (result.status === "found") {
           setCatalog(undefined);
           setState({ step: "configure", draft: freshDraft(result, "target") });

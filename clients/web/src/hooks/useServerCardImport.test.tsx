@@ -540,6 +540,43 @@ describe("useServerCardImport", () => {
     expect(result.current.view.step).toBe("error");
   });
 
+  it("refuses a card URL whose card declares no remote", async () => {
+    const { result } = setup({
+      [CARD_URL]: cardAnswer({ ...CARD, remotes: undefined }),
+    });
+    await fetchFor(result, CARD_URL);
+    expect(result.current.view).toEqual({
+      step: "error",
+      error: {
+        message: "The card declares no remote endpoint to connect to.",
+        details: [],
+      },
+    });
+  });
+
+  it("drops a lookup still in flight when the modal closes and re-opens", async () => {
+    let release: (() => void) | undefined;
+    const fetchFn = vi.fn(
+      () =>
+        new Promise<Response>((resolve) => {
+          release = () => resolve(cardAnswer()() as Response);
+        }),
+    );
+    const { result, rerender, opts } = setup({}, { fetchFn });
+    act(() => result.current.setInput(CARD_URL));
+    let pending: Promise<void> | undefined;
+    act(() => {
+      pending = result.current.fetchTarget();
+    });
+    rerender({ ...opts, opened: false });
+    rerender({ ...opts, opened: true });
+    await act(async () => {
+      release?.();
+      await pending;
+    });
+    expect(result.current.view).toEqual({ step: "target" });
+  });
+
   it("resets when the modal re-opens", async () => {
     const { result, rerender, opts } = setup({});
     await fetchFor(result, "https://x.test/server-card");

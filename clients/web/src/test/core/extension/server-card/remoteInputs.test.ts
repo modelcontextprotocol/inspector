@@ -103,6 +103,7 @@ describe("remoteForm", () => {
   it("gives a remote with no inputs an empty form", () => {
     expect(remoteForm({ type: "sse", url: "https://host.test/sse" })).toEqual({
       fields: [],
+      fixedVariables: [],
       fixedHeaders: [],
       warnings: [],
     });
@@ -139,6 +140,7 @@ describe("resolveRemoteImport", () => {
         type: "streamable-http",
         url: "https://host.test/eu-west/mcp",
       },
+      displayUrl: "https://host.test/eu-west/mcp",
       headers: {
         "X-Tenant": "acme",
         "X-Api-Key": "k-123",
@@ -166,6 +168,79 @@ describe("resolveRemoteImport", () => {
       ok: false,
       missing: [],
       message: expect.stringContaining("must be one of"),
+    });
+  });
+});
+
+describe("review fixes (#3379)", () => {
+  it("masks a secret input even when it declares choices", () => {
+    const [field] = remoteForm({
+      type: "streamable-http",
+      url: "https://host.test/mcp",
+      headers: [{ name: "X-Key", isSecret: true, choices: ["alpha", "beta"] }],
+    }).fields;
+    expect(field).toMatchObject({ control: "password", secret: true });
+  });
+
+  it("shows a fixed variable read-only and resolves it, never the default", () => {
+    const remote: ServerCardRemote = {
+      type: "streamable-http",
+      url: "https://host.test/{env}/mcp",
+      variables: { env: { value: "prod", default: "staging" } },
+      headers: [
+        {
+          name: "Authorization",
+          value: "Bearer {token}",
+          variables: { token: { value: "fixed-token" } },
+        },
+      ],
+    };
+    const form = remoteForm(remote);
+    expect(form.fields).toEqual([]);
+    expect(form.fixedVariables).toEqual([
+      { name: "env", value: "prod" },
+      { name: "token (in Authorization)", value: "fixed-token" },
+    ]);
+    const resolution = resolveRemoteImport(remote, {});
+    expect(resolution).toMatchObject({
+      ok: true,
+      config: { url: "https://host.test/prod/mcp" },
+    });
+  });
+
+  it("starts a boolean with no default as false, so a required one resolves", () => {
+    const remote: ServerCardRemote = {
+      type: "streamable-http",
+      url: "https://host.test/mcp",
+      headers: [{ name: "X-Debug", format: "boolean", isRequired: true }],
+    };
+    const [field] = remoteForm(remote).fields;
+    expect(field.initialValue).toBe("false");
+    expect(resolveRemoteImport(remote, { "X-Debug": "false" })).toMatchObject({
+      ok: true,
+      headers: { "X-Debug": "false" },
+    });
+  });
+
+  it("masks entered and defaulted secret URL variables in the display URL only", () => {
+    const remote: ServerCardRemote = {
+      type: "streamable-http",
+      url: "https://host.test/{tenant}/{token}/{key}/{pub}",
+      variables: {
+        tenant: { default: "acme" },
+        token: { isSecret: true, isRequired: true },
+        key: { isSecret: true, default: "d3f", choices: ["d3f", "x9"] },
+        pub: { isSecret: true, value: "published" },
+        unused: { isSecret: true },
+      },
+    };
+    const resolution = resolveRemoteImport(remote, { token: "s3 cr/t" });
+    expect(resolution).toMatchObject({
+      ok: true,
+      config: {
+        url: "https://host.test/acme/s3%20cr/t/d3f/published",
+      },
+      displayUrl: "https://host.test/acme/********/********/published",
     });
   });
 });

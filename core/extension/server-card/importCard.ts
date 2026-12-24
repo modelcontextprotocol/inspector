@@ -219,6 +219,15 @@ async function tryCard(
   }
 }
 
+/** Why a card with no `remotes` cannot be imported: nothing to connect to. */
+export const NO_REMOTE_MESSAGE =
+  "The card declares no remote endpoint to connect to.";
+
+/** Whether `found` declares at least one remote, the precondition for import. */
+export function hasRemote(found: FoundCard): boolean {
+  return (found.card.remotes ?? []).length > 0;
+}
+
 /** One Server Card entry of a catalog, as the step 2 picker lists it. */
 export interface CatalogRow {
   /** The entry's `identifier`; unique within the catalog. */
@@ -363,9 +372,7 @@ async function rowFor(
     version: found.card.version,
     ...(hostedBy === undefined ? {} : { hostedBy }),
     otherDomain: hostedBy !== undefined && hostedBy !== listedBy,
-    ...(remote === undefined
-      ? { error: "The card declares no remote endpoint to connect to." }
-      : { found }),
+    ...(remote === undefined ? { error: NO_REMOTE_MESSAGE } : { found }),
   };
 }
 

@@ -12,7 +12,7 @@
  * | -------------------- | --------------------------------------------------- |
  * | `isRequired`         | required; Add stays disabled until filled           |
  * | `isSecret`           | a password field, masked in the preview             |
- * | `choices`            | a select restricted to them                         |
+ * | `choices`            | a select restricted to them (unless secret)         |
  * | `default`            | pre-filled                                          |
  * | `placeholder`        | placeholder text                                    |
  * | `value` (fixed)      | read-only, not a field                              |
@@ -28,7 +28,10 @@
  * Pure and browser-safe.
  */
 
-import type { MCPServerConfig } from "../../mcp/types.js";
+import type {
+  SseServerConfig,
+  StreamableHttpServerConfig,
+} from "../../mcp/types.js";
 import {
   requiredRemoteInputs,
   resolveRemote,
@@ -67,8 +70,8 @@ export interface RemoteField {
   initialValue: string;
 }
 
-/** A header whose value the card fixes; shown read-only, never a field. */
-export interface FixedHeader {
+/** An input whose value the card fixes; shown read-only, never a field. */
+export interface FixedInput {
   name: string;
   /** The declared `value`, `{var}` references and all. */
   value: string;
@@ -77,14 +80,18 @@ export interface FixedHeader {
 /** Everything a form needs to render one remote's inputs. */
 export interface RemoteForm {
   fields: RemoteField[];
-  fixedHeaders: FixedHeader[];
+  /** URL variables the card fixes. Not overridable: the resolver uses `value`. */
+  fixedVariables: FixedInput[];
+  fixedHeaders: FixedInput[];
   /** Problems the form can show but not fix, such as a `filepath` header. */
   warnings: string[];
 }
 
 function controlFor(input: ServerCardInput): RemoteFieldControl {
-  if (input.choices !== undefined && input.choices.length > 0) return "select";
+  // Secret first: a select would show the chosen secret, and every offered
+  // one, in clear text. `resolveRemote` still enforces the declared choices.
   if (input.isSecret === true) return "password";
+  if (input.choices !== undefined && input.choices.length > 0) return "select";
   if (input.format === "number") return "number";
   if (input.format === "boolean") return "boolean";
   return "text";
@@ -103,38 +110,49 @@ function labelFor(path: string, key: string): string {
  */
 export function remoteForm(remote: ServerCardRemote): RemoteForm {
   const warnings: string[] = [];
-  const fields = requiredRemoteInputs(remote).map(
-    ({ key, path, input, required }): RemoteField => {
+  const fixedVariables: FixedInput[] = [];
+  const fields = requiredRemoteInputs(remote).flatMap(
+    ({ key, path, input, required }): RemoteField[] => {
+      // A fixed `value` is not a prompt: an editable field would let the user
+      // override it, and pre-filling the `default` would silently replace it.
+      if (input.value !== undefined) {
+        fixedVariables.push({ name: labelFor(path, key), value: input.value });
+        return [];
+      }
       if (input.format === "filepath" && path.startsWith("headers.")) {
         warnings.push(
           `${key} is declared as a file path, but a header has no file to read: enter the value itself.`,
         );
       }
-      return {
-        key,
-        path,
-        section: path.startsWith("variables.") ? "variable" : "header",
-        label: labelFor(path, key),
-        control: controlFor(input),
-        required,
-        secret: input.isSecret === true,
-        ...(input.description === undefined
-          ? {}
-          : { description: input.description }),
-        ...(input.placeholder === undefined
-          ? {}
-          : { placeholder: input.placeholder }),
-        ...(input.choices === undefined || input.choices.length === 0
-          ? {}
-          : { choices: input.choices }),
-        initialValue: input.default ?? "",
-      };
+      return [
+        {
+          key,
+          path,
+          section: path.startsWith("variables.") ? "variable" : "header",
+          label: labelFor(path, key),
+          control: controlFor(input),
+          required,
+          secret: input.isSecret === true,
+          ...(input.description === undefined
+            ? {}
+            : { description: input.description }),
+          ...(input.placeholder === undefined
+            ? {}
+            : { placeholder: input.placeholder }),
+          ...(input.choices === undefined || input.choices.length === 0
+            ? {}
+            : { choices: input.choices }),
+          // A switch shows unchecked with no default, so submit what it shows.
+          initialValue:
+            input.default ?? (input.format === "boolean" ? "false" : ""),
+        },
+      ];
     },
   );
   const fixedHeaders = (remote.headers ?? [])
     .filter((header) => header.value !== undefined)
     .map((header) => ({ name: header.name, value: header.value ?? "" }));
-  return { fields, fixedHeaders, warnings };
+  return { fields, fixedVariables, fixedHeaders, warnings };
 }
 
 /**
@@ -153,11 +171,65 @@ export function secretHeaderNames(remote: ServerCardRemote): Set<string> {
   return names;
 }
 
+/** What the preview shows in place of a secret. */
+const SECRET_URL_MASK = "********";
+
+/**
+ * Stands in for a secret during the display resolution. Lowercase letters only,
+ * so neither percent-encoding nor host normalization alters it.
+ */
+const SECRET_SENTINEL = "inspectorsecretvalue";
+
+/**
+ * `href`, with the value of every secret URL variable masked, for display
+ * only. The remote is resolved a second time with a sentinel for each secret,
+ * so the masking follows the SDK's own substitution and encoding instead of
+ * guessing them. Each secret declaration is loosened for that pass (no
+ * `choices`, `default` or `format`), so the sentinel passes validation.
+ * A secret the card fixes is public in the card already, so only an entered
+ * or defaulted value is masked.
+ */
+function maskSecretVariables(
+  remote: ServerCardRemote,
+  inputs: Readonly<Record<string, string>>,
+  href: string,
+): string {
+  const variables: Record<string, ServerCardInput> = {};
+  const masked: Record<string, string> = { ...inputs };
+  let any = false;
+  for (const [name, input] of Object.entries(remote.variables ?? {})) {
+    const value = Object.hasOwn(inputs, name) ? inputs[name] : input.default;
+    if (
+      input.isSecret !== true ||
+      input.value !== undefined ||
+      value === undefined ||
+      value === ""
+    ) {
+      variables[name] = input;
+      continue;
+    }
+    any = true;
+    variables[name] = {
+      ...(input.description === undefined
+        ? {}
+        : { description: input.description }),
+      isSecret: true,
+    };
+    masked[name] = SECRET_SENTINEL;
+  }
+  if (!any) return href;
+  return resolveRemote({ ...remote, variables }, masked)
+    .url.href.split(SECRET_SENTINEL)
+    .join(SECRET_URL_MASK);
+}
+
 /** A remote resolved to what the import saves. */
 export type RemoteResolution =
   | {
       ok: true;
-      config: MCPServerConfig;
+      config: SseServerConfig | StreamableHttpServerConfig;
+      /** The URL to show: `config.url` with secret variable values masked. */
+      displayUrl: string;
       /** Header values to save on the server's settings. */
       headers: Record<string, string>;
     }
@@ -186,6 +258,7 @@ export function resolveRemoteImport(
     return {
       ok: true,
       config: { type: resolved.type, url: resolved.url.href },
+      displayUrl: maskSecretVariables(remote, inputs, resolved.url.href),
       headers: resolved.headers,
     };
   } catch (error) {

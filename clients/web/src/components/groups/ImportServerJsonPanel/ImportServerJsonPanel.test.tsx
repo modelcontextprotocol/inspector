@@ -568,6 +568,7 @@ describe("ImportServerJsonPanel", () => {
               value: "",
             },
           ],
+          fixedVariables: [],
           fixedHeaders: [],
           warnings: [],
         }}
@@ -607,6 +608,7 @@ describe("ImportServerJsonPanel", () => {
               value: "",
             },
           ],
+          fixedVariables: [],
           fixedHeaders: [],
           warnings: ["a warning"],
         }}
@@ -624,7 +626,12 @@ describe("ImportServerJsonPanel", () => {
         draft={draftWithContent}
         validation={[]}
         envVars={[]}
-        remoteInputs={{ fields: [], fixedHeaders: [], warnings: [] }}
+        remoteInputs={{
+          fields: [],
+          fixedVariables: [],
+          fixedHeaders: [],
+          warnings: [],
+        }}
       />,
     );
     expect(screen.queryByText("URL Variables:")).not.toBeInTheDocument();

@@ -558,6 +558,7 @@ export function ImportServerJsonPanel({
           {remoteInputs &&
             (remoteInputs.fields.length > 0 ||
               remoteInputs.fixedHeaders.length > 0 ||
+              remoteInputs.fixedVariables.length > 0 ||
               remoteInputs.warnings.length > 0) && (
               <>
                 <Divider />

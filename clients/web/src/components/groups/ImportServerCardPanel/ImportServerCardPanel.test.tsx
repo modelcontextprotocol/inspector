@@ -51,6 +51,7 @@ const CONFIGURE: CardImportConfigure = {
         value: "",
       },
     ],
+    fixedVariables: [],
     fixedHeaders: [],
     warnings: [],
   },
@@ -229,7 +230,12 @@ describe("ImportServerCardPanel", () => {
           configure: {
             ...CONFIGURE,
             remotes: ["sse  https://acme.test/sse"],
-            remoteInputs: { fields: [], fixedHeaders: [], warnings: [] },
+            remoteInputs: {
+              fields: [],
+              fixedVariables: [],
+              fixedHeaders: [],
+              warnings: [],
+            },
             nameOverride: "custom",
             canAdd: true,
           },

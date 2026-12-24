@@ -65,6 +65,7 @@ function renderFields(onChange = vi.fn()) {
   renderWithMantine(
     <RemoteInputFields
       fields={FIELDS}
+      fixedVariables={[]}
       fixedHeaders={[{ name: "X-Client", value: "inspector" }]}
       warnings={["X-Cert is declared as a file path"]}
       onChange={onChange}
@@ -116,6 +117,7 @@ describe("RemoteInputFields", () => {
     renderWithMantine(
       <RemoteInputFields
         fields={[field({ key: "v", label: "v", control: "select" })]}
+        fixedVariables={[]}
         fixedHeaders={[]}
         warnings={[]}
         onChange={vi.fn()}
@@ -129,6 +131,7 @@ describe("RemoteInputFields", () => {
     renderWithMantine(
       <RemoteInputFields
         fields={[]}
+        fixedVariables={[]}
         fixedHeaders={[{ name: "X-Fixed", value: "1" }]}
         warnings={[]}
         onChange={vi.fn()}
@@ -136,5 +139,20 @@ describe("RemoteInputFields", () => {
     );
     expect(screen.getByText("Headers:")).toBeInTheDocument();
     expect(screen.queryByText("URL Variables:")).not.toBeInTheDocument();
+  });
+
+  it("renders a URL variables section for fixed variables alone", () => {
+    renderWithMantine(
+      <RemoteInputFields
+        fields={[]}
+        fixedVariables={[{ name: "env", value: "prod" }]}
+        fixedHeaders={[]}
+        warnings={[]}
+        onChange={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("URL Variables:")).toBeInTheDocument();
+    expect(screen.getByText("env: prod")).toBeInTheDocument();
+    expect(screen.queryByText("Headers:")).not.toBeInTheDocument();
   });
 });

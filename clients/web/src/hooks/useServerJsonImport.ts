@@ -433,7 +433,9 @@ export function useServerJsonImport({
 
   const launchPreview = selectedConfig
     ? describeLaunch(
-        selectedConfig,
+        resolution?.ok
+          ? { ...resolution.config, url: resolution.displayUrl }
+          : selectedConfig,
         secrets,
         resolution?.ok ? resolution.headers : {},
         selectedRemote ? secretHeaderNames(selectedRemote) : new Set(),
@@ -447,6 +449,7 @@ export function useServerJsonImport({
             ...field,
             value: remoteValues[field.key] ?? "",
           })),
+          fixedVariables: form.fixedVariables,
           fixedHeaders: form.fixedHeaders,
           warnings: form.warnings,
         }

@@ -301,7 +301,9 @@ function ConfigureStep({
 }: ConfigureStepProps) {
   const { remoteInputs } = configure;
   const hasInputs =
-    remoteInputs.fields.length > 0 || remoteInputs.fixedHeaders.length > 0;
+    remoteInputs.fields.length > 0 ||
+    remoteInputs.fixedVariables.length > 0 ||
+    remoteInputs.fixedHeaders.length > 0;
   return (
     <BodyStack>
       <HeaderStart>
