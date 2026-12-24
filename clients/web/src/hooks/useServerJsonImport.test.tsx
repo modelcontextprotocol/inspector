@@ -835,6 +835,77 @@ describe("useServerJsonImport — remote inputs (#3367)", () => {
     expect(keyValue()).toBe("");
   });
 
+  // #3384: the selected option also changes when the document is replaced,
+  // and a secret typed for the old remote must not reach a field or the
+  // preview of a new one that declares the same key without `isSecret`.
+  const SECRET_URL_VAR = JSON.stringify({
+    name: "io.github.acme/remote",
+    remotes: [
+      {
+        type: "streamable-http",
+        url: "https://api.acme.test/{token}/mcp",
+        variables: { token: { isRequired: true, isSecret: true } },
+      },
+    ],
+  });
+  const PLAIN_HEADER = JSON.stringify({
+    name: "io.github.acme/remote",
+    remotes: [
+      {
+        type: "streamable-http",
+        url: "https://api.acme.test/mcp",
+        headers: [{ name: "token", isRequired: true }],
+      },
+    ],
+  });
+  const tokenField = (result: {
+    current: ReturnType<typeof useServerJsonImport>;
+  }) => result.current.remoteInputs?.fields.find((f) => f.key === "token");
+
+  it("clears a typed secret when a pasted document replaces the remote", () => {
+    const { result } = setup();
+    typeAndFlush(result, SECRET_URL_VAR);
+    act(() => result.current.setRemoteInput("token", "s3cret"));
+    expect(tokenField(result)?.value).toBe("s3cret");
+    typeAndFlush(result, PLAIN_HEADER);
+    expect(tokenField(result)?.value).toBe("");
+    expect(JSON.stringify(result.current.launchPreview)).not.toContain(
+      "s3cret",
+    );
+  });
+
+  it("clears a typed secret when a picked file replaces the remote", async () => {
+    const { result } = setup();
+    typeAndFlush(result, SECRET_URL_VAR);
+    act(() => result.current.setRemoteInput("token", "s3cret"));
+    const file = new File([PLAIN_HEADER], "server.json");
+    await act(async () => {
+      await result.current.pickFile(file);
+    });
+    act(() => {
+      vi.advanceTimersByTime(VALIDATE_DEBOUNCE_MS);
+    });
+    expect(tokenField(result)?.value).toBe("");
+    expect(JSON.stringify(result.current.launchPreview)).not.toContain(
+      "s3cret",
+    );
+  });
+
+  it("keeps typed remote values across an edit that leaves the remote unchanged", () => {
+    const { result } = setup();
+    typeAndFlush(result, REMOTE_SERVER_JSON);
+    act(() => result.current.setRemoteInput("X-Api-Key", "k-1"));
+    const renamed = JSON.stringify({
+      ...JSON.parse(REMOTE_SERVER_JSON),
+      description: "An unrelated edit",
+    });
+    typeAndFlush(result, renamed);
+    expect(
+      result.current.remoteInputs?.fields.find((f) => f.key === "X-Api-Key")
+        ?.value,
+    ).toBe("k-1");
+  });
+
   it("submits the resolved config with its headers as settings", async () => {
     const { result, onAddServer } = setup();
     typeAndFlush(result, REMOTE_SERVER_JSON);
