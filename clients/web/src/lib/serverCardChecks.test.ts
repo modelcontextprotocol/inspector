@@ -65,7 +65,10 @@ describe("probeServerCardFromBrowser", () => {
       readable: false,
       error: "The page received 404 instead of the document",
     });
-    stubFetch(async () => new Response(null, { status: 500 }));
+    // A body whose cancel rejects: the probe swallows it.
+    const failing = new Response("x", { status: 500 });
+    vi.spyOn(failing.body!, "cancel").mockRejectedValue(new Error("stuck"));
+    stubFetch(async () => failing);
     await expect(
       probeServerCardFromBrowser(URL_, ACCEPT),
     ).resolves.toMatchObject({ readable: false });
