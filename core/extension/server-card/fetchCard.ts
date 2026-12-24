@@ -24,8 +24,12 @@
  * one is revalidated with `If-None-Match` when it has an `ETag`; `refresh`
  * always revalidates. A miss ("no card offered") is cached too, for
  * {@link MISS_TTL_MS}, so reopening a surface for a server without a card does
- * not re-probe it. Transport and validation errors are not cached. Nothing
- * here polls: a load happens when a surface opens or the user asks.
+ * not re-probe it. Transport and validation errors are not cached, and a
+ * `no-store` response is never retained. A 304 renews an entry only when this
+ * request sent its `ETag`, and a 304 reached through another origin renews it
+ * untrusted. Signal-free loads of one URL share a request; a load with its own
+ * abort signal runs alone. Nothing here polls: a load happens when a surface
+ * opens or the user asks.
  *
  * Browser-safe: no Node built-ins. The Node guard is passed in, never
  * imported.
@@ -72,7 +76,7 @@ export interface ServerCardFetchSetup {
 /** The SDK fetch options the Inspector uses for every discovery request. */
 export function inspectorDiscoveryOptions(
   setup: ServerCardFetchSetup,
-): DiscoveryFetchOptions {
+): DiscoveryFetchOptions & Required<Pick<DiscoveryFetchOptions, "fetch">> {
   return {
     fetch:
       setup.onRefusal === undefined
@@ -136,6 +140,14 @@ export function maxAgeMs(cacheControl: string | undefined): number | undefined {
     cacheControl,
   );
   return match?.[1] === undefined ? undefined : Number(match[1]) * 1000;
+}
+
+/** Whether a `Cache-Control` value forbids storing the response. */
+function isNoStore(cacheControl: string | undefined): boolean {
+  return (
+    cacheControl !== undefined &&
+    /(?:^|,)\s*no-store\s*(?:,|$)/i.test(cacheControl)
+  );
 }
 
 /** The parts of a found result the cache revalidates. */
@@ -204,7 +216,11 @@ class DocumentCache<T extends object> {
     if (cached !== undefined && !options.refresh && this.isFresh(cached)) {
       return Promise.resolve({ ...cached, fromCache: true });
     }
-    // Concurrent loads of one URL share a request: two surfaces opening
+    // A load with its own abort signal is never shared: sharing would let one
+    // caller's abort cancel the other's load, and leave the other's abort
+    // cancelling nothing.
+    if (setup.signal !== undefined) return this.revalidate(url, setup, cached);
+    // Signal-free loads of one URL share a request: two surfaces opening
     // together must not probe the host twice.
     const pending = this.inFlight.get(url);
     if (pending !== undefined) return pending;
@@ -227,10 +243,21 @@ class DocumentCache<T extends object> {
     cached: FoundLoad<T> | MissLoad | undefined,
   ): Promise<FoundLoad<T> | MissLoad> {
     const etag = cached?.status === "found" ? cached.etag : undefined;
+    const options = inspectorDiscoveryOptions(setup);
+    // Every origin the request touches, redirects included. A 304 carries no
+    // provenance of its own (the fetchers drop it), so this is what decides
+    // whether a revalidated card may keep its `trustedOrigin`.
+    const origins = new Set<string>();
+    const base = options.fetch;
+    const tracked: typeof base = (input, init) => {
+      origins.add(new URL(input).origin);
+      return base(input, init);
+    };
     let fetched: Fetched<T>;
     try {
       fetched = await this.fetchDocument(url, {
-        ...inspectorDiscoveryOptions(setup),
+        ...options,
+        fetch: tracked,
         ...(etag === undefined ? {} : { etag }),
       });
     } catch (error) {
@@ -251,7 +278,7 @@ class DocumentCache<T extends object> {
       throw error;
     }
     if (fetched.notModified) {
-      if (cached?.status !== "found") {
+      if (etag === undefined || cached?.status !== "found") {
         // A 304 to a request that sent no validator is a host bug; it confirms
         // nothing, so it is reported rather than cached.
         throw new ServerCardError(
@@ -260,8 +287,14 @@ class DocumentCache<T extends object> {
           { url, status: 304 },
         );
       }
+      const renewed = { ...cached };
+      // Revalidated through another origin: the 304 no longer proves the
+      // card came from its own origin, so the renewed entry is untrusted.
+      if ([...origins].some((origin) => origin !== new URL(url).origin)) {
+        Reflect.deleteProperty(renewed, "trustedOrigin");
+      }
       return this.store(url, {
-        ...cached,
+        ...renewed,
         ...(fetched.etag === undefined ? {} : { etag: fetched.etag }),
         ...(fetched.cacheControl === undefined
           ? {}
@@ -284,11 +317,20 @@ class DocumentCache<T extends object> {
     });
   }
 
+  /**
+   * Keeps `entry`, unless it was served `no-store`: such a document is
+   * returned to its caller and never retained, and any older entry for the
+   * URL is dropped, so no later 304 can revive it.
+   */
   private store(
     url: string,
     entry: FoundLoad<T> | MissLoad,
   ): FoundLoad<T> | MissLoad {
-    this.entries.set(url, entry);
+    if (entry.status === "found" && isNoStore(entry.cacheControl)) {
+      this.entries.delete(url);
+    } else {
+      this.entries.set(url, entry);
+    }
     return entry;
   }
 }
@@ -322,7 +364,14 @@ export class ServerCardCache {
     this.catalogs = new DocumentCache<CatalogPayload>(
       now,
       NO_CATALOG_STATUSES,
-      fetchAICatalog,
+      // The whole catalog, bounded by the body cap rather than an entry
+      // count: the fetcher's default truncates to 100 entries before any type
+      // filter, which could drop the entry a saved inline source names.
+      (url, options) =>
+        fetchAICatalog(url, {
+          ...options,
+          maxEntries: Number.POSITIVE_INFINITY,
+        }),
       (fetched) => ({ catalog: fetched.catalog }),
     );
   }

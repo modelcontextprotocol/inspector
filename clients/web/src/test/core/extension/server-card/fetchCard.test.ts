@@ -228,6 +228,75 @@ describe("ServerCardCache card loads", () => {
     expect(fetchFn).toHaveBeenCalledTimes(1);
   });
 
+  it("renews a 304 untrusted when revalidation went through another origin", async () => {
+    const { cache } = cacheAt();
+    const { fetchFn } = queuedFetch(
+      card({ etag: '"v1"' }),
+      status(302, { location: "https://elsewhere.test/card" }),
+      status(304),
+    );
+    const first = await cache.loadServerCard(CARD_URL, { fetch: fetchFn });
+    expect(first.status === "found" && first.trustedOrigin).toBe(
+      "https://x.test",
+    );
+    const renewed = await cache.loadServerCard(CARD_URL, { fetch: fetchFn });
+    expect(renewed).toMatchObject({ status: "found", fromCache: true });
+    expect("trustedOrigin" in renewed).toBe(false);
+  });
+
+  it("keeps trust on a same-origin 304", async () => {
+    const { cache } = cacheAt();
+    const { fetchFn } = queuedFetch(card({ etag: '"v1"' }), status(304));
+    await cache.loadServerCard(CARD_URL, { fetch: fetchFn });
+    const renewed = await cache.loadServerCard(CARD_URL, { fetch: fetchFn });
+    expect(renewed.status === "found" && renewed.trustedOrigin).toBe(
+      "https://x.test",
+    );
+  });
+
+  it("rejects a 304 when the cached card had no ETag to send", async () => {
+    const { cache } = cacheAt();
+    const { fetchFn, sent } = queuedFetch(card(), status(304));
+    await cache.loadServerCard(CARD_URL, { fetch: fetchFn });
+    await expect(
+      cache.loadServerCard(CARD_URL, { fetch: fetchFn }),
+    ).rejects.toMatchObject({ code: "http-error", status: 304 });
+    expect(sent[1]).not.toHaveProperty("If-None-Match");
+  });
+
+  it("never retains a no-store card, and drops an entry that turns no-store", async () => {
+    const { cache } = cacheAt();
+    const { fetchFn, sent } = queuedFetch(
+      card({ etag: '"v1"', "cache-control": "no-store" }),
+      card({ etag: '"v2"', "cache-control": "max-age=0" }),
+      status(304, { "cache-control": "no-store" }),
+      card(),
+    );
+    await cache.loadServerCard(CARD_URL, { fetch: fetchFn });
+    await cache.loadServerCard(CARD_URL, { fetch: fetchFn });
+    // Nothing was kept from the no-store response, so no validator went out.
+    expect(sent[1]).not.toHaveProperty("If-None-Match");
+    const turned = await cache.loadServerCard(CARD_URL, { fetch: fetchFn });
+    expect(turned).toMatchObject({ status: "found", cacheControl: "no-store" });
+    await cache.loadServerCard(CARD_URL, { fetch: fetchFn });
+    expect(sent[3]).not.toHaveProperty("If-None-Match");
+  });
+
+  it("does not share a load that carries its own abort signal", async () => {
+    const { cache } = cacheAt();
+    const { fetchFn } = queuedFetch(card(), card());
+    const controller = new AbortController();
+    const [a, b] = await Promise.all([
+      cache.loadServerCard(CARD_URL, {
+        fetch: fetchFn,
+        signal: controller.signal,
+      }),
+      cache.loadServerCard(CARD_URL, { fetch: fetchFn }),
+    ]);
+    expect(a).not.toBe(b);
+    expect(fetchFn).toHaveBeenCalledTimes(2);
+  });
+
   it("forgets everything on clear", async () => {
     const { cache } = cacheAt();
     const { fetchFn } = queuedFetch(
@@ -274,6 +343,25 @@ describe("ServerCardCache catalog loads", () => {
     await expect(
       cache.loadAICatalog("https://z.test/c.json", { fetch: missing.fetchFn }),
     ).rejects.toMatchObject({ code: "http-error", status: 405 });
+  });
+});
+
+describe("ServerCardCache catalog size", () => {
+  it("keeps every entry of a large catalog, card entries past 100 included", async () => {
+    const { cache } = cacheAt();
+    const entries = Array.from({ length: 150 }, (_, n) => ({
+      identifier: `e${n}`,
+      type: n < 120 ? "application/a2a+json" : SERVER_CARD_MEDIA_TYPE,
+      url: `https://x.test/${n}`,
+    }));
+    const { fetchFn } = queuedFetch(
+      () =>
+        new Response(JSON.stringify({ specVersion: "1.0", entries }), {
+          headers: { "content-type": AI_CATALOG_MEDIA_TYPE },
+        }),
+    );
+    const load = await cache.loadAICatalog(CATALOG_URL, { fetch: fetchFn });
+    expect(load.status === "found" && load.catalog.entries).toHaveLength(150);
   });
 });
 
