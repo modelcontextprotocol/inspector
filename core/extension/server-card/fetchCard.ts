@@ -31,7 +31,7 @@
  * reached through another origin renews it untrusted. Only the newest load
  * started for a URL writes its entry, so a slow older load cannot overwrite a
  * Refresh. Signal-free loads of one URL share a request; a load with its own
- * abort signal runs alone. Nothing here polls: a load happens when a surface
+ * abort signal, and a Refresh, runs alone. Nothing here polls: a load happens when a surface
  * opens or the user asks.
  *
  * Browser-safe: no Node built-ins. The Node guard is passed in, never
@@ -239,7 +239,9 @@ class DocumentCache<T extends object> {
     if (setup.signal !== undefined) return this.revalidate(url, setup, cached);
     // Signal-free loads of one URL share a request: two surfaces opening
     // together must not probe the host twice.
-    const pending = this.inFlight.get(url);
+    // A Refresh never joins a request already in flight: that one may have
+    // started before whatever made the user ask for fresh data.
+    const pending = options.refresh ? undefined : this.inFlight.get(url);
     if (pending !== undefined) return pending;
     const request = this.revalidate(url, setup, cached).finally(() => {
       this.inFlight.delete(url);

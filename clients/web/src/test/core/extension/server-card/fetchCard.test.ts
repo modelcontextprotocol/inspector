@@ -372,6 +372,17 @@ describe("ServerCardCache card loads", () => {
     );
   });
 
+  it("does not let a Refresh join a request already in flight", async () => {
+    const { cache } = cacheAt();
+    const { fetchFn } = queuedFetch(card(), card());
+    const [a, b] = await Promise.all([
+      cache.loadServerCard(CARD_URL, { fetch: fetchFn }),
+      cache.loadServerCard(CARD_URL, { fetch: fetchFn }, { refresh: true }),
+    ]);
+    expect(a).not.toBe(b);
+    expect(fetchFn).toHaveBeenCalledTimes(2);
+  });
+
   it("does not share a load that carries its own abort signal", async () => {
     const { cache } = cacheAt();
     const { fetchFn } = queuedFetch(card(), card());
