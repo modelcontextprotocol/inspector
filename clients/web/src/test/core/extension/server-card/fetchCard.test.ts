@@ -618,6 +618,39 @@ describe("ServerCardCache deadline (#3388)", () => {
     }
   });
 
+  it("aborts the request when it refuses a response it never read", async () => {
+    // Another reader of the response (the fetch tracker's cloned branch)
+    // must not be left waiting on a body that never ends.
+    const seen: { signal?: AbortSignal } = {};
+    const fetchFn = vi.fn(
+      async (_input: RequestInfo | URL, init?: RequestInit) => {
+        seen.signal = init?.signal ?? undefined;
+        return new Response(new ReadableStream<Uint8Array>(), {
+          headers: { "content-type": "text/html" },
+        });
+      },
+    );
+    const cache = new ServerCardCache(() => 0, 60_000);
+    await expect(
+      cache.loadServerCard(CARD_URL, { fetch: fetchFn }),
+    ).rejects.toMatchObject({ code: "invalid-media-type" });
+    expect(seen.signal?.aborted).toBe(true);
+  });
+
+  it("does not abort the request of a load that succeeds", async () => {
+    const seen: { signal?: AbortSignal } = {};
+    const answer = card();
+    const fetchFn = vi.fn(
+      async (_input: RequestInfo | URL, init?: RequestInit) => {
+        seen.signal = init?.signal ?? undefined;
+        return answer();
+      },
+    );
+    const cache = new ServerCardCache(() => 0, 60_000);
+    await cache.loadServerCard(CARD_URL, { fetch: fetchFn });
+    expect(seen.signal?.aborted).toBe(false);
+  });
+
   it("settles even when the fetch ignores its signal", async () => {
     vi.useFakeTimers();
     try {

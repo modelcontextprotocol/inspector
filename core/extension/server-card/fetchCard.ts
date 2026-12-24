@@ -457,6 +457,13 @@ class DocumentCache<T extends object> {
         stopped,
       ]);
       return { fetched, hops };
+    } catch (error) {
+      // A rejected attempt may leave its response unread: a media type
+      // refused from the headers, a cap, a parse failure. Aborting the request
+      // tears down every reader of it, the fetch tracker's cloned body branch
+      // included, before the deadline that would otherwise have done so goes.
+      request.abort(error);
+      throw error;
     } finally {
       clearTimeout(timer);
       caller?.removeEventListener("abort", onCallerAbort);
