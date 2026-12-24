@@ -155,8 +155,12 @@ export function isCidr(value: unknown): value is string {
   if (!/^\d{1,3}$/.test(prefix)) return false;
   const bits = Number(prefix);
   if (IPV4.test(address)) return bits <= 32;
-  // An IPv6 literal, without a zone id: the URL parser is the strict check.
-  if (!address.includes(":") || address.includes("%")) return false;
+  // An IPv6 literal (hex, colons, an embedded IPv4's dots; no zone id), so
+  // nothing can escape the brackets into a URL query or fragment; the URL
+  // parser is then the strict check.
+  if (!address.includes(":") || !/^[0-9A-Fa-f:.]+$/.test(address)) {
+    return false;
+  }
   try {
     new URL(`http://[${address}]/`);
   } catch {

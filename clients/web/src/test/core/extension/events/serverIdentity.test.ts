@@ -60,6 +60,8 @@ describe("isCidr", () => {
     "203.0.113.0/x",
     "2001:db8::/129",
     "fe80::1%en0/64",
+    "::1]?[not-an-ip/64",
+    "::1]#[not-an-ip/64",
     "not-an-ip/8",
     "2001:db8:::1/64",
   ])("refuses %s", (value) => expect(isCidr(value)).toBe(false));
