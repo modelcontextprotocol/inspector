@@ -65,6 +65,7 @@ import { useEmaIdpLoginState } from "@inspector/core/react/useEmaIdpLoginState.j
 import { useLastPersistedSettings } from "./hooks/useLastPersistedSettings";
 import { usePaginatedListsOverride } from "./hooks/usePaginatedListsOverride";
 import { useValueChange } from "./hooks/useValueChange";
+import { useServerWebhookSecret } from "./hooks/useServerWebhookSecret";
 import { useThemeToggle } from "./hooks/useThemeToggle";
 import { usePageHideRelease } from "./hooks/usePageHideRelease";
 import { useTabUiState } from "./hooks/useTabUiState";
@@ -184,7 +185,6 @@ import { ReAuthBannerBar } from "./components/groups/ReAuthBanner/ReAuthBannerBa
 import type { ConnectError } from "./utils/connectError";
 import { errorMessage } from "./utils/errorFormat";
 import { runWebLoadTest, type RunLoadTest } from "./lib/loadTest";
-import { generateWebhookSecret } from "@inspector/core/extension/events/webhookSecret.js";
 
 /**
  * Terminates a dispatched handler's promise by reporting the failure, for the
@@ -279,11 +279,6 @@ function App() {
   const [clientSettingsSection, setClientSettingsSection] = useState<
     ClientSettingsSection | undefined
   >(undefined);
-  // The signing secret the next Events webhook subscribe sends (#3031). Held
-  // here, not in the Events tab's lifted UI state, because that state is
-  // snapshotted to sessionStorage across an OAuth redirect; generated from the
-  // CSPRNG, never typed, and regenerated only on request.
-  const [webhookSecret, setWebhookSecret] = useState(generateWebhookSecret);
   const [connectionInfoModalOpen, setConnectionInfoModalOpen] = useState(false);
   const closeConnectionInfoModal = useCallback(
     () => setConnectionInfoModalOpen(false),
@@ -329,6 +324,12 @@ function App() {
   const [activeServerId, setActiveServerId] = useState<string | undefined>(
     undefined,
   );
+  // The signing secret the next Events webhook subscribe sends (#3031): one
+  // per server for the page's life, reused on a reconnect (#3370). Held here,
+  // not in the Events tab's lifted UI state, because that state is
+  // snapshotted to sessionStorage across an OAuth redirect.
+  const [webhookSecret, regenerateWebhookSecret] =
+    useServerWebhookSecret(activeServerId);
 
   // Id of the server whose last connection attempt failed (#1621). Drives the
   // red border on that ServerCard. It is deliberately NOT reset by
@@ -1862,12 +1863,6 @@ function App() {
   useValueChange(activeServerId, (id) => {
     if (id !== undefined) setSelectedServerId(id);
     setClearOAuthTargetId(undefined);
-    // A fresh webhook secret per server (#3370): the receiver holds a
-    // secret's trusted card keys, so a secret shared across servers would
-    // let one server's registration replace the other's keys. Grants already
-    // made keep their own secret. A replayed render only draws another
-    // unused secret, which is equally valid.
-    if (id !== undefined) setWebhookSecret(generateWebhookSecret());
   });
   const selectedServer = servers.find((s) => s.id === selectedServerId);
   // Removed from the catalog: nothing is selected any more.
@@ -2453,7 +2448,7 @@ function App() {
     onRemoveEventSubscription: (id) => eventSubscriptionsState?.remove(id),
     onClearEventLog: () => eventSubscriptionsState?.clearLog(),
     webhookSecret,
-    onRegenerateWebhookSecret: () => setWebhookSecret(generateWebhookSecret()),
+    onRegenerateWebhookSecret: regenerateWebhookSecret,
     getWebhookSecret: (id) => eventSubscriptionsState?.getWebhookSecret(id),
     onRefreshWebhook: (id) => {
       eventSubscriptionsState?.refreshWebhook(id);

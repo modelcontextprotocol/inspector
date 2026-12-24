@@ -575,3 +575,39 @@ describe("WebhookReceiver server identity (v1a, #3370)", () => {
     ).toBe(false);
   });
 });
+
+describe("WebhookReceiver across a reconnect (#3370)", () => {
+  // A reconnected session resubscribes without the previous webhook id (its
+  // fresh store never saw it), and the server hands back the same
+  // deterministic id. Only the same secret keeps that id's binding valid,
+  // which is why the browser keeps one secret per server.
+  const second = JSON.stringify({ ...JSON.parse(occurrence), eventId: "e2" });
+
+  async function bindThenReconnect(reconnectSecret: string): Promise<number> {
+    const { receiver } = receiverWithListener();
+    receiver.register(SECRET_A);
+    expect(
+      (
+        await receiver.receive({
+          headers: signedHeaders(SECRET_A, occurrence),
+          body: enc(occurrence),
+        })
+      ).status,
+    ).toBe(204);
+    receiver.register(reconnectSecret);
+    return (
+      await receiver.receive({
+        headers: signedHeaders(reconnectSecret, second, { webhookId: "msg_2" }),
+        body: enc(second),
+      })
+    ).status;
+  }
+
+  it("verifies a delivery after a reconnect that reuses the server's secret", async () => {
+    expect(await bindThenReconnect(SECRET_A)).toBe(204);
+  });
+
+  it("refuses one signed with a rotated secret the id was never re-bound to", async () => {
+    expect(await bindThenReconnect(SECRET_B)).toBe(401);
+  });
+});
