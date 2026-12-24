@@ -12,7 +12,7 @@
  */
 
 import { TypedEventTarget } from "../../mcp/typedEventTarget.js";
-import type { HostingCheckReport } from "./checks.js";
+import type { HostingCheckOptions, HostingCheckReport } from "./checks.js";
 
 /** Where a run stands. Each change replaces the object, so it is a stable snapshot. */
 export type HostingChecksState =
@@ -21,10 +21,17 @@ export type HostingChecksState =
   | { status: "done"; target: string; report: HostingCheckReport }
   | { status: "error"; target: string; message: string };
 
-/** Runs the checks for `target`; rejects when `signal` aborts. */
+/** Compares a fetched card with a live connection, for the Consistency group. */
+export type HostingChecksCompare = NonNullable<HostingCheckOptions["compare"]>;
+
+/**
+ * Runs the checks for `target`; rejects when `signal` aborts. `compare` is
+ * the run's own, present only when it was started from a connected server.
+ */
 export type HostingChecksRunner = (
   target: string,
   signal: AbortSignal,
+  compare: HostingChecksCompare | undefined,
 ) => Promise<HostingCheckReport>;
 
 interface HostingChecksEvents {
@@ -37,6 +44,8 @@ const IDLE: HostingChecksState = { status: "idle" };
 export class HostingChecksStore extends TypedEventTarget<HostingChecksEvents> {
   private state: HostingChecksState = IDLE;
   private controller: AbortController | undefined;
+  /** The last run's comparison, so Re-run compares against the same server. */
+  private compare: HostingChecksCompare | undefined;
   private readonly runner: HostingChecksRunner;
 
   // Assigned by hand: `erasableSyntaxOnly` rules out parameter properties.
@@ -51,15 +60,17 @@ export class HostingChecksStore extends TypedEventTarget<HostingChecksEvents> {
 
   /**
    * Starts a run for `target`, aborting any run in flight. Settles when the run
-   * does; its outcome is in the state, never a rejection.
+   * does; its outcome is in the state, never a rejection. Without `compare`
+   * the Consistency group is skipped.
    */
-  async run(target: string): Promise<void> {
+  async run(target: string, compare?: HostingChecksCompare): Promise<void> {
     this.controller?.abort();
     const controller = new AbortController();
     this.controller = controller;
+    this.compare = compare;
     this.setState({ status: "running", target });
     try {
-      const report = await this.runner(target, controller.signal);
+      const report = await this.runner(target, controller.signal, compare);
       if (this.controller !== controller) return;
       this.setState({ status: "done", target, report });
     } catch (error) {
@@ -78,13 +89,14 @@ export class HostingChecksStore extends TypedEventTarget<HostingChecksEvents> {
   rerun(): Promise<void> {
     return this.state.status === "idle"
       ? Promise.resolve()
-      : this.run(this.state.target);
+      : this.run(this.state.target, this.compare);
   }
 
   /** Aborts the run in flight, if any, and returns to idle. */
   reset(): void {
     this.controller?.abort();
     this.controller = undefined;
+    this.compare = undefined;
     this.setState(IDLE);
   }
 

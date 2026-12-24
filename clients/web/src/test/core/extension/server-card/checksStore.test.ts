@@ -1,5 +1,8 @@
 import { describe, it, expect, vi } from "vitest";
-import { HostingChecksStore } from "@inspector/core/extension/server-card/checksStore.js";
+import {
+  HostingChecksStore,
+  type HostingChecksRunner,
+} from "@inspector/core/extension/server-card/checksStore.js";
 import type { HostingCheckReport } from "@inspector/core/extension/server-card/checks.js";
 
 const REPORT: HostingCheckReport = {
@@ -116,7 +119,26 @@ describe("HostingChecksStore", () => {
     expect(runner).not.toHaveBeenCalled();
     await store.run("a.test");
     await store.rerun();
-    expect(runner).toHaveBeenLastCalledWith("a.test", expect.any(AbortSignal));
+    expect(runner).toHaveBeenLastCalledWith(
+      "a.test",
+      expect.any(AbortSignal),
+      undefined,
+    );
     expect(runner).toHaveBeenCalledTimes(2);
+  });
+
+  it("hands the run's compare to the runner, keeps it for rerun, and drops it on reset", async () => {
+    const runner = vi.fn<HostingChecksRunner>(async () => REPORT);
+    const store = new HostingChecksStore(runner);
+    const compare = () => [];
+    await store.run("a.test", compare);
+    await store.rerun();
+    expect(runner.mock.calls.map((call) => call[2])).toEqual([
+      compare,
+      compare,
+    ]);
+    store.reset();
+    await store.run("b.test");
+    expect(runner.mock.calls[2]?.[2]).toBeUndefined();
   });
 });

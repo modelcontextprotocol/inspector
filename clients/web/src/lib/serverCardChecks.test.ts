@@ -1,8 +1,15 @@
 import { afterEach, describe, it, expect, vi } from "vitest";
 import {
+  compareWithConnection,
   createWebHostingChecksStore,
   probeServerCardFromBrowser,
+  type HostingChecksConnection,
 } from "./serverCardChecks";
+import {
+  SERVER_CARD_MEDIA_TYPE,
+  SERVER_CARD_SCHEMA_URL,
+} from "@inspector/core/extension/server-card/constants.js";
+import type { ServerCard } from "@inspector/core/extension/server-card/sdkShim.js";
 import { resetWebProxiedFetchCacheForTests } from "./webProxiedFetch";
 
 const URL_ = "https://x.test/mcp/server-card";
@@ -170,5 +177,91 @@ describe("createWebHostingChecksStore", () => {
     expect(new Headers(relayInit?.headers).get("x-mcp-remote-auth")).toBe(
       "Bearer tok",
     );
+  });
+});
+
+const ENDPOINT = "https://x.test/mcp";
+const LIVE_CARD: ServerCard = {
+  $schema: SERVER_CARD_SCHEMA_URL,
+  name: "example-org/weather",
+  version: "1.0.0",
+  description: "Weather data.",
+  remotes: [{ type: "streamable-http", url: ENDPOINT }],
+};
+
+function connection(
+  overrides: Partial<HostingChecksConnection> = {},
+): HostingChecksConnection {
+  return {
+    getTransportConfig: () => ({ type: "streamable-http", url: ENDPOINT }),
+    getServerInfo: () => ({ name: "example-org/weather", version: "1.0.0" }),
+    getProtocolVersion: () => undefined,
+    getDiscoverResult: () => undefined,
+    ...overrides,
+  };
+}
+
+describe("compareWithConnection", () => {
+  it("finds nothing when the card matches the live server", () => {
+    const compare = compareWithConnection(connection());
+    expect(compare?.(LIVE_CARD)).toEqual([]);
+  });
+
+  it("labels each difference the reconciliation finds", () => {
+    const compare = compareWithConnection(
+      connection({
+        getServerInfo: () => ({
+          name: "example-org/weather",
+          version: "2.0.0",
+        }),
+      }),
+    );
+    expect(compare?.(LIVE_CARD)).toEqual([
+      {
+        label: "Version",
+        detail: "Card says 1.0.0; the live server says 2.0.0",
+      },
+    ]);
+  });
+
+  it("compares nothing for a transport that cannot publish a card", () => {
+    expect(
+      compareWithConnection(
+        connection({
+          getTransportConfig: () => ({ type: "stdio", command: "server" }),
+        }),
+      ),
+    ).toBeUndefined();
+  });
+
+  it("is what turns the store's Consistency group on", async () => {
+    const card = JSON.stringify(LIVE_CARD);
+    stubFetch(async (input) =>
+      String(input).endsWith("/api/fetch")
+        ? new Response(
+            JSON.stringify({
+              ok: true,
+              status: 200,
+              statusText: "OK",
+              headers: { "content-type": SERVER_CARD_MEDIA_TYPE },
+              body: card,
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          )
+        : new Response(card, { status: 200 }),
+    );
+    const store = createWebHostingChecksStore("tok");
+    await store.run(
+      `${ENDPOINT}/server-card`,
+      compareWithConnection(connection()),
+    );
+    const state = store.getState();
+    const consistency =
+      state.status === "done"
+        ? state.report.checks.filter((c) => c.group === "consistency")
+        : [];
+    expect(consistency.map((c) => [c.status, c.detail])).toEqual([
+      ["pass", "No differences"],
+    ]);
   });
 });

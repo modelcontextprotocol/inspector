@@ -120,7 +120,10 @@ import { ServerImportJsonModal } from "./components/groups/ServerImportJsonModal
 import { ServerImportCardModal } from "./components/groups/ServerImportCardModal/ServerImportCardModal";
 import { ConnectionInfoModal } from "./components/groups/ConnectionInfoModal/ConnectionInfoModal";
 import { ServerCardChecksModal } from "./components/groups/ServerCardChecksModal/ServerCardChecksModal";
-import { createWebHostingChecksStore } from "./lib/serverCardChecks";
+import {
+  compareWithConnection,
+  createWebHostingChecksStore,
+} from "./lib/serverCardChecks";
 import { useServerCardChecks } from "@inspector/core/react/useServerCardChecks.js";
 import { OutputValidationModal } from "./components/groups/OutputValidationModal/OutputValidationModal";
 import { UrlElicitationErrorModal } from "./components/groups/UrlElicitationErrorModal/UrlElicitationErrorModal";
@@ -291,6 +294,15 @@ function App() {
     // void: the store records the outcome in its state and never rejects.
     void hostingChecksStore.rerun();
   }, [hostingChecksStore]);
+  // From the import flow: nothing is connected to compare with.
+  const checkImportTarget = useCallback(
+    (target: string) => {
+      setHostingChecksOpen(true);
+      // void: the store records the outcome in its state and never rejects.
+      void hostingChecksStore.run(target);
+    },
+    [hostingChecksStore],
+  );
   const [removeTarget, setRemoveTarget] = useState<ServerEntry | null>(null);
   // Details for the output-schema-mismatch modal opened from the warning toast.
   const [outputValidationDetails, setOutputValidationDetails] = useState<{
@@ -1008,6 +1020,19 @@ function App() {
     // void: `load` catches its own failures into the store's error state.
     void serverCardDocument?.load({ refresh: true });
   }, [serverCardDocument]);
+  // From Connection Info: the card is the connected server's, so the
+  // Consistency group compares it with this connection (#3369).
+  const runConnectedHostingChecks = useCallback(
+    (cardUrl: string) => {
+      setHostingChecksOpen(true);
+      const compare = inspectorClient
+        ? compareWithConnection(inspectorClient)
+        : undefined;
+      // void: the store records the outcome in its state and never rejects.
+      void hostingChecksStore.run(cardUrl, compare);
+    },
+    [hostingChecksStore, inspectorClient],
+  );
 
   const connectionInfoCanClearOAuth =
     connectionStatus === "connected" &&
@@ -2521,6 +2546,7 @@ function App() {
           opened={importCardOpen}
           existingIds={existingIds}
           onClose={() => setImportCardOpen(false)}
+          onCheckCard={checkImportTarget}
           onAddServer={refreshingPersist(
             addServerHighlighted,
             refreshInitialConfig,
@@ -2629,6 +2655,7 @@ function App() {
               connectionInfoShowsServerCard ? serverCardState : undefined
             }
             onRefreshServerCard={refreshServerCard}
+            onRunHostingChecks={runConnectedHostingChecks}
           />
         )}
         <ServerCardChecksModal

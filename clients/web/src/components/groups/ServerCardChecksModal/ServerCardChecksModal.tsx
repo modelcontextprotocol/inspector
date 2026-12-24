@@ -16,6 +16,7 @@ import {
   Button,
   CloseButton,
   Code,
+  getDefaultZIndex,
   Group,
   Loader,
   Modal,
@@ -35,10 +36,14 @@ import {
 } from "@inspector/core/extension/server-card/checks.js";
 import type { HostingChecksState } from "@inspector/core/extension/server-card/checksStore.js";
 
+// Opened from inside other modals (Connection Info, the import flow), so it
+// stacks one layer above them: both share Mantine's default modal z-index,
+// and a tie left this report behind the modal that opened it.
 const AppModalLg = Modal.Root.withProps({
   size: "xl",
   centered: true,
   scrollAreaComponent: ScrollArea.Autosize,
+  zIndex: getDefaultZIndex("modal") + 1,
 });
 
 const ModalHeaderRow = Group.withProps({
