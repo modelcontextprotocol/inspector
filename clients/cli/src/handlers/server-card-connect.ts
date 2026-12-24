@@ -224,7 +224,7 @@ export async function resolveServerCardConnection(
   if (first === undefined) {
     throw new UsageError(`${NO_REMOTE_MESSAGE} (${lookup.cardUrl})`);
   }
-  const remote = withoutOverriddenHeaders(
+  const remote = withoutOverriddenTemplates(
     pickRemote(first, remotes, options.transport),
     options.headers,
   );
@@ -269,28 +269,74 @@ export async function resolveServerCardConnection(
   return {
     serverUrl: resolution.config.url,
     transport: resolution.config.type === "sse" ? "sse" : "http",
-    headers: mergeHeaders(resolution.headers, options.headers),
+    headers: mergeHeaders(
+      resolution.headers,
+      withoutFilledInputs(remote, options.headers),
+    ),
   };
 }
 
 /**
- * `remote` without the fixed headers a `--header` replaces, so their templates
- * are not resolved: the user's value is sent instead, and the header's
- * variables are no longer inputs.
+ * `remote` with every fixed header a `--header` replaces neutralized: its
+ * template becomes empty, so nothing in it is resolved, and its variables
+ * become optional, so none is demanded. The user's value is sent instead (see
+ * {@link mergeHeaders}).
+ *
+ * Neutralized rather than removed, so the header's declarations stay on the
+ * remote: a secret declared there still masks that key's value everywhere,
+ * and a key it shares with the URL is still an input `--card-var` may fill.
  */
-function withoutOverriddenHeaders(
+function withoutOverriddenTemplates(
   remote: ServerCardRemote,
   own: Readonly<Record<string, string>>,
 ): ServerCardRemote {
   if (remote.headers === undefined) return remote;
-  const ownNames = new Set(Object.keys(own).map((name) => name.toLowerCase()));
+  const ownNames = lowerNames(own);
   return {
     ...remote,
-    headers: remote.headers.filter(
-      (header) =>
-        header.value === undefined || !ownNames.has(header.name.toLowerCase()),
-    ),
+    headers: remote.headers.map((header) => {
+      if (
+        header.value === undefined ||
+        !ownNames.has(header.name.toLowerCase())
+      ) {
+        return header;
+      }
+      const variables =
+        header.variables === undefined
+          ? undefined
+          : Object.fromEntries(
+              Object.entries(header.variables).map(([key, input]) => [
+                key,
+                { ...input, isRequired: false },
+              ]),
+            );
+      return { ...header, value: "", ...(variables && { variables }) };
+    }),
   };
+}
+
+function lowerNames(headers: Readonly<Record<string, string>>): Set<string> {
+  return new Set(Object.keys(headers).map((name) => name.toLowerCase()));
+}
+
+/**
+ * `own` without the headers the card leaves for the user to fill. Those were
+ * given to the resolver as inputs, so its result already carries them, and an
+ * empty one has fallen back to the declared default, which a raw empty header
+ * must not then replace.
+ */
+function withoutFilledInputs(
+  remote: ServerCardRemote,
+  own: Readonly<Record<string, string>>,
+): Record<string, string> {
+  const filled = new Set(
+    (remote.headers ?? [])
+      .filter((header) => header.value === undefined)
+      .map((header) => header.name.toLowerCase()),
+  );
+  return Object.fromEntries(
+    Object.entries(own).filter(([name]) => !filled.has(name.toLowerCase())),
+  );
 }
 
 /**
@@ -302,7 +348,7 @@ function mergeHeaders(
   card: Readonly<Record<string, string>>,
   own: Readonly<Record<string, string>>,
 ): Record<string, string> {
-  const ownNames = new Set(Object.keys(own).map((name) => name.toLowerCase()));
+  const ownNames = lowerNames(own);
   const merged: Record<string, string> = {};
   for (const [name, value] of Object.entries(card)) {
     if (!ownNames.has(name.toLowerCase())) merged[name] = value;

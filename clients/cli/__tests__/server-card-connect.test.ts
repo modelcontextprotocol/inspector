@@ -349,6 +349,46 @@ describe("resolveServerCardConnection", () => {
     });
   });
 
+  it("still masks a secret declared on an overridden fixed header", async () => {
+    const error = await resolveAgainst(
+      [
+        {
+          type: "streamable-http",
+          url: "https://{tenant}.example.com/mcp",
+          headers: [
+            {
+              name: "Authorization",
+              value: "Bearer {tenant}",
+              variables: { tenant: { isRequired: true, isSecret: true } },
+            },
+          ],
+        },
+      ],
+      {
+        cardVars: { tenant: "not a host" },
+        headers: { Authorization: "Bearer mine" },
+      },
+    ).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toContain("Server Card input rejected");
+    expect((error as Error).message).not.toContain("not a host");
+    expect((error as Error).message).not.toContain("not%20a%20host");
+  });
+
+  it("keeps a user-filled header's default when --header gives it empty", async () => {
+    const connection = await resolveAgainst(
+      [
+        {
+          type: "streamable-http",
+          url: "https://example.com/mcp",
+          headers: [{ name: "X-Region", default: "us", choices: ["us", "eu"] }],
+        },
+      ],
+      { headers: { "x-region": "" } },
+    );
+    expect(connection.headers).toEqual({ "X-Region": "us" });
+  });
+
   it("picks the remote matching --transport", async () => {
     const connection = await resolveAgainst(
       [
