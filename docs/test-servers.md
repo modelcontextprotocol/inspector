@@ -508,9 +508,10 @@ Server Card: one fetched over HTTPS from the connection's own origin, on the
 remote matching the connection. No showcase config serves both Events and a
 card, and the Server Card fixture's card is plain HTTP and names the local
 listener's origin, so locally every occurrence is badged **v1a not checked**,
-and the `v1,` HMAC alone decides whether it is accepted. The fixture card
-(`server-card-http.json`) still shows its key (`kid` `fixture-2026-12`) and egress
-ranges in the subscribe form as an entry that is not used, with the reason. The key is
+and the `v1,` HMAC alone decides whether it is accepted. The card fixture
+(`server-card-http.json`, which has no Events) lists the key (`kid`
+`fixture-2026-12`) and egress ranges in **Connection Info**'s Server Card
+section, with the reason it is not trusted. The key is
 RFC 8032's first test vector, so its private seed is public; a `v1a,<sig>`
 part after the `v1,` one in the script above is signed with
 
