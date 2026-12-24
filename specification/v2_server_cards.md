@@ -364,8 +364,14 @@ Mapping from the card's input fields to the form:
 
 The saved config is an ordinary `streamable-http` or `sse` server with `url` and
 `headers`. Nothing about the card is stored with it except, in the server's
-settings, the URL the card was fetched from, so surface 2 can revisit that URL
-instead of guessing.
+settings, a **card source**, so surface 2 can revisit the same card instead of
+guessing. The card source takes one of two forms:
+
+- `{ kind: "url", cardUrl }` for a card fetched from its own URL
+- `{ kind: "inline", catalogUrl, identifier }` for a card embedded in an AI
+  Catalog entry. Such a card has no URL of its own (the SDK leaves `cardUrl`
+  undefined), so surface 2 re-fetches the catalog and reads the entry with that
+  identifier. An inline card is always untrusted for `extensionsInfo`.
 
 ### Error and empty states
 
@@ -392,8 +398,10 @@ tab of its own: a card is a few lines of metadata, and the tab bar is already
 ten tabs wide.
 
 It appears only for `streamable-http` and `sse` connections. The card is fetched
-when the modal opens: from the URL saved at import if there is one, otherwise
-from `<connected-url>/server-card`. Opening the modal again reuses the cache.
+when the modal opens, from the card source saved at import if there is one (a
+card URL, or a catalog URL plus entry identifier for an inline card), otherwise
+from `<connected-url>/server-card`. The source line names which. Opening the
+modal again reuses the cache.
 
 ### Found
 
@@ -429,7 +437,11 @@ from `<connected-url>/server-card`. Opening the modal again reuses the cache.
 └─────────────────────────────────────────────────────────────────────────────┘
 ```
 
-- **Which fields are compared:** `name` and `version` against `serverInfo`; the
+- **Which fields are compared:** `name` and `version` against `serverInfo`, but
+  only when the server reported it. A modern server may omit `serverInfo`, and
+  the modal then shows a fallback name (`serverInfoReported` is false in
+  `ConnectionInfoContent`). The fallback is not live data, so those comparisons
+  are skipped and listed as "not reported by the server". Then the
   card's `title`, `description` and `icons` against the live ones where the
   server reports them; `supportedProtocolVersions` against `server/discover`'s
   `supportedVersions` (modern) or the negotiated version (legacy); and the
@@ -490,7 +502,7 @@ by `core/extension/server-card/checks.ts`, so the CLI can print the same list
 │ ✓ Status             204 No Content                                         │
 │ ✓ Allow-Origin       *                                                      │
 │ ✓ Allow-Methods      GET                                                    │
-│ ✓ Allow-Headers      Content-Type, If-None-Match                            │
+│ ✓ Allow-Headers      Content-Type, If-None-Match (both requested)           │
 │                                                                             │
 │ CORS on GET (Origin: https://inspector.invalid)                             │
 │ ✓ Allow-Origin       *                                                      │
@@ -520,8 +532,8 @@ by `core/extension/server-card/checks.ts`, so the CLI can print the same list
 | Card | Schema | Valid against the v1 `$schema` | Errors listed (fail) |
 | Card | Media type | Response `Content-Type` is `application/mcp-server-card+json` when requested with that `Accept` | Warn |
 | Card | HTTPS | HTTPS | HTTP → warn ("local development only") |
-| CORS preflight (backend) | Status, Allow-Origin, Allow-Methods, Allow-Headers | An `OPTIONS` request with `Origin`, `Access-Control-Request-Method: GET` and `Access-Control-Request-Headers: if-none-match` gets a 2xx and the spec's `Allow-*` values | Fail, naming what is missing |
-| CORS on GET (backend) | Allow-Origin, Expose-Headers | A `GET` with an `Origin` header returns `Access-Control-Allow-Origin` and `Access-Control-Expose-Headers: ETag` | Fail, naming what is missing |
+| CORS preflight (backend) | Status, Allow-Origin, Allow-Methods, Allow-Headers | An `OPTIONS` request with `Origin`, `Access-Control-Request-Method: GET` and `Access-Control-Request-Headers: content-type, if-none-match` (both, as conformance#605 sends, since a handler may echo back only the headers requested) gets a 2xx and the spec's `Allow-*` values | Fail, naming what is missing |
+| CORS on GET (backend) | Allow-Origin, Expose-Headers | A `GET` with an `Origin` header returns `Access-Control-Allow-Origin`, and an `Access-Control-Expose-Headers` whose comma-separated tokens include `ETag` (case-insensitive) or `*`. The wildcard exposes every header to a credential-free fetch, which a card fetch is, and conformance#605 accepts it | Fail, naming what is missing |
 | CORS (browser) | Readable | A real `fetch` from the Inspector page reads the body | Fail with the browser's error. **Web only** |
 | CORS (browser) | ETag visible | Checked only when the backend's GET received an `ETag`: the page can read it too | Fail. With no `ETag` at all this row is skipped and the Caching group's ETag warning covers it. **Web only** |
 | Caching | Cache-Control | `public` and `max-age=3600` | Warn, naming the actual value |
