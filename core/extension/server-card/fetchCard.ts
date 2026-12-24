@@ -236,7 +236,13 @@ class DocumentCache<T extends object> {
     // A load with its own abort signal is never shared: sharing would let one
     // caller's abort cancel the other's load, and leave the other's abort
     // cancelling nothing.
-    if (setup.signal !== undefined) return this.revalidate(url, setup, cached);
+    // It also supersedes any shared request already in flight, which later
+    // loads must no longer join: that one started earlier, and its result
+    // may be older than this load's.
+    if (setup.signal !== undefined) {
+      this.inFlight.delete(url);
+      return this.revalidate(url, setup, cached);
+    }
     // Signal-free loads of one URL share a request: two surfaces opening
     // together must not probe the host twice.
     // A Refresh never joins a request already in flight: that one may have
