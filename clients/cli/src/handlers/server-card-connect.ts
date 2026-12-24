@@ -79,9 +79,11 @@ export interface ServerCardConnectOptions {
   /** The cache to read through; the process-wide one by default. */
   cache?: ServerCardCache;
   /**
-   * Bound on the card lookup, in ms; `0` for none. An MCP endpoint may answer
-   * the probe GET with a stream that never ends, so the lookup is bounded the
-   * way the connection is (`--connect-timeout`).
+   * Bound on the whole card lookup (both probes), in ms; `0` for none. The
+   * shared loader already gives each fetch its own deadline and refuses a
+   * non-card media type before reading the body (#3388); this lets
+   * `--connect-timeout` set the run's overall limit, as it does for the
+   * connection.
    */
   timeoutMs?: number;
 }
