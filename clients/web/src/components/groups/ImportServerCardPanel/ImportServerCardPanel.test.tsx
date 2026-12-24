@@ -1,0 +1,279 @@
+import { describe, it, expect, vi } from "vitest";
+import userEvent from "@testing-library/user-event";
+import { renderWithMantine, screen } from "../../../test/renderWithMantine";
+import type { CatalogRow } from "@inspector/core/extension/server-card/importCard.js";
+import { SERVER_CARD_SCHEMA_URL } from "@inspector/core/extension/server-card/constants.js";
+import type { FoundCard } from "@inspector/core/extension/server-card/importCard.js";
+import type {
+  CardImportConfigure,
+  CardImportStep,
+} from "../../../hooks/useServerCardImport";
+import {
+  ImportServerCardPanel,
+  type ImportServerCardPanelProps,
+} from "./ImportServerCardPanel";
+
+const FOUND: FoundCard = {
+  card: {
+    $schema: SERVER_CARD_SCHEMA_URL,
+    name: "acme/docs",
+    version: "1.0.0",
+    description: "Docs.",
+    remotes: [{ type: "sse", url: "https://acme.test/sse" }],
+  },
+  cardUrl: "https://acme.test/server-card",
+  viaReserved: false,
+  source: { kind: "url", cardUrl: "https://acme.test/server-card" },
+};
+
+const CONFIGURE: CardImportConfigure = {
+  found: FOUND,
+  title: "Docs",
+  sourceLabel: "from https://acme.test/server-card",
+  cardJson: '{ "name": "acme/docs" }',
+  validation: [{ type: "success", message: "Valid Server Card (v1 schema)" }],
+  remotes: [
+    "sse  https://acme.test/sse",
+    "streamable-http  https://acme.test/mcp",
+  ],
+  selectedRemoteIndex: 0,
+  remoteInputs: {
+    fields: [
+      {
+        key: "X-Key",
+        path: "headers.X-Key",
+        section: "header",
+        label: "X-Key",
+        control: "text",
+        required: true,
+        secret: false,
+        initialValue: "",
+        value: "",
+      },
+    ],
+    fixedHeaders: [],
+    warnings: [],
+  },
+  launchPreview: { kind: "url", value: "https://acme.test/sse", env: [] },
+  defaultServerName: "docs",
+  nameOverride: "",
+  canAdd: false,
+};
+
+const ROWS: CatalogRow[] = [
+  {
+    identifier: "docs",
+    title: "Docs Search",
+    description: "Search docs",
+    version: "1.1.0",
+    listedBy: "acme.test",
+    hostedBy: "saas.test",
+    otherDomain: true,
+    found: FOUND,
+  },
+  {
+    identifier: "ci",
+    title: "CI/CD",
+    listedBy: "acme.test",
+    otherDomain: false,
+    error: "Card could not be fetched: HTTP 404",
+  },
+];
+
+function renderPanel(
+  view: CardImportStep,
+  over: Partial<ImportServerCardPanelProps> = {},
+) {
+  const props: ImportServerCardPanelProps = {
+    input: "",
+    view,
+    canRetry: true,
+    onInputChange: vi.fn(),
+    onFetch: vi.fn(),
+    onRetry: vi.fn(),
+    onBack: vi.fn(),
+    onSelectRow: vi.fn(),
+    onContinue: vi.fn(),
+    onSelectRemote: vi.fn(),
+    onRemoteInputChange: vi.fn(),
+    onServerNameChange: vi.fn(),
+    onAddServer: vi.fn(),
+    ...over,
+  };
+  renderWithMantine(<ImportServerCardPanel {...props} />);
+  return props;
+}
+
+describe("ImportServerCardPanel", () => {
+  describe("step 1", () => {
+    it("disables Fetch until something is typed, and reports edits", async () => {
+      const user = userEvent.setup();
+      const props = renderPanel({ step: "target" });
+      expect(screen.getByRole("button", { name: "Fetch" })).toBeDisabled();
+      await user.type(
+        screen.getByLabelText("Card URL, MCP server URL, or domain"),
+        "a",
+      );
+      expect(props.onInputChange).toHaveBeenCalledWith("a");
+      expect(
+        screen.queryByRole("button", { name: "Check a Server Card…" }),
+      ).not.toBeInTheDocument();
+    });
+
+    it("fetches on submit and offers the check link when wired", async () => {
+      const user = userEvent.setup();
+      const onCheckCard = vi.fn();
+      const props = renderPanel(
+        { step: "target" },
+        { input: "acme.test", onCheckCard },
+      );
+      await user.click(screen.getByRole("button", { name: "Fetch" }));
+      expect(props.onFetch).toHaveBeenCalledTimes(1);
+      await user.click(
+        screen.getByRole("button", { name: "Check a Server Card…" }),
+      );
+      expect(onCheckCard).toHaveBeenCalledWith("acme.test");
+    });
+  });
+
+  it("shows the loading message", () => {
+    renderPanel({ step: "loading", message: "Fetching x…" });
+    expect(screen.getByRole("status")).toHaveTextContent("Fetching x…");
+  });
+
+  describe("step 2", () => {
+    it("lists each row with where it is listed and hosted, failures disabled", async () => {
+      const user = userEvent.setup();
+      const props = renderPanel({
+        step: "catalog",
+        catalog: {
+          catalogUrl: "https://acme.test/.well-known/ai-catalog.json",
+          domain: "acme.test",
+          rows: ROWS,
+        },
+      });
+      expect(
+        screen.getByText("acme.test · AI Catalog · 2 Server Cards"),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText("Listed by acme.test · Hosted by saas.test"),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText("Listed by acme.test · Hosted by —"),
+      ).toBeInTheDocument();
+      expect(screen.getByText("Other domain")).toBeInTheDocument();
+      expect(
+        screen.getByText("✗ Card could not be fetched: HTTP 404"),
+      ).toBeInTheDocument();
+      expect(screen.getByRole("radio", { name: /CI\/CD/ })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Continue →" })).toBeDisabled();
+
+      await user.click(screen.getByRole("radio", { name: /Docs Search/ }));
+      expect(props.onSelectRow).toHaveBeenCalledWith("docs");
+      await user.click(screen.getByRole("button", { name: "Refresh" }));
+      expect(props.onRetry).toHaveBeenCalled();
+      await user.click(screen.getByRole("button", { name: "← Back" }));
+      expect(props.onBack).toHaveBeenCalled();
+    });
+
+    it("enables Continue for a selected row with a card", async () => {
+      const user = userEvent.setup();
+      const props = renderPanel({
+        step: "catalog",
+        catalog: {
+          catalogUrl: "x",
+          domain: "acme.test",
+          rows: [ROWS[0] as CatalogRow],
+          selectedIdentifier: "docs",
+        },
+      });
+      expect(
+        screen.getByText("acme.test · AI Catalog · 1 Server Card"),
+      ).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Continue →" }));
+      expect(props.onContinue).toHaveBeenCalled();
+    });
+  });
+
+  describe("step 3", () => {
+    it("shows the card, its validation, the remote picker, inputs and preview", async () => {
+      const user = userEvent.setup();
+      const props = renderPanel({ step: "configure", configure: CONFIGURE });
+      expect(
+        screen.getByText("Docs · from https://acme.test/server-card"),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText("Valid Server Card (v1 schema)"),
+      ).toBeInTheDocument();
+      expect(screen.getByText("Remote Selection:")).toBeInTheDocument();
+      expect(screen.getByLabelText("Resolved launch")).toHaveTextContent(
+        "https://acme.test/sse",
+      );
+      expect(screen.getByRole("button", { name: "Add Server" })).toBeDisabled();
+
+      await user.click(screen.getByRole("radio", { name: /streamable-http/ }));
+      expect(props.onSelectRemote).toHaveBeenCalledWith(1);
+      await user.type(screen.getByLabelText(/X-Key/), "v");
+      expect(props.onRemoteInputChange).toHaveBeenCalledWith("X-Key", "v");
+      await user.type(screen.getByLabelText(/Override/), "n");
+      expect(props.onServerNameChange).toHaveBeenCalledWith("n");
+      await user.click(screen.getByRole("button", { name: "Card Contents" }));
+      expect(screen.getByText('{ "name": "acme/docs" }')).toBeInTheDocument();
+    });
+
+    it("adds, shows a submit error, and clears an override", async () => {
+      const user = userEvent.setup();
+      const props = renderPanel(
+        {
+          step: "configure",
+          configure: {
+            ...CONFIGURE,
+            remotes: ["sse  https://acme.test/sse"],
+            remoteInputs: { fields: [], fixedHeaders: [], warnings: [] },
+            nameOverride: "custom",
+            canAdd: true,
+          },
+        },
+        { submitError: "disk full" },
+      );
+      expect(screen.queryByText("Remote Selection:")).not.toBeInTheDocument();
+      expect(screen.queryByText("Headers:")).not.toBeInTheDocument();
+      expect(screen.getByText("disk full")).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Add Server" }));
+      expect(props.onAddServer).toHaveBeenCalled();
+      await user.click(screen.getByRole("button", { name: /clear/i }));
+      expect(props.onServerNameChange).toHaveBeenCalledWith("");
+    });
+  });
+
+  describe("error state", () => {
+    it("shows the message and the URLs tried, with Back and Retry", async () => {
+      const user = userEvent.setup();
+      const props = renderPanel({
+        step: "error",
+        error: {
+          message: "No Server Card at a or at b.",
+          details: ["a: HTTP 404", "b: HTTP 404"],
+        },
+      });
+      expect(
+        screen.getByText("No Server Card at a or at b."),
+      ).toBeInTheDocument();
+      expect(screen.getByText("b: HTTP 404")).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Retry" }));
+      expect(props.onRetry).toHaveBeenCalled();
+      await user.click(screen.getByRole("button", { name: "Back" }));
+      expect(props.onBack).toHaveBeenCalled();
+    });
+
+    it("hides Retry when there is nothing to repeat", () => {
+      renderPanel(
+        { step: "error", error: { message: "Enter a URL.", details: [] } },
+        { canRetry: false },
+      );
+      expect(
+        screen.queryByRole("button", { name: "Retry" }),
+      ).not.toBeInTheDocument();
+    });
+  });
+});

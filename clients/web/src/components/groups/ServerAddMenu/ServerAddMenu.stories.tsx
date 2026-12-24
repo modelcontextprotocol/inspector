@@ -9,6 +9,7 @@ const meta: Meta<typeof ServerAddMenu> = {
     onAddManually: fn(),
     onImportConfig: fn(),
     onImportServerJson: fn(),
+    onImportServerCard: fn(),
   },
 };
 

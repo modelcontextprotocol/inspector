@@ -26,6 +26,10 @@ import {
 import { ClearButton } from "../../elements/ClearButton/ClearButton";
 import { JsonEditor } from "../../elements/JsonEditor/JsonEditor";
 import type { InspectorServerJsonDraft } from "@inspector/core/mcp/types.js";
+import {
+  RemoteInputFields,
+  type RemoteInputFieldsProps,
+} from "../RemoteInputFields/RemoteInputFields";
 
 export interface ValidationResult {
   type: "success" | "warning" | "info" | "error";
@@ -51,6 +55,20 @@ export interface LaunchPreview {
   value: string;
   /** Every env var the saved config sets, in the order it sets them. */
   env: LaunchEnvEntry[];
+  /**
+   * For a remote: every header the saved server sends, secrets masked
+   * (#3367). Absent or empty when it sends none.
+   */
+  headers?: LaunchHeaderEntry[];
+}
+
+/** One header a remote sends, as the preview shows it. */
+export interface LaunchHeaderEntry {
+  name: string;
+  /** `Name: value`, or `Name: ********` when `masked`. */
+  display: string;
+  /** The value carries a declared secret and is hidden in `display`. */
+  masked: boolean;
 }
 
 /** One environment variable the launch sets, as the preview shows it. */
@@ -118,6 +136,12 @@ export interface ImportServerJsonPanelProps {
    * feeds its text back through `onJsonChange`.
    */
   onPickFile?: (file: File | null) => void;
+  /**
+   * The selected remote's URL variables and headers as form fields (#3367).
+   * Rendered in place of Environment Variables when present.
+   */
+  remoteInputs?: Omit<RemoteInputFieldsProps, "onChange">;
+  onRemoteInputChange?: (key: string, value: string) => void;
 }
 
 const validationIcons: Record<
@@ -217,6 +241,12 @@ function formatLaunchTitle(preview: LaunchPreview): string {
   return preview.kind === "command" ? "Command to Run:" : "Remote URL:";
 }
 
+function formatLaunchHint(preview: LaunchPreview): string {
+  return preview.kind === "command"
+    ? "Review this before adding: the command and environment below are exactly what will be saved and run."
+    : "Review this before adding: the URL and headers below are exactly what will be saved and sent.";
+}
+
 function formatRuntimeControlWarning(entries: LaunchEnvEntry[]): string {
   const names = entries.map((entry) => entry.name).join(", ");
   return (
@@ -247,6 +277,80 @@ function LaunchEnv({ env }: LaunchEnvProps) {
         </LaunchEnvRow>
       ))}
     </LaunchEnvList>
+  );
+}
+
+interface LaunchHeadersProps {
+  headers: LaunchHeaderEntry[];
+}
+
+/** The headers a remote sends, one `Name: value` row each. */
+function LaunchHeaders({ headers }: LaunchHeadersProps) {
+  return (
+    <LaunchEnvList role="group" aria-label="Resolved headers">
+      <HintText>Headers set:</HintText>
+      {headers.map((entry) => (
+        <LaunchEnvRow key={entry.name}>
+          <LaunchEnvCode>{entry.display}</LaunchEnvCode>
+          {entry.masked && <SecretBadge>Secret</SecretBadge>}
+        </LaunchEnvRow>
+      ))}
+    </LaunchEnvList>
+  );
+}
+
+export interface ValidationResultsProps {
+  validation: ValidationResult[];
+}
+
+/**
+ * The Validation Results disclosure, open by default. Shared with the Server
+ * Card import's step 3 (#3367).
+ */
+export function ValidationResults({ validation }: ValidationResultsProps) {
+  // Accordion stays inline: a compound, `multiple`-discriminated generic, so
+  // `.withProps()` loses its JSX call signature.
+  return (
+    <Accordion variant="separated" defaultValue="validation">
+      <Accordion.Item value="validation">
+        <Accordion.Control>Validation Results</Accordion.Control>
+        <Accordion.Panel>
+          <Stack gap="xs">
+            {validation.map((result, index) => {
+              const { icon, color } = validationIcons[result.type];
+              return (
+                <Group key={index} gap="xs">
+                  <Text c={color}>{icon}</Text>
+                  <Text size="sm">{result.message}</Text>
+                </Group>
+              );
+            })}
+          </Stack>
+        </Accordion.Panel>
+      </Accordion.Item>
+    </Accordion>
+  );
+}
+
+export interface LaunchPreviewBlockProps {
+  preview: LaunchPreview;
+}
+
+/**
+ * What an import will save: the command or URL, then the env vars or headers
+ * it sets. Shared with the Server Card import's step 3 (#3367).
+ */
+export function LaunchPreviewBlock({ preview }: LaunchPreviewBlockProps) {
+  return (
+    <>
+      <Title order={5}>{formatLaunchTitle(preview)}</Title>
+      <HintText>{formatLaunchHint(preview)}</HintText>
+      <LaunchCode aria-label="Resolved launch">{preview.value}</LaunchCode>
+      {preview.env.length > 0 && <LaunchEnv env={preview.env} />}
+      {preview.headers && preview.headers.length > 0 && (
+        <LaunchHeaders headers={preview.headers} />
+      )}
+    </>
   );
 }
 
@@ -315,6 +419,8 @@ function EnvVarField({ envVar, onEnvVarChange }: EnvVarFieldProps) {
   );
 }
 
+function noop(): void {}
+
 function formatPackageLabel(pkg: PackageInfo): string {
   return `${pkg.registryType}: ${pkg.identifier} (${pkg.runtimeHint})`;
 }
@@ -338,6 +444,8 @@ export function ImportServerJsonPanel({
   onFileContentsChange,
   fileContentsHighlight,
   onPickFile,
+  remoteInputs,
+  onRemoteInputChange,
 }: ImportServerJsonPanelProps) {
   // Validation results + the name-override field only make sense once there's
   // something to validate, so they stay hidden until content is pasted/loaded.
@@ -402,24 +510,7 @@ export function ImportServerJsonPanel({
 
       {hasContent && (
         <>
-          <Accordion variant="separated" defaultValue="validation">
-            <Accordion.Item value="validation">
-              <Accordion.Control>Validation Results</Accordion.Control>
-              <Accordion.Panel>
-                <Stack gap="xs">
-                  {validation.map((result, index) => {
-                    const { icon, color } = validationIcons[result.type];
-                    return (
-                      <Group key={index} gap="xs">
-                        <Text c={color}>{icon}</Text>
-                        <Text size="sm">{result.message}</Text>
-                      </Group>
-                    );
-                  })}
-                </Stack>
-              </Accordion.Panel>
-            </Accordion.Item>
-          </Accordion>
+          <ValidationResults validation={validation} />
 
           {packages && packages.length > 1 && (
             <>
@@ -445,17 +536,7 @@ export function ImportServerJsonPanel({
           {launchPreview && (
             <>
               <Divider />
-              <Title order={5}>{formatLaunchTitle(launchPreview)}</Title>
-              <HintText>
-                Review this before adding: the command and environment below are
-                exactly what will be saved and run.
-              </HintText>
-              <LaunchCode aria-label="Resolved launch">
-                {launchPreview.value}
-              </LaunchCode>
-              {launchPreview.env.length > 0 && (
-                <LaunchEnv env={launchPreview.env} />
-              )}
+              <LaunchPreviewBlock preview={launchPreview} />
               {flaggedEnv.length > 0 && (
                 <RuntimeControlWarning
                   flagged={flaggedEnv}
@@ -465,6 +546,19 @@ export function ImportServerJsonPanel({
               )}
             </>
           )}
+
+          {remoteInputs &&
+            (remoteInputs.fields.length > 0 ||
+              remoteInputs.fixedHeaders.length > 0 ||
+              remoteInputs.warnings.length > 0) && (
+              <>
+                <Divider />
+                <RemoteInputFields
+                  {...remoteInputs}
+                  onChange={onRemoteInputChange ?? noop}
+                />
+              </>
+            )}
 
           {envVars.length > 0 && (
             <>

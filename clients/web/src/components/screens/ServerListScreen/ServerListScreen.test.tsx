@@ -24,6 +24,7 @@ const baseProps = {
   onAddManually: vi.fn(),
   onImportConfig: vi.fn(),
   onImportServerJson: vi.fn(),
+  onImportServerCard: vi.fn(),
   onExport: vi.fn(),
   onToggleConnection: vi.fn(),
   onConnectionInfo: vi.fn(),

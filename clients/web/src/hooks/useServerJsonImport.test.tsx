@@ -746,3 +746,134 @@ describe("useServerJsonImport", () => {
     });
   });
 });
+
+// A registry remote whose headers and URL variables are form fields (#3367).
+const REMOTE_SERVER_JSON = JSON.stringify({
+  name: "io.github.acme/remote",
+  remotes: [
+    {
+      type: "streamable-http",
+      url: "https://api.acme.test/{region}/mcp",
+      variables: { region: { default: "us", choices: ["us", "eu"] } },
+      headers: [
+        { name: "X-Api-Key", isRequired: true, isSecret: true },
+        { name: "X-Client", value: "inspector" },
+      ],
+    },
+  ],
+});
+
+describe("useServerJsonImport — remote inputs (#3367)", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    act(() => {
+      vi.runOnlyPendingTimers();
+    });
+    vi.useRealTimers();
+  });
+
+  it("turns a remote's variables and headers into fields and blocks Add until required ones are filled", () => {
+    const { result } = setup();
+    typeAndFlush(result, REMOTE_SERVER_JSON);
+    expect(
+      result.current.remoteInputs?.fields.map((f) => [f.key, f.value]),
+    ).toEqual([
+      ["region", "us"],
+      ["X-Api-Key", ""],
+    ]);
+    expect(result.current.remoteInputs?.fixedHeaders).toEqual([
+      { name: "X-Client", value: "inspector" },
+    ]);
+    expect(result.current.canAdd).toBe(false);
+    expect(result.current.validation).toContainEqual({
+      type: "warning",
+      message: "Missing required input: X-Api-Key",
+    });
+    expect(result.current.launchPreview).toEqual({
+      kind: "url",
+      value: "https://api.acme.test/us/mcp",
+      env: [],
+    });
+  });
+
+  it("previews the resolved URL and headers, masking the secret", () => {
+    const { result } = setup();
+    typeAndFlush(result, REMOTE_SERVER_JSON);
+    act(() => result.current.setRemoteInput("X-Api-Key", "k-1"));
+    act(() => result.current.setRemoteInput("region", "eu"));
+    expect(result.current.canAdd).toBe(true);
+    expect(result.current.launchPreview).toEqual({
+      kind: "url",
+      value: "https://api.acme.test/eu/mcp",
+      env: [],
+      headers: [
+        {
+          name: "X-Api-Key",
+          display: `X-Api-Key: ${SECRET_MASK}`,
+          masked: true,
+        },
+        {
+          name: "X-Client",
+          display: "X-Client: inspector",
+          masked: false,
+        },
+      ],
+    });
+  });
+
+  it("submits the resolved config with its headers as settings", async () => {
+    const { result, onAddServer } = setup();
+    typeAndFlush(result, REMOTE_SERVER_JSON);
+    act(() => result.current.setRemoteInput("X-Api-Key", "k-1"));
+    let ok = false;
+    await act(async () => {
+      ok = await result.current.submit();
+    });
+    expect(ok).toBe(true);
+    expect(onAddServer).toHaveBeenCalledWith(
+      "remote",
+      { type: "streamable-http", url: "https://api.acme.test/us/mcp" },
+      expect.objectContaining({
+        headers: [
+          { key: "X-Api-Key", value: "k-1" },
+          { key: "X-Client", value: "inspector" },
+        ],
+      }),
+    );
+  });
+
+  it("refuses to submit while a required remote input is empty", async () => {
+    const { result, onAddServer } = setup();
+    typeAndFlush(result, REMOTE_SERVER_JSON);
+    let ok = true;
+    await act(async () => {
+      ok = await result.current.submit();
+    });
+    expect(ok).toBe(false);
+    expect(onAddServer).not.toHaveBeenCalled();
+    expect(result.current.validation).toContainEqual({
+      type: "error",
+      message: "Missing required input: X-Api-Key",
+    });
+  });
+
+  it("adds a remote without headers with no settings", async () => {
+    const { result, onAddServer } = setup();
+    typeAndFlush(
+      result,
+      JSON.stringify({
+        name: "io.github.acme/plain",
+        remotes: [{ type: "sse", url: "https://acme.test/sse" }],
+      }),
+    );
+    await act(async () => {
+      await result.current.submit();
+    });
+    expect(onAddServer).toHaveBeenCalledWith("plain", {
+      type: "sse",
+      url: "https://acme.test/sse",
+    });
+  });
+});

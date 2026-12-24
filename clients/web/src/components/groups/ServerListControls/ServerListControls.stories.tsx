@@ -18,6 +18,7 @@ export const WithServers: Story = {
     onAddManually: fn(),
     onImportConfig: fn(),
     onImportServerJson: fn(),
+    onImportServerCard: fn(),
     onExport: fn(),
   },
   play: async ({ canvasElement, args }) => {
@@ -40,6 +41,7 @@ export const WithoutServers: Story = {
     onAddManually: fn(),
     onImportConfig: fn(),
     onImportServerJson: fn(),
+    onImportServerCard: fn(),
     onExport: fn(),
   },
   play: async ({ canvasElement }) => {

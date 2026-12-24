@@ -18,6 +18,10 @@
  */
 import type { MCPServerConfig, StdioServerConfig } from "../types.js";
 import { validateStoreId } from "../../storage/store-id.js";
+import {
+  ServerCardRemoteSchema,
+  type ServerCardRemote,
+} from "../../extension/server-card/sdkShim.js";
 
 /** A registry package's environment-variable declaration. */
 export interface ServerJsonEnvVar {
@@ -51,6 +55,15 @@ export interface ServerJsonOption {
   baseConfig: MCPServerConfig;
   /** Env vars declared for this option (empty for remotes). */
   envVars: ServerJsonEnvVar[];
+  /**
+   * For a remote, its declaration in the Server Card remote shape the
+   * registry shares (#3367), when it parses as one. Its `headers` and
+   * `variables` become form fields (`core/extension/server-card/remoteInputs.ts`)
+   * instead of being dropped or filled from `default` alone. Absent for a
+   * package, and for a remote too malformed to parse, which keeps the
+   * defaults-only `baseConfig`.
+   */
+  remote?: ServerCardRemote;
 }
 
 export interface ParsedServerJson {
@@ -341,12 +354,14 @@ function parseRemote(raw: Record<string, unknown>): ServerJsonOption | null {
   // Label remotes as "remote" (the install method); the transport variant
   // (streamable-http / sse) is carried in runtimeHint so the picker shows
   // e.g. "remote: https://… (streamable-http)".
+  const declared = ServerCardRemoteSchema.safeParse(raw);
   return {
     registryType: "remote",
     identifier: resolvedUrl,
     runtimeHint: transport,
     baseConfig,
     envVars: [],
+    ...(declared.success ? { remote: declared.data } : {}),
   };
 }
 

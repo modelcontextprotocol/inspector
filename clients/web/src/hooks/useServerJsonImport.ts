@@ -15,15 +15,26 @@ import {
 } from "@inspector/core/mcp/import/index.js";
 import type {
   InspectorServerJsonDraft,
+  InspectorServerSettings,
   MCPServerConfig,
 } from "@inspector/core/mcp/types.js";
+import {
+  remoteForm,
+  resolveRemoteImport,
+  secretHeaderNames,
+  type RemoteForm,
+  type RemoteResolution,
+} from "@inspector/core/extension/server-card/remoteInputs.js";
+import { importedServerSettings } from "@inspector/core/extension/server-card/importCard.js";
 import type {
   EnvVarInfo,
   LaunchEnvEntry,
+  LaunchHeaderEntry,
   LaunchPreview,
   PackageInfo,
   ValidationResult,
 } from "../components/groups/ImportServerJsonPanel/ImportServerJsonPanel";
+import type { RemoteInputFieldsProps } from "../components/groups/RemoteInputFields/RemoteInputFields";
 import { errorMessage } from "../utils/errorFormat";
 import { formatCommandLine, quoteShellArg } from "../utils/commandLine";
 
@@ -121,9 +132,17 @@ function describeEnvEntry(
 export function describeLaunch(
   config: MCPServerConfig,
   secrets: DeclaredSecrets = new Map(),
+  headers: Readonly<Record<string, string>> = {},
+  secretHeaders: ReadonlySet<string> = new Set(),
 ): LaunchPreview {
   if (config.type === "sse" || config.type === "streamable-http") {
-    return { kind: "url", value: config.url, env: [] };
+    const described = describeHeaders(headers, secretHeaders);
+    return {
+      kind: "url",
+      value: config.url,
+      env: [],
+      ...(described.length > 0 ? { headers: described } : {}),
+    };
   }
   return {
     kind: "command",
@@ -149,6 +168,40 @@ export function runtimeControlSignature(config: MCPServerConfig): string {
   return flagged.length > 0 ? JSON.stringify(flagged) : "";
 }
 
+/**
+ * The headers a remote import sends, as the preview lists them: `Name: value`,
+ * with every header that carries a declared secret masked (#3367).
+ */
+function describeHeaders(
+  headers: Readonly<Record<string, string>>,
+  secretHeaders: ReadonlySet<string>,
+): LaunchHeaderEntry[] {
+  return Object.entries(headers).map(([name, value]) => {
+    const masked = secretHeaders.has(name);
+    return {
+      name,
+      display: `${name}: ${masked ? SECRET_MASK : value}`,
+      masked,
+    };
+  });
+}
+
+/**
+ * The form values for a remote's fields: what the user entered, else the
+ * declared default. Read as own properties, for the reason {@link ownValue}
+ * gives.
+ */
+export function remoteFormValues(
+  form: RemoteForm,
+  entered: Record<string, string>,
+): Record<string, string> {
+  const values: Record<string, string> = {};
+  for (const field of form.fields) {
+    values[field.key] = ownValue(entered, field.key) ?? field.initialValue;
+  }
+  return values;
+}
+
 function parseDraft(rawText: string): ParseState {
   if (!rawText.trim()) return { ok: null };
   try {
@@ -166,8 +219,15 @@ export interface UseServerJsonImportOptions {
   opened: boolean;
   /** Ids already in use — drives the duplicate-id warning. */
   existingIds: string[];
-  /** Persist the chosen server. Resolves once the catalog has been updated. */
-  onAddServer: (id: string, config: MCPServerConfig) => Promise<void> | void;
+  /**
+   * Persist the chosen server. Resolves once the catalog has been updated.
+   * `settings` carries a remote's resolved headers, when it sends any.
+   */
+  onAddServer: (
+    id: string,
+    config: MCPServerConfig,
+    settings?: InspectorServerSettings,
+  ) => Promise<void> | void;
 }
 
 /** View-model the dumb `ImportServerJsonPanel` renders from. */
@@ -176,6 +236,8 @@ export interface ServerJsonImportViewModel {
   validation: ValidationResult[];
   packages?: PackageInfo[];
   envVars: EnvVarInfo[];
+  /** A selected remote's URL variables and headers as fields (#3367). */
+  remoteInputs?: Omit<RemoteInputFieldsProps, "onChange">;
   /** What importing the selected option will save and run. */
   launchPreview?: LaunchPreview;
   /**
@@ -191,6 +253,8 @@ export interface ServerJsonImportViewModel {
   setRawText: (content: string) => void;
   selectPackage: (index: number) => void;
   setEnvVar: (name: string, value: string) => void;
+  /** Set a remote input; shares the draft's override map with env vars. */
+  setRemoteInput: (key: string, value: string) => void;
   setServerName: (name: string) => void;
   setRuntimeControlAcknowledged: (acknowledged: boolean) => void;
   pickFile: (file: File | null) => Promise<void>;
@@ -291,8 +355,25 @@ export function useServerJsonImport({
   // edit has not been shown to the user and must not be submittable.
   const previewIsCurrent = draft.rawText === debouncedText;
 
+  // A remote's inputs share the draft's override map with a package's env
+  // vars: one option is selected at a time, and each reads only its own keys.
+  const selectedRemote = selectedOption?.remote;
+  const form = useMemo(
+    () => (selectedRemote ? remoteForm(selectedRemote) : undefined),
+    [selectedRemote],
+  );
+  const remoteValues = form
+    ? remoteFormValues(form, draft.envOverrides)
+    : undefined;
+  const resolution: RemoteResolution | undefined =
+    selectedRemote && remoteValues
+      ? resolveRemoteImport(selectedRemote, remoteValues)
+      : undefined;
+
   const selectedConfig = selectedOption
-    ? buildServerConfigForSelection(selectedOption, draft.envOverrides)
+    ? resolution?.ok
+      ? resolution.config
+      : buildServerConfigForSelection(selectedOption, draft.envOverrides)
     : undefined;
   const signature = selectedConfig
     ? runtimeControlSignature(selectedConfig)
@@ -308,7 +389,8 @@ export function useServerJsonImport({
     selection !== undefined &&
     selection.idIsValid &&
     !selection.idIsDuplicate &&
-    (signature === "" || runtimeControlAcknowledged);
+    (signature === "" || runtimeControlAcknowledged) &&
+    (resolution === undefined || resolution.ok);
 
   const packages: PackageInfo[] | undefined = parsed?.options.map((o) => ({
     registryType: o.registryType,
@@ -350,8 +432,25 @@ export function useServerJsonImport({
   }));
 
   const launchPreview = selectedConfig
-    ? describeLaunch(selectedConfig, secrets)
+    ? describeLaunch(
+        selectedConfig,
+        secrets,
+        resolution?.ok ? resolution.headers : {},
+        selectedRemote ? secretHeaderNames(selectedRemote) : new Set(),
+      )
     : undefined;
+
+  const remoteInputs =
+    form && remoteValues
+      ? {
+          fields: form.fields.map((field) => ({
+            ...field,
+            value: remoteValues[field.key] ?? "",
+          })),
+          fixedHeaders: form.fixedHeaders,
+          warnings: form.warnings,
+        }
+      : undefined;
 
   const validation: ValidationResult[] = useMemo(() => {
     if (parseState.ok === null) {
@@ -372,6 +471,9 @@ export function useServerJsonImport({
         message: `${parseState.parsed.options.length} runnable option(s) found.`,
       },
     ];
+    if (resolution && !resolution.ok) {
+      results.push({ type: "warning", message: resolution.message });
+    }
     if (selection && !selection.idIsValid) {
       results.push({
         type: "error",
@@ -385,7 +487,7 @@ export function useServerJsonImport({
       });
     }
     return results;
-  }, [parseState, selection]);
+  }, [parseState, selection, resolution]);
 
   const allValidation = submitError
     ? [...validation, { type: "error" as const, message: submitError }]
@@ -410,6 +512,10 @@ export function useServerJsonImport({
       ...d,
       envOverrides: { ...d.envOverrides, [name]: value },
     }));
+  }
+
+  function setRemoteInput(key: string, value: string) {
+    setEnvVar(key, value);
   }
 
   function setServerName(name: string) {
@@ -457,10 +563,24 @@ export function useServerJsonImport({
       setSubmitError("Fix the validation errors before adding the server.");
       return false;
     }
-    const config = buildServerConfigForSelection(
+    let config = buildServerConfigForSelection(
       sel.selectedOption,
       draft.envOverrides,
     );
+    let settings: InspectorServerSettings | undefined;
+    const remote = sel.selectedOption.remote;
+    if (remote) {
+      const live = resolveRemoteImport(
+        remote,
+        remoteFormValues(remoteForm(remote), draft.envOverrides),
+      );
+      if (!live.ok) {
+        setSubmitError(live.message);
+        return false;
+      }
+      config = live.config;
+      settings = importedServerSettings(live.headers);
+    }
     // The confirmation must cover the values being saved, not merely some
     // values the user once confirmed. Add is disabled otherwise; this covers a
     // click that lands before the button re-renders.
@@ -472,7 +592,10 @@ export function useServerJsonImport({
       return false;
     }
     try {
-      await onAddServer(sel.serverId, config);
+      // Settings only when a remote sends headers: a package import keeps the
+      // two-argument call it has always made.
+      if (settings === undefined) await onAddServer(sel.serverId, config);
+      else await onAddServer(sel.serverId, config, settings);
       return true;
     } catch (err) {
       setSubmitError(errorMessage(err));
@@ -485,6 +608,7 @@ export function useServerJsonImport({
     validation: allValidation,
     packages,
     envVars,
+    remoteInputs,
     launchPreview,
     runtimeControlAcknowledged,
     canAdd,
@@ -494,6 +618,7 @@ export function useServerJsonImport({
     setRawText,
     selectPackage,
     setEnvVar,
+    setRemoteInput,
     setServerName,
     setRuntimeControlAcknowledged,
     pickFile,

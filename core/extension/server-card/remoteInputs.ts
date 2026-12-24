@@ -1,0 +1,200 @@
+/**
+ * The form a card remote's inputs become, and the config the filled form
+ * resolves to (#3367). Shared by the Server Card import and the registry
+ * `server.json` import, whose `remotes[]` entries have the same shape: before
+ * this, a `server.json` remote dropped its `headers` and filled `{var}`
+ * templates only from `default`.
+ *
+ * The mapping follows the spec's table (`specification/v2_server_cards.md`,
+ * "Step 3"):
+ *
+ * | Card input           | Field                                               |
+ * | -------------------- | --------------------------------------------------- |
+ * | `isRequired`         | required; Add stays disabled until filled           |
+ * | `isSecret`           | a password field, masked in the preview             |
+ * | `choices`            | a select restricted to them                         |
+ * | `default`            | pre-filled                                          |
+ * | `placeholder`        | placeholder text                                    |
+ * | `value` (fixed)      | read-only, not a field                              |
+ * | `format: number`     | a number field                                      |
+ * | `format: boolean`    | a switch, sent as `"true"` / `"false"`              |
+ * | `format: filepath`   | a text field plus a warning: a header has no file   |
+ *
+ * Which inputs are promptable, and how the filled values substitute, is the
+ * SDK's: {@link requiredRemoteInputs} and {@link resolveRemote} (`sdkShim.ts`).
+ * This module only shapes them for a form and turns the result into an
+ * Inspector config.
+ *
+ * Pure and browser-safe.
+ */
+
+import type { MCPServerConfig } from "../../mcp/types.js";
+import {
+  requiredRemoteInputs,
+  resolveRemote,
+  ServerCardError,
+  type ServerCardInput,
+  type ServerCardRemote,
+} from "./sdkShim.js";
+
+/** The control a field renders as. */
+export type RemoteFieldControl =
+  | "text"
+  | "password"
+  | "select"
+  | "number"
+  | "boolean";
+
+/** One promptable input of a remote, ready for a form. */
+export interface RemoteField {
+  /** Key in the values map, and in {@link resolveRemote}'s `inputs`. */
+  key: string;
+  /** Where the input sits on the remote (`variables.region`, `headers.X-Key`). */
+  path: string;
+  /** What the field is for: a URL variable or an HTTP header. */
+  section: "variable" | "header";
+  /** Field label: the variable or header name, with its header for a nested one. */
+  label: string;
+  control: RemoteFieldControl;
+  required: boolean;
+  /** Declared `isSecret`: entered masked and masked in the preview. */
+  secret: boolean;
+  description?: string;
+  placeholder?: string;
+  /** For a `select`: the only allowed values. */
+  choices?: string[];
+  /** Pre-filled value: the declared `default`. Empty when there is none. */
+  initialValue: string;
+}
+
+/** A header whose value the card fixes; shown read-only, never a field. */
+export interface FixedHeader {
+  name: string;
+  /** The declared `value`, `{var}` references and all. */
+  value: string;
+}
+
+/** Everything a form needs to render one remote's inputs. */
+export interface RemoteForm {
+  fields: RemoteField[];
+  fixedHeaders: FixedHeader[];
+  /** Problems the form can show but not fix, such as a `filepath` header. */
+  warnings: string[];
+}
+
+function controlFor(input: ServerCardInput): RemoteFieldControl {
+  if (input.choices !== undefined && input.choices.length > 0) return "select";
+  if (input.isSecret === true) return "password";
+  if (input.format === "number") return "number";
+  if (input.format === "boolean") return "boolean";
+  return "text";
+}
+
+function labelFor(path: string, key: string): string {
+  // `headers.<name>.variables.<key>`: name the header the variable feeds.
+  const nested = /^headers\.(.+)\.variables\./.exec(path);
+  return nested?.[1] === undefined ? key : `${key} (in ${nested[1]})`;
+}
+
+/**
+ * The form for `remote`: one field per promptable input, in the SDK's order
+ * (URL variables, then headers and their nested variables), plus the headers
+ * the card fixes.
+ */
+export function remoteForm(remote: ServerCardRemote): RemoteForm {
+  const warnings: string[] = [];
+  const fields = requiredRemoteInputs(remote).map(
+    ({ key, path, input, required }): RemoteField => {
+      if (input.format === "filepath" && path.startsWith("headers.")) {
+        warnings.push(
+          `${key} is declared as a file path, but a header has no file to read: enter the value itself.`,
+        );
+      }
+      return {
+        key,
+        path,
+        section: path.startsWith("variables.") ? "variable" : "header",
+        label: labelFor(path, key),
+        control: controlFor(input),
+        required,
+        secret: input.isSecret === true,
+        ...(input.description === undefined
+          ? {}
+          : { description: input.description }),
+        ...(input.placeholder === undefined
+          ? {}
+          : { placeholder: input.placeholder }),
+        ...(input.choices === undefined || input.choices.length === 0
+          ? {}
+          : { choices: input.choices }),
+        initialValue: input.default ?? "",
+      };
+    },
+  );
+  const fixedHeaders = (remote.headers ?? [])
+    .filter((header) => header.value !== undefined)
+    .map((header) => ({ name: header.name, value: header.value ?? "" }));
+  return { fields, fixedHeaders, warnings };
+}
+
+/**
+ * The header names whose resolved value carries a secret: a header declared
+ * `isSecret`, or a fixed one with a secret nested variable. The preview masks
+ * these.
+ */
+export function secretHeaderNames(remote: ServerCardRemote): Set<string> {
+  const names = new Set<string>();
+  for (const header of remote.headers ?? []) {
+    const nestedSecret = Object.values(header.variables ?? {}).some(
+      (variable) => variable.isSecret === true,
+    );
+    if (header.isSecret === true || nestedSecret) names.add(header.name);
+  }
+  return names;
+}
+
+/** A remote resolved to what the import saves. */
+export type RemoteResolution =
+  | {
+      ok: true;
+      config: MCPServerConfig;
+      /** Header values to save on the server's settings. */
+      headers: Record<string, string>;
+    }
+  | {
+      ok: false;
+      /** Every required input still empty, by key. */
+      missing: string[];
+      message: string;
+    };
+
+/**
+ * Resolves `remote` with the form's `values`. An empty value counts as not
+ * entered, so a field the user cleared falls back to the declared default and
+ * a required one is reported missing rather than saved as `""`.
+ */
+export function resolveRemoteImport(
+  remote: ServerCardRemote,
+  values: Readonly<Record<string, string>>,
+): RemoteResolution {
+  const inputs: Record<string, string> = {};
+  for (const [key, value] of Object.entries(values)) {
+    if (value !== "") inputs[key] = value;
+  }
+  try {
+    const resolved = resolveRemote(remote, inputs);
+    return {
+      ok: true,
+      config: { type: resolved.type, url: resolved.url.href },
+      headers: resolved.headers,
+    };
+  } catch (error) {
+    /* v8 ignore next -- resolveRemote throws only ServerCardError */
+    if (!(error instanceof ServerCardError)) throw error;
+    return {
+      ok: false,
+      missing: error.missing?.map((entry) => entry.key) ?? [],
+      message: error.message,
+    };
+  }
+}
