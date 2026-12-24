@@ -372,6 +372,82 @@ describe("ServerCardCache card loads", () => {
     );
   });
 
+  it("does not let a Refresh join a request already in flight", async () => {
+    const { cache } = cacheAt();
+    const { fetchFn } = queuedFetch(card(), card());
+    const [a, b] = await Promise.all([
+      cache.loadServerCard(CARD_URL, { fetch: fetchFn }),
+      cache.loadServerCard(CARD_URL, { fetch: fetchFn }, { refresh: true }),
+    ]);
+    expect(a).not.toBe(b);
+    expect(fetchFn).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps a pending Refresh joinable after an older load finishes first", async () => {
+    const { cache } = cacheAt();
+    let releaseRefresh: (response: Response) => void = () => {};
+    const held = new Promise<Response>((resolve) => {
+      releaseRefresh = resolve;
+    });
+    const answers: (() => Promise<Response>)[] = [
+      async () => card()(),
+      () => held,
+    ];
+    const fetchFn = vi.fn(async () => {
+      const next = answers.shift();
+      if (next === undefined) throw new Error("no more answers queued");
+      return next();
+    });
+    const older = cache.loadServerCard(CARD_URL, { fetch: fetchFn });
+    const refresh = cache.loadServerCard(
+      CARD_URL,
+      { fetch: fetchFn },
+      { refresh: true },
+    );
+    await older;
+    const joined = cache.loadServerCard(CARD_URL, { fetch: fetchFn });
+    releaseRefresh(card()());
+    expect(await joined).toBe(await refresh);
+    expect(fetchFn).toHaveBeenCalledTimes(2);
+  });
+
+  it("stops later loads joining a shared request a signal-bearing load superseded", async () => {
+    const { cache } = cacheAt();
+    const v2 = { ...CARD, description: "Weather data, v2." };
+    let releaseOld: (response: Response) => void = () => {};
+    const held = new Promise<Response>((resolve) => {
+      releaseOld = resolve;
+    });
+    const answers: (() => Promise<Response>)[] = [
+      () => held,
+      async () =>
+        new Response(JSON.stringify(v2), {
+          headers: { "content-type": SERVER_CARD_MEDIA_TYPE },
+        }),
+      async () =>
+        new Response(JSON.stringify(v2), {
+          headers: { "content-type": SERVER_CARD_MEDIA_TYPE },
+        }),
+    ];
+    const fetchFn = vi.fn(async () => {
+      const next = answers.shift();
+      if (next === undefined) throw new Error("no more answers queued");
+      return next();
+    });
+    const old = cache.loadServerCard(CARD_URL, { fetch: fetchFn });
+    await cache.loadServerCard(
+      CARD_URL,
+      { fetch: fetchFn, signal: new AbortController().signal },
+      { refresh: true },
+    );
+    const later = await cache.loadServerCard(CARD_URL, { fetch: fetchFn });
+    expect(later.status === "found" && later.card.description).toBe(
+      v2.description,
+    );
+    releaseOld(card()());
+    await old;
+  });
+
   it("does not share a load that carries its own abort signal", async () => {
     const { cache } = cacheAt();
     const { fetchFn } = queuedFetch(card(), card());

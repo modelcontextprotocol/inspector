@@ -6,6 +6,7 @@
  */
 
 import * as z from "zod/v4";
+import type { ServerCardConfig } from "./server-card.js";
 import {
   McpServer,
   ResourceTemplate as SdkResourceTemplate,
@@ -655,6 +656,14 @@ export interface ServerConfig {
    * HTTP only — see `events.ts`.
    */
   events?: boolean | EventsConfig;
+  /**
+   * Serve a Server Card (SEP-2127) at `<mcp-url>/server-card`, an AI Catalog at
+   * `/.well-known/ai-catalog.json`, and one broken card per hosting check under
+   * `/server-card-variants/` — see `server-card.ts` (#3371). `true` takes every
+   * default. Streamable HTTP only, both eras. The card's `name` is
+   * `serverInfo.name`, so that must be reverse-DNS with exactly one slash.
+   */
+  serverCard?: boolean | ServerCardConfig;
   /**
    * Shared Events runtime. Created lazily and cached here, like
    * {@link ServerConfig.modernTaskRuntime}, so every per-request server on the
