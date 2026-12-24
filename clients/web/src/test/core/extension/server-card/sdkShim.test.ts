@@ -157,7 +157,11 @@ describe("fetchServerCard", () => {
   });
 
   it("tolerates bare application/json and defaults a missing $schema", async () => {
-    const { $schema: _omit, ...noSchema } = CARD;
+    const noSchema = {
+      name: CARD.name,
+      version: CARD.version,
+      description: CARD.description,
+    };
     const { fetchFn } = routedFetch({
       [URL_]: json(noSchema, "application/json; charset=utf-8"),
     });
