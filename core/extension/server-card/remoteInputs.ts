@@ -155,24 +155,68 @@ export function remoteForm(remote: ServerCardRemote): RemoteForm {
   return { fields, fixedVariables, fixedHeaders, warnings };
 }
 
+/** What the preview shows in place of a secret. */
+const SECRET_URL_MASK = "********";
+
+/**
+ * The input keys whose value is secret. {@link resolveRemote} fills every
+ * `{key}` from one flat namespace, so a secret declared anywhere (a URL
+ * variable, a header, a header's nested variable) is secret wherever it is
+ * referenced.
+ */
+function secretKeys(remote: ServerCardRemote): Set<string> {
+  const keys = new Set<string>();
+  for (const { key, input } of requiredRemoteInputs(remote)) {
+    if (input.isSecret === true) keys.add(key);
+  }
+  for (const [name, input] of Object.entries(remote.variables ?? {})) {
+    if (input.isSecret === true) keys.add(name);
+  }
+  return keys;
+}
+
 /**
  * The header names whose resolved value carries a secret: a header declared
- * `isSecret`, or a fixed one with a secret nested variable. The preview masks
+ * `isSecret`, or a fixed one whose template references a secret key, declared
+ * on the header itself or anywhere else on the remote. The preview masks
  * these.
  */
 export function secretHeaderNames(remote: ServerCardRemote): Set<string> {
+  const keys = secretKeys(remote);
   const names = new Set<string>();
   for (const header of remote.headers ?? []) {
-    const nestedSecret = Object.values(header.variables ?? {}).some(
-      (variable) => variable.isSecret === true,
+    const referencesSecret = [...keys].some(
+      (key) => header.value?.includes(`{${key}}`) === true,
     );
-    if (header.isSecret === true || nestedSecret) names.add(header.name);
+    if (header.isSecret === true || referencesSecret) names.add(header.name);
   }
   return names;
 }
 
-/** What the preview shows in place of a secret. */
-const SECRET_URL_MASK = "********";
+/**
+ * `message` with every entered secret value masked. A resolver diagnostic can
+ * quote the substituted URL (an invalid-URL error, say), which would otherwise
+ * show a masked field's value in clear text.
+ */
+function redactSecrets(
+  message: string,
+  remote: ServerCardRemote,
+  inputs: Readonly<Record<string, string>>,
+): string {
+  let redacted = message;
+  for (const key of secretKeys(remote)) {
+    const value = inputs[key];
+    if (value === undefined) continue;
+    for (const form of new Set([
+      value,
+      encodeURI(value),
+      encodeURIComponent(value),
+    ])) {
+      redacted = redacted.split(form).join(SECRET_URL_MASK);
+    }
+  }
+  return redacted;
+}
 
 /**
  * Stands in for a secret during the display resolution. Lowercase letters only,
@@ -218,9 +262,16 @@ function maskSecretVariables(
     masked[name] = SECRET_SENTINEL;
   }
   if (!any) return href;
-  return resolveRemote({ ...remote, variables }, masked)
-    .url.href.split(SECRET_SENTINEL)
-    .join(SECRET_URL_MASK);
+  try {
+    return resolveRemote({ ...remote, variables }, masked)
+      .url.href.split(SECRET_SENTINEL)
+      .join(SECRET_URL_MASK);
+  } catch {
+    // The sentinel cannot stand in everywhere a real value can (a secret
+    // scheme-and-host, or a port). Show the template, which reveals nothing,
+    // rather than block Add over a display-only failure.
+    return remote.url;
+  }
 }
 
 /** A remote resolved to what the import saves. */
@@ -267,7 +318,7 @@ export function resolveRemoteImport(
     return {
       ok: false,
       missing: error.missing?.map((entry) => entry.key) ?? [],
-      message: error.message,
+      message: redactSecrets(error.message, remote, inputs),
     };
   }
 }

@@ -198,6 +198,35 @@ describe("lookUpServerCard", () => {
     expect(fetchFn).toHaveBeenCalledTimes(1);
   });
 
+  it("falls back past an MCP endpoint that requires auth", async () => {
+    for (const code of [401, 403]) {
+      const { setup, cache } = setupFor({
+        "https://x.test/mcp": status(code),
+        "https://x.test/mcp/server-card": cardAnswer(),
+      });
+      const result = await lookUpServerCard("https://x.test/mcp", setup, {
+        cache,
+      });
+      expect(result).toMatchObject({ status: "found", viaReserved: true });
+    }
+  });
+
+  it("still rethrows an auth failure from the card location itself", async () => {
+    const { setup, cache } = setupFor({
+      "https://x.test/mcp": status(401),
+      "https://x.test/mcp/server-card": status(401),
+    });
+    await expect(
+      lookUpServerCard("https://x.test/mcp", setup, { cache }),
+    ).rejects.toMatchObject({ code: "http-error", status: 401 });
+    const direct = setupFor({ "https://x.test/server-card": status(401) });
+    await expect(
+      lookUpServerCard("https://x.test/server-card", direct.setup, {
+        cache: direct.cache,
+      }),
+    ).rejects.toMatchObject({ code: "http-error", status: 401 });
+  });
+
   it("rethrows a failure that is not 'no card here'", async () => {
     const { setup, cache } = setupFor({ "https://x.test/mcp": status(500) });
     await expect(
@@ -379,6 +408,33 @@ describe("lookUpCatalog", () => {
     const result = await lookUpCatalog(CATALOG_URL, setup, { cache });
     if (result.status !== "found") throw new Error("expected a catalog");
     expect(result.rows.map((row) => row.identifier)).toEqual(["first"]);
+  });
+
+  it("keeps cards sharing a template whose fixed values lead elsewhere", async () => {
+    const tenantCard = (name: string, tenant: string) => ({
+      ...CARD,
+      name,
+      remotes: [
+        {
+          type: "streamable-http",
+          url: "https://saas.test/{tenant}/mcp",
+          variables: { tenant: { value: tenant } },
+        },
+      ],
+    });
+    const { setup, cache } = setupFor({
+      [CATALOG_URL]: catalogAnswer({
+        specVersion: "1.0",
+        entries: [
+          entry("alpha", { data: tenantCard("acme/alpha", "alpha") }),
+          entry("beta", { data: tenantCard("acme/beta", "beta") }),
+          entry("alpha-again", { data: tenantCard("acme/a2", "alpha") }),
+        ],
+      }),
+    });
+    const result = await lookUpCatalog(CATALOG_URL, setup, { cache });
+    if (result.status !== "found") throw new Error("expected a catalog");
+    expect(result.rows.map((row) => row.identifier)).toEqual(["alpha", "beta"]);
   });
 
   it("an entry with no url and no host in its remote shows no host", async () => {

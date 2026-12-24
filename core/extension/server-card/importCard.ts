@@ -32,8 +32,10 @@ import {
 } from "./fetchCard.js";
 import {
   getAICatalogUrl,
+  resolveRemote,
   ServerCardError,
   ServerCardSchema,
+  type ServerCardRemote,
   type AICatalogEntry,
   type ServerCard,
 } from "./sdkShim.js";
@@ -173,11 +175,17 @@ export async function lookUpServerCard(
   options: LookupOptions = {},
 ): Promise<CardLookup> {
   const attempts: CardAttempt[] = [];
-  const first = await tryCard(url, setup, options, attempts, false);
+  const isReserved = new URL(url).pathname.endsWith(SERVER_CARD_PATH_SUFFIX);
+  const first = await tryCard(
+    url,
+    setup,
+    options,
+    attempts,
+    false,
+    !isReserved,
+  );
   if (first !== undefined) return first;
-  if (new URL(url).pathname.endsWith(SERVER_CARD_PATH_SUFFIX)) {
-    return { status: "not-found", attempts };
-  }
+  if (isReserved) return { status: "not-found", attempts };
   const reserved = await tryCard(
     reservedServerCardUrl(url),
     setup,
@@ -188,12 +196,44 @@ export async function lookUpServerCard(
   return reserved ?? { status: "not-found", attempts };
 }
 
+/**
+ * Where a remote leads, for de-duplicating catalog rows: the URL resolved with
+ * its fixed values and defaults, so two cards sharing a template but fixing
+ * different values stay distinct. A remote that cannot resolve without input
+ * keys on its template.
+ */
+function destinationOf(remote: ServerCardRemote): string {
+  try {
+    return resolveRemote(remote, {}).url.href;
+  } catch {
+    return remote.url;
+  }
+}
+
+/**
+ * Statuses an MCP endpoint answers a plain GET with when it requires auth.
+ * On the first probe of a URL that may be the endpoint rather than a card,
+ * they mean "not a card here", not "stop": the reserved location can still
+ * serve a public card.
+ */
+const AUTH_STATUSES: ReadonlySet<number> = new Set([401, 403]);
+
+function isAuthWall(error: unknown): error is ServerCardError {
+  return (
+    error instanceof ServerCardError &&
+    error.code === "http-error" &&
+    error.status !== undefined &&
+    AUTH_STATUSES.has(error.status)
+  );
+}
+
 async function tryCard(
   url: string,
   setup: ServerCardFetchSetup,
   options: LookupOptions,
   attempts: CardAttempt[],
   viaReserved: boolean,
+  fallsBack = false,
 ): Promise<CardLookup | undefined> {
   const cache = options.cache ?? serverCardCache;
   try {
@@ -213,6 +253,10 @@ async function tryCard(
       source: { kind: "url", cardUrl: load.url },
     };
   } catch (error) {
+    if (fallsBack && isAuthWall(error)) {
+      attempts.push({ url, outcome: describeCardError(error) });
+      return undefined;
+    }
     if (!isNotACard(error)) throw error;
     attempts.push({ url, outcome: describeCardError(error) });
     return undefined;
@@ -404,7 +448,7 @@ export async function lookUpCatalog(
   const seenRemotes = new Set<string>();
   for (const entry of entries) {
     const row = await rowFor(entry, load.url, listedBy, setup, options);
-    const remoteUrls = row.found?.card.remotes?.map((remote) => remote.url);
+    const remoteUrls = row.found?.card.remotes?.map(destinationOf);
     if (
       remoteUrls !== undefined &&
       remoteUrls.length > 0 &&

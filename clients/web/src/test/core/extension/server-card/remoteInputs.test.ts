@@ -243,4 +243,46 @@ describe("review fixes (#3379)", () => {
       displayUrl: "https://host.test/acme/********/********/published",
     });
   });
+
+  it("marks a fixed header secret when it references a secret declared elsewhere", () => {
+    const remote: ServerCardRemote = {
+      type: "streamable-http",
+      url: "https://host.test/{token}/mcp",
+      variables: { token: { isSecret: true } },
+      headers: [
+        { name: "Authorization", value: "Bearer {token}" },
+        { name: "X-Plain", value: "static" },
+      ],
+    };
+    expect([...secretHeaderNames(remote)]).toEqual(["Authorization"]);
+  });
+
+  it("redacts entered secrets from a resolver error", () => {
+    const remote: ServerCardRemote = {
+      type: "streamable-http",
+      url: "https://{tenant}/mcp",
+      variables: { tenant: { isSecret: true, isRequired: true } },
+    };
+    const resolution = resolveRemoteImport(remote, { tenant: "my secret" });
+    expect(resolution.ok).toBe(false);
+    if (resolution.ok) return;
+    expect(resolution.message).not.toContain("my secret");
+    expect(resolution.message).not.toContain("my%20secret");
+  });
+
+  it("shows the template when the masked display cannot resolve", () => {
+    const remote: ServerCardRemote = {
+      type: "streamable-http",
+      url: "{endpoint}/mcp",
+      variables: { endpoint: { isSecret: true, isRequired: true } },
+    };
+    const resolution = resolveRemoteImport(remote, {
+      endpoint: "https://host.test/private",
+    });
+    expect(resolution).toMatchObject({
+      ok: true,
+      config: { url: "https://host.test/private/mcp" },
+      displayUrl: "{endpoint}/mcp",
+    });
+  });
 });
