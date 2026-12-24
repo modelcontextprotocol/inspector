@@ -127,7 +127,7 @@ The flag list is read from the CLI's own commander definition when the script is
 
 ### MCP server (which server to connect to)
 
-Options that specify the MCP server (catalog/config file, ad-hoc command/URL, env vars, headers) are shared by the Web, CLI, and TUI and are documented in [MCP server configuration](../../docs/mcp-server-configuration.md): `--catalog` (writable catalog, seeded **empty** if missing; default `~/.mcp-inspector/mcp.json` or `MCP_CATALOG_PATH`), `--config` (read-only session, errors if absent), `--server`, `-e`, `--cwd`, `--header`, `--protocol-era` (`legacy`/`auto`/`modern`; sets the era an ad-hoc run negotiates, or overrides a file's `protocolEra`), `--transport`, `--server-url`, and the positional `[target...]`. `--catalog` and `--config` are mutually exclusive, and neither combines with an ad-hoc target.
+Options that specify the MCP server (catalog/config file, ad-hoc command/URL, env vars, headers) are shared by the Web, CLI, and TUI and are documented in [MCP server configuration](../../docs/mcp-server-configuration.md): `--catalog` (writable catalog, seeded **empty** if missing; default `~/.mcp-inspector/mcp.json` or `MCP_CATALOG_PATH`), `--config` (read-only session, errors if absent), `--server`, `-e`, `--cwd`, `--header`, `--protocol-era` (`legacy`/`auto`/`modern`; sets the era an ad-hoc run negotiates, or overrides a file's `protocolEra`), `--transport`, `--server-url`, and the positional `[target...]`. The CLI adds `--server-card` and `--card-var`, which name the server from a Server Card instead; see [Connecting from a Server Card](#connecting-from-a-server-card---server-card). `--catalog` and `--config` are mutually exclusive, and neither combines with an ad-hoc target.
 
 ### CLI-specific (what to invoke)
 
@@ -1303,6 +1303,39 @@ modelcontextprotocol/conformance#605. The run exits `15` when any check fails;
 see [Exit codes](#exit-codes--error-envelopes). The report goes to stdout only,
 so `--output` is refused; redirect stdout instead.
 
+### Connecting from a Server Card (`--server-card`)
+
+`--server-card <url>` connects to the server a Server Card (SEP-2127)
+describes, so its URL and headers need not be copied by hand. The URL is a card
+URL, or an MCP endpoint URL, in which case its reserved `<url>/server-card` is
+tried. The card's remote replaces `--server-url` and the positional target, so
+`--server-card` cannot be combined with either, nor with `--server`, `--config`,
+`--catalog`, or a method that makes no connection (`servers/*`,
+`server-card/check`).
+
+Inputs the remote declares come from two flags:
+
+- `--header "<name>: <value>"` fills a header the card leaves for you to fill
+  (header names match case-insensitively);
+- `--card-var <key>=<value>` (repeatable) fills everything else: URL `{var}`
+  templates and the variables inside a header the card fixes.
+
+```bash
+mcp-inspector --cli --server-card https://example.com/mcp/server-card \
+  --header "X-Api-Key: $API_KEY" --card-var region=eu --method tools/list
+```
+
+A required input that is not given fails the run (exit `1`) naming every
+missing one and the flag that gives it; a value outside the card's `choices`,
+or a `--card-var` the remote does not declare, fails the same way. Values are
+never echoed. `--header` values the card does not declare are still sent, and
+any `--header` wins over a header of the same name the card fixes. When the
+card has several remotes, `--transport http` or `--transport sse` picks the
+first of that type; otherwise the first remote is used. A card that cannot be
+fetched (network error, server error, cross-origin redirect) exits `4`
+(`server_card_unavailable`). Discovery from a bare domain's AI Catalog is not
+offered here: choosing a catalog entry needs the web client's picker.
+
 ### Events (`events/list`, `events/poll`)
 
 The [Events extension](https://modelcontextprotocol.io/extensions/events/overview)
@@ -1346,7 +1379,7 @@ prose from stderr:
 | `1`  | The command line was refused, or something unexpected broke. A refusal of the command line itself (`usage` — a malformed or wrongly typed `--tool-arg` / `key=value`, invalid `--tool-args-json` / `--metadata` / inline JSON, a missing required flag, an unknown or conflicting flag, a bad flag value such as an unsupported server URL scheme like `ftp://`) is refused here, before any request where it can be; fix the flags. A refusal with a more specific code keeps it (`load_flag_conflict`, `output_write_failed`, the `--load` file codes, …). Anything else is `error`, the catch-all for a failure nobody expected. |
 | `2`  | No MCP App found on the tool (`--app-info` probe).                            |
 | `3`  | Authentication failed or is required: a 401/403 or typed SDK auth error (`auth_required`), an OAuth protocol error from the authorization server (`oauth_error` — a declined consent, a token-endpoint `invalid_grant`), no OAuth callback before the deadline (`oauth_timeout`), a step-up answered **N** (`step_up_declined`), a re-authorization that still lacks the required scopes (`insufficient_scope`), or a server that refused an enterprise-managed token it had just been issued (`token_rejected` — signing in again does not help; check that the server trusts the issuer, audience and signing keys of the resource authorization server). |
-| `4`  | Server unreachable (DNS, connection refused, timeout, `fetch failed`).        |
+| `4`  | Server unreachable (DNS, connection refused, timeout, `fetch failed`), or a `--server-card` card that could not be fetched (`server_card_unavailable`). |
 | `5`  | The server said no: a tool error (`tools/call` returned `isError:true`, or the tool was not found), or a JSON-RPC error response (`server_error` — an unknown prompt, a method the server lacks). The envelope carries the server's `jsonRpcCode` and `jsonRpcData`; see below. |
 | `6`  | `--strict` found an error-severity tool-schema portability problem (`schema_unportable` — the schema is valid JSON Schema, just not portable). |
 | `7`  | `--verify` found a SEP-2640 violation (`skills_nonconformant` — a conformance error, a digest or size mismatch, or an unreadable manifest file). |

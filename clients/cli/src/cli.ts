@@ -22,6 +22,10 @@ import {
   runServerCardCheck,
   SERVER_CARD_CHECK_METHOD,
 } from "./handlers/server-card-check.js";
+import {
+  parseCardVarPair,
+  resolveServerCardConnection,
+} from "./handlers/server-card-connect.js";
 type McpResponse = Record<string, unknown>;
 import {
   awaitableError,
@@ -1444,6 +1448,16 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
       {},
     )
     .option(
+      "--server-card <url>",
+      "Connect to the server a Server Card (SEP-2127) describes: a card URL, or an MCP endpoint URL whose <url>/server-card is tried. Replaces --server-url and the target. Inputs the card's remote declares come from --header (headers it leaves for you to fill) and --card-var (everything else); a missing required one fails the run naming each. --transport picks a remote of that type when the card has several; otherwise the first is used.",
+    )
+    .option(
+      "--card-var <pair>",
+      "A Server Card input as key=value, for --server-card (repeatable). Fills a URL variable, or a variable inside a header the card fixes.",
+      parseCardVarPair,
+      {},
+    )
+    .option(
       "--metadata <pairs...>",
       "General metadata as key=value pairs (applied to all methods)",
       parseKeyValuePair,
@@ -1690,6 +1704,8 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
     transport?: "sse" | "http" | "stdio";
     serverUrl?: string;
     header?: Record<string, string>;
+    serverCard?: string;
+    cardVar?: Record<string, string>;
     appInfo?: boolean;
     advertiseApps?: boolean;
     strict?: boolean;
@@ -2030,6 +2046,7 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
   if (options.rename !== undefined && options.method !== "servers/edit") {
     throw new UsageError("--rename is only valid with --method servers/edit.");
   }
+  assertServerCardFlags(options, targetArgs);
 
   // Server Card hosting checks (#3369) — no MCP connection and no catalog:
   // the positional target is the card URL, catalog URL or domain to check.
@@ -2071,6 +2088,22 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
       options.format === "json" ? "json" : "text",
     );
     return { shortCircuit: true };
+  }
+
+  // `--server-card` (#3382) stands in for `--server-url`, `--transport` and
+  // the card's headers, so it resolves before anything reads them — the
+  // ad-hoc check below, stored auth, and the connection itself.
+  if (options.serverCard !== undefined) {
+    const connection = await resolveServerCardConnection({
+      cardUrl: options.serverCard,
+      cardVars: options.cardVar ?? {},
+      headers: options.header ?? {},
+      transport: options.transport,
+      fetch: createGuardedFetch(),
+    });
+    options.serverUrl = connection.serverUrl;
+    options.transport = connection.transport;
+    options.header = connection.headers;
   }
 
   // Honour MCP_CATALOG_PATH only when no other source is named. Applying it
@@ -2367,6 +2400,53 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
  * method-specific flag checks (#3133), so the unsupported method is what the
  * error names rather than a flag weighed against it.
  */
+/**
+ * `--server-card` names the server on its own, so it refuses every other way
+ * of naming one, and the methods that never connect. `--card-var` means
+ * nothing without it. Checked before any request, so a bad command line costs
+ * no card fetch.
+ */
+function assertServerCardFlags(
+  options: {
+    serverCard?: string;
+    cardVar?: Record<string, string>;
+    serverUrl?: string;
+    server?: string;
+    config?: string;
+    catalog?: string;
+    method?: string;
+  },
+  targetArgs: readonly string[],
+): void {
+  if (options.serverCard === undefined) {
+    if (Object.keys(options.cardVar ?? {}).length > 0) {
+      throw new UsageError("--card-var is only valid with --server-card.");
+    }
+    return;
+  }
+  const conflicts = [
+    targetArgs.length > 0 && "a server target",
+    options.serverUrl !== undefined && "--server-url",
+    options.server !== undefined && "--server",
+    options.config !== undefined && "--config",
+    options.catalog !== undefined && "--catalog",
+  ].filter((conflict): conflict is string => conflict !== false);
+  if (conflicts.length > 0) {
+    throw new UsageError(
+      `--server-card names the server itself; it cannot be combined with ${conflicts.join(", ")}.`,
+    );
+  }
+  const method = options.method;
+  if (
+    method !== undefined &&
+    (method === SERVER_CARD_CHECK_METHOD || method.startsWith("servers/"))
+  ) {
+    throw new UsageError(
+      `--server-card connects to the card's server; --method ${method} makes no connection.`,
+    );
+  }
+}
+
 function assertMethodSupported(method: string): void {
   if (
     !isCatalogMethod(method) &&
