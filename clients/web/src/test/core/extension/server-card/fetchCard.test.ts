@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import {
+  DISCOVERY_REQUEST_TIMEOUT_MS,
   inspectorDiscoveryOptions,
   maxAgeMs,
   MISS_TTL_MS,
@@ -564,6 +565,196 @@ describe("ServerCardCache catalog size", () => {
     );
     const load = await cache.loadAICatalog(CATALOG_URL, { fetch: fetchFn });
     expect(load.status === "found" && load.catalog.entries).toHaveLength(150);
+  });
+});
+
+describe("ServerCardCache deadline (#3388)", () => {
+  /** A card answer whose body never ends; records whether it was torn down. */
+  function endlessCard() {
+    const seen: { signal?: AbortSignal } = {};
+    const fetchFn = vi.fn(
+      async (_input: RequestInfo | URL, init?: RequestInit) => {
+        seen.signal = init?.signal ?? undefined;
+        return new Response(new ReadableStream<Uint8Array>(), {
+          headers: { "content-type": SERVER_CARD_MEDIA_TYPE },
+        });
+      },
+    );
+    return { fetchFn, seen };
+  }
+
+  /** A fetch that never answers and ignores its signal. */
+  function deafFetch() {
+    return vi.fn(() => new Promise<Response>(() => {}));
+  }
+
+  it("uses a 10 s bound by default, shared with the hosting checks", () => {
+    expect(DISCOVERY_REQUEST_TIMEOUT_MS).toBe(10_000);
+  });
+
+  it("fails a body that never ends, aborts its request, and caches nothing", async () => {
+    vi.useFakeTimers();
+    try {
+      const cache = new ServerCardCache(() => 0, 50);
+      const endless = endlessCard();
+      const load = cache.loadServerCard(CARD_URL, { fetch: endless.fetchFn });
+      const settled = expect(load).rejects.toMatchObject({
+        name: "ServerCardError",
+        code: "network-error",
+        url: CARD_URL,
+        message: `${CARD_URL} did not finish answering within 0.05 s`,
+      });
+      await vi.advanceTimersByTimeAsync(50);
+      await settled;
+      expect(endless.seen.signal?.aborted).toBe(true);
+      // Nothing was kept: the next load asks the host again.
+      const { fetchFn } = queuedFetch(card());
+      await expect(
+        cache.loadServerCard(CARD_URL, { fetch: fetchFn }),
+      ).resolves.toMatchObject({ status: "found", fromCache: false });
+      expect(fetchFn).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("aborts the request when it refuses a response it never read", async () => {
+    // Another reader of the response (the fetch tracker's cloned branch)
+    // must not be left waiting on a body that never ends.
+    const seen: { signal?: AbortSignal } = {};
+    const fetchFn = vi.fn(
+      async (_input: RequestInfo | URL, init?: RequestInit) => {
+        seen.signal = init?.signal ?? undefined;
+        return new Response(new ReadableStream<Uint8Array>(), {
+          headers: { "content-type": "text/html" },
+        });
+      },
+    );
+    const cache = new ServerCardCache(() => 0, 60_000);
+    await expect(
+      cache.loadServerCard(CARD_URL, { fetch: fetchFn }),
+    ).rejects.toMatchObject({ code: "invalid-media-type" });
+    expect(seen.signal?.aborted).toBe(true);
+  });
+
+  it("does not abort the request of a load that succeeds", async () => {
+    const seen: { signal?: AbortSignal } = {};
+    const answer = card();
+    const fetchFn = vi.fn(
+      async (_input: RequestInfo | URL, init?: RequestInit) => {
+        seen.signal = init?.signal ?? undefined;
+        return answer();
+      },
+    );
+    const cache = new ServerCardCache(() => 0, 60_000);
+    await cache.loadServerCard(CARD_URL, { fetch: fetchFn });
+    expect(seen.signal?.aborted).toBe(false);
+  });
+
+  it("settles even when the fetch ignores its signal", async () => {
+    vi.useFakeTimers();
+    try {
+      const cache = new ServerCardCache(() => 0, 50);
+      const load = cache.loadAICatalog(CATALOG_URL, { fetch: deafFetch() });
+      const settled = expect(load).rejects.toMatchObject({
+        code: "network-error",
+      });
+      await vi.advanceTimersByTimeAsync(50);
+      await settled;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("rejects every waiter of a shared load that times out, and starts afresh after", async () => {
+    vi.useFakeTimers();
+    try {
+      const cache = new ServerCardCache(() => 0, 50);
+      const deaf = deafFetch();
+      const first = cache.loadServerCard(CARD_URL, { fetch: deaf });
+      const second = cache.loadServerCard(CARD_URL, { fetch: deaf });
+      const both = Promise.allSettled([first, second]);
+      await vi.advanceTimersByTimeAsync(50);
+      const [a, b] = await both;
+      expect(deaf).toHaveBeenCalledTimes(1);
+      expect(a.status === "rejected" && a.reason).toBeInstanceOf(
+        ServerCardError,
+      );
+      // The same request, so the same error, not two different outcomes.
+      expect(b.status === "rejected" && b.reason).toBe(
+        a.status === "rejected" && a.reason,
+      );
+      const { fetchFn } = queuedFetch(card());
+      await expect(
+        cache.loadServerCard(CARD_URL, { fetch: fetchFn }),
+      ).resolves.toMatchObject({ status: "found" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("lets a Refresh started during a stalled shared load answer, and keeps its entry", async () => {
+    vi.useFakeTimers();
+    try {
+      const cache = new ServerCardCache(() => 0, 50);
+      const stalled = cache.loadServerCard(CARD_URL, { fetch: deafFetch() });
+      const stalledSettled = expect(stalled).rejects.toMatchObject({
+        code: "network-error",
+      });
+      const { fetchFn } = queuedFetch(
+        card({ "cache-control": "max-age=3600" }),
+      );
+      await expect(
+        cache.loadServerCard(CARD_URL, { fetch: fetchFn }, { refresh: true }),
+      ).resolves.toMatchObject({ status: "found", fromCache: false });
+      await vi.advanceTimersByTimeAsync(50);
+      await stalledSettled;
+      // The older load's timeout neither replaced nor evicted the Refresh.
+      await expect(
+        cache.loadServerCard(CARD_URL, { fetch: deafFetch() }),
+      ).resolves.toMatchObject({ status: "found", fromCache: true });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("rejects with the caller's reason when the caller aborts a stalled body", async () => {
+    const cache = new ServerCardCache(() => 0, 60_000);
+    const endless = endlessCard();
+    const controller = new AbortController();
+    const load = cache.loadServerCard(CARD_URL, {
+      fetch: endless.fetchFn,
+      signal: controller.signal,
+    });
+    await vi.waitFor(() => expect(endless.fetchFn).toHaveBeenCalled());
+    const reason = new Error("closed");
+    controller.abort(reason);
+    await expect(load).rejects.toBe(reason);
+    expect(endless.seen.signal?.aborted).toBe(true);
+  });
+
+  it("rejects at once with the reason of an already-aborted signal", async () => {
+    const cache = new ServerCardCache(() => 0, 60_000);
+    const reason = new Error("gone");
+    const deaf = deafFetch();
+    await expect(
+      cache.loadServerCard(CARD_URL, {
+        fetch: deaf,
+        signal: AbortSignal.abort(reason),
+      }),
+    ).rejects.toBe(reason);
+  });
+
+  it("leaves no timer behind once a load succeeds", async () => {
+    vi.useFakeTimers();
+    try {
+      const cache = new ServerCardCache(() => 0, 50);
+      const { fetchFn } = queuedFetch(card());
+      await cache.loadServerCard(CARD_URL, { fetch: fetchFn });
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

@@ -186,6 +186,11 @@ describe("fetchServerCard", () => {
     ["a wrong media type", json(CARD, "text/html"), "invalid-media-type"],
     ["no media type", () => new Response("{}"), "invalid-media-type"],
     [
+      "a wrong media type with no body",
+      () => new Response(null, { headers: { "content-type": "text/html" } }),
+      "invalid-media-type",
+    ],
+    [
       "a non-JSON body",
       () =>
         new Response("not json", {
@@ -213,6 +218,36 @@ describe("fetchServerCard", () => {
         fetchServerCard(URL_, { fetch: fetchFn, maxResponseBytes: 16 }),
       ),
     ).toBe("response-too-large");
+  });
+
+  it("refuses a wrong media type from the headers, without reading the body (#3388)", async () => {
+    // A body that never ends: an MCP endpoint answering with an SSE stream.
+    let cancelled = false;
+    const endless = (): Response =>
+      new Response(
+        new ReadableStream<Uint8Array>({
+          cancel() {
+            cancelled = true;
+          },
+        }),
+        { headers: { "content-type": "text/event-stream" } },
+      );
+    const { fetchFn } = routedFetch({ [URL_]: endless });
+    expect(await codeOf(fetchServerCard(URL_, { fetch: fetchFn }))).toBe(
+      "invalid-media-type",
+    );
+    expect(cancelled).toBe(true);
+  });
+
+  it("reports a wrong media type ahead of a body over the cap", async () => {
+    const { fetchFn } = routedFetch({
+      [URL_]: json({ ...CARD, description: "x".repeat(90) }, "text/html"),
+    });
+    expect(
+      await codeOf(
+        fetchServerCard(URL_, { fetch: fetchFn, maxResponseBytes: 16 }),
+      ),
+    ).toBe("invalid-media-type");
   });
 
   it("caps a body that arrives without a stream", async () => {

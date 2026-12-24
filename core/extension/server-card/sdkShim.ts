@@ -23,6 +23,13 @@
  * - Internal helpers (`guardedFetch`, `readBodyWithCap`, `assertAllowedUrl`,
  *   `parseCardDocument`) are module-private here; the SDK does not export them
  *   from its public subpath either.
+ * - `readJsonDocument` checks the media type from the headers *before* reading
+ *   the body, and cancels the body when it refuses (#3388). The SDK reads the
+ *   whole body first, so a non-document answer that streams forever (an SSE
+ *   stream from an MCP endpoint) never reaches its media-type check. The
+ *   errors are the same; only a body that is both the wrong type and too
+ *   large now reports `invalid-media-type` instead of `response-too-large`.
+ *   Raise it upstream on #2527 and drop this note if the SDK adopts it.
  * - Of the SDK's public surface, only what an Inspector module imports is
  *   exported (the `verify:unused-code` rule). The sub-schemas for headers,
  *   repositories and catalog hosts and their types stay module-private until a
@@ -770,19 +777,26 @@ async function readJsonDocument(
   options: DiscoveryFetchOptions,
   invalidCode: "invalid-server-card" | "invalid-ai-catalog",
 ): Promise<unknown> {
-  const body = await readBodyWithCap(
-    response,
-    url,
-    options.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES,
-  );
+  // The media type is checked from the headers before the body is read (an
+  // Inspector deviation, see the file header): a response that is not a
+  // document, such as an SSE stream, is refused without waiting for a body
+  // that may never end.
   const essence = mediaTypeEssence(response.headers.get("content-type"));
   if (essence !== canonicalMediaType && essence !== "application/json") {
+    // void: the read is abandoned, and `cancel()` adopts the source's own
+    // promise, which may never settle (the same reason as in readBodyWithCap).
+    void response.body?.cancel().catch(() => {});
     throw new ServerCardError(
       "invalid-media-type",
       `Expected ${canonicalMediaType} from ${url}, got ${essence ?? "no media type"}`,
       { url, mediaType: essence },
     );
   }
+  const body = await readBodyWithCap(
+    response,
+    url,
+    options.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES,
+  );
   try {
     return JSON.parse(body) as unknown;
   } catch (error) {

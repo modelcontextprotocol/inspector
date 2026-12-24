@@ -235,6 +235,14 @@ the user presses **Refresh**, and **Refresh** always revalidates. The cache is
 in-memory only. A card is public metadata, but persisting it would add a store
 for no user-visible benefit.
 
+Every request a load makes must finish, body included, within 10 seconds
+(`DISCOVERY_REQUEST_TIMEOUT_MS`, the same bound the hosting checks use per
+request), or the load fails with a `network-error` and nothing is cached
+(#3388). A response whose `Content-Type` is not a card (or catalog) or JSON is
+refused from its headers, before its body is read, so an MCP endpoint answering
+the `/server-card` probe with an SSE stream fails at once as "not a card"
+instead of holding the load open.
+
 ### React hooks
 
 In `core/react/`, following its rules (read during render with
