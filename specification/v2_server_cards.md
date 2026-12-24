@@ -155,7 +155,7 @@ the SDK's `ext/server-card` client API rather than reimplementing it:
 | `importCard.ts` | Card remote → `MCPServerConfig`, using `requiredRemoteInputs` and `resolveRemote` |
 | `reconcile.ts` | `reconcileServerCard` against the live session, plus the transport and protocol-version comparisons the SDK leaves to the caller |
 | `checks.ts` | The hosting checks: a structured finding list, like `core/extension/skills/conformance.ts` |
-| `extensionsInfo.ts` | `trustedExtensionsInfo` lookups with the trust reason kept for display |
+| `extensionsInfo.ts` | Two separate reads. **Display:** every raw `extensionsInfo` entry with its provenance and trust verdict (trusted, or the reason it is not), so untrusted and inline entries can still be listed. **Use:** only through `trustedExtensionsInfo`, which returns nothing for an untrusted card; this is the only path any consumer that acts on the value may call |
 
 The existing `server.json` parser (`core/mcp/import/serverJson.ts`) stays where
 it is. It gains one thing: its remote handling uses the same input mapping as
@@ -454,8 +454,12 @@ from `<connected-url>/server-card`. Opening the modal again reuses the cache.
 
 - **Not offered** (400/404/405/406/410) is a neutral state, never a warning.
   Most servers will be in it.
-- **Any other status, a cross-origin redirect, or an invalid card** shows as an
-  error, with a pointer to **Run hosting checks** for the details.
+- **A card reached through a cross-origin redirect** is still shown, because a
+  card is advisory, but its source line says "Redirected from another origin",
+  and every `extensionsInfo` entry on it is marked **[Untrusted]** and never
+  used. The hosting checks still grade the redirect as a failure.
+- **Any other status, or an invalid card**, shows as an error, with a pointer to
+  **Run hosting checks** for the details.
 
 ## Surface 3: Hosting checks (#3369)
 
@@ -473,7 +477,7 @@ by `core/extension/server-card/checks.ts`, so the CLI can print the same list
 │ Server Card Hosting Checks                                              [×] │
 ├─────────────────────────────────────────────────────────────────────────────┤
 │ https://weather.example.com/mcp/server-card                       [Re-run]  │
-│ 9 passed · 1 warning · 1 failed · 1 skipped                                 │
+│ 12 passed · 1 warning · 2 failed · 1 skipped                                │
 │                                                                             │
 │ Card                                                                        │
 │ ✓ Reachable          200 OK on a plain GET, no Origin header                │
@@ -482,14 +486,19 @@ by `core/extension/server-card/checks.ts`, so the CLI can print the same list
 │                      application/mcp-server-card+json                       │
 │ ✓ HTTPS              Served over HTTPS                                      │
 │                                                                             │
-│ CORS (backend probe, Origin: https://inspector.invalid)                     │
+│ CORS preflight (OPTIONS, Origin: https://inspector.invalid)                 │
+│ ✓ Status             204 No Content                                         │
 │ ✓ Allow-Origin       *                                                      │
 │ ✓ Allow-Methods      GET                                                    │
 │ ✓ Allow-Headers      Content-Type, If-None-Match                            │
+│                                                                             │
+│ CORS on GET (Origin: https://inspector.invalid)                             │
+│ ✓ Allow-Origin       *                                                      │
 │ ✗ Expose-Headers     Missing ETag, so browser clients can't revalidate      │
 │                                                                             │
 │ CORS (this browser)                                                         │
 │ ✓ Readable           The card is readable from http://localhost:6274        │
+│ ✗ ETag visible       The server sent an ETag, but this page can't read it   │
 │                                                                             │
 │ Caching                                                                     │
 │ ✓ Cache-Control      public, max-age=3600                                   │
@@ -511,16 +520,19 @@ by `core/extension/server-card/checks.ts`, so the CLI can print the same list
 | Card | Schema | Valid against the v1 `$schema` | Errors listed (fail) |
 | Card | Media type | Response `Content-Type` is `application/mcp-server-card+json` when requested with that `Accept` | Warn |
 | Card | HTTPS | HTTPS | HTTP → warn ("local development only") |
-| CORS (backend) | Allow-Origin, Allow-Methods, Allow-Headers, Expose-Headers | The values in the spec's CORS block, from a GET sent with an `Origin` header | Fail, naming what is missing |
-| CORS (browser) | Readable | A real `fetch` from the Inspector page reads the body and sees the `ETag` | Fail with the browser's error. **Web only** |
+| CORS preflight (backend) | Status, Allow-Origin, Allow-Methods, Allow-Headers | An `OPTIONS` request with `Origin`, `Access-Control-Request-Method: GET` and `Access-Control-Request-Headers: if-none-match` gets a 2xx and the spec's `Allow-*` values | Fail, naming what is missing |
+| CORS on GET (backend) | Allow-Origin, Expose-Headers | A `GET` with an `Origin` header returns `Access-Control-Allow-Origin` and `Access-Control-Expose-Headers: ETag` | Fail, naming what is missing |
+| CORS (browser) | Readable | A real `fetch` from the Inspector page reads the body | Fail with the browser's error. **Web only** |
+| CORS (browser) | ETag visible | Checked only when the backend's GET received an `ETag`: the page can read it too | Fail. With no `ETag` at all this row is skipped and the Caching group's ETag warning covers it. **Web only** |
 | Caching | Cache-Control | `public` and `max-age=3600` | Warn, naming the actual value |
 | Caching | ETag | Present | Warn |
 | Caching | 304 | `If-None-Match` with the returned ETag → 304 | Warn |
 | Consistency | The surface 2 comparisons | No differences | Warn per difference. Skipped without a connection |
 
-**Why CORS is checked twice:** the backend probe can read every header and say
-exactly what is wrong, but only a browser enforces CORS, so the browser probe is
-the ground truth. A CLI run has only the first. The browser probe is the one
+**Why CORS is checked twice:** the backend probes (the preflight and the GET,
+graded separately because `Allow-Methods` and `Allow-Headers` belong to the
+preflight response) can read every header and say exactly what is wrong, but
+only a browser enforces CORS, so the browser probe is the ground truth. A CLI run has only the first. The browser probe is the one
 request in this design that does not go through `/api/fetch`.
 
 **Domain targets:** when the target is a domain, the same Card, CORS and Caching
@@ -540,8 +552,11 @@ secret (`core/extension/events/webhookSecret.ts`), which needs nothing from a
 card. So **#3370 waits until SEP-3415 specifies the `webhooks` entry**, and what
 follows is the display contract that work must meet.
 
-- An `extensionsInfo` entry is read only through `trustedExtensionsInfo`. Each
-  entry gets one of two badges in the card section:
+- Displaying an entry and using it are separate reads (see
+  [Core module](#core-module)). The card section lists every raw entry, including
+  ones from untrusted and inline cards. Anything that acts on a value, such as the
+  webhook receiver, reads it only through `trustedExtensionsInfo`. Each listed
+  entry gets one of two badges:
   - **[Trusted]**: the card came over HTTPS from the remote URL's own origin,
     with no cross-origin redirect.
   - **[Untrusted]**, with the reason: "HTTP", "card hosted on another origin",
