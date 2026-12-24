@@ -10,6 +10,7 @@ import {
   isOriginRelativePath,
   type StallableOAuthEndpoint,
 } from "./test-server-oauth.js";
+import type { ServerCardConfig } from "./server-card.js";
 
 export interface PresetRef {
   preset: string;
@@ -127,6 +128,10 @@ export interface ConfigFile {
         maxWebhookSubscriptions?: number;
         requiredScopes?: Record<string, string[]>;
       };
+  /** Serve a Server Card, an AI Catalog and the broken card variants — see
+   * {@link ServerConfig.serverCard} and `server-card.ts`. `true` takes every
+   * default. */
+  serverCard?: boolean | ServerCardConfig;
   /** Advertise the MCP Apps `io.modelcontextprotocol/ui` extension with the nested
    * `elicitation` setting — the server half of app-rendered form elicitation
    * (#1854). Pair with the `app_choose_option` tool + `choose_option_app` resource. */

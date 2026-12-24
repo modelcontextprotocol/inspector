@@ -270,6 +270,7 @@ usually looks like a missing capability rather than an error.
 | OAuth token revocation on clear | `oauth-revocation-http.json` (legacy) |
 | A token endpoint the SDK refuses  | `oauth-insecure-token-endpoint-http.json` (legacy) |
 | Cancelling a call mid-flight | `cancellation-modern-http.json` (modern) |
+| Server Cards: a card, an AI Catalog and every broken hosting variant | `server-card-http.json` (legacy); see **Server Cards (SEP-2127)** in `docs/test-servers.md` for the URL of each |
 | The Events extension (poll, push, webhook, `list_changed`, failure presets) | `events-modern-http.json` (modern); `events-legacy-http.json` (legacy, proves no `events/*` is sent) |
 | A resource update reaching every subscribed session (`--load-subscribe`) | `subscriptions-broadcast-http.json` (legacy) |
 
