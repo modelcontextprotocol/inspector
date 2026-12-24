@@ -87,10 +87,13 @@ export interface RemoteForm {
   warnings: string[];
 }
 
-function controlFor(input: ServerCardInput): RemoteFieldControl {
+function controlFor(
+  input: ServerCardInput,
+  secret: boolean,
+): RemoteFieldControl {
   // Secret first: a select would show the chosen secret, and every offered
   // one, in clear text. `resolveRemote` still enforces the declared choices.
-  if (input.isSecret === true) return "password";
+  if (secret) return "password";
   if (input.choices !== undefined && input.choices.length > 0) return "select";
   if (input.format === "number") return "number";
   if (input.format === "boolean") return "boolean";
@@ -111,8 +114,18 @@ function labelFor(path: string, key: string): string {
 export function remoteForm(remote: ServerCardRemote): RemoteForm {
   const warnings: string[] = [];
   const fixedVariables: FixedInput[] = [];
+  // One flat namespace: a key declared secret anywhere is secret everywhere.
+  const secret = secretKeys(remote);
+  const seen = new Map<string, RemoteField>();
   const fields = requiredRemoteInputs(remote).flatMap(
     ({ key, path, input, required }): RemoteField[] => {
+      // A key declared twice is one value: keep one field for it, required
+      // if either declaration requires it.
+      const earlier = seen.get(key);
+      if (earlier !== undefined) {
+        earlier.required ||= required;
+        return [];
+      }
       // A fixed `value` is not a prompt: an editable field would let the user
       // override it, and pre-filling the `default` would silently replace it.
       if (input.value !== undefined) {
@@ -124,29 +137,29 @@ export function remoteForm(remote: ServerCardRemote): RemoteForm {
           `${key} is declared as a file path, but a header has no file to read: enter the value itself.`,
         );
       }
-      return [
-        {
-          key,
-          path,
-          section: path.startsWith("variables.") ? "variable" : "header",
-          label: labelFor(path, key),
-          control: controlFor(input),
-          required,
-          secret: input.isSecret === true,
-          ...(input.description === undefined
-            ? {}
-            : { description: input.description }),
-          ...(input.placeholder === undefined
-            ? {}
-            : { placeholder: input.placeholder }),
-          ...(input.choices === undefined || input.choices.length === 0
-            ? {}
-            : { choices: input.choices }),
-          // A switch shows unchecked with no default, so submit what it shows.
-          initialValue:
-            input.default ?? (input.format === "boolean" ? "false" : ""),
-        },
-      ];
+      const field: RemoteField = {
+        key,
+        path,
+        section: path.startsWith("variables.") ? "variable" : "header",
+        label: labelFor(path, key),
+        control: controlFor(input, secret.has(key)),
+        required,
+        secret: secret.has(key),
+        ...(input.description === undefined
+          ? {}
+          : { description: input.description }),
+        ...(input.placeholder === undefined
+          ? {}
+          : { placeholder: input.placeholder }),
+        ...(input.choices === undefined || input.choices.length === 0
+          ? {}
+          : { choices: input.choices }),
+        // A switch shows unchecked with no default, so submit what it shows.
+        initialValue:
+          input.default ?? (input.format === "boolean" ? "false" : ""),
+      };
+      seen.set(key, field);
+      return [field];
     },
   );
   const fixedHeaders = (remote.headers ?? [])

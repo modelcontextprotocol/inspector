@@ -309,4 +309,36 @@ describe("review fixes (#3379)", () => {
       displayUrl: "https://host.test/********/mcp",
     });
   });
+
+  it("gives a key declared twice one field, secret if either declaration is", () => {
+    const remote: ServerCardRemote = {
+      type: "streamable-http",
+      url: "https://host.test/{token}/mcp",
+      variables: { token: { isSecret: true } },
+      headers: [
+        {
+          name: "Authorization",
+          value: "Bearer {token}",
+          variables: { token: { isRequired: true } },
+        },
+        {
+          name: "X-Echo",
+          value: "{plain}",
+          variables: { plain: {} },
+        },
+      ],
+    };
+    const fields = remoteForm(remote).fields;
+    expect(
+      fields.map(({ key, control, secret, required }) => ({
+        key,
+        control,
+        secret,
+        required,
+      })),
+    ).toEqual([
+      { key: "token", control: "password", secret: true, required: true },
+      { key: "plain", control: "text", secret: false, required: false },
+    ]);
+  });
 });
