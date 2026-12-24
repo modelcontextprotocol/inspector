@@ -26,6 +26,7 @@ import type {
   DiscoverResult,
   Implementation,
 } from "@modelcontextprotocol/client";
+import { redactUrlsInText } from "../../mcp/fetchTracking.js";
 import { TypedEventTarget } from "../../mcp/typedEventTarget.js";
 import type {
   InspectorServerSettings,
@@ -156,11 +157,20 @@ function lookupFor(
   return { kind: "reserved", url: reservedServerCardUrl(endpointUrl) };
 }
 
+/**
+ * The error as both clients display it. A fetch error quotes the URL it
+ * failed on, and a saved card URL can carry a credential in its query, so
+ * URLs in the message are redacted before the message is stored.
+ */
 function errorMessage(error: unknown): { message: string; code?: string } {
   if (error instanceof ServerCardError) {
-    return { message: error.message, code: error.code };
+    return { message: redactUrlsInText(error.message), code: error.code };
   }
-  return { message: error instanceof Error ? error.message : String(error) };
+  return {
+    message: redactUrlsInText(
+      error instanceof Error ? error.message : String(error),
+    ),
+  };
 }
 
 /**

@@ -5,6 +5,7 @@ import {
   type ServerCardDocumentClient,
 } from "@inspector/core/extension/server-card/serverCardDocument.js";
 import { ServerCardCache } from "@inspector/core/extension/server-card/fetchCard.js";
+import { ServerCardError } from "@inspector/core/extension/server-card/sdkShim.js";
 import {
   AI_CATALOG_MEDIA_TYPE,
   SERVER_CARD_MEDIA_TYPE,
@@ -203,6 +204,27 @@ describe("ServerCardDocument", () => {
     expect(state.status).toBe("error");
     if (state.status !== "error") return;
     expect(state.message).toMatch(/boom|could not be fetched|Network/i);
+  });
+
+  it("redacts a credential in a URL the error message quotes", async () => {
+    const saved = "https://cards.example.com/card?token=secret";
+    const cache = new ServerCardCache();
+    vi.spyOn(cache, "loadServerCard").mockRejectedValue(
+      new ServerCardError("http-error", `HTTP 500 from ${saved}`),
+    );
+    const doc = new ServerCardDocument(
+      fakeClient({
+        settings: settingsWith({ kind: "url", cardUrl: saved }),
+        fetch: routedFetch({}),
+      }),
+      cache,
+    );
+    await doc.load();
+    const state = doc.getState();
+    expect(state.status).toBe("error");
+    if (state.status !== "error") return;
+    expect(state.message).not.toContain("secret");
+    expect(state.message).toContain("https://cards.example.com/card?");
   });
 
   it("reports a thrown non-Error by its string", async () => {
