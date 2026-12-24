@@ -476,7 +476,11 @@ export type MessageMethod =
   | ServerNotification["method"]
   | "response";
 
-export type FetchRequestCategory = "auth" | "transport";
+/**
+ * What a recorded fetch was for: OAuth work, MCP transport traffic, or
+ * `discovery` — Server Card and AI Catalog requests (#3368).
+ */
+export type FetchRequestCategory = "auth" | "transport" | "discovery";
 
 export interface FetchRequestEntry {
   id: string;

@@ -184,7 +184,7 @@ describe("NetworkScreen", () => {
           ...EMPTY_NETWORK_UI,
           // The compact filter carries the category filter into the column, so
           // only the auth entry survives a search every entry matches (#3167).
-          visibleCategories: { auth: true, transport: false },
+          visibleCategories: { auth: true, transport: false, discovery: false },
           filterText: "example.com",
         }}
         embedded
@@ -205,7 +205,7 @@ describe("NetworkScreen", () => {
     await user.click(await screen.findByRole("option", { name: "auth" }));
     expect(onUiChange).toHaveBeenLastCalledWith({
       ...EMPTY_NETWORK_UI,
-      visibleCategories: { auth: false, transport: true },
+      visibleCategories: { auth: false, transport: true, discovery: true },
     });
     await user.click(screen.getByRole("option", { name: "Deselect All" }));
     expect(onUiChange).toHaveBeenCalledTimes(2);

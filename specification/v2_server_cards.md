@@ -169,6 +169,8 @@ first four files; each feature issue adds its own:
 | `reconcile.ts`      | `reconcileServerCard` against the live session, plus the transport and protocol-version comparisons the SDK leaves to the caller                                                                                                                                                                                                                                |
 | `checks.ts`         | The hosting checks: a structured finding list, like `core/extension/skills/conformance.ts`                                                                                                                                                                                                                                                                      |
 | `extensionsInfo.ts` | Two separate reads. **Display:** every raw `extensionsInfo` entry with its provenance and trust verdict (trusted, or the reason it is not), so untrusted and inline entries can still be listed. **Use:** only through `trustedExtensionsInfo`, which returns nothing for an untrusted card; this is the only path any consumer that acts on the value may call |
+| `serverCardDocument.ts` | The connected server's card as a state store (`ServerCardDocument`, one per client): looks the card up from the saved source or the reserved location, and holds its reconciliation and `extensionsInfo` verdicts (#3368) |
+| `display.ts` | The copy the web section and the TUI block share: lookup, provenance, "no card" and field labels (#3368) |
 
 **The saved card source** is the `serverCard` field of a server's settings
 (`InspectorServerSettings.serverCard`, `serverCard` in `mcp.json`):
@@ -216,7 +218,8 @@ still apply (HTTP is never a trusted origin for `extensionsInfo`), and the
 hosting checks report HTTP as a warning.
 
 Every card and catalog request appears in the **Network** tab like any other
-fetch, so a user can see the exact request and response.
+fetch, under its own `discovery` category (`InspectorClient.getServerCardFetch`,
+#3368), so a user can see the exact request and response.
 
 ### Caching
 
@@ -237,7 +240,8 @@ for no user-visible benefit.
 In `core/react/`, following its rules (read during render with
 `useStoreSnapshot`, store as the source of truth):
 
-- `useServerCardDocument(client)`: the connected server's card state —
+- `useServerCardDocument(store)`: the connected server's card state, read from
+  the `ServerCardDocument` store the client's owner creates —
   `idle | loading | none | found | error` — with the card, its source, the trust
   verdict and the reconcile mismatches.
 - `useServerCardChecks(target)`: the latest hosting-check run for a URL or

@@ -923,6 +923,8 @@ export class InspectorClient extends InspectorClientEventTarget {
   private transportClientFactory: CreateTransport;
   private fetchFn?: typeof fetch;
   private effectiveAuthFetch: typeof fetch;
+  /** Server Card and AI Catalog requests; see {@link getServerCardFetch}. */
+  private readonly serverCardFetch: typeof fetch;
   /**
    * Destination-guard refusals seen on this client's fetch chains (#2846),
    * oldest first, one entry per distinct URL and reason, at most
@@ -1055,6 +1057,17 @@ export class InspectorClient extends InspectorClientEventTarget {
     const oauthBase =
       options.environment.oauthFetch &&
       withFetchRefusalReporting(options.environment.oauthFetch, reportRefusal);
+    // Server Card requests (#3368) are credential-free public metadata, so
+    // they sit on the guarded base with none of the chain's header, override
+    // or OAuth wrappers: the OAuth base (Node's destination guard) when there
+    // is one, else the transport base (the web relay, guarded server-side).
+    // Tracked under their own category so they show in the Network tab.
+    this.serverCardFetch = createFetchTracker(oauthBase || transportBase, {
+      trackRequest: (entry) =>
+        this.dispatchFetchRequest({ ...entry, category: "discovery" }),
+      updateResponseBody: (id, body) =>
+        this.dispatchFetchRequestBodyUpdate(id, body),
+    });
     // Legacy SSE negotiates its message endpoint inside the stream, so its path
     // is unknowable here and the exemption has to widen to the origin.
     // Streamable HTTP sends everything to the configured URL, so the path rule
@@ -2793,6 +2806,16 @@ export class InspectorClient extends InspectorClientEventTarget {
    * including those OAuth discovery recovered from by trying another URL.
    * A copy; listen for `fetchRefused` to hear about new ones.
    */
+  /**
+   * The fetch for this server's Server Card and AI Catalog requests (#3368):
+   * credential-free, on the destination-guarded base, reporting refusals
+   * through `fetchRefused`, and recorded in the Network tab under the
+   * `discovery` category. Pass it as `ServerCardFetchSetup.fetch`.
+   */
+  getServerCardFetch(): typeof fetch {
+    return this.serverCardFetch;
+  }
+
   getFetchRefusals(): FetchRefusal[] {
     return [...this.fetchRefusals];
   }

@@ -43,11 +43,16 @@ export const LEVEL_COLORS: Record<LoggingLevel, { c: string }> = {
   emergency: { c: "red" },
 };
 
-export const NETWORK_CATEGORIES: FetchRequestCategory[] = ["auth", "transport"];
+export const NETWORK_CATEGORIES: FetchRequestCategory[] = [
+  "auth",
+  "transport",
+  "discovery",
+];
 
 export const CATEGORY_COLORS: Record<FetchRequestCategory, string> = {
   auth: "violet",
   transport: "blue",
+  discovery: "teal",
 };
 
 // The two message directions, in display order. Label + color mirror the

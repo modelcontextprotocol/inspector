@@ -154,6 +154,8 @@
   --inspector-badge-transport-fg: var(--mantine-color-blue-light-color);
   --inspector-badge-auth-bg: var(--mantine-color-violet-light);
   --inspector-badge-auth-fg: var(--mantine-color-violet-light-color);
+  --inspector-badge-discovery-bg: var(--mantine-color-teal-light);
+  --inspector-badge-discovery-fg: var(--mantine-color-teal-light-color);
   /* Text on an amber (`orange-5` / `yellow-5`) status chip: black in both
      schemes, ~9:1. See theme/Badge.ts. */
   --inspector-badge-amber-fg: var(--mantine-color-black);
@@ -227,6 +229,8 @@
   --inspector-badge-transport-fg: var(--mantine-color-blue-0);
   --inspector-badge-auth-bg: var(--mantine-color-violet-6);
   --inspector-badge-auth-fg: var(--mantine-color-violet-0);
+  --inspector-badge-discovery-bg: var(--mantine-color-teal-6);
+  --inspector-badge-discovery-fg: var(--mantine-color-teal-0);
   --inspector-badge-mime-bg: var(--mantine-color-blue-9);
   --inspector-badge-mime-fg: var(--mantine-color-white);
   --inspector-mcp-header-accent: var(--mantine-color-violet-4);

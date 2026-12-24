@@ -44,6 +44,8 @@ import { formatClientConfigLoadError } from "@inspector/core/client/config-parse
 import { setOAuthCallbackPath } from "./lib/oauthCallbackPath";
 import type { FetchRequestLogStateEventMap } from "@inspector/core/mcp/state/fetchRequestLogState.js";
 import { useInspectorClient } from "@inspector/core/react/useInspectorClient.js";
+import { useServerCardDocument } from "@inspector/core/react/useServerCardDocument.js";
+import { ServerCardDocument } from "@inspector/core/extension/server-card/serverCardDocument.js";
 import { animationFrameScheduler } from "@inspector/core/react/notifyScheduler.js";
 import {
   ServerListReloadError,
@@ -974,6 +976,22 @@ function App() {
   // guard below).
   const connectionInfoTransport: ServerType =
     activeServer?.config.type ?? "stdio";
+
+  // The connected server's Server Card (#3368): one store per client, loaded
+  // when the Connection Info modal opens (never polled) and shown only for an
+  // HTTP transport, the only kind that can publish one.
+  const serverCardDocument = useMemo(
+    () => (inspectorClient ? new ServerCardDocument(inspectorClient) : null),
+    [inspectorClient],
+  );
+  const serverCardState = useServerCardDocument(serverCardDocument);
+  const connectionInfoShowsServerCard =
+    connectionInfoTransport === "streamable-http" ||
+    connectionInfoTransport === "sse";
+  const refreshServerCard = useCallback(() => {
+    // void: `load` catches its own failures into the store's error state.
+    void serverCardDocument?.load({ refresh: true });
+  }, [serverCardDocument]);
 
   const connectionInfoCanClearOAuth =
     connectionStatus === "connected" &&
@@ -2046,10 +2064,12 @@ function App() {
   useEffect(() => {
     if (tabStarved) openActiveSessions();
   }, [tabStarved, openActiveSessions]);
-  const openConnectionInfo = useCallback(
-    () => setConnectionInfoModalOpen(true),
-    [],
-  );
+  const openConnectionInfo = useCallback(() => {
+    setConnectionInfoModalOpen(true);
+    // void: `load` catches its own failures into the store's error state; a
+    // cached card is reused, so reopening the modal does not re-fetch it.
+    if (connectionInfoShowsServerCard) void serverCardDocument?.load();
+  }, [connectionInfoShowsServerCard, serverCardDocument]);
   const openServerSettings = useCallback(
     (id: string) => setSettingsModalTargetId(id),
     [],
@@ -2589,6 +2609,10 @@ function App() {
                 ? handleClearConnectionOAuth
                 : undefined
             }
+            serverCard={
+              connectionInfoShowsServerCard ? serverCardState : undefined
+            }
+            onRefreshServerCard={refreshServerCard}
           />
         )}
         <ServerRemoveConfirmModal

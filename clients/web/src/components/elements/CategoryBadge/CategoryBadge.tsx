@@ -9,8 +9,9 @@ import type { FetchRequestCategory } from "@inspector/core/mcp/types.js";
 
 export interface CategoryBadgeProps {
   /**
-   * Network request category: `transport` (MCP protocol traffic, blue) or
-   * `auth` (OAuth discovery/token requests, violet).
+   * Network request category: `transport` (MCP protocol traffic, blue),
+   * `auth` (OAuth discovery/token requests, violet) or `discovery` (Server
+   * Card and AI Catalog requests, teal).
    */
   category: FetchRequestCategory;
 }
@@ -18,11 +19,13 @@ export interface CategoryBadgeProps {
 const BG: Record<FetchRequestCategory, string> = {
   transport: "var(--inspector-badge-transport-bg)",
   auth: "var(--inspector-badge-auth-bg)",
+  discovery: "var(--inspector-badge-discovery-bg)",
 };
 
 const FG: Record<FetchRequestCategory, string> = {
   transport: "var(--inspector-badge-transport-fg)",
   auth: "var(--inspector-badge-auth-fg)",
+  discovery: "var(--inspector-badge-discovery-fg)",
 };
 
 /**

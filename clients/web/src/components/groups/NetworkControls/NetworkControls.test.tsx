@@ -5,7 +5,7 @@ import { NetworkControls } from "./NetworkControls";
 
 const baseProps = {
   filterText: "",
-  visibleCategories: { auth: true, transport: true } as const,
+  visibleCategories: { auth: true, transport: true, discovery: true } as const,
   onFilterChange: vi.fn(),
   onToggleCategory: vi.fn(),
   onToggleAllCategories: vi.fn(),
@@ -50,7 +50,7 @@ describe("NetworkControls", () => {
     renderWithMantine(
       <NetworkControls
         {...baseProps}
-        visibleCategories={{ auth: true, transport: false }}
+        visibleCategories={{ auth: true, transport: false, discovery: false }}
       />,
     );
     expect(screen.getByRole("button", { name: "auth" })).toHaveAttribute(
@@ -81,7 +81,7 @@ describe("NetworkControls", () => {
     rerender(
       <NetworkControls
         {...baseProps}
-        visibleCategories={{ auth: false, transport: false }}
+        visibleCategories={{ auth: false, transport: false, discovery: false }}
       />,
     );
     expect(
