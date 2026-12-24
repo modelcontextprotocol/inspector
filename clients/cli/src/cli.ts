@@ -2034,6 +2034,12 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
   // Server Card hosting checks (#3369) — no MCP connection and no catalog:
   // the positional target is the card URL, catalog URL or domain to check.
   if (options.method === SERVER_CARD_CHECK_METHOD) {
+    // The report goes to stdout only; an accepted `--output` would be inert.
+    if (options.output !== undefined) {
+      throw new UsageError(
+        `--output has no effect with --method ${SERVER_CARD_CHECK_METHOD}; redirect stdout (with --format json for the structured report) instead.`,
+      );
+    }
     await runServerCardCheck({
       target: targetArgs,
       format: options.format === "json" ? "json" : "text",

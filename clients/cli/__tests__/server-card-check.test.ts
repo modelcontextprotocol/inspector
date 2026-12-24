@@ -146,6 +146,18 @@ describe("--method server-card/check", () => {
     expect(bad.stderr).toContain("Only http and https URLs can be checked");
   });
 
+  it("refuses --output, which it would otherwise ignore", async () => {
+    const result = await runCli([
+      "--method",
+      "server-card/check",
+      "--output",
+      "report.json",
+      `${base}/good`,
+    ]);
+    expect(result.exitCode).toBe(EXIT_CODES.USAGE);
+    expect(result.stderr).toContain("--output has no effect");
+  });
+
   it("lists the method in the unsupported-method error", async () => {
     const result = await runCli(["--method", "nope/nope"]);
     expect(result.stderr).toContain("server-card/check");

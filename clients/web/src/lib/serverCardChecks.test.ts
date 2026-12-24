@@ -19,6 +19,18 @@ function stubFetch(impl: typeof fetch) {
   return fetchFn;
 }
 
+/** A 200 whose body errors with `reason()` on the first read. */
+function failingBody(reason: () => unknown): Response {
+  return new Response(
+    new ReadableStream({
+      pull(controller) {
+        controller.error(reason());
+      },
+    }),
+    { status: 200 },
+  );
+}
+
 describe("probeServerCardFromBrowser", () => {
   it("reads the card credential-free and reports a visible ETag", async () => {
     const fetchFn = stubFetch(
@@ -49,12 +61,12 @@ describe("probeServerCardFromBrowser", () => {
     expect(fetchFn.mock.calls[0]?.[1]?.signal).toBe(controller.signal);
 
     const mid = new AbortController();
-    const broken = new Response("{}", { status: 200 });
-    vi.spyOn(broken, "text").mockImplementation(async () => {
-      mid.abort();
-      throw new Error("aborted mid-body");
-    });
-    stubFetch(async () => broken);
+    stubFetch(async () =>
+      failingBody(() => {
+        mid.abort();
+        return new Error("aborted mid-body");
+      }),
+    );
     await expect(
       probeServerCardFromBrowser(URL_, ACCEPT, mid.signal),
     ).rejects.toThrow("aborted mid-body");
@@ -100,19 +112,49 @@ describe("probeServerCardFromBrowser", () => {
   });
 
   it("reports a body that fails mid-read", async () => {
-    const broken = new Response("{}", { status: 200 });
-    vi.spyOn(broken, "text").mockRejectedValue(new Error("reset"));
-    stubFetch(async () => broken);
+    stubFetch(async () => failingBody(() => new Error("reset")));
     await expect(probeServerCardFromBrowser(URL_, ACCEPT)).resolves.toEqual({
       readable: false,
       error: "The body could not be read: reset",
     });
-    const odd = new Response("{}", { status: 200 });
-    vi.spyOn(odd, "text").mockRejectedValue("gone");
-    stubFetch(async () => odd);
+    stubFetch(async () => failingBody(() => "gone"));
     await expect(
       probeServerCardFromBrowser(URL_, ACCEPT),
     ).resolves.toMatchObject({ error: "The body could not be read: gone" });
+  });
+
+  it("reads one chunk, never the whole body, and accepts a body-less 2xx", async () => {
+    let pulls = 0;
+    const endless = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulls += 1;
+        controller.enqueue(new Uint8Array(1024));
+      },
+    });
+    stubFetch(async () => new Response(endless, { status: 200 }));
+    await expect(probeServerCardFromBrowser(URL_, ACCEPT)).resolves.toEqual({
+      readable: true,
+      etagVisible: false,
+    });
+    expect(pulls).toBeLessThan(4);
+    // A source whose cancel rejects: the probe swallows it.
+    const stuck = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        controller.enqueue(new Uint8Array(1));
+      },
+      cancel() {
+        throw new Error("stuck");
+      },
+    });
+    stubFetch(async () => new Response(stuck, { status: 200 }));
+    await expect(
+      probeServerCardFromBrowser(URL_, ACCEPT),
+    ).resolves.toMatchObject({ readable: true });
+    stubFetch(async () => new Response(null, { status: 200 }));
+    await expect(probeServerCardFromBrowser(URL_, ACCEPT)).resolves.toEqual({
+      readable: true,
+      etagVisible: false,
+    });
   });
 });
 

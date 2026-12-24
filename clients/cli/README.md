@@ -1300,7 +1300,8 @@ or 410 means "no card offered" and skips the rest. The grading follows
 `docs/discovery.md` in modelcontextprotocol/ext-server-card and, where that
 leaves a choice, the conformance scenario in
 modelcontextprotocol/conformance#605. The run exits `15` when any check fails;
-see [Exit codes](#exit-codes--error-envelopes).
+see [Exit codes](#exit-codes--error-envelopes). The report goes to stdout only,
+so `--output` is refused; redirect stdout instead.
 
 ### Events (`events/list`, `events/poll`)
 

@@ -24,6 +24,20 @@ import { getWebProxiedFetch } from "./webProxiedFetch";
  * let the page read the `ETag`. The browser reports a CORS refusal only as a
  * generic network error, so the message says what it most likely means.
  */
+/**
+ * Proves the page can read the body without buffering it: one chunk is
+ * enough, and the size cap is the backend GET's to grade, so a host that sends
+ * the page a larger body than the relay cannot hold the tab's memory.
+ */
+async function readFirstChunk(response: Response): Promise<void> {
+  if (response.body === null) return;
+  const reader = response.body.getReader();
+  await reader.read();
+  // void: the rest of the body is not needed, and `cancel()` adopts the
+  // source's promise, which may never settle; its rejection is caught.
+  void reader.cancel().catch(() => {});
+}
+
 export const probeServerCardFromBrowser: BrowserCorsProbe = async (
   url,
   accept,
@@ -58,7 +72,7 @@ export const probeServerCardFromBrowser: BrowserCorsProbe = async (
     };
   }
   try {
-    await response.text();
+    await readFirstChunk(response);
   } catch (error) {
     if (signal?.aborted) throw error;
     const message = error instanceof Error ? error.message : String(error);
