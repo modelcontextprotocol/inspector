@@ -42,7 +42,8 @@ describe("reconcileWithConnection", () => {
   it("reports no differences when the card matches", () => {
     const result = reconcileWithConnection(card(), live());
     expect(result.differences).toEqual([]);
-    expect(result.notReported).toEqual([]);
+    // The default live serverInfo omits description and icons.
+    expect(result.notReported).toEqual(["description", "icons"]);
     expect(result.matchedRemote?.url).toBe(URL_A);
   });
 
@@ -105,6 +106,36 @@ describe("reconcileWithConnection", () => {
         field: "icons",
         cardValue: "https://x.test/a.png",
         liveValue: "https://x.test/b.png",
+      },
+    ]);
+    expect(result.notReported).toEqual([]);
+  });
+
+  it("compares icon metadata, not only the src", () => {
+    const result = reconcileWithConnection(
+      card({
+        icons: [
+          {
+            src: "https://x.test/a.png",
+            mimeType: "image/png",
+            sizes: ["48x48"],
+            theme: "light",
+          },
+        ],
+      }),
+      live({
+        serverInfo: {
+          name: "com.example/weather",
+          version: "1.0.0",
+          icons: [{ src: "https://x.test/a.png", theme: "dark" }],
+        },
+      }),
+    );
+    expect(result.differences).toEqual([
+      {
+        field: "icons",
+        cardValue: "https://x.test/a.png (image/png, 48x48, light theme)",
+        liveValue: "https://x.test/a.png (dark theme)",
       },
     ]);
   });
@@ -232,6 +263,37 @@ describe("reconcileWithConnection", () => {
     ]);
   });
 
+  it("redacts a credential in the connected URL's query", () => {
+    const result = reconcileWithConnection(
+      card(),
+      live({ url: "https://other.example.com/mcp?token=secret" }),
+    );
+    const remote = result.differences.find((d) => d.field === "remote");
+    expect(remote?.liveValue).not.toContain("secret");
+    expect(remote?.liveValue).toContain("https://other.example.com/mcp?");
+  });
+
+  it("prefers the remote whose transport matches at a shared URL", () => {
+    const shared = card({
+      remotes: [
+        { type: "sse", url: URL_A, supportedProtocolVersions: ["2024-11-05"] },
+        {
+          type: "streamable-http",
+          url: URL_A,
+          supportedProtocolVersions: ["2025-11-25"],
+        },
+      ],
+    });
+    const result = reconcileWithConnection(shared, live());
+    expect(result.matchedRemote?.type).toBe("streamable-http");
+    expect(result.differences).toEqual([]);
+    // With no transport match, the URL match still reports the disagreement.
+    const sseOnly = card({ remotes: [{ type: "sse", url: URL_A }] });
+    expect(reconcileWithConnection(sseOnly, live()).differences).toEqual([
+      { field: "transport", cardValue: "sse", liveValue: "streamable-http" },
+    ]);
+  });
+
   it("reports a card with no remotes", () => {
     const result = reconcileWithConnection(card({ remotes: [] }), live());
     expect(result.differences[0]).toEqual({
@@ -260,9 +322,30 @@ describe("matchServerCardRemote", () => {
     expect(
       matchServerCardRemote(templated, "https://eu.example.com/mcp/acme")?.type,
     ).toBe("streamable-http");
-    // A variable never spans a path separator.
+    // The SDK substitutes a value as written, so it may contain a slash.
     expect(
-      matchServerCardRemote(templated, "https://eu.example.com/mcp/a/b"),
+      matchServerCardRemote(templated, "https://eu.example.com/mcp/a/b")?.type,
+    ).toBe("streamable-http");
+    // A variable never spans the query string.
+    expect(
+      matchServerCardRemote(templated, "https://eu.example.com/mcp/a?x=1"),
+    ).toBeUndefined();
+  });
+
+  it("binds a repeated variable to one value", () => {
+    const templated = card({
+      remotes: [
+        {
+          type: "streamable-http",
+          url: "https://{tenant}.example.com/{tenant}/mcp",
+        },
+      ],
+    });
+    expect(
+      matchServerCardRemote(templated, "https://acme.example.com/acme/mcp"),
+    ).toBeDefined();
+    expect(
+      matchServerCardRemote(templated, "https://acme.example.com/other/mcp"),
     ).toBeUndefined();
   });
 

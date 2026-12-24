@@ -91,8 +91,11 @@ function remoteOrigin(
       return undefined;
     }
   }
+  // Only the URL decides the origin: a required header the user has not
+  // supplied is a credential gap, not an unknown origin, so headers are left
+  // out of the resolution.
   try {
-    return resolveRemote(remote).url.origin;
+    return resolveRemote({ ...remote, headers: undefined }).url.origin;
   } catch {
     return undefined;
   }

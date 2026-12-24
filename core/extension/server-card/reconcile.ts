@@ -23,7 +23,8 @@
  * Pure: no I/O, safe in the browser bundle and the Node clients alike.
  */
 
-import type { Implementation } from "@modelcontextprotocol/client";
+import type { Icon, Implementation } from "@modelcontextprotocol/client";
+import { redactUrlQuery } from "../../mcp/fetchTracking.js";
 import {
   reconcileServerCard,
   type ServerCard,
@@ -70,7 +71,8 @@ export interface ServerCardReconciliation {
   matchedRemote?: ServerCardRemote;
   /**
    * Fields not compared because the server did not report them: every
-   * `serverInfo` field when `serverInfo` is absent.
+   * `serverInfo` field when `serverInfo` is absent, and otherwise
+   * `description` / `icons` when the server omits that value.
    */
   notReported: ServerCardDifferenceField[];
 }
@@ -87,9 +89,10 @@ const SERVER_INFO_FIELDS: ServerCardDifferenceField[] = [
 /** Shown for a value one side does not carry. */
 const ABSENT = "—";
 
-// The spec's template grammar, `{var}`. A filled variable is one URL segment
-// fragment: it never spans a `/`, `?` or `#`.
-const TEMPLATE_VAR = /\{[a-zA-Z_][a-zA-Z0-9_]*\}/;
+// The spec's template grammar, `{var}`. The SDK substitutes a value as
+// written, so a filled variable may contain `/` (`{path}` = `org/team`); it
+// never spans the query or fragment.
+const TEMPLATE_VAR = /\{([a-zA-Z_][a-zA-Z0-9_]*)\}/g;
 
 function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -114,14 +117,26 @@ function remoteMatches(
   connectedUrl: string,
 ): boolean {
   const target = normalizeUrl(connectedUrl);
-  if (!TEMPLATE_VAR.test(remote.url)) {
+  const parts = remote.url.split(TEMPLATE_VAR);
+  if (parts.length === 1) {
     return normalizeUrl(remote.url) === target;
   }
-  const [head = "", ...rest] = remote.url.split(TEMPLATE_VAR).map(escapeRegExp);
-  // A variable that opens the template is a whole base URL (`{base_url}/mcp`),
-  // so it may span the scheme and host; any later one is a segment fragment.
-  const pattern =
-    head === "" ? `.+${rest.join("[^/?#]+")}` : [head, ...rest].join("[^/?#]+");
+  // `split` with a capturing group alternates literal text and variable
+  // names. The first occurrence of a name captures; a repeat must equal it,
+  // as the SDK substitutes one value everywhere the name appears. A variable
+  // that opens the template is a whole base URL (`{base_url}/mcp`), so it may
+  // span the scheme and host too.
+  const seen = new Set<string>();
+  const pattern = parts
+    .map((part, index) => {
+      if (index % 2 === 0) return escapeRegExp(part);
+      if (seen.has(part)) return `\\k<${part}>`;
+      seen.add(part);
+      return index === 1 && parts[0] === ""
+        ? `(?<${part}>.+?)`
+        : `(?<${part}>[^?#]+?)`;
+    })
+    .join("");
   // Compared against both spellings: a template whose host is a variable does
   // not normalize, so the connected URL is tried as typed too.
   const regex = new RegExp(`^${pattern}$`);
@@ -132,14 +147,33 @@ function remoteMatches(
 export function matchServerCardRemote(
   card: ServerCard,
   connectedUrl: string,
+  transport?: LiveConnectionFacts["transport"],
 ): ServerCardRemote | undefined {
-  return card.remotes?.find((remote) => remoteMatches(remote, connectedUrl));
+  const matches = (card.remotes ?? []).filter((remote) =>
+    remoteMatches(remote, connectedUrl),
+  );
+  // A card may list SSE and streamable HTTP at one URL: prefer the entry for
+  // the transport in use, and fall back to any URL match so a genuine
+  // transport disagreement is still reported.
+  return matches.find((remote) => remote.type === transport) ?? matches[0];
 }
 
-function iconsKey(icons: readonly { src: string }[] | undefined): string {
+/** One icon as text: its `src` plus whatever metadata it carries. */
+function iconText(icon: Icon): string {
+  const details = [
+    icon.mimeType,
+    icon.sizes?.join(" "),
+    icon.theme === undefined ? undefined : `${icon.theme} theme`,
+  ].filter((detail) => detail !== undefined && detail !== "");
+  return details.length === 0
+    ? icon.src
+    : `${icon.src} (${details.join(", ")})`;
+}
+
+function iconsKey(icons: readonly Icon[] | undefined): string {
   return icons === undefined || icons.length === 0
     ? ABSENT
-    : icons.map((icon) => icon.src).join(", ");
+    : icons.map(iconText).join(", ");
 }
 
 function sameVersionSet(a: readonly string[], b: readonly string[]): boolean {
@@ -217,6 +251,17 @@ function protocolDifference(
   };
 }
 
+/** The fields the server's report leaves uncompared. */
+function notReportedFields(
+  serverInfo: Implementation | undefined,
+): ServerCardDifferenceField[] {
+  if (serverInfo === undefined) return SERVER_INFO_FIELDS;
+  const fields: ServerCardDifferenceField[] = [];
+  if (serverInfo.description === undefined) fields.push("description");
+  if (serverInfo.icons === undefined) fields.push("icons");
+  return fields;
+}
+
 /**
  * Every difference between `card` and the live connection, with the remote it
  * matched and the fields skipped as not reported.
@@ -229,9 +274,9 @@ export function reconcileWithConnection(
     live.serverInfo === undefined
       ? []
       : serverInfoDifferences(card, live.serverInfo);
-  const notReported = live.serverInfo === undefined ? SERVER_INFO_FIELDS : [];
+  const notReported = notReportedFields(live.serverInfo);
 
-  const matchedRemote = matchServerCardRemote(card, live.url);
+  const matchedRemote = matchServerCardRemote(card, live.url, live.transport);
   if (matchedRemote === undefined) {
     differences.push({
       field: "remote",
@@ -239,7 +284,8 @@ export function reconcileWithConnection(
         card.remotes === undefined || card.remotes.length === 0
           ? "no remotes"
           : card.remotes.map((remote) => remote.url).join(", "),
-      liveValue: `connected to ${live.url}`,
+      // The connected URL can carry a credential in its query string.
+      liveValue: `connected to ${redactUrlQuery(live.url)}`,
     });
     return { differences, notReported };
   }

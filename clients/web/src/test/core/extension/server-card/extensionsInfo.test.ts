@@ -77,6 +77,19 @@ describe("listExtensionsInfo", () => {
     });
   });
 
+  it("judges the origin by the URL alone, not by missing header inputs", () => {
+    const entries = listExtensionsInfo(
+      [
+        {
+          ...remote,
+          headers: [{ name: "X-Key", isRequired: true, isSecret: true }],
+        },
+      ],
+      trustedFetch,
+    );
+    expect(entries[0]?.trust).toEqual({ trusted: true });
+  });
+
   it("takes the matched remote's origin from the connected URL", () => {
     const templated = { ...remote, url: "https://{region}.example.com/mcp" };
     const entries = listExtensionsInfo(
