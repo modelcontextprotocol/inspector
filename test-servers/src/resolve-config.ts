@@ -99,6 +99,7 @@ export function resolveConfig(config: ConfigFile): ServerConfig {
     skills: config.skills,
     skillsRequireClientExtension: config.skillsRequireClientExtension,
     events: config.events,
+    serverCard: config.serverCard,
     appElicitation: config.appElicitation,
     maxPageSize: config.maxPageSize,
     emptyStringCursor: config.emptyStringCursor,
