@@ -94,10 +94,6 @@ const ABSENT = "—";
 // never spans the query or fragment.
 const TEMPLATE_VAR = /\{([a-zA-Z_][a-zA-Z0-9_]*)\}/g;
 
-function escapeRegExp(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
 /** `href` of a URL, or the input when it does not parse. */
 function normalizeUrl(url: string): string {
   try {
@@ -105,6 +101,68 @@ function normalizeUrl(url: string): string {
   } catch {
     return url;
   }
+}
+
+/**
+ * The most matcher steps one template may take against one URL. A card is
+ * untrusted input and reconciliation runs synchronously on the UI thread, so
+ * a template built to backtrack (`{a}{b}{c}{d}{e}{f}{g}{h}/mcp` against a long
+ * non-matching path) has to end; one that exhausts the budget counts as not
+ * matching, which surfaces as a "remote" difference rather than a hang.
+ */
+const MATCH_STEP_BUDGET = 20_000;
+
+type TemplateToken = { literal: string } | { variable: string };
+
+function tokenize(template: string): TemplateToken[] {
+  // `split` with a capturing group alternates literal text and variable names.
+  return template
+    .split(TEMPLATE_VAR)
+    .map((part, index) =>
+      index % 2 === 0 ? { literal: part } : { variable: part },
+    )
+    .filter((token) => !("literal" in token) || token.literal !== "");
+}
+
+/**
+ * Whether `tokens` can produce `url`. The first occurrence of a variable binds
+ * it and a repeat must equal that binding, as the SDK substitutes one value
+ * everywhere a name appears. A value may contain `/` (`{path}` = `org/team`)
+ * but not `?` or `#`, except a variable that opens the template, which is a
+ * whole base URL (`{base_url}/mcp`).
+ */
+function tokensMatch(tokens: readonly TemplateToken[], url: string): boolean {
+  let steps = 0;
+  const bindings = new Map<string, string>();
+  const visit = (index: number, position: number): boolean => {
+    steps += 1;
+    if (steps > MATCH_STEP_BUDGET) return false;
+    const token = tokens[index];
+    if (token === undefined) return position === url.length;
+    if ("literal" in token) {
+      return (
+        url.startsWith(token.literal, position) &&
+        visit(index + 1, position + token.literal.length)
+      );
+    }
+    const bound = bindings.get(token.variable);
+    if (bound !== undefined) {
+      return (
+        url.startsWith(bound, position) &&
+        visit(index + 1, position + bound.length)
+      );
+    }
+    for (let end = position + 1; end <= url.length; end += 1) {
+      const last = url[end - 1];
+      if (index > 0 && (last === "?" || last === "#")) break;
+      bindings.set(token.variable, url.slice(position, end));
+      if (visit(index + 1, end)) return true;
+      if (steps > MATCH_STEP_BUDGET) break;
+    }
+    bindings.delete(token.variable);
+    return false;
+  };
+  return visit(0, 0);
 }
 
 /**
@@ -117,30 +175,13 @@ function remoteMatches(
   connectedUrl: string,
 ): boolean {
   const target = normalizeUrl(connectedUrl);
-  const parts = remote.url.split(TEMPLATE_VAR);
-  if (parts.length === 1) {
+  const tokens = tokenize(remote.url);
+  if (tokens.every((token) => "literal" in token)) {
     return normalizeUrl(remote.url) === target;
   }
-  // `split` with a capturing group alternates literal text and variable
-  // names. The first occurrence of a name captures; a repeat must equal it,
-  // as the SDK substitutes one value everywhere the name appears. A variable
-  // that opens the template is a whole base URL (`{base_url}/mcp`), so it may
-  // span the scheme and host too.
-  const seen = new Set<string>();
-  const pattern = parts
-    .map((part, index) => {
-      if (index % 2 === 0) return escapeRegExp(part);
-      if (seen.has(part)) return `\\k<${part}>`;
-      seen.add(part);
-      return index === 1 && parts[0] === ""
-        ? `(?<${part}>.+?)`
-        : `(?<${part}>[^?#]+?)`;
-    })
-    .join("");
   // Compared against both spellings: a template whose host is a variable does
   // not normalize, so the connected URL is tried as typed too.
-  const regex = new RegExp(`^${pattern}$`);
-  return regex.test(target) || regex.test(connectedUrl);
+  return tokensMatch(tokens, target) || tokensMatch(tokens, connectedUrl);
 }
 
 /** The card remote the connection at `connectedUrl` matches, if any. */

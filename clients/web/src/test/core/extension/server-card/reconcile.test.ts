@@ -332,6 +332,25 @@ describe("matchServerCardRemote", () => {
     ).toBeUndefined();
   });
 
+  it("gives up on a template built to backtrack", () => {
+    const adversarial = card({
+      remotes: [
+        {
+          type: "streamable-http",
+          url: "https://x.test/{a}{b}{c}{d}{e}{f}{g}{h}/mcp",
+        },
+      ],
+    });
+    const longPath = `https://x.test/${"a".repeat(2_000)}/nope`;
+    // Unbounded, this runs for hours; the step budget ends it, and the
+    // project's test timeout is what would report a regression.
+    expect(matchServerCardRemote(adversarial, longPath)).toBeUndefined();
+    // The same template still matches a URL it can produce.
+    expect(
+      matchServerCardRemote(adversarial, "https://x.test/abcdefgh/mcp"),
+    ).toBeDefined();
+  });
+
   it("binds a repeated variable to one value", () => {
     const templated = card({
       remotes: [

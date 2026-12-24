@@ -37,7 +37,7 @@ export const FOUND_MATCHING: FoundServerCard = {
     url: CARD_URL,
     trustedOrigin: "https://weather.example.com",
   },
-  crossOriginRedirect: false,
+  originPath: "same",
   etag: '"a1b2"',
   fetchedAt: Date.now() - 120_000,
   reconciliation: { differences: [], notReported: [] },
@@ -70,7 +70,7 @@ export const FOUND_REDIRECTED_UNTRUSTED: FoundServerCard = {
   ...FOUND_MATCHING,
   cardUrl: "https://cards.example.net/weather",
   provenance: { kind: "fetched", url: "https://cards.example.net/weather" },
-  crossOriginRedirect: true,
+  originPath: "redirected",
   etag: undefined,
   reconciliation: {
     differences: [],

@@ -142,7 +142,7 @@ describe("ServerCardDocument", () => {
     expect(state.lookup).toEqual({ kind: "reserved", url: CARD_URL });
     expect(state.cardUrl).toBe(CARD_URL);
     expect(state.etag).toBe('"a1"');
-    expect(state.crossOriginRedirect).toBe(false);
+    expect(state.originPath).toBe("same");
     expect(state.fetchedAt).toBe(5_000);
     expect(state.reconciliation.differences).toEqual([]);
     expect(state.extensionsInfo).toHaveLength(1);
@@ -242,7 +242,7 @@ describe("ServerCardDocument", () => {
     const state = doc.getState();
     expect(state.status).toBe("found");
     if (state.status !== "found") return;
-    expect(state.crossOriginRedirect).toBe(true);
+    expect(state.originPath).toBe("redirected");
     expect(state.extensionsInfo[0]?.trust).toEqual({
       trusted: false,
       reason: "redirected",
@@ -266,11 +266,11 @@ describe("ServerCardDocument", () => {
     await doc.load();
     expect(doc.getState()).toMatchObject({
       status: "found",
-      crossOriginRedirect: true,
+      originPath: "redirected",
     });
   });
 
-  it("keeps a plain HTTP fetch on its own origin unredirected", async () => {
+  it("leaves a plain HTTP fetch ending on its own origin unverified", async () => {
     const start = "http://weather.example.com/mcp/server-card";
     const doc = documentFor({
       config: {
@@ -282,7 +282,7 @@ describe("ServerCardDocument", () => {
     await doc.load();
     expect(doc.getState()).toMatchObject({
       status: "found",
-      crossOriginRedirect: false,
+      originPath: "unverified",
     });
   });
 

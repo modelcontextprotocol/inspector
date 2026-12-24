@@ -587,7 +587,7 @@ describe("Server Card block (#3368)", () => {
       url: "https://weather.example.com/mcp/server-card",
       trustedOrigin: "https://weather.example.com",
     },
-    crossOriginRedirect: false,
+    originPath: "same",
     fetchedAt: Date.now(),
     reconciliation: {
       differences: [

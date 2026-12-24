@@ -26,7 +26,7 @@ function found(overrides: Partial<FoundServerCard> = {}): FoundServerCard {
       url: "https://x.test/mcp/server-card",
       trustedOrigin: "https://x.test",
     },
-    crossOriginRedirect: false,
+    originPath: "same",
     fetchedAt: 1_000_000,
     reconciliation: { differences: [], notReported: [] },
     extensionsInfo: [],
@@ -55,11 +55,23 @@ describe("describeProvenance", () => {
     ).toBe('Same origin · HTTPS · fetched 2m00s ago · ETag "a1b2"');
   });
 
+  it("does not claim an HTTP fetch stayed on its origin", () => {
+    expect(
+      describeProvenance(
+        found({
+          originPath: "unverified",
+          provenance: { kind: "fetched", url: "http://x.test/card" },
+        }),
+        1_000_500,
+      ),
+    ).toBe("Origin path not verified · HTTP · fetched 500ms ago");
+  });
+
   it("describes a redirected HTTP fetch", () => {
     expect(
       describeProvenance(
         found({
-          crossOriginRedirect: true,
+          originPath: "redirected",
           provenance: { kind: "fetched", url: "http://x.test/card" },
         }),
         1_000_500,
