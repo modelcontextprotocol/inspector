@@ -31,18 +31,20 @@ export function useServerWebhookSecret(
   serverId: string | undefined,
 ): [secret: string, regenerate: () => void] {
   const key = serverId ?? NO_SERVER;
-  const [secrets, setSecrets] = useState<Record<string, string>>(() => ({
-    [key]: generateWebhookSecret(),
-  }));
-  let secret = secrets[key];
+  // A Map, not an object: a server id may be any string, `constructor` and
+  // `__proto__` included, and must never resolve to an inherited member.
+  const [secrets, setSecrets] = useState<ReadonlyMap<string, string>>(
+    () => new Map([[key, generateWebhookSecret()]]),
+  );
+  let secret = secrets.get(key);
   if (secret === undefined) {
     // First use for this server: adjusted during render (React re-renders
     // before committing), so no frame shows another server's secret. A
     // replayed render only draws another unused secret.
     secret = generateWebhookSecret();
-    setSecrets({ ...secrets, [key]: secret });
+    setSecrets(new Map(secrets).set(key, secret));
   }
   const regenerate = (): void =>
-    setSecrets((current) => ({ ...current, [key]: generateWebhookSecret() }));
+    setSecrets((current) => new Map(current).set(key, generateWebhookSecret()));
   return [secret, regenerate];
 }

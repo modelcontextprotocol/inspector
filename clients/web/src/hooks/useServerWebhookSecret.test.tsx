@@ -30,6 +30,15 @@ describe("useServerWebhookSecret (#3370)", () => {
     expect(hook.result.current[0]).toBe(a);
   });
 
+  it.each(["constructor", "toString", "__proto__"])(
+    "generates a secret for a server id named %s",
+    (id) => {
+      const hook = render(undefined);
+      hook.rerender({ id });
+      expect(isWebhookSecret(hook.result.current[0])).toBe(true);
+    },
+  );
+
   it("regenerates only the current server's secret", () => {
     const hook = render(undefined);
     const [none] = hook.result.current;
