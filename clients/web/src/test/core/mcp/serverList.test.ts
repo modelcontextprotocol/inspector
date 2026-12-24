@@ -477,16 +477,19 @@ describe("serverEntriesToMcpConfig", () => {
   });
 
   it("drops a malformed serverCard source on read (#3376)", () => {
-    const original = {
-      mcpServers: {
-        bad: {
-          type: "streamable-http",
-          url: "https://x.test/mcp",
-          serverCard: { kind: "url" },
+    // Parsed rather than written as a literal: a malformed source is the
+    // point, and a hand-edited mcp.json reaches the reader as parsed JSON.
+    const original: MCPConfig = JSON.parse(
+      JSON.stringify({
+        mcpServers: {
+          bad: {
+            type: "streamable-http",
+            url: "https://x.test/mcp",
+            serverCard: { kind: "url" },
+          },
         },
-      },
-      // Single cast: a malformed source is the point, so the literal cannot type.
-    } as MCPConfig;
+      }),
+    );
     const [entry] = mcpConfigToServerEntries(original);
     expect(entry?.settings).toBeDefined();
     expect(entry?.settings?.serverCard).toBeUndefined();

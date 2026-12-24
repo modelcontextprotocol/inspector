@@ -20,7 +20,7 @@ import {
   SERVER_CARD_SCHEMA_URL,
 } from "@inspector/core/extension/server-card/constants.js";
 
-const CARD = {
+const CARD: ServerCard = {
   $schema: SERVER_CARD_SCHEMA_URL,
   name: "example-org/weather",
   version: "1.0.0",
