@@ -588,6 +588,7 @@ describe("Server Card block (#3368)", () => {
       trustedOrigin: "https://weather.example.com",
     },
     originPath: "same",
+    originChain: ["https://weather.example.com"],
     fetchedAt: Date.now(),
     reconciliation: {
       differences: [

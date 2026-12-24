@@ -47,12 +47,6 @@ export function describeLookup(lookup: ServerCardLookup): string {
  * How the card arrived, as one line: origin, scheme, age and ETag for a
  * fetched card; the catalog it sits in for an inline one.
  */
-const ORIGIN_PATH_LABELS: Record<FoundServerCard["originPath"], string> = {
-  same: "Same origin",
-  redirected: "Redirected from another origin",
-  unverified: "Origin path not verified",
-};
-
 export function describeProvenance(
   found: FoundServerCard,
   now: number,
@@ -62,7 +56,9 @@ export function describeProvenance(
     return ["Inline in an AI Catalog", age].join(" · ");
   }
   const parts = [
-    ORIGIN_PATH_LABELS[found.originPath],
+    found.originPath === "same"
+      ? "Same origin"
+      : `Redirected: ${found.originChain.join(" → ")}`,
     new URL(found.provenance.url).protocol === "https:" ? "HTTPS" : "HTTP",
     age,
   ];

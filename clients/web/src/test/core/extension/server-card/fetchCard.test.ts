@@ -114,6 +114,7 @@ describe("ServerCardCache card loads", () => {
       url: CARD_URL,
       requestUrl: CARD_URL,
       trustedOrigin: "https://x.test",
+      originChain: ["https://x.test"],
       etag: '"v1"',
       fromCache: false,
       fetchedAt: clock.now,
@@ -241,7 +242,16 @@ describe("ServerCardCache card loads", () => {
       "https://x.test",
     );
     const renewed = await cache.loadServerCard(CARD_URL, { fetch: fetchFn });
-    expect(renewed).toMatchObject({ status: "found", fromCache: true });
+    expect(renewed).toMatchObject({
+      status: "found",
+      fromCache: true,
+      // The renewing request's chain, not the first fetch's.
+      originChain: [
+        "https://x.test",
+        "https://elsewhere.test",
+        "https://x.test",
+      ],
+    });
     expect("trustedOrigin" in renewed).toBe(false);
   });
 
@@ -484,6 +494,27 @@ describe("ServerCardCache card loads", () => {
     );
     expect(load.status === "found" && "trustedOrigin" in load).toBe(false);
   });
+
+  it("reports the origin chain of an HTTP fetch, which trust never sees", async () => {
+    const { cache } = cacheAt();
+    const start = "http://localhost:3000/mcp/server-card";
+    const { fetchFn } = queuedFetch(
+      status(302, { location: "http://127.0.0.1:3000/bounce" }),
+      status(302, { location: start }),
+      card(),
+    );
+    const load = await cache.loadServerCard(start, { fetch: fetchFn });
+    expect(load).toMatchObject({
+      status: "found",
+      url: start,
+      originChain: [
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+        "http://localhost:3000",
+      ],
+    });
+    expect(load.status === "found" && "trustedOrigin" in load).toBe(false);
+  });
 });
 
 describe("ServerCardCache catalog loads", () => {
@@ -498,7 +529,12 @@ describe("ServerCardCache catalog loads", () => {
     );
     expect(
       await cache.loadAICatalog(CATALOG_URL, { fetch: fetchFn }),
-    ).toMatchObject({ status: "found", catalog, url: CATALOG_URL });
+    ).toMatchObject({
+      status: "found",
+      catalog,
+      url: CATALOG_URL,
+      originChain: [new URL(CATALOG_URL).origin],
+    });
 
     const missing = queuedFetch(status(404), status(405));
     expect(

@@ -52,7 +52,9 @@ describe("ServerCardSection", () => {
   it("marks a redirected card's entries untrusted and names skipped fields", () => {
     renderWithMantine(<ServerCardSection state={FOUND_REDIRECTED_UNTRUSTED} />);
     expect(
-      screen.getByText(/^Redirected from another origin · HTTPS/),
+      screen.getByText(
+        /^Redirected: https:\/\/weather\.example\.com → https:\/\/cards\.example\.net · HTTPS/,
+      ),
     ).toBeInTheDocument();
     expect(screen.getByText("Untrusted")).toBeInTheDocument();
     expect(
