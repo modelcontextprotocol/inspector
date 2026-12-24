@@ -196,6 +196,14 @@ const OverrideNameInput = TextInput.withProps({
   rightSectionPointerEvents: "auto",
 });
 
+// `nowrap` keeps the icon beside a message long enough to wrap, instead of
+// leaving the icon alone on a line above it.
+const ValidationRow = Group.withProps({
+  gap: "xs",
+  wrap: "nowrap",
+  align: "flex-start",
+});
+
 const LaunchCode = Code.withProps({
   block: true,
   variant: "wrapping",
@@ -319,10 +327,10 @@ export function ValidationResults({ validation }: ValidationResultsProps) {
             {validation.map((result, index) => {
               const { icon, color } = validationIcons[result.type];
               return (
-                <Group key={index} gap="xs">
+                <ValidationRow key={index}>
                   <Text c={color}>{icon}</Text>
                   <Text size="sm">{result.message}</Text>
-                </Group>
+                </ValidationRow>
               );
             })}
           </Stack>
