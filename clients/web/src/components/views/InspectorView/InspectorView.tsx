@@ -434,6 +434,7 @@ export function InspectorView({
     onServerAdd,
     onServerImportConfig,
     onServerImportJson,
+    onServerImportCard,
     onServerExport,
     onConnectionInfo,
     onServerSettings,
@@ -1265,6 +1266,7 @@ export function InspectorView({
                 onAddManually={onServerAdd}
                 onImportConfig={onServerImportConfig}
                 onImportServerJson={onServerImportJson}
+                onImportServerCard={onServerImportCard}
                 onExport={onServerExport}
                 onToggleConnection={onToggleConnection}
                 onConnectionInfo={onConnectionInfo}
