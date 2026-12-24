@@ -2009,6 +2009,10 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
   // same file the web backend writes, so tokens are shared across surfaces.
   const oauthStatePath = getStateFilePath();
 
+  // Before the short-circuits below, so none of them can silently ignore
+  // `--server-card`.
+  assertServerCardFlags(options, targetArgs);
+
   // Short-circuit modes that need no server connection.
   if (options.listStoredAuth) {
     const servers = await readOAuthServers(oauthStatePath);
@@ -2046,7 +2050,6 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
   if (options.rename !== undefined && options.method !== "servers/edit") {
     throw new UsageError("--rename is only valid with --method servers/edit.");
   }
-  assertServerCardFlags(options, targetArgs);
 
   // Server Card hosting checks (#3369) — no MCP connection and no catalog:
   // the positional target is the card URL, catalog URL or domain to check.
@@ -2416,6 +2419,8 @@ function assertServerCardFlags(
     config?: string;
     catalog?: string;
     method?: string;
+    listStoredAuth?: boolean;
+    printHandoff?: boolean;
   },
   targetArgs: readonly string[],
 ): void {
@@ -2431,6 +2436,8 @@ function assertServerCardFlags(
     options.server !== undefined && "--server",
     options.config !== undefined && "--config",
     options.catalog !== undefined && "--catalog",
+    options.listStoredAuth === true && "--list-stored-auth",
+    options.printHandoff === true && "--print-handoff",
   ].filter((conflict): conflict is string => conflict !== false);
   if (conflicts.length > 0) {
     throw new UsageError(

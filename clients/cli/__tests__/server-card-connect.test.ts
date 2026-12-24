@@ -190,6 +190,14 @@ describe("--server-card flag validation", () => {
       ["--server-card", "http://x/mcp", "--catalog", "c.json"],
       "cannot be combined with --catalog",
     ],
+    [
+      ["--server-card", "http://x/mcp", "--list-stored-auth"],
+      "cannot be combined with --list-stored-auth",
+    ],
+    [
+      ["--server-card", "http://x/mcp", "--print-handoff"],
+      "cannot be combined with --print-handoff",
+    ],
   ])("refuses %j", async (args, message) => {
     const result = await runCli([...args, "--method", "tools/list"]);
     expect(result.exitCode).toBe(EXIT_CODES.USAGE);
