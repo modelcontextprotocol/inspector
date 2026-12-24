@@ -453,8 +453,12 @@ export function useServerJsonImport({
 
   const launchPreview = selectedConfig
     ? describeLaunch(
-        resolution?.ok
-          ? { ...resolution.config, url: resolution.displayUrl }
+        // A remote shows its masked URL whether or not it resolves yet: the
+        // option's base URL substitutes defaults, a secret default included.
+        resolution &&
+          (selectedConfig.type === "sse" ||
+            selectedConfig.type === "streamable-http")
+          ? { ...selectedConfig, url: resolution.displayUrl }
           : selectedConfig,
         secrets,
         resolution?.ok ? resolution.headers : {},

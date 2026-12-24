@@ -249,7 +249,8 @@ const SECRET_SENTINEL = "inspectorsecretvalue";
  * guessing them. Each secret declaration is loosened for that pass (no
  * `choices`, `default` or `format`), so the sentinel passes validation.
  * A secret the card fixes is public in the card already, so only an entered
- * or defaulted value is masked.
+ * or defaulted value is masked, including an entered value that overrides a
+ * fixed one.
  */
 function maskSecretVariables(
   remote: ServerCardRemote,
@@ -269,10 +270,14 @@ function maskSecretVariables(
     any = true;
   }
   for (const [name, input] of Object.entries(remote.variables ?? {})) {
-    const value = Object.hasOwn(inputs, name) ? inputs[name] : input.default;
+    const entered = Object.hasOwn(inputs, name);
+    const value = entered ? inputs[name] : input.default;
     if (
       !secret.has(name) ||
-      input.value !== undefined ||
+      // A fixed value is public only while nothing overrides it: a header's
+      // nested variable of the same key is promptable, and an entered value
+      // wins over the fixed one in the SDK's flat namespace.
+      (input.value !== undefined && !entered) ||
       value === undefined ||
       value === ""
     ) {
@@ -318,6 +323,12 @@ export type RemoteResolution =
       /** Every required input still empty, by key. */
       missing: string[];
       message: string;
+      /**
+       * The URL to show meanwhile: resolved from the URL's own variables with
+       * secret values masked, or the template when even that cannot resolve.
+       * Never the defaults-substituted URL, which would show a secret default.
+       */
+      displayUrl: string;
     };
 
 /**
@@ -348,6 +359,25 @@ export function resolveRemoteImport(
       ok: false,
       missing: error.missing?.map((entry) => entry.key) ?? [],
       message: redactSecrets(error.message, remote, inputs),
+      displayUrl: pendingDisplayUrl(remote, inputs),
     };
+  }
+}
+
+/**
+ * The URL to show while the remote does not resolve: a missing or invalid
+ * header must not hide the URL, but the URL shown still masks every secret.
+ */
+function pendingDisplayUrl(
+  remote: ServerCardRemote,
+  inputs: Readonly<Record<string, string>>,
+): string {
+  try {
+    const href = resolveRemote({ ...remote, headers: [] }, inputs).url.href;
+    return maskSecretVariables(remote, inputs, href);
+  } catch {
+    // The URL's own inputs are incomplete or invalid: the template reveals
+    // nothing.
+    return remote.url;
   }
 }

@@ -168,6 +168,8 @@ describe("resolveRemoteImport", () => {
       ok: false,
       missing: [],
       message: expect.stringContaining("must be one of"),
+      // The URL's own variable is invalid, so the template is shown.
+      displayUrl: "https://host.test/{region}/mcp",
     });
   });
 });
@@ -350,5 +352,59 @@ describe("review fixes (#3379)", () => {
       headers: [{ name: "token" }, { name: "X-Plain" }],
     };
     expect([...secretHeaderNames(remote)]).toEqual(["token"]);
+  });
+});
+
+describe("review fixes (#3391)", () => {
+  it("masks an entered override of a fixed secret URL variable", () => {
+    // The URL fixes `token`, but a header's nested variable of the same key is
+    // promptable, and an entered value overrides the fixed one (one flat
+    // namespace, entered values first), so it is no longer public.
+    const remote: ServerCardRemote = {
+      type: "streamable-http",
+      url: "https://host.test/mcp?t={token}",
+      variables: { token: { isSecret: true, value: "published" } },
+      headers: [
+        {
+          name: "Authorization",
+          value: "Bearer {token}",
+          variables: { token: { isRequired: true } },
+        },
+      ],
+    };
+    const field = remoteForm(remote).fields.find((f) => f.key === "token");
+    expect(field?.control).toBe("password");
+    const result = resolveRemoteImport(remote, { token: "s3cret" });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.config.url).toBe("https://host.test/mcp?t=s3cret");
+    expect(result.displayUrl).not.toContain("s3cret");
+    expect(result.displayUrl).toBe("https://host.test/mcp?t=********");
+  });
+
+  it("masks a defaulted secret in the URL shown while a header is missing", () => {
+    const remote: ServerCardRemote = {
+      type: "streamable-http",
+      url: "https://host.test/mcp?key={key}",
+      variables: { key: { isSecret: true, default: "doc-secret" } },
+      headers: [{ name: "X-Tenant", isRequired: true }],
+    };
+    const result = resolveRemoteImport(remote, {});
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.missing).toEqual(["X-Tenant"]);
+    expect(result.displayUrl).toBe("https://host.test/mcp?key=********");
+  });
+
+  it("still shows a fixed secret URL variable nobody overrides", () => {
+    const remote: ServerCardRemote = {
+      type: "streamable-http",
+      url: "https://host.test/mcp?t={token}",
+      variables: { token: { isSecret: true, value: "published" } },
+    };
+    const result = resolveRemoteImport(remote, {});
+    expect(result.ok && result.displayUrl).toBe(
+      "https://host.test/mcp?t=published",
+    );
   });
 });
