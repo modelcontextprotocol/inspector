@@ -38,6 +38,7 @@ export const FOUND_MATCHING: FoundServerCard = {
     trustedOrigin: "https://weather.example.com",
   },
   originPath: "same",
+  originChain: ["https://weather.example.com"],
   etag: '"a1b2"',
   fetchedAt: Date.now() - 120_000,
   reconciliation: { differences: [], notReported: [] },
@@ -71,6 +72,7 @@ export const FOUND_REDIRECTED_UNTRUSTED: FoundServerCard = {
   cardUrl: "https://cards.example.net/weather",
   provenance: { kind: "fetched", url: "https://cards.example.net/weather" },
   originPath: "redirected",
+  originChain: ["https://weather.example.com", "https://cards.example.net"],
   etag: undefined,
   reconciliation: {
     differences: [],
@@ -88,6 +90,35 @@ export const FOUND_REDIRECTED_UNTRUSTED: FoundServerCard = {
       ...FOUND_MATCHING.extensionsInfo[0]!,
       trust: { trusted: false, reason: "redirected" },
     },
+  ],
+};
+
+const LOCAL_CARD_URL = "http://localhost:3260/mcp/server-card";
+
+/** A plain-HTTP card that never left its origin: same origin, still untrusted. */
+export const FOUND_HTTP_SAME_ORIGIN: FoundServerCard = {
+  ...FOUND_MATCHING,
+  lookup: { kind: "reserved", url: LOCAL_CARD_URL },
+  cardUrl: LOCAL_CARD_URL,
+  provenance: { kind: "fetched", url: LOCAL_CARD_URL },
+  originPath: "same",
+  originChain: ["http://localhost:3260"],
+  extensionsInfo: [
+    {
+      ...FOUND_MATCHING.extensionsInfo[0]!,
+      trust: { trusted: false, reason: "http" },
+    },
+  ],
+};
+
+/** A plain-HTTP card that left its origin and came back (#3383). */
+export const FOUND_HTTP_BOUNCED: FoundServerCard = {
+  ...FOUND_HTTP_SAME_ORIGIN,
+  originPath: "redirected",
+  originChain: [
+    "http://localhost:3260",
+    "http://127.0.0.1:3260",
+    "http://localhost:3260",
   ],
 };
 

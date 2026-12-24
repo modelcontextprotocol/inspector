@@ -28,7 +28,10 @@
  * `no-store` response is never retained. A 304 renews an entry only when this
  * request sent its `ETag` and it came from the resource the entry was fetched
  * from (a redirect that now lands elsewhere is fetched again in full); a 304
- * reached through another origin renews it untrusted. Only the newest load
+ * reached through another origin renews it untrusted. Every found load
+ * reports its `originChain`, the origins its request passed through, so a
+ * surface can say "same origin" or "redirected via …" even for plain HTTP,
+ * where `trustedOrigin` is never set (#3383). Only the newest load
  * started for a URL writes its entry, so a slow older load cannot overwrite a
  * Refresh. Signal-free loads of one URL share a request; a load with its own
  * abort signal, and a Refresh, runs alone. Nothing here polls: a load happens when a surface
@@ -110,10 +113,21 @@ export type ServerCardLoad =
       url: string;
       /** As `fetchServerCard` returns it: set only for a trustworthy fetch. */
       trustedOrigin?: string;
+      /** See {@link OriginChain}. */
+      originChain: OriginChain;
       etag?: string;
       cacheControl?: string;
     })
   | (LoadMeta & { status: "none"; httpStatus: number });
+
+/**
+ * The origins a load's request passed through, in order, with consecutive
+ * repeats collapsed: `["https://a"]` stayed put, `["https://a", "https://b"]`
+ * was redirected to another origin, and `["http://a", "http://b", "http://a"]`
+ * left and came back. For a 304 it is the revalidating request's chain.
+ * Provenance for display only: trust still comes from `trustedOrigin`.
+ */
+export type OriginChain = readonly string[];
 
 /** A catalog load: the catalog, or the absence of one. */
 export type AICatalogLoad =
@@ -121,6 +135,8 @@ export type AICatalogLoad =
       status: "found";
       catalog: AICatalog;
       url: string;
+      /** See {@link OriginChain}. */
+      originChain: OriginChain;
       etag?: string;
       cacheControl?: string;
     })
@@ -164,7 +180,11 @@ type Fetched<T> =
   | ({ notModified: false; url: string } & Validators & T)
   | ({ notModified: true } & Validators);
 
-type FoundLoad<T> = LoadMeta & { status: "found"; url: string } & Validators &
+type FoundLoad<T> = LoadMeta & {
+  status: "found";
+  url: string;
+  originChain: OriginChain;
+} & Validators &
   T;
 type MissLoad = LoadMeta & { status: "none"; httpStatus: number };
 
@@ -174,10 +194,14 @@ interface Attempt<T> {
   hops: string[];
 }
 
-/** Whether every hop stayed on the first hop's origin. */
-function sameOrigin(hops: readonly string[]): boolean {
-  const origins = new Set(hops.map((hop) => new URL(hop).origin));
-  return origins.size <= 1;
+/** The {@link OriginChain} of a fetch's hops. */
+function originChainOf(hops: readonly string[]): string[] {
+  const chain: string[] = [];
+  for (const hop of hops) {
+    const origin = new URL(hop).origin;
+    if (chain.at(-1) !== origin) chain.push(origin);
+  }
+  return chain;
 }
 
 /**
@@ -313,6 +337,7 @@ class DocumentCache<T extends object> {
       throw error;
     }
     const { fetched, hops } = attempt;
+    const originChain = originChainOf(hops);
     if (fetched.notModified) {
       if (etag === undefined || cached?.status !== "found") {
         // A 304 to a request that sent no validator is a host bug; it confirms
@@ -327,11 +352,12 @@ class DocumentCache<T extends object> {
       // Revalidated through another origin (off and back included): the 304
       // no longer proves the card came from its own origin, so the renewed
       // entry is untrusted.
-      if (!sameOrigin(hops)) {
+      if (originChain.length > 1) {
         Reflect.deleteProperty(renewed, "trustedOrigin");
       }
       return keep({
         ...renewed,
+        originChain,
         ...(fetched.etag === undefined ? {} : { etag: fetched.etag }),
         ...(fetched.cacheControl === undefined
           ? {}
@@ -344,6 +370,7 @@ class DocumentCache<T extends object> {
       ...this.payloadOf(fetched),
       status: "found",
       url: fetched.url,
+      originChain,
       ...(fetched.etag === undefined ? {} : { etag: fetched.etag }),
       ...(fetched.cacheControl === undefined
         ? {}

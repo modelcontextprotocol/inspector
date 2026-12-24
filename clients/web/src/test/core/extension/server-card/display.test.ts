@@ -27,6 +27,7 @@ function found(overrides: Partial<FoundServerCard> = {}): FoundServerCard {
       trustedOrigin: "https://x.test",
     },
     originPath: "same",
+    originChain: ["https://x.test"],
     fetchedAt: 1_000_000,
     reconciliation: { differences: [], notReported: [] },
     extensionsInfo: [],
@@ -55,28 +56,31 @@ describe("describeProvenance", () => {
     ).toBe('Same origin · HTTPS · fetched 2m00s ago · ETag "a1b2"');
   });
 
-  it("does not claim an HTTP fetch stayed on its origin", () => {
+  it("says an HTTP fetch stayed on its origin when every hop did", () => {
     expect(
       describeProvenance(
         found({
-          originPath: "unverified",
+          originChain: ["http://x.test"],
           provenance: { kind: "fetched", url: "http://x.test/card" },
         }),
         1_000_500,
       ),
-    ).toBe("Origin path not verified · HTTP · fetched 500ms ago");
+    ).toBe("Same origin · HTTP · fetched 500ms ago");
   });
 
-  it("describes a redirected HTTP fetch", () => {
+  it("names every origin a redirected HTTP fetch passed through", () => {
     expect(
       describeProvenance(
         found({
           originPath: "redirected",
+          originChain: ["http://x.test", "http://cards.test", "http://x.test"],
           provenance: { kind: "fetched", url: "http://x.test/card" },
         }),
         1_000_500,
       ),
-    ).toBe("Redirected from another origin · HTTP · fetched 500ms ago");
+    ).toBe(
+      "Redirected: http://x.test → http://cards.test → http://x.test · HTTP · fetched 500ms ago",
+    );
   });
 
   it("describes an inline card", () => {

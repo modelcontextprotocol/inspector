@@ -40,6 +40,7 @@ import {
 } from "./extensionsInfo.js";
 import {
   serverCardCache,
+  type OriginChain,
   type ServerCardCache,
   type ServerCardLoad,
 } from "./fetchCard.js";
@@ -82,12 +83,16 @@ export interface FoundServerCard {
   cardUrl?: string;
   provenance: ServerCardProvenance;
   /**
-   * Whether the fetch stayed on its first origin: `same` and `redirected` are
-   * known; `unverified` is a plain-HTTP fetch whose final URL is on the first
-   * origin, where an intermediate hop elsewhere cannot be ruled out (the
-   * cache records hops but does not report them for HTTP).
+   * Whether the fetch stayed on its first origin, read from the hops the
+   * cache recorded, over HTTP as well as HTTPS (#3383).
    */
   originPath: ServerCardOriginPath;
+  /**
+   * The origins the card fetch passed through, in order (see the cache's
+   * `OriginChain`); empty for an inline card. Display only: trust comes from
+   * `provenance.trustedOrigin`.
+   */
+  originChain: OriginChain;
   etag?: string;
   /** When the card (or its catalog) was last fetched or revalidated. */
   fetchedAt: number;
@@ -97,7 +102,7 @@ export interface FoundServerCard {
 }
 
 /** How the fetch's redirect path relates to its first origin. */
-export type ServerCardOriginPath = "same" | "redirected" | "unverified";
+export type ServerCardOriginPath = "same" | "redirected";
 
 /** The store's state. */
 export type ServerCardDocumentState =
@@ -174,21 +179,12 @@ function errorMessage(error: unknown): { message: string; code?: string } {
 }
 
 /**
- * Whether a fetched card's path to it left the first origin. HTTPS is known
- * both ways (`trustedOrigin` is set only when every hop stayed put); for HTTP
- * only differing endpoints prove anything, since an A → B → A chain ends
- * where it began.
+ * Whether a fetched card's path to it left the first origin. The chain is
+ * every hop's origin, so an A → B → A chain that ends where it began still
+ * reads as redirected.
  */
-function originPathOf(
-  found: ServerCardLoad & { status: "found" },
-): ServerCardOriginPath {
-  const final = new URL(found.url);
-  if (final.protocol === "https:") {
-    return found.trustedOrigin === undefined ? "redirected" : "same";
-  }
-  return final.origin !== new URL(found.requestUrl).origin
-    ? "redirected"
-    : "unverified";
+function originPathOf(chain: OriginChain): ServerCardOriginPath {
+  return chain.length > 1 ? "redirected" : "same";
 }
 
 /**
@@ -297,6 +293,7 @@ export class ServerCardDocument extends TypedEventTarget<ServerCardDocumentEvent
       }
       return this.found(lookup, card, { kind: "inline" }, endpoint, {
         originPath: "same",
+        originChain: [],
         fetchedAt: catalog.fetchedAt,
       });
     }
@@ -328,7 +325,8 @@ export class ServerCardDocument extends TypedEventTarget<ServerCardDocumentEvent
       endpoint,
       {
         cardUrl: load.url,
-        originPath: originPathOf(load),
+        originPath: originPathOf(load.originChain),
+        originChain: load.originChain,
         fetchedAt: load.fetchedAt,
         ...(load.etag === undefined ? {} : { etag: load.etag }),
       },
@@ -343,6 +341,7 @@ export class ServerCardDocument extends TypedEventTarget<ServerCardDocumentEvent
     meta: {
       cardUrl?: string;
       originPath: ServerCardOriginPath;
+      originChain: OriginChain;
       fetchedAt: number;
       etag?: string;
     },
