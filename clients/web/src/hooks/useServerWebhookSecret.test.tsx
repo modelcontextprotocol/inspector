@@ -39,6 +39,21 @@ describe("useServerWebhookSecret (#3370)", () => {
     },
   );
 
+  it("carries a server's secret to its new id on a rename", () => {
+    const hook = render("a");
+    const [a] = hook.result.current;
+    hook.rerender({ id: "b" });
+    const [b] = hook.result.current;
+    act(() => hook.result.current[2]("a", "renamed"));
+    act(() => hook.result.current[2]("a", "again")); // gone: a no-op
+    act(() => hook.result.current[2]("b", "b")); // same id: a no-op
+    expect(hook.result.current[0]).toBe(b);
+    hook.rerender({ id: "renamed" });
+    expect(hook.result.current[0]).toBe(a);
+    hook.rerender({ id: "a" });
+    expect(hook.result.current[0]).not.toBe(a);
+  });
+
   it("regenerates only the current server's secret", () => {
     const hook = render(undefined);
     const [none] = hook.result.current;

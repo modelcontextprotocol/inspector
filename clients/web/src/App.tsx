@@ -328,7 +328,7 @@ function App() {
   // per server for the page's life, reused on a reconnect (#3370). Held here,
   // not in the Events tab's lifted UI state, because that state is
   // snapshotted to sessionStorage across an OAuth redirect.
-  const [webhookSecret, regenerateWebhookSecret] =
+  const [webhookSecret, regenerateWebhookSecret, renameWebhookSecret] =
     useServerWebhookSecret(activeServerId);
 
   // Id of the server whose last connection attempt failed (#1621). Drives the
@@ -1452,6 +1452,9 @@ function App() {
       if (configModal?.mode === "edit" && configModal.targetId) {
         const originalId = configModal.targetId;
         const followRename = () => {
+          // The server's webhook secret follows its id (#3370), so a grant
+          // made before the rename still verifies after a reconnect.
+          renameWebhookSecret(originalId, id);
           if (originalId === activeServerId && id !== originalId) {
             setActiveServerId(id);
           }
@@ -1474,7 +1477,13 @@ function App() {
       // add or clone
       await addServerHighlighted(id, config);
     },
-    [configModal, addServerHighlighted, updateServer, activeServerId],
+    [
+      configModal,
+      addServerHighlighted,
+      updateServer,
+      activeServerId,
+      renameWebhookSecret,
+    ],
   );
 
   // Derive the existingIds list the modal uses for uniqueness validation.

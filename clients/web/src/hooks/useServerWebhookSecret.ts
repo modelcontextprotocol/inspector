@@ -3,7 +3,7 @@
  * for the page's life (#3370). See the comment on `useServerWebhookSecret`.
  */
 
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { generateWebhookSecret } from "@inspector/core/extension/events/webhookSecret.js";
 
 /** The key the secret held while no server is connected is stored under. */
@@ -25,11 +25,17 @@ const NO_SERVER = "";
  *   delivery with a 401. Reusing the secret leaves the binding correct.
  *
  * Held in memory only, never in the session snapshot an OAuth redirect
- * restores; `regenerate` replaces the current server's secret on request.
+ * restores; `regenerate` replaces the current server's secret on request, and
+ * `rename` carries a server's secret to its new id when the entry's id is
+ * edited, so the grants made under the old id keep verifying.
  */
 export function useServerWebhookSecret(
   serverId: string | undefined,
-): [secret: string, regenerate: () => void] {
+): [
+  secret: string,
+  regenerate: () => void,
+  rename: (fromId: string, toId: string) => void,
+] {
   const key = serverId ?? NO_SERVER;
   // A Map, not an object: a server id may be any string, `constructor` and
   // `__proto__` included, and must never resolve to an inherited member.
@@ -46,5 +52,17 @@ export function useServerWebhookSecret(
   }
   const regenerate = (): void =>
     setSecrets((current) => new Map(current).set(key, generateWebhookSecret()));
-  return [secret, regenerate];
+  // Stable: App's config-submit callback depends on it.
+  const rename = useCallback(
+    (fromId: string, toId: string): void =>
+      setSecrets((current) => {
+        const moved = current.get(fromId);
+        if (moved === undefined || fromId === toId) return current;
+        const next = new Map(current);
+        next.delete(fromId);
+        return next.set(toId, moved);
+      }),
+    [],
+  );
+  return [secret, regenerate, rename];
 }
