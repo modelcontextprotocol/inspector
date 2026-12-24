@@ -419,6 +419,7 @@ describe("lookUpCatalog", () => {
           type: "streamable-http",
           url: "https://saas.test/{tenant}/mcp",
           variables: { tenant: { value: tenant } },
+          headers: [{ name: "X-Api-Key", isRequired: true, isSecret: true }],
         },
       ],
     });

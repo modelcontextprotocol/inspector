@@ -238,13 +238,22 @@ function maskSecretVariables(
   inputs: Readonly<Record<string, string>>,
   href: string,
 ): string {
+  const secret = secretKeys(remote);
   const variables: Record<string, ServerCardInput> = {};
   const masked: Record<string, string> = { ...inputs };
   let any = false;
+  // A secret declared on a header still fills a `{key}` in the URL (one flat
+  // namespace), so mask an undeclared URL reference to one as well.
+  for (const key of secret) {
+    if (Object.hasOwn(remote.variables ?? {}, key)) continue;
+    if (!remote.url.includes(`{${key}}`) || !inputs[key]) continue;
+    masked[key] = SECRET_SENTINEL;
+    any = true;
+  }
   for (const [name, input] of Object.entries(remote.variables ?? {})) {
     const value = Object.hasOwn(inputs, name) ? inputs[name] : input.default;
     if (
-      input.isSecret !== true ||
+      !secret.has(name) ||
       input.value !== undefined ||
       value === undefined ||
       value === ""
@@ -263,7 +272,9 @@ function maskSecretVariables(
   }
   if (!any) return href;
   try {
-    return resolveRemote({ ...remote, variables }, masked)
+    // Without headers: only the URL is read, and a header's own requirements
+    // must not fail a display of the URL.
+    return resolveRemote({ ...remote, variables, headers: [] }, masked)
       .url.href.split(SECRET_SENTINEL)
       .join(SECRET_URL_MASK);
   } catch {

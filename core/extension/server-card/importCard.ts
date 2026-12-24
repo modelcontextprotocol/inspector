@@ -199,12 +199,13 @@ export async function lookUpServerCard(
 /**
  * Where a remote leads, for de-duplicating catalog rows: the URL resolved with
  * its fixed values and defaults, so two cards sharing a template but fixing
- * different values stay distinct. A remote that cannot resolve without input
- * keys on its template.
+ * different values stay distinct. Headers are left out: a required header is
+ * input the user gives later and says nothing about where the remote leads. A
+ * remote whose URL cannot resolve without input keys on its template.
  */
 function destinationOf(remote: ServerCardRemote): string {
   try {
-    return resolveRemote(remote, {}).url.href;
+    return resolveRemote({ ...remote, headers: [] }, {}).url.href;
   } catch {
     return remote.url;
   }

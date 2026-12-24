@@ -285,4 +285,28 @@ describe("review fixes (#3379)", () => {
       displayUrl: "{endpoint}/mcp",
     });
   });
+
+  it("masks a URL reference to a secret declared only on a header", () => {
+    const remote: ServerCardRemote = {
+      type: "streamable-http",
+      url: "https://host.test/{token}/mcp",
+      headers: [
+        {
+          name: "Authorization",
+          value: "Bearer {token}",
+          variables: { token: { isSecret: true, isRequired: true } },
+        },
+        { name: "X-Api-Key", isRequired: true },
+      ],
+    };
+    const resolution = resolveRemoteImport(remote, {
+      token: "t0ken",
+      "X-Api-Key": "k",
+    });
+    expect(resolution).toMatchObject({
+      ok: true,
+      config: { url: "https://host.test/t0ken/mcp" },
+      displayUrl: "https://host.test/********/mcp",
+    });
+  });
 });
