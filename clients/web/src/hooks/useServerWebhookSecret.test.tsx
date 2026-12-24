@@ -3,6 +3,12 @@ import { act, renderHook } from "@testing-library/react";
 import { isWebhookSecret } from "@inspector/core/extension/events/webhookSecret.js";
 import { useServerWebhookSecret } from "./useServerWebhookSecret";
 
+/**
+ * One webhook secret per server entry (#3370), across each event in an
+ * entry's life: add, reconnect, a second server, rename, remove, and an id
+ * reused after a remove. (A page reload drops the hook's state with the page.)
+ */
+
 function render(serverId: string | undefined) {
   return renderHook(({ id }) => useServerWebhookSecret(id), {
     initialProps: { id: serverId },
@@ -10,24 +16,29 @@ function render(serverId: string | undefined) {
 }
 
 describe("useServerWebhookSecret (#3370)", () => {
-  it("keeps one secret per server across a disconnect and reconnect", () => {
-    const hook = render("a");
-    const [first] = hook.result.current;
-    expect(isWebhookSecret(first)).toBe(true);
-    hook.rerender({ id: undefined });
+  it("add: generates a secret on a server's first use", () => {
+    const hook = render(undefined);
     hook.rerender({ id: "a" });
-    expect(hook.result.current[0]).toBe(first);
+    expect(isWebhookSecret(hook.result.current.secret)).toBe(true);
   });
 
-  it("gives different servers different secrets, and keeps each", () => {
+  it("reconnect: keeps the server's secret across a disconnect", () => {
     const hook = render("a");
-    const [a] = hook.result.current;
+    const { secret } = hook.result.current;
+    hook.rerender({ id: undefined });
+    hook.rerender({ id: "a" });
+    expect(hook.result.current.secret).toBe(secret);
+  });
+
+  it("two servers: distinct secrets, each kept", () => {
+    const hook = render("a");
+    const a = hook.result.current.secret;
     hook.rerender({ id: "b" });
-    const [b] = hook.result.current;
+    const b = hook.result.current.secret;
     expect(isWebhookSecret(b)).toBe(true);
     expect(b).not.toBe(a);
     hook.rerender({ id: "a" });
-    expect(hook.result.current[0]).toBe(a);
+    expect(hook.result.current.secret).toBe(a);
   });
 
   it.each(["constructor", "toString", "__proto__"])(
@@ -35,35 +46,46 @@ describe("useServerWebhookSecret (#3370)", () => {
     (id) => {
       const hook = render(undefined);
       hook.rerender({ id });
-      expect(isWebhookSecret(hook.result.current[0])).toBe(true);
+      expect(isWebhookSecret(hook.result.current.secret)).toBe(true);
     },
   );
 
-  it("carries a server's secret to its new id on a rename", () => {
+  it("rename: carries the secret to the new id, leaving none under the old", () => {
     const hook = render("a");
-    const [a] = hook.result.current;
+    const a = hook.result.current.secret;
     hook.rerender({ id: "b" });
-    const [b] = hook.result.current;
-    act(() => hook.result.current[2]("a", "renamed"));
-    act(() => hook.result.current[2]("a", "again")); // gone: a no-op
-    act(() => hook.result.current[2]("b", "b")); // same id: a no-op
-    expect(hook.result.current[0]).toBe(b);
+    const b = hook.result.current.secret;
+    act(() => hook.result.current.rename("a", "renamed"));
+    act(() => hook.result.current.rename("a", "again")); // gone: a no-op
+    act(() => hook.result.current.rename("b", "b")); // same id: a no-op
+    expect(hook.result.current.secret).toBe(b);
     hook.rerender({ id: "renamed" });
-    expect(hook.result.current[0]).toBe(a);
+    expect(hook.result.current.secret).toBe(a);
     hook.rerender({ id: "a" });
-    expect(hook.result.current[0]).not.toBe(a);
+    expect(hook.result.current.secret).not.toBe(a);
   });
 
-  it("regenerates only the current server's secret", () => {
-    const hook = render(undefined);
-    const [none] = hook.result.current;
+  it("remove, then an id reused: the new entry gets a fresh secret", () => {
+    const hook = render("a");
+    const a = hook.result.current.secret;
+    hook.rerender({ id: undefined });
+    act(() => hook.result.current.forget("a"));
+    act(() => hook.result.current.forget("a")); // already gone: a no-op
     hook.rerender({ id: "a" });
-    const [a] = hook.result.current;
-    act(() => hook.result.current[1]());
-    const [fresh] = hook.result.current;
+    expect(isWebhookSecret(hook.result.current.secret)).toBe(true);
+    expect(hook.result.current.secret).not.toBe(a);
+  });
+
+  it("regenerate: replaces only the current server's secret", () => {
+    const hook = render(undefined);
+    const none = hook.result.current.secret;
+    hook.rerender({ id: "a" });
+    const a = hook.result.current.secret;
+    act(() => hook.result.current.regenerate());
+    const fresh = hook.result.current.secret;
     expect(fresh).not.toBe(a);
     expect(isWebhookSecret(fresh)).toBe(true);
     hook.rerender({ id: undefined });
-    expect(hook.result.current[0]).toBe(none);
+    expect(hook.result.current.secret).toBe(none);
   });
 });

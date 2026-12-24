@@ -1,6 +1,7 @@
 /**
  * The Events webhook signing secret for the connected server: one per server
- * for the page's life (#3370). See the comment on `useServerWebhookSecret`.
+ * entry for the page's life (#3370). See the comment on
+ * `useServerWebhookSecret`.
  */
 
 import { useCallback, useState } from "react";
@@ -9,36 +10,45 @@ import { generateWebhookSecret } from "@inspector/core/extension/events/webhookS
 /** The key the secret held while no server is connected is stored under. */
 const NO_SERVER = "";
 
+export interface ServerWebhookSecret {
+  /** The secret the next webhook subscribe on the current server sends. */
+  secret: string;
+  /** Replace the current server's secret (the subscribe form's Regenerate). */
+  regenerate: () => void;
+  /** Carry a server's secret to its new id when the entry's id is edited. */
+  rename: (fromId: string, toId: string) => void;
+  /** Drop a removed server's secret. */
+  forget: (id: string) => void;
+}
+
 /**
- * The signing secret the next webhook subscribe sends, kept **per server id**
- * and generated on first use.
+ * The signing secret the next webhook subscribe sends, kept **per server
+ * entry** and generated on first use. Why it is keyed, and how each event in
+ * a server entry's life is handled:
  *
  * - **Distinct across servers.** The backend receiver keeps a secret's
- *   trusted Server Card keys (#3370), so a secret two servers shared would let
- *   one server's registration replace the other's keys.
- * - **Stable across a reconnect to the same server.** A server derives a
- *   webhook subscription's id from its principal, callback, event and
- *   arguments, so resubscribing after a reconnect gets the same id back. The
- *   new session's subscription store has forgotten that id, so it cannot ask
- *   the receiver to re-bind it; if the secret had changed, the receiver would
- *   keep checking the id against the old one and refuse every challenge and
- *   delivery with a 401. Reusing the secret leaves the binding correct.
+ *   trusted Server Card keys, so a secret two servers shared would let one
+ *   server's registration replace the other's keys.
+ * - **Reconnect: kept.** A server derives a webhook subscription's id from
+ *   its principal, callback, event and arguments, so resubscribing after a
+ *   reconnect gets the same id back. The new session's store has forgotten
+ *   that id and cannot ask the receiver to re-bind it, so a changed secret
+ *   would be refused with a 401 on every challenge and delivery.
+ * - **Rename: carried** to the new id (`rename`), for the same reason.
+ * - **Remove: dropped** (`forget`). A later entry that reuses the id is a
+ *   different server and gets a fresh secret, so it cannot replace the
+ *   removed server's keys on a secret that server may still deliver to.
+ * - **Page reload: lost.** Held in memory only, never in the session snapshot
+ *   an OAuth redirect restores, as before #3370; the subscription store does
+ *   not survive a reload either.
  *
- * Held in memory only, never in the session snapshot an OAuth redirect
- * restores; `regenerate` replaces the current server's secret on request, and
- * `rename` carries a server's secret to its new id when the entry's id is
- * edited, so the grants made under the old id keep verifying.
+ * Keyed by a `Map`, not an object: a server id may be any string,
+ * `constructor` and `__proto__` included.
  */
 export function useServerWebhookSecret(
   serverId: string | undefined,
-): [
-  secret: string,
-  regenerate: () => void,
-  rename: (fromId: string, toId: string) => void,
-] {
+): ServerWebhookSecret {
   const key = serverId ?? NO_SERVER;
-  // A Map, not an object: a server id may be any string, `constructor` and
-  // `__proto__` included, and must never resolve to an inherited member.
   const [secrets, setSecrets] = useState<ReadonlyMap<string, string>>(
     () => new Map([[key, generateWebhookSecret()]]),
   );
@@ -52,7 +62,7 @@ export function useServerWebhookSecret(
   }
   const regenerate = (): void =>
     setSecrets((current) => new Map(current).set(key, generateWebhookSecret()));
-  // Stable: App's config-submit callback depends on it.
+  // Stable, as App's config-submit and remove callbacks depend on them.
   const rename = useCallback(
     (fromId: string, toId: string): void =>
       setSecrets((current) => {
@@ -64,5 +74,15 @@ export function useServerWebhookSecret(
       }),
     [],
   );
-  return [secret, regenerate, rename];
+  const forget = useCallback(
+    (id: string): void =>
+      setSecrets((current) => {
+        if (!current.has(id)) return current;
+        const next = new Map(current);
+        next.delete(id);
+        return next;
+      }),
+    [],
+  );
+  return { secret, regenerate, rename, forget };
 }
