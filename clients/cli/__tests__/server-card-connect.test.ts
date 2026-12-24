@@ -139,6 +139,19 @@ describe("--server-card against the fixture", () => {
     expect(result.stderr).toContain("HTTP 404");
   });
 
+  it("follows a cross-origin redirect to the card, as the web import does", async () => {
+    const result = await runCli([
+      "--server-card",
+      `${new URL(server.url).origin}/server-card-variants/cross-origin-redirect/server-card`,
+      "--header",
+      `X-Fixture-Api-Key: ${SECRET}`,
+      "--method",
+      "tools/list",
+    ]);
+    expectCliSuccess(result);
+    expect(result.stdout).toContain("echo");
+  });
+
   it("refuses --transport sse when the card offers only streamable-http", async () => {
     const result = await runCli([
       "--server-card",
@@ -312,6 +325,30 @@ describe("resolveServerCardConnection", () => {
     });
   });
 
+  it("sends a --header in place of a fixed header, without resolving its template", async () => {
+    const connection = await resolveAgainst(
+      [
+        {
+          type: "streamable-http",
+          url: "https://example.com/mcp",
+          headers: [
+            {
+              name: "Authorization",
+              value: "Bearer {token}",
+              variables: { token: { isRequired: true, isSecret: true } },
+            },
+            { name: "X-Client", value: "card" },
+          ],
+        },
+      ],
+      { headers: { authorization: "Bearer mine" } },
+    );
+    expect(connection.headers).toEqual({
+      "X-Client": "card",
+      authorization: "Bearer mine",
+    });
+  });
+
   it("picks the remote matching --transport", async () => {
     const connection = await resolveAgainst(
       [
@@ -366,6 +403,32 @@ describe("resolveServerCardConnection", () => {
       exitCode: EXIT_CODES.UNREACHABLE,
       envelope: { code: "server_card_unavailable", status: 500 },
     });
+  });
+
+  it("exits unreachable when the card host does not answer in time", async () => {
+    const hung = createServer(() => {
+      // Never answers.
+    });
+    await new Promise<void>((r) => hung.listen(0, "127.0.0.1", () => r()));
+    try {
+      const port = (hung.address() as AddressInfo).port;
+      await expect(
+        resolveServerCardConnection({
+          cardUrl: `http://127.0.0.1:${port}/card`,
+          cardVars: {},
+          headers: {},
+          fetch,
+          cache: new ServerCardCache(),
+          timeoutMs: 50.5,
+        }),
+      ).rejects.toMatchObject({
+        exitCode: EXIT_CODES.UNREACHABLE,
+        envelope: { code: "server_card_unavailable" },
+      });
+    } finally {
+      hung.closeAllConnections();
+      await new Promise<void>((r) => hung.close(() => r()));
+    }
   });
 
   it("rethrows an error that is not a lookup failure", async () => {

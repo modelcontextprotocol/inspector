@@ -2100,6 +2100,7 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
       headers: options.header ?? {},
       transport: options.transport,
       fetch: createGuardedFetch(),
+      timeoutMs: options.connectTimeout ?? DEFAULT_CONNECT_TIMEOUT_MS,
     });
     options.serverUrl = connection.serverUrl;
     options.transport = connection.transport;

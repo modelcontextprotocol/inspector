@@ -18,9 +18,17 @@
  *   alike, comes from `--card-var <key>=<value>`.
  *
  * A missing required input fails the run naming every one, and how to give
- * it. Values are never echoed: an error names keys and flags only, and the
- * resolver's own messages pass through `resolveRemoteImport`, which masks any
- * entered secret.
+ * it. Secret values are never echoed: a missing-input error names keys and
+ * flags only, and the resolver's own messages pass through
+ * `resolveRemoteImport`, which masks every input the card declares secret.
+ *
+ * A `--header` replaces a header of the same name the card fixes (names match
+ * case-insensitively), and that header's template is then not resolved, so
+ * `--header "Authorization: Bearer …"` needs no `--card-var token=…`.
+ *
+ * Like the web import, a card reached through a cross-origin redirect is still
+ * used: the card is advisory, and only its `extensionsInfo` trust depends on
+ * the origin (`trustedExtensionsInfo`), which a connection does not read.
  *
  * Domain discovery stays web-only (the spec's "TUI, CLI and mcpdo" section):
  * picking a catalog entry needs a picker, and a flag would have to pick for
@@ -70,6 +78,12 @@ export interface ServerCardConnectOptions {
   fetch: typeof fetch;
   /** The cache to read through; the process-wide one by default. */
   cache?: ServerCardCache;
+  /**
+   * Bound on the card lookup, in ms; `0` for none. An MCP endpoint may answer
+   * the probe GET with a stream that never ends, so the lookup is bounded the
+   * way the connection is (`--connect-timeout`).
+   */
+  timeoutMs?: number;
 }
 
 const CARD_TYPE_FOR_TRANSPORT = {
@@ -159,17 +173,29 @@ export async function resolveServerCardConnection(
     );
   }
 
+  const timeoutMs = options.timeoutMs ?? 0;
   const lookup = await lookUpServerCard(
     cardUrl.href,
-    { fetch: options.fetch },
+    {
+      fetch: options.fetch,
+      ...(timeoutMs > 0 && {
+        // AbortSignal.timeout throws on a fractional value.
+        signal: AbortSignal.timeout(Math.ceil(timeoutMs)),
+      }),
+    },
     options.cache === undefined ? {} : { cache: options.cache },
   ).catch((error: unknown) => {
     // A failure that is not "no card here" (network, refused destination,
     // server error, cross-origin redirect): the card host could not serve it,
     // the same class as an MCP server that cannot be reached.
-    // A rejected fetch reaches here unwrapped, as the `TypeError` fetch
-    // rejects with; anything else is not a lookup failure.
-    if (error instanceof ServerCardError || error instanceof TypeError) {
+    // A rejected fetch reaches here unwrapped: the `TypeError` fetch rejects
+    // with, or the `TimeoutError` of the deadline above. Anything else is not
+    // a lookup failure.
+    if (
+      error instanceof ServerCardError ||
+      error instanceof TypeError ||
+      (error instanceof DOMException && error.name === "TimeoutError")
+    ) {
       const status =
         error instanceof ServerCardError ? error.status : undefined;
       const url = error instanceof ServerCardError ? error.url : undefined;
@@ -198,7 +224,10 @@ export async function resolveServerCardConnection(
   if (first === undefined) {
     throw new UsageError(`${NO_REMOTE_MESSAGE} (${lookup.cardUrl})`);
   }
-  const remote = pickRemote(first, remotes, options.transport);
+  const remote = withoutOverriddenHeaders(
+    pickRemote(first, remotes, options.transport),
+    options.headers,
+  );
   const { fields } = remoteForm(remote);
 
   const varKeys = new Set(
@@ -241,6 +270,26 @@ export async function resolveServerCardConnection(
     serverUrl: resolution.config.url,
     transport: resolution.config.type === "sse" ? "sse" : "http",
     headers: mergeHeaders(resolution.headers, options.headers),
+  };
+}
+
+/**
+ * `remote` without the fixed headers a `--header` replaces, so their templates
+ * are not resolved: the user's value is sent instead, and the header's
+ * variables are no longer inputs.
+ */
+function withoutOverriddenHeaders(
+  remote: ServerCardRemote,
+  own: Readonly<Record<string, string>>,
+): ServerCardRemote {
+  if (remote.headers === undefined) return remote;
+  const ownNames = new Set(Object.keys(own).map((name) => name.toLowerCase()));
+  return {
+    ...remote,
+    headers: remote.headers.filter(
+      (header) =>
+        header.value === undefined || !ownNames.has(header.name.toLowerCase()),
+    ),
   };
 }
 
