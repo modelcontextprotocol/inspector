@@ -81,6 +81,23 @@ function fakeClient(options: FakeOptions): ServerCardDocumentClient {
   };
 }
 
+/** Full server settings carrying an optional saved card source. */
+function settingsWith(
+  serverCard?: InspectorServerSettings["serverCard"],
+): InspectorServerSettings {
+  return {
+    headers: [],
+    metadata: {},
+    env: [],
+    connectionTimeout: 0,
+    requestTimeout: 0,
+    taskTtl: 0,
+    maxFetchRequests: 1000,
+    roots: [],
+    ...(serverCard === undefined ? {} : { serverCard }),
+  };
+}
+
 const LIVE_INFO = { name: "com.example/weather", version: "1.0.0" };
 
 function documentFor(options: FakeOptions) {
@@ -136,7 +153,7 @@ describe("ServerCardDocument", () => {
     const saved = "https://cards.example.net/weather";
     const doc = documentFor({
       serverInfo: LIVE_INFO,
-      settings: { headers: [], serverCard: { kind: "url", cardUrl: saved } },
+      settings: settingsWith({ kind: "url", cardUrl: saved }),
       fetch: routedFetch({ [saved]: () => json(CARD, SERVER_CARD_MEDIA_TYPE) }),
     });
     await doc.load();
@@ -273,14 +290,11 @@ describe("ServerCardDocument", () => {
     const doc = documentFor({
       serverInfo: LIVE_INFO,
       discover: { supportedVersions: ["2025-11-25"] } as DiscoverResult,
-      settings: {
-        headers: [],
-        serverCard: {
-          kind: "inline",
-          catalogUrl: CATALOG_URL,
-          identifier: "wx",
-        },
-      },
+      settings: settingsWith({
+        kind: "inline",
+        catalogUrl: CATALOG_URL,
+        identifier: "wx",
+      }),
       fetch: routedFetch({
         [CATALOG_URL]: () =>
           json(
@@ -319,14 +333,11 @@ describe("ServerCardDocument", () => {
     const noSchema: Record<string, unknown> = { ...CARD };
     delete noSchema.$schema;
     const doc = documentFor({
-      settings: {
-        headers: [],
-        serverCard: {
-          kind: "inline",
-          catalogUrl: CATALOG_URL,
-          identifier: "wx",
-        },
-      },
+      settings: settingsWith({
+        kind: "inline",
+        catalogUrl: CATALOG_URL,
+        identifier: "wx",
+      }),
       fetch: routedFetch({
         [CATALOG_URL]: () =>
           json(
@@ -350,14 +361,11 @@ describe("ServerCardDocument", () => {
 
   it("follows a catalog entry that now points at a URL", async () => {
     const doc = documentFor({
-      settings: {
-        headers: [],
-        serverCard: {
-          kind: "inline",
-          catalogUrl: CATALOG_URL,
-          identifier: "wx",
-        },
-      },
+      settings: settingsWith({
+        kind: "inline",
+        catalogUrl: CATALOG_URL,
+        identifier: "wx",
+      }),
       fetch: routedFetch({
         [CATALOG_URL]: () =>
           json(
@@ -385,14 +393,11 @@ describe("ServerCardDocument", () => {
   });
 
   it("reports a missing catalog, entry and invalid inline card", async () => {
-    const inline = {
-      headers: [],
-      serverCard: {
-        kind: "inline" as const,
-        catalogUrl: CATALOG_URL,
-        identifier: "wx",
-      },
-    };
+    const inline = settingsWith({
+      kind: "inline" as const,
+      catalogUrl: CATALOG_URL,
+      identifier: "wx",
+    });
     const missing = documentFor({ settings: inline, fetch: routedFetch({}) });
     await missing.load();
     expect(missing.getState()).toMatchObject({
@@ -448,13 +453,13 @@ describe("ServerCardDocument", () => {
       release = resolve;
     });
     const options: FakeOptions = {
-      settings: { headers: [], serverCard: { kind: "url", cardUrl: slowUrl } },
+      settings: settingsWith({ kind: "url", cardUrl: slowUrl }),
       fetch: routedFetch({ [slowUrl]: () => slow }),
     };
     const doc = documentFor(options);
     const first = doc.load();
     // The saved source is cleared; the next load looks at the reserved URL.
-    options.settings = { headers: [] };
+    options.settings = settingsWith();
     await doc.load();
     expect(doc.getState().status).toBe("none");
     release(json(CARD, SERVER_CARD_MEDIA_TYPE));
