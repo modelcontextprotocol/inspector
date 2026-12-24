@@ -687,14 +687,17 @@ export function createServerCardHandler(
     const requestHost = request.headers.get("host");
     if (requestHost) host.baseUrl = `http://${requestHost}`;
     const mcpUrl = `${host.baseUrl}/mcp`;
-    if (config.variant === "valid") {
-      // The well-behaved card goes through the SDK-shaped responder itself.
-      const served = serverCardResponse(request, {
-        card: buildFixtureCard(host),
-        mcpUrl,
-      });
-      if (served) return served;
-    } else if (path === new URL(getServerCardUrl(mcpUrl)).pathname) {
+    // Every branch matches its path before building anything: building can
+    // throw (an invalid `serverInfo.name`), and that must stay confined to the
+    // fixture's own routes rather than 500 every MCP and OAuth request.
+    if (path === new URL(getServerCardUrl(mcpUrl)).pathname) {
+      if (config.variant === "valid") {
+        // The well-behaved card goes through the SDK-shaped responder itself.
+        return serverCardResponse(request, {
+          card: buildFixtureCard(host),
+          mcpUrl,
+        });
+      }
       // The cross-origin redirect sends the client to the *valid* card on the
       // other origin, so following it ends somewhere real.
       const target =
@@ -703,11 +706,10 @@ export function createServerCardHandler(
           : path;
       return variantResponse(request, config.variant, host, target);
     }
-    if (config.catalog) {
-      const served = aiCatalogResponse(request, {
+    if (config.catalog && path === AI_CATALOG_WELL_KNOWN_PATH) {
+      return aiCatalogResponse(request, {
         catalog: buildFixtureCatalog(host, buildFixtureCard(host)),
       });
-      if (served) return served;
     }
     // With `variants` off, a few variant paths are still answered: the valid
     // card a cross-origin redirect points at, and the catalog's second-origin

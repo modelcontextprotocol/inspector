@@ -395,6 +395,25 @@ describe("Server Card fixture: the single-purpose configs", () => {
     server = started;
     const res = await fetch(`${new URL(started.url).origin}/mcp/server-card`);
     expect(res.status).toBe(500);
+    // Confined to the fixture's routes: the MCP endpoint still answers.
+    const init = await fetch(started.url, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "initialize",
+        params: {
+          protocolVersion: "2025-11-25",
+          capabilities: {},
+          clientInfo: { name: "t", version: "1" },
+        },
+      }),
+    });
+    expect(init.status).toBe(200);
   });
 
   it("refuses an sse transport and an unknown variant at start", async () => {
