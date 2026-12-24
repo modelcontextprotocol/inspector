@@ -128,6 +128,7 @@ function makeProps(...overrides: PropOverrides[]): InspectorViewProps {
       onServerAdd: vi.fn(),
       onServerImportConfig: vi.fn(),
       onServerImportJson: vi.fn(),
+      onServerImportCard: vi.fn(),
       onServerExport: vi.fn(),
       onConnectionInfo: vi.fn(),
       onServerSettings: vi.fn(),

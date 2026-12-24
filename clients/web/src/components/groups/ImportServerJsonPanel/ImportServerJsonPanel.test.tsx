@@ -536,4 +536,104 @@ describe("ImportServerJsonPanel", () => {
     expect(screen.getByText("Validation Results")).toBeInTheDocument();
     expect(screen.getByLabelText("Override")).toBeInTheDocument();
   });
+
+  it("renders a remote's inputs and the headers it sends (#3367)", async () => {
+    const user = userEvent.setup();
+    const onRemoteInputChange = vi.fn();
+    renderWithMantine(
+      <ImportServerJsonPanel
+        {...baseHandlers}
+        draft={draftWithContent}
+        validation={[]}
+        envVars={[]}
+        launchPreview={{
+          kind: "url",
+          value: "https://acme.test/mcp",
+          env: [],
+          headers: [
+            { name: "X-Key", display: "X-Key: ********", masked: true },
+          ],
+        }}
+        remoteInputs={{
+          fields: [
+            {
+              key: "X-Key",
+              path: "headers.X-Key",
+              section: "header",
+              label: "X-Key",
+              control: "password",
+              required: true,
+              secret: true,
+              initialValue: "",
+              value: "",
+            },
+          ],
+          fixedVariables: [],
+          fixedHeaders: [],
+          warnings: [],
+        }}
+        onRemoteInputChange={onRemoteInputChange}
+      />,
+    );
+    expect(screen.getByText("Headers set:")).toBeInTheDocument();
+    expect(screen.getByText("X-Key: ********")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Review this before adding: the URL and headers below are exactly what will be saved and sent.",
+      ),
+    ).toBeInTheDocument();
+    await user.type(screen.getByLabelText(/X-Key/), "k");
+    expect(onRemoteInputChange).toHaveBeenCalledWith("X-Key", "k");
+  });
+
+  it("renders remote warnings, and tolerates edits without a change handler", async () => {
+    const user = userEvent.setup();
+    renderWithMantine(
+      <ImportServerJsonPanel
+        {...baseHandlers}
+        draft={draftWithContent}
+        validation={[]}
+        envVars={[]}
+        remoteInputs={{
+          fields: [
+            {
+              key: "v",
+              path: "variables.v",
+              section: "variable",
+              label: "v",
+              control: "text",
+              required: false,
+              secret: false,
+              initialValue: "",
+              value: "",
+            },
+          ],
+          fixedVariables: [],
+          fixedHeaders: [],
+          warnings: ["a warning"],
+        }}
+      />,
+    );
+    expect(screen.getByText("a warning")).toBeInTheDocument();
+    await user.type(screen.getByLabelText("v"), "x");
+    expect(screen.getByLabelText("v")).toHaveValue("");
+  });
+
+  it("renders nothing for a remote with no inputs", () => {
+    renderWithMantine(
+      <ImportServerJsonPanel
+        {...baseHandlers}
+        draft={draftWithContent}
+        validation={[]}
+        envVars={[]}
+        remoteInputs={{
+          fields: [],
+          fixedVariables: [],
+          fixedHeaders: [],
+          warnings: [],
+        }}
+      />,
+    );
+    expect(screen.queryByText("URL Variables:")).not.toBeInTheDocument();
+  });
 });

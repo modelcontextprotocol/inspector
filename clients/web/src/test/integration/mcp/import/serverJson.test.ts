@@ -456,6 +456,29 @@ describe("parseServerJson — remotes", () => {
     );
   });
 
+  it("carries a remote's declaration so its headers become fields (#3367)", () => {
+    const declared = {
+      type: "streamable-http",
+      url: "https://api.example.com/{region}/mcp",
+      variables: { region: { default: "us-east-1" } },
+      headers: [{ name: "X-Api-Key", isRequired: true, isSecret: true }],
+    };
+    const parsed = parseServerJson(
+      JSON.stringify({ name: "com.example/h", remotes: [declared] }),
+    );
+    expect(parsed.options[0].remote).toEqual(declared);
+  });
+
+  it("omits the declaration for a remote outside the card remote shape", () => {
+    const parsed = parseServerJson(
+      JSON.stringify({
+        name: "com.example/odd",
+        remotes: [{ type: "websocket", url: "wss://x/ws" }],
+      }),
+    );
+    expect(parsed.options[0]).not.toHaveProperty("remote");
+  });
+
   it("skips remotes without a url", () => {
     const parsed = parseServerJson(
       JSON.stringify({

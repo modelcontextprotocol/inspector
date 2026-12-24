@@ -4,7 +4,10 @@
  */
 
 import { Modal, Text } from "@mantine/core";
-import type { MCPServerConfig } from "@inspector/core/mcp/types.js";
+import type {
+  InspectorServerSettings,
+  MCPServerConfig,
+} from "@inspector/core/mcp/types.js";
 import { useServerJsonImport } from "../../../hooks/useServerJsonImport";
 import { ImportServerJsonPanel } from "../ImportServerJsonPanel/ImportServerJsonPanel";
 
@@ -16,8 +19,15 @@ export interface ServerImportJsonModalProps {
   /** Ids already in use — drives the duplicate-id warning. */
   existingIds: string[];
   onClose: () => void;
-  /** Persist the chosen server. Resolves once the catalog has been updated. */
-  onAddServer: (id: string, config: MCPServerConfig) => Promise<void> | void;
+  /**
+   * Persist the chosen server. Resolves once the catalog has been updated.
+   * `settings` carries a remote's resolved headers, when it sends any.
+   */
+  onAddServer: (
+    id: string,
+    config: MCPServerConfig,
+    settings?: InspectorServerSettings,
+  ) => Promise<void> | void;
 }
 
 /**
@@ -52,6 +62,8 @@ export function ServerImportJsonModal({
         validation={vm.validation}
         packages={vm.packages}
         envVars={vm.envVars}
+        remoteInputs={vm.remoteInputs}
+        onRemoteInputChange={vm.setRemoteInput}
         launchPreview={vm.launchPreview}
         runtimeControlAcknowledged={vm.runtimeControlAcknowledged}
         onRuntimeControlAcknowledgedChange={vm.setRuntimeControlAcknowledged}

@@ -1,0 +1,353 @@
+/**
+ * The form a card remote's inputs become, and the config the filled form
+ * resolves to (#3367). Shared by the Server Card import and the registry
+ * `server.json` import, whose `remotes[]` entries have the same shape: before
+ * this, a `server.json` remote dropped its `headers` and filled `{var}`
+ * templates only from `default`.
+ *
+ * The mapping follows the spec's table (`specification/v2_server_cards.md`,
+ * "Step 3"):
+ *
+ * | Card input           | Field                                               |
+ * | -------------------- | --------------------------------------------------- |
+ * | `isRequired`         | required; Add stays disabled until filled           |
+ * | `isSecret`           | a password field, masked in the preview             |
+ * | `choices`            | a select restricted to them (unless secret)         |
+ * | `default`            | pre-filled                                          |
+ * | `placeholder`        | placeholder text                                    |
+ * | `value` (fixed)      | read-only, not a field                              |
+ * | `format: number`     | a number field                                      |
+ * | `format: boolean`    | a switch, sent as `"true"` / `"false"`              |
+ * | `format: filepath`   | a text field plus a warning: a header has no file   |
+ *
+ * Which inputs are promptable, and how the filled values substitute, is the
+ * SDK's: {@link requiredRemoteInputs} and {@link resolveRemote} (`sdkShim.ts`).
+ * This module only shapes them for a form and turns the result into an
+ * Inspector config.
+ *
+ * Pure and browser-safe.
+ */
+
+import type {
+  SseServerConfig,
+  StreamableHttpServerConfig,
+} from "../../mcp/types.js";
+import {
+  requiredRemoteInputs,
+  resolveRemote,
+  ServerCardError,
+  type ServerCardInput,
+  type ServerCardRemote,
+} from "./sdkShim.js";
+
+/** The control a field renders as. */
+export type RemoteFieldControl =
+  | "text"
+  | "password"
+  | "select"
+  | "number"
+  | "boolean";
+
+/** One promptable input of a remote, ready for a form. */
+export interface RemoteField {
+  /** Key in the values map, and in {@link resolveRemote}'s `inputs`. */
+  key: string;
+  /** Where the input sits on the remote (`variables.region`, `headers.X-Key`). */
+  path: string;
+  /** What the field is for: a URL variable or an HTTP header. */
+  section: "variable" | "header";
+  /** Field label: the variable or header name, with its header for a nested one. */
+  label: string;
+  control: RemoteFieldControl;
+  required: boolean;
+  /** Declared `isSecret`: entered masked and masked in the preview. */
+  secret: boolean;
+  description?: string;
+  placeholder?: string;
+  /** For a `select`: the only allowed values. */
+  choices?: string[];
+  /** Pre-filled value: the declared `default`. Empty when there is none. */
+  initialValue: string;
+}
+
+/** An input whose value the card fixes; shown read-only, never a field. */
+export interface FixedInput {
+  name: string;
+  /** The declared `value`, `{var}` references and all. */
+  value: string;
+}
+
+/** Everything a form needs to render one remote's inputs. */
+export interface RemoteForm {
+  fields: RemoteField[];
+  /** URL variables the card fixes. Not overridable: the resolver uses `value`. */
+  fixedVariables: FixedInput[];
+  fixedHeaders: FixedInput[];
+  /** Problems the form can show but not fix, such as a `filepath` header. */
+  warnings: string[];
+}
+
+function controlFor(
+  input: ServerCardInput,
+  secret: boolean,
+): RemoteFieldControl {
+  // Secret first: a select would show the chosen secret, and every offered
+  // one, in clear text. `resolveRemote` still enforces the declared choices.
+  if (secret) return "password";
+  if (input.choices !== undefined && input.choices.length > 0) return "select";
+  if (input.format === "number") return "number";
+  if (input.format === "boolean") return "boolean";
+  return "text";
+}
+
+function labelFor(path: string, key: string): string {
+  // `headers.<name>.variables.<key>`: name the header the variable feeds.
+  const nested = /^headers\.(.+)\.variables\./.exec(path);
+  return nested?.[1] === undefined ? key : `${key} (in ${nested[1]})`;
+}
+
+/**
+ * The form for `remote`: one field per promptable input, in the SDK's order
+ * (URL variables, then headers and their nested variables), plus the headers
+ * the card fixes.
+ */
+export function remoteForm(remote: ServerCardRemote): RemoteForm {
+  const warnings: string[] = [];
+  const fixedVariables: FixedInput[] = [];
+  // One flat namespace: a key declared secret anywhere is secret everywhere.
+  const secret = secretKeys(remote);
+  const seen = new Map<string, RemoteField>();
+  const fields = requiredRemoteInputs(remote).flatMap(
+    ({ key, path, input, required }): RemoteField[] => {
+      // A key declared twice is one value: keep one field for it, required
+      // if either declaration requires it.
+      const earlier = seen.get(key);
+      if (earlier !== undefined) {
+        earlier.required ||= required;
+        return [];
+      }
+      // A fixed `value` is not a prompt: an editable field would let the user
+      // override it, and pre-filling the `default` would silently replace it.
+      if (input.value !== undefined) {
+        fixedVariables.push({ name: labelFor(path, key), value: input.value });
+        return [];
+      }
+      if (input.format === "filepath" && path.startsWith("headers.")) {
+        warnings.push(
+          `${key} is declared as a file path, but a header has no file to read: enter the value itself.`,
+        );
+      }
+      const field: RemoteField = {
+        key,
+        path,
+        section: path.startsWith("variables.") ? "variable" : "header",
+        label: labelFor(path, key),
+        control: controlFor(input, secret.has(key)),
+        required,
+        secret: secret.has(key),
+        ...(input.description === undefined
+          ? {}
+          : { description: input.description }),
+        ...(input.placeholder === undefined
+          ? {}
+          : { placeholder: input.placeholder }),
+        ...(input.choices === undefined || input.choices.length === 0
+          ? {}
+          : { choices: input.choices }),
+        // A switch shows unchecked with no default, so submit what it shows.
+        initialValue:
+          input.default ?? (input.format === "boolean" ? "false" : ""),
+      };
+      seen.set(key, field);
+      return [field];
+    },
+  );
+  const fixedHeaders = (remote.headers ?? [])
+    .filter((header) => header.value !== undefined)
+    .map((header) => ({ name: header.name, value: header.value ?? "" }));
+  return { fields, fixedVariables, fixedHeaders, warnings };
+}
+
+/** What the preview shows in place of a secret. */
+const SECRET_URL_MASK = "********";
+
+/**
+ * The input keys whose value is secret. {@link resolveRemote} fills every
+ * `{key}` from one flat namespace, so a secret declared anywhere (a URL
+ * variable, a header, a header's nested variable) is secret wherever it is
+ * referenced.
+ */
+function secretKeys(remote: ServerCardRemote): Set<string> {
+  const keys = new Set<string>();
+  for (const { key, input } of requiredRemoteInputs(remote)) {
+    if (input.isSecret === true) keys.add(key);
+  }
+  for (const [name, input] of Object.entries(remote.variables ?? {})) {
+    if (input.isSecret === true) keys.add(name);
+  }
+  return keys;
+}
+
+/**
+ * The header names whose resolved value carries a secret: a header declared
+ * `isSecret`, or a fixed one whose template references a secret key, declared
+ * on the header itself or anywhere else on the remote. The preview masks
+ * these.
+ */
+export function secretHeaderNames(remote: ServerCardRemote): Set<string> {
+  const keys = secretKeys(remote);
+  const names = new Set<string>();
+  for (const header of remote.headers ?? []) {
+    const referencesSecret = [...keys].some(
+      (key) => header.value?.includes(`{${key}}`) === true,
+    );
+    // A promptable header is itself a key in the namespace, so a secret
+    // declared under its name elsewhere fills it too.
+    const sharesSecretKey = header.value === undefined && keys.has(header.name);
+    if (header.isSecret === true || referencesSecret || sharesSecretKey) {
+      names.add(header.name);
+    }
+  }
+  return names;
+}
+
+/**
+ * `message` with every entered secret value masked. A resolver diagnostic can
+ * quote the substituted URL (an invalid-URL error, say), which would otherwise
+ * show a masked field's value in clear text.
+ */
+function redactSecrets(
+  message: string,
+  remote: ServerCardRemote,
+  inputs: Readonly<Record<string, string>>,
+): string {
+  let redacted = message;
+  for (const key of secretKeys(remote)) {
+    const value = inputs[key];
+    if (value === undefined) continue;
+    for (const form of new Set([
+      value,
+      encodeURI(value),
+      encodeURIComponent(value),
+    ])) {
+      redacted = redacted.split(form).join(SECRET_URL_MASK);
+    }
+  }
+  return redacted;
+}
+
+/**
+ * Stands in for a secret during the display resolution. Lowercase letters only,
+ * so neither percent-encoding nor host normalization alters it.
+ */
+const SECRET_SENTINEL = "inspectorsecretvalue";
+
+/**
+ * `href`, with the value of every secret URL variable masked, for display
+ * only. The remote is resolved a second time with a sentinel for each secret,
+ * so the masking follows the SDK's own substitution and encoding instead of
+ * guessing them. Each secret declaration is loosened for that pass (no
+ * `choices`, `default` or `format`), so the sentinel passes validation.
+ * A secret the card fixes is public in the card already, so only an entered
+ * or defaulted value is masked.
+ */
+function maskSecretVariables(
+  remote: ServerCardRemote,
+  inputs: Readonly<Record<string, string>>,
+  href: string,
+): string {
+  const secret = secretKeys(remote);
+  const variables: Record<string, ServerCardInput> = {};
+  const masked: Record<string, string> = { ...inputs };
+  let any = false;
+  // A secret declared on a header still fills a `{key}` in the URL (one flat
+  // namespace), so mask an undeclared URL reference to one as well.
+  for (const key of secret) {
+    if (Object.hasOwn(remote.variables ?? {}, key)) continue;
+    if (!remote.url.includes(`{${key}}`) || !inputs[key]) continue;
+    masked[key] = SECRET_SENTINEL;
+    any = true;
+  }
+  for (const [name, input] of Object.entries(remote.variables ?? {})) {
+    const value = Object.hasOwn(inputs, name) ? inputs[name] : input.default;
+    if (
+      !secret.has(name) ||
+      input.value !== undefined ||
+      value === undefined ||
+      value === ""
+    ) {
+      variables[name] = input;
+      continue;
+    }
+    any = true;
+    variables[name] = {
+      ...(input.description === undefined
+        ? {}
+        : { description: input.description }),
+      isSecret: true,
+    };
+    masked[name] = SECRET_SENTINEL;
+  }
+  if (!any) return href;
+  try {
+    // Without headers: only the URL is read, and a header's own requirements
+    // must not fail a display of the URL.
+    return resolveRemote({ ...remote, variables, headers: [] }, masked)
+      .url.href.split(SECRET_SENTINEL)
+      .join(SECRET_URL_MASK);
+  } catch {
+    // The sentinel cannot stand in everywhere a real value can (a secret
+    // scheme-and-host, or a port). Show the template, which reveals nothing,
+    // rather than block Add over a display-only failure.
+    return remote.url;
+  }
+}
+
+/** A remote resolved to what the import saves. */
+export type RemoteResolution =
+  | {
+      ok: true;
+      config: SseServerConfig | StreamableHttpServerConfig;
+      /** The URL to show: `config.url` with secret variable values masked. */
+      displayUrl: string;
+      /** Header values to save on the server's settings. */
+      headers: Record<string, string>;
+    }
+  | {
+      ok: false;
+      /** Every required input still empty, by key. */
+      missing: string[];
+      message: string;
+    };
+
+/**
+ * Resolves `remote` with the form's `values`. An empty value counts as not
+ * entered, so a field the user cleared falls back to the declared default and
+ * a required one is reported missing rather than saved as `""`.
+ */
+export function resolveRemoteImport(
+  remote: ServerCardRemote,
+  values: Readonly<Record<string, string>>,
+): RemoteResolution {
+  const inputs: Record<string, string> = {};
+  for (const [key, value] of Object.entries(values)) {
+    if (value !== "") inputs[key] = value;
+  }
+  try {
+    const resolved = resolveRemote(remote, inputs);
+    return {
+      ok: true,
+      config: { type: resolved.type, url: resolved.url.href },
+      displayUrl: maskSecretVariables(remote, inputs, resolved.url.href),
+      headers: resolved.headers,
+    };
+  } catch (error) {
+    /* v8 ignore next -- resolveRemote throws only ServerCardError */
+    if (!(error instanceof ServerCardError)) throw error;
+    return {
+      ok: false,
+      missing: error.missing?.map((entry) => entry.key) ?? [],
+      message: redactSecrets(error.message, remote, inputs),
+    };
+  }
+}

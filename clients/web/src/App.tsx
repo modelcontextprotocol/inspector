@@ -117,6 +117,7 @@ import {
 } from "./components/groups/ClientSettingsForm/clientSettingsValues";
 import { ServerImportConfigModal } from "./components/groups/ServerImportConfigModal/ServerImportConfigModal";
 import { ServerImportJsonModal } from "./components/groups/ServerImportJsonModal/ServerImportJsonModal";
+import { ServerImportCardModal } from "./components/groups/ServerImportCardModal/ServerImportCardModal";
 import { ConnectionInfoModal } from "./components/groups/ConnectionInfoModal/ConnectionInfoModal";
 import { OutputValidationModal } from "./components/groups/OutputValidationModal/OutputValidationModal";
 import { UrlElicitationErrorModal } from "./components/groups/UrlElicitationErrorModal/UrlElicitationErrorModal";
@@ -241,6 +242,7 @@ function App() {
   // import).
   const [importConfigOpen, setImportConfigOpen] = useState(false);
   const [importJsonOpen, setImportJsonOpen] = useState(false);
+  const [importCardOpen, setImportCardOpen] = useState(false);
   // Ids of freshly-added servers (manual or import) — their cards draw an
   // animated border (and the first scrolls into view) until clicked. A batch
   // import accumulates all of its ids here; opening an add/import modal starts a
@@ -2005,6 +2007,11 @@ function App() {
     setImportJsonOpen(true);
   }, []);
 
+  const onServerImportCard = useCallback(() => {
+    setHighlightedServerIds([]);
+    setImportCardOpen(true);
+  }, []);
+
   const onServerEdit = useCallback((id: string) => {
     setConfigModal({ mode: "edit", targetId: id });
   }, []);
@@ -2197,6 +2204,7 @@ function App() {
     onServerAdd,
     onServerImportConfig,
     onServerImportJson,
+    onServerImportCard,
     onServerExport,
     onConnectionInfo: openConnectionInfo,
     onServerSettings: openServerSettings,
@@ -2488,6 +2496,15 @@ function App() {
           opened={importJsonOpen}
           existingIds={existingIds}
           onClose={() => setImportJsonOpen(false)}
+          onAddServer={refreshingPersist(
+            addServerHighlighted,
+            refreshInitialConfig,
+          )}
+        />
+        <ServerImportCardModal
+          opened={importCardOpen}
+          existingIds={existingIds}
+          onClose={() => setImportCardOpen(false)}
           onAddServer={refreshingPersist(
             addServerHighlighted,
             refreshInitialConfig,
