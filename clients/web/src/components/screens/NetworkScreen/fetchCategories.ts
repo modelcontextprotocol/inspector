@@ -13,9 +13,11 @@ import type { FetchRequestCategory } from "@inspector/core/mcp/types.js";
 export const ALL_CATEGORIES_VISIBLE: Record<FetchRequestCategory, boolean> = {
   auth: true,
   transport: true,
+  discovery: true,
 };
 
 export const NO_CATEGORIES_VISIBLE: Record<FetchRequestCategory, boolean> = {
   auth: false,
   transport: false,
+  discovery: false,
 };

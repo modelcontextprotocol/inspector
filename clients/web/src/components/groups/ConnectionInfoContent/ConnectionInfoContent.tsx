@@ -46,6 +46,8 @@ import { ContentViewer } from "../../elements/ContentViewer/ContentViewer";
 import { EraBadge } from "../../elements/EraBadge/EraBadge";
 import { isModernEra } from "../../elements/EraBadge/eraUtils";
 import { OAuthTokenField } from "./OAuthTokenField";
+import { ServerCardSection } from "../ServerCardSection/ServerCardSection";
+import type { ServerCardDocumentState } from "@inspector/core/extension/server-card/serverCardDocument.js";
 
 export interface OAuthDetails {
   protocol: "standard" | "ema";
@@ -110,6 +112,19 @@ export interface ConnectionInfoContentProps {
   listCounts?: ListCounts;
   oauth?: OAuthDetails;
   onClearOAuth?: () => void;
+  /**
+   * The connected server's Server Card state (#3368). The Server Card section
+   * renders only when this is supplied, which the caller does for
+   * `streamable-http` and `sse` connections.
+   */
+  serverCard?: ServerCardDocumentState;
+  /** Revalidates the Server Card (the section's Refresh action). */
+  onRefreshServerCard?: () => void;
+  /**
+   * Opens the hosting checks for a card URL (#3369). The section's
+   * "Run hosting checks" action renders only when this is supplied.
+   */
+  onRunHostingChecks?: (cardUrl: string) => void;
 }
 
 /** The server capabilities whose support is backed by a list result (`tools/list`, …). */
@@ -347,6 +362,9 @@ export function ConnectionInfoContent({
   listCounts,
   oauth,
   onClearOAuth,
+  serverCard,
+  onRefreshServerCard,
+  onRunHostingChecks,
 }: ConnectionInfoContentProps) {
   const { serverInfo, protocolVersion, capabilities, instructions } =
     initializeResult;
@@ -459,6 +477,14 @@ export function ConnectionInfoContent({
             </ValueText>
           </SimpleGrid>
         </Stack>
+      )}
+
+      {serverCard && (
+        <ServerCardSection
+          state={serverCard}
+          onRefresh={onRefreshServerCard}
+          onRunHostingChecks={onRunHostingChecks}
+        />
       )}
 
       <SimpleGrid cols={2}>
