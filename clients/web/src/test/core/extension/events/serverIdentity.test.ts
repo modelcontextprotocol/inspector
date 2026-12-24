@@ -287,6 +287,33 @@ describe("cardWebhookIdentity", () => {
         }),
       ),
     ).toEqual({ kind: "none" });
+    expect(
+      cardWebhookIdentity(
+        found({
+          reconciliation: { differences: [], notReported: [] },
+          extensionsInfo: [
+            {
+              key: "other",
+              remoteUrl: MCP_URL,
+              value: ENTRY,
+              trust: { trusted: true },
+            },
+            {
+              key: EVENTS,
+              remoteUrl: MCP_URL,
+              value: {},
+              trust: { trusted: true },
+            },
+            {
+              key: EVENTS,
+              remoteUrl: MCP_URL,
+              value: ENTRY,
+              trust: { trusted: true },
+            },
+          ],
+        }),
+      ),
+    ).toEqual({ kind: "unmatched", info: INFO });
     expect(cardWebhookIdentity(found({ connectedUrl: undefined }))).toEqual({
       kind: "unmatched",
       info: INFO,

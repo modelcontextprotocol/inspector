@@ -237,11 +237,14 @@ export function cardWebhookIdentity(
   if (remote === undefined || connectedUrl === undefined) {
     // Shown so a server author sees why their keys are not used: the spec
     // ties them to the remote for the MCP endpoint, and none matched.
-    const entry = state.extensionsInfo.find(
-      (e) => e.key === EVENTS_EXTENSION_KEY,
-    );
-    const info = entry && parseEventsWebhooksInfo(entry.value);
-    return info ? { kind: "unmatched", info } : { kind: "none" };
+    // The first remote's Events entry that has a `webhooks` member: another
+    // remote's entry may carry only other Events metadata.
+    for (const e of state.extensionsInfo) {
+      if (e.key !== EVENTS_EXTENSION_KEY) continue;
+      const info = parseEventsWebhooksInfo(e.value);
+      if (info) return { kind: "unmatched", info };
+    }
+    return { kind: "none" };
   }
   const info = parseEventsWebhooksInfo(
     remote.extensionsInfo?.[EVENTS_EXTENSION_KEY],
