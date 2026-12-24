@@ -16,7 +16,12 @@ import {
   emitCompletionIfRequested,
   isCatalogMethod,
   registerCompletionOption,
+  STANDALONE_METHODS,
 } from "./completion.js";
+import {
+  runServerCardCheck,
+  SERVER_CARD_CHECK_METHOD,
+} from "./handlers/server-card-check.js";
 type McpResponse = Record<string, unknown>;
 import {
   awaitableError,
@@ -2026,6 +2031,17 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
     throw new UsageError("--rename is only valid with --method servers/edit.");
   }
 
+  // Server Card hosting checks (#3369) — no MCP connection and no catalog:
+  // the positional target is the card URL, catalog URL or domain to check.
+  if (options.method === SERVER_CARD_CHECK_METHOD) {
+    await runServerCardCheck({
+      target: targetArgs,
+      format: options.format === "json" ? "json" : "text",
+      fetch: createGuardedFetch(),
+    });
+    return { shortCircuit: true };
+  }
+
   // Catalog add / edit / remove (#2433) — no MCP connection. Resolves its own
   // writable catalog path, since the positional target / --server-url here
   // describe the entry being written, not an ad-hoc server to connect to.
@@ -2346,9 +2362,13 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
  * error names rather than a flag weighed against it.
  */
 function assertMethodSupported(method: string): void {
-  if (!isCatalogMethod(method) && !isOneShotMethod(method)) {
+  if (
+    !isCatalogMethod(method) &&
+    !isOneShotMethod(method) &&
+    method !== SERVER_CARD_CHECK_METHOD
+  ) {
     throw new UsageError(
-      `Unsupported method: ${method}. Supported --cli methods: ${[...ONE_SHOT_METHODS, ...CATALOG_METHODS].join(", ")}.`,
+      `Unsupported method: ${method}. Supported --cli methods: ${[...ONE_SHOT_METHODS, ...CATALOG_METHODS, ...STANDALONE_METHODS].join(", ")}.`,
     );
   }
 }

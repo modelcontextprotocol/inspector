@@ -133,7 +133,7 @@ Options that specify the MCP server (catalog/config file, ad-hoc command/URL, en
 
 | Option                        | Description                                                                                                                                                                                                                                                                                                                                                                                                          |
 | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--method <method>`           | MCP method to invoke. Supports `initialize` (connect-only probe → `{serverInfo, protocolVersion, capabilities, instructions}`), `tools/list`, `tools/call`, `resources/list`, `resources/read`, `resources/templates/list`, `prompts/list`, `prompts/get`, `logging/setLevel`, `skills/list`, `skills/get`, `resources/directory/read`, `events/list`, `events/poll` (see [Events](#events-eventslist-eventspoll)), plus catalog-only `servers/list` / `servers/show` and `servers/add` / `servers/edit` / `servers/remove` (no MCP connect; see [Editing the server catalog](#editing-the-server-catalog)). Stream / session-only methods (e.g. `logging/tail`) are rejected. |
+| `--method <method>`           | MCP method to invoke. Supports `initialize` (connect-only probe → `{serverInfo, protocolVersion, capabilities, instructions}`), `tools/list`, `tools/call`, `resources/list`, `resources/read`, `resources/templates/list`, `prompts/list`, `prompts/get`, `logging/setLevel`, `skills/list`, `skills/get`, `resources/directory/read`, `events/list`, `events/poll` (see [Events](#events-eventslist-eventspoll)), plus catalog-only `servers/list` / `servers/show` and `servers/add` / `servers/edit` / `servers/remove` (no MCP connect; see [Editing the server catalog](#editing-the-server-catalog)), and `server-card/check <url-or-domain>` (no MCP connect; see [Server Card hosting checks](#server-card-hosting-checks-server-cardcheck)). Stream / session-only methods (e.g. `logging/tail`) are rejected. |
 | `--rename <name>`             | New name for the entry, with `--method servers/edit` only. Secrets stored under the old name move with it. |
 | `--tool-name <name>`          | Tool name (for `tools/call`).                                                                                                                                                                                                                                                                                                                                                                                        |
 | `--tool-arg <key=value>`      | Tool argument; repeat for multiple. Typed by the tool's `inputSchema` ([#3075](https://github.com/modelcontextprotocol/inspector/issues/3075)): a property declared `"type": "string"` gets the text as typed (`zip=10001` sends `"10001"`, `version=1.10` sends `"1.10"`; a whole JSON string literal such as `zip='"10001"'` is unquoted, as before). A `number` / `integer` / `boolean` / `object` / `array` property is JSON-parsed (`count=1` sends `1`, `key='{"json":true}'` an object), and a value that does not parse to that type is a usage error (exit 1) naming the key. A key the schema does not declare, or one with a union type, is JSON-parsed when it parses and sent as the text when it does not. `key=` is the empty string: sent as `""` to a string or undeclared property, and a usage error for a typed non-string one. Where a value is JSON-parsed, an integer literal past ±2^53 (`id=12345678901234567890`) is refused rather than silently rounded; declare the property a string, or quote it (`id='"12345678901234567890"'`), to send it as a string. |
@@ -1277,6 +1277,31 @@ covers:
 A read failure is recorded against the file it happened on and the walk
 continues, so one unreadable file never hides the findings after it.
 
+### Server Card hosting checks (`server-card/check`)
+
+`--method server-card/check <target>` checks how a server hosts its Server Card
+(SEP-2127) and prints a per-check report, without connecting to the server. The
+target is a card URL (`https://host/mcp/server-card`), an AI Catalog URL (any
+URL ending in `/.well-known/ai-catalog.json`, `http://localhost:3000` included)
+or a bare domain, whose catalog is looked up at
+`https://<domain>/.well-known/ai-catalog.json`. A catalog's card entries are each
+checked in turn.
+
+```sh
+mcp-inspector --cli --method server-card/check https://example.com/mcp/server-card
+mcp-inspector --cli --method server-card/check example.com --format json
+```
+
+The groups are Document (reachable, schema, media type, HTTPS), CORS preflight,
+CORS on GET, Caching (`Cache-Control`, `ETag`, 304 on revalidate) and
+Consistency, which is always skipped here because nothing is connected. The web
+client's report adds a check run from the browser itself. A 400, 404, 405, 406
+or 410 means "no card offered" and skips the rest. The grading follows
+`docs/discovery.md` in modelcontextprotocol/ext-server-card and, where that
+leaves a choice, the conformance scenario in
+modelcontextprotocol/conformance#605. The run exits `15` when any check fails;
+see [Exit codes](#exit-codes--error-envelopes).
+
 ### Events (`events/list`, `events/poll`)
 
 The [Events extension](https://modelcontextprotocol.io/extensions/events/overview)
@@ -1331,6 +1356,7 @@ prose from stderr:
 | `11` | The server rate limited the request (`rate_limited` — HTTP 429). The envelope carries the server's retry timing; see below. |
 | `12` | The OAuth destination guard refused a URL (`fetch_refused` — a link-local or cloud-metadata address, a non-http(s) scheme, or a redirect it will not follow). A policy refusal rather than a network failure, so unlike `4` a retry repeats it. |
 | `14` | A stdio server never came up (`server_exited` — its command could not be spawned, such as `ENOENT` for a missing binary, or the process exited before answering). Unlike `4` a retry repeats it; the server's own stderr, printed above the envelope unless `--quiet`, is the diagnosis. |
+| `15` | `server-card/check` found a failing Server Card hosting check (`server_card_check_failed` — an unreachable card, a schema error, missing CORS headers). The report is printed on stdout first. Warnings (a wrong media type, plain HTTP, another `Cache-Control`) do not fail the run. |
 | `130` | A `--load` run was interrupted by Ctrl+C or SIGTERM (`interrupted`). The partial summary is printed on stdout first. See [Load testing a tool](#load-testing-a-tool---load). |
 
 On any non-zero exit the CLI also writes a single JSON line to **stderr** — the

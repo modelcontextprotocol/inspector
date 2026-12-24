@@ -26,6 +26,7 @@ import { LoggingLevelSchema } from "@modelcontextprotocol/core";
 import { ONE_SHOT_METHODS } from "@inspector/core/cli/handlers/method-types.js";
 import { OUTPUT_FILE_FORMATS } from "@inspector/core/cli/handlers/output-file.js";
 import { CATALOG_WRITE_METHODS } from "./handlers/servers-write.js";
+import { SERVER_CARD_CHECK_METHOD } from "./handlers/server-card-check.js";
 import { isBrokenPipe } from "./handlers/consume-outcome.js";
 import { UsageError } from "@inspector/core/cli/exit-codes.js";
 
@@ -58,11 +59,17 @@ export function isCatalogMethod(method: string): boolean {
 }
 
 /**
+ * Methods that need neither a connection nor the catalog: they act on a URL
+ * given as the positional target. Validated by `parseArgs` with the others.
+ */
+export const STANDALONE_METHODS = [SERVER_CARD_CHECK_METHOD] as const;
+
+/**
  * Finite value sets for flags whose values the CLI validates in a custom
  * parser. Keyed by the option's long name.
  */
 export const VALUE_CHOICES: Readonly<Record<string, readonly string[]>> = {
-  "--method": [...ONE_SHOT_METHODS, ...CATALOG_METHODS],
+  "--method": [...ONE_SHOT_METHODS, ...CATALOG_METHODS, ...STANDALONE_METHODS],
   "--transport": ["stdio", "sse", "http"],
   "--log-level": Object.values(LoggingLevelSchema.enum),
   "--format": ["text", "json"],

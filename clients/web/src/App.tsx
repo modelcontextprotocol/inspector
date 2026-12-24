@@ -116,6 +116,9 @@ import {
 import { ServerImportConfigModal } from "./components/groups/ServerImportConfigModal/ServerImportConfigModal";
 import { ServerImportJsonModal } from "./components/groups/ServerImportJsonModal/ServerImportJsonModal";
 import { ConnectionInfoModal } from "./components/groups/ConnectionInfoModal/ConnectionInfoModal";
+import { ServerCardChecksModal } from "./components/groups/ServerCardChecksModal/ServerCardChecksModal";
+import { createWebHostingChecksStore } from "./lib/serverCardChecks";
+import { useServerCardChecks } from "@inspector/core/react/useServerCardChecks.js";
 import { OutputValidationModal } from "./components/groups/OutputValidationModal/OutputValidationModal";
 import { UrlElicitationErrorModal } from "./components/groups/UrlElicitationErrorModal/UrlElicitationErrorModal";
 import { ServerRemoveConfirmModal } from "./components/groups/ServerRemoveConfirmModal/ServerRemoveConfirmModal";
@@ -271,6 +274,19 @@ function App() {
     () => setConnectionInfoModalOpen(false),
     [],
   );
+  // Server Card hosting checks (#3369). The store outlives the modal so a
+  // report survives closing it; it is opened from the Connection Info card
+  // section (#3368) and the import flow's step 1 (#3367).
+  const [hostingChecksStore] = useState(() =>
+    createWebHostingChecksStore(getAuthToken()),
+  );
+  const hostingChecksState = useServerCardChecks(hostingChecksStore);
+  const [hostingChecksOpen, setHostingChecksOpen] = useState(false);
+  const closeHostingChecks = useCallback(() => setHostingChecksOpen(false), []);
+  const rerunHostingChecks = useCallback(() => {
+    // void: the store records the outcome in its state and never rejects.
+    void hostingChecksStore.rerun();
+  }, [hostingChecksStore]);
   const [removeTarget, setRemoveTarget] = useState<ServerEntry | null>(null);
   // Details for the output-schema-mismatch modal opened from the warning toast.
   const [outputValidationDetails, setOutputValidationDetails] = useState<{
@@ -2574,6 +2590,12 @@ function App() {
             }
           />
         )}
+        <ServerCardChecksModal
+          opened={hostingChecksOpen}
+          state={hostingChecksState}
+          onRerun={rerunHostingChecks}
+          onClose={closeHostingChecks}
+        />
         <ServerRemoveConfirmModal
           opened={removeTarget !== null}
           target={removeTarget}
