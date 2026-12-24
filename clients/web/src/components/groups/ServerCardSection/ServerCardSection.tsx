@@ -98,11 +98,19 @@ const DifferenceTable = Table.withProps({
   fz: "sm",
 });
 
-const LearnMoreLink = Anchor.withProps({ target: "_blank", size: "xs" });
+// Underlined: inside a sentence, color alone does not mark it as a link.
+const LearnMoreLink = Anchor.withProps({
+  target: "_blank",
+  size: "xs",
+  underline: "always",
+});
 
 const MatchText = Text.withProps({ size: "sm", c: "green" });
 
-const WarningText = Text.withProps({ size: "sm", c: "yellow" });
+const WarningText = Text.withProps({
+  size: "sm",
+  c: "var(--inspector-warning-text)",
+});
 
 const ErrorText = Text.withProps({ size: "sm", c: "red" });
 
