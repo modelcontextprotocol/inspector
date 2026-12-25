@@ -232,37 +232,60 @@ export function secretValueForms(
   remote: ServerCardRemote,
   inputs: Readonly<Record<string, string>>,
 ): string[] {
-  const values = effectiveSecretValues(remote, inputs);
-  const forms = new Set<string>();
-  for (const value of values.values()) {
-    forms.add(value);
-    forms.add(encodeURI(value));
-    forms.add(encodeURIComponent(value));
-    forms.add(new URLSearchParams([["k", value]]).toString().slice(2));
+  const { all, byKey } = effectiveSecretValues(remote, inputs);
+  const spelled = new Set<string>();
+  for (const value of all) {
+    spelled.add(value);
+    spelled.add(encodeURI(value));
+    spelled.add(encodeURIComponent(value));
+    spelled.add(formEncoded(value));
   }
-  for (const form of resolvedUrlForms(remote, inputs, values)) forms.add(form);
+  for (const form of resolvedUrlForms(remote, inputs, byKey)) {
+    spelled.add(form);
+  }
+  const forms = new Set<string>(spelled);
+  for (const form of spelled) {
+    // How query redaction re-serializes this text where it already sits in
+    // a query: decoded, then form-encoded (`a%20b` is written back `a+b`).
+    forms.add(new URLSearchParams(`k=${form}`).toString().slice(2));
+  }
   forms.delete("");
   return [...forms].sort((a, b) => b.length - a.length);
 }
 
-/** Each secret key's value as the run sends it, by key. */
+/** `value` as `application/x-www-form-urlencoded` writes it. */
+function formEncoded(value: string): string {
+  return new URLSearchParams([["k", value]]).toString().slice(2);
+}
+
+/**
+ * The secret values the run sends: `all` of them, a declaration's default
+ * included wherever two declarations of one key differ, and `byKey`, the one
+ * value per key that fills the URL.
+ */
 function effectiveSecretValues(
   remote: ServerCardRemote,
   inputs: Readonly<Record<string, string>>,
-): Map<string, string> {
+): { all: Set<string>; byKey: Map<string, string> } {
   const secret = secretKeys(remote);
-  const values = new Map<string, string>();
+  const all = new Set<string>();
+  const byKey = new Map<string, string>();
   for (const { key, input } of requiredRemoteInputs(remote)) {
     if (!secret.has(key) || Object.hasOwn(inputs, key)) continue;
     if (input.value === undefined && input.default) {
-      values.set(key, input.default);
+      all.add(input.default);
+      if (!byKey.has(key) || input === remote.variables?.[key]) {
+        byKey.set(key, input.default);
+      }
     }
   }
   for (const key of secret) {
     const value = inputs[key];
-    if (value) values.set(key, value);
+    if (!value) continue;
+    all.add(value);
+    byKey.set(key, value);
   }
-  return values;
+  return { all, byKey };
 }
 
 /**
@@ -300,6 +323,10 @@ function resolvedUrlForms(
         { ...inputs, [key]: SECRET_SENTINEL },
       ).url.href;
     } catch {
+      // The sentinel cannot stand in where the value sits (a whole endpoint,
+      // a scheme and host, a port), so mask the resolved URL whole: it is
+      // built from the secret.
+      forms.push(real);
       continue;
     }
     forms.push(...textBetween(real, sentinel.split(SECRET_SENTINEL)));

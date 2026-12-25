@@ -278,17 +278,29 @@ function redactEnvelopeQueries(envelope: ErrorEnvelope): ErrorEnvelope {
   };
 }
 
-/** `envelope` with `maskText` applied to each string field and `jsonRpcData`. */
+/**
+ * The envelope fields that carry diagnostic or server text, and so a value
+ * the run sent. `code` and `method` are left alone: callers branch on the
+ * code, and a secret that happened to spell part of one would break that.
+ */
+const MASKED_FIELDS = [
+  "message",
+  "cause",
+  "url",
+  "retryAfter",
+  "oauthError",
+  "oauthErrorDescription",
+] as const;
+
+/** `envelope` with `maskText` applied to its text fields and `jsonRpcData`. */
 function maskEnvelope(
   envelope: ErrorEnvelope,
   maskText: (text: string) => string,
 ): ErrorEnvelope {
   const masked: ErrorEnvelope = { ...envelope };
-  for (const key of Object.keys(masked) as (keyof ErrorEnvelope)[]) {
-    const value = masked[key];
-    if (typeof value === "string") {
-      Object.assign(masked, { [key]: maskText(value) });
-    }
+  for (const field of MASKED_FIELDS) {
+    const value = masked[field];
+    if (typeof value === "string") masked[field] = maskText(value);
   }
   if (masked.jsonRpcData !== undefined) {
     masked.jsonRpcData = mapJsonStrings(masked.jsonRpcData, maskText);

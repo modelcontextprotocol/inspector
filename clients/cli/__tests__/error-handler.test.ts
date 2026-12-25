@@ -1132,6 +1132,18 @@ describe("attachTextMask (#3394)", () => {
     expect(envelope.url).not.toContain("code");
   });
 
+  it("keeps the stable failure code even when a secret spells part of it", () => {
+    const error = new CliExitCodeError(
+      EXIT_CODES.AUTH_REQUIRED,
+      "No stored OAuth token",
+      { code: "no_stored_token", url: "https://h.example/mcp/token" },
+    );
+    attachTextMask(error, (text) => text.split("token").join("********"));
+    const { envelope } = classifyError(error);
+    expect(envelope.code).toBe("no_stored_token");
+    expect(envelope.url).toBe("https://h.example/mcp/********");
+  });
+
   it("leaves an error with no mask, and a thrown primitive, as they were", () => {
     expect(classifyError(new Error("tok123")).envelope.message).toBe("tok123");
     attachTextMask("tok123", mask);
