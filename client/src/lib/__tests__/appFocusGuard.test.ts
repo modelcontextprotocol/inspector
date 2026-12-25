@@ -43,6 +43,8 @@ const wasStopped = () => !frame.isConnected;
 
 beforeEach(() => {
   jest.useFakeTimers();
+  // jsdom does not implement it.
+  jest.spyOn(window, "focus").mockImplementation(() => {});
   document.body.innerHTML = `
     <input id="field" type="password" />
     <button id="button">Open</button>
@@ -58,6 +60,7 @@ beforeEach(() => {
 
 afterEach(() => {
   uninstall();
+  jest.restoreAllMocks();
   jest.useRealTimers();
   document.body.innerHTML = "";
 });
@@ -306,6 +309,58 @@ describe("installAppFocusGuard", () => {
     expect(wasStopped()).toBe(false);
     frameTakesFocus();
     expect(wasStopped()).toBe(true);
+  });
+
+  describe("after a right-click on a tab, which cancels it", () => {
+    const pressTab = (init: MouseEventInit) => {
+      button.addEventListener("mousedown", (e) => e.preventDefault());
+      frame.focus();
+      button.dispatchEvent(
+        new MouseEvent("mousedown", {
+          bubbles: true,
+          cancelable: true,
+          ...init,
+        }),
+      );
+      jest.advanceTimersByTime(0);
+      expect(document.activeElement).toBe(document.body);
+    };
+
+    it.each([
+      ["button 2", { button: 2 }],
+      ["Ctrl+click", { ctrlKey: true }],
+    ])("does not trust the next Tab (%s)", (_n, init) => {
+      pressTab(init);
+      key("keydown", "Tab");
+      frameTakesFocus();
+      expect(wasStopped()).toBe(true);
+    });
+
+    it("trusts Tab again once a host control has focus", () => {
+      pressTab({ button: 2 });
+      field.focus();
+      key("keydown", "Tab");
+      frameTakesFocus();
+      expect(wasStopped()).toBe(false);
+    });
+  });
+
+  it("keeps the app where blurring the frame takes effect late", () => {
+    button.addEventListener("mousedown", (e) => e.preventDefault());
+    frame.focus();
+    // WebKit: only focusing the window moves focus at once.
+    const blur = frame.blur.bind(frame);
+    frame.blur = () => {};
+    jest.mocked(window.focus).mockImplementation(blur);
+    button.dispatchEvent(
+      new MouseEvent("mousedown", {
+        bubbles: true,
+        cancelable: true,
+        button: 2,
+      }),
+    );
+    jest.advanceTimersByTime(50);
+    expect(wasStopped()).toBe(false);
   });
 
   it("focuses a clicked control that cancels the press", () => {

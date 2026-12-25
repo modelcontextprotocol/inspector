@@ -53,6 +53,12 @@ export function installAppFocusGuard(
   let tab: KeyboardEvent | null = null;
   /** A press on a control is being handled, so focus has not settled yet. */
   let pressing = false;
+  /**
+   * The guard took focus out of the frame and nothing on the host has it yet.
+   * In Firefox an app can take it straight back while <body> still counts as
+   * focused, so the next Tab may be the app's doing rather than the user's.
+   */
+  let expelled = false;
 
   const appFrame = () => container.querySelector("iframe");
 
@@ -97,6 +103,7 @@ export function installAppFocusGuard(
   const onFocusIn = (event: FocusEvent) => {
     if (event.target === appFrame()) return;
     tab = null;
+    expelled = false;
     const next = hostControl(event.target);
     if (next) setControl(next);
   };
@@ -131,7 +138,8 @@ export function installAppFocusGuard(
     setTimeout(() => {
       const focusable =
         direct &&
-        (event.button === 0 ||
+        // Ctrl+click is a right-click on macOS.
+        ((event.button === 0 && !event.ctrlKey) ||
           (event.type === "mousedown" && !event.defaultPrevented));
       const frame = appFrame();
       const active = document.activeElement;
@@ -143,6 +151,9 @@ export function installAppFocusGuard(
           if (document.activeElement !== pressed) stopApp();
         } else if (active === frame) {
           frame.blur();
+          // WebKit applies the blur later, and would still report the frame.
+          window.focus();
+          expelled = true;
         }
       }
       pressing = false;
@@ -161,7 +172,7 @@ export function installAppFocusGuard(
     // With a modifier, Tab switches browser tabs or windows instead.
     const movesFocus =
       event.key === "Tab" && !event.ctrlKey && !event.altKey && !event.metaKey;
-    tab = movesFocus ? event : null;
+    tab = movesFocus && !expelled ? event : null;
     if (!movesFocus) return;
     // Focus has moved by then. Waiting for the keyup would leave Tab excusing
     // the app for as long as the user is away, if it is released elsewhere.

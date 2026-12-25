@@ -206,6 +206,11 @@ const PATHS: Record<string, (page: Page) => Promise<void>> = {
     await page.waitForTimeout(100);
     await page.keyboard.press("Shift+Tab", { delay: 60 });
   },
+  "right-clicks a tab and presses Tab": async (page) => {
+    await page.getByRole("tab", { name: "Tools" }).click({ button: "right" });
+    await page.waitForTimeout(100);
+    await page.keyboard.press("Tab", { delay: 60 });
+  },
   "clicks a label": async (page) => {
     await page.locator('label[for="sse-url-input"]').click();
   },
@@ -280,6 +285,18 @@ test.describe("MCP App focus guard", () => {
     await page.keyboard.type(TYPED, { delay: 25 });
     await expect(secret).toHaveValue(TYPED);
     await expect(page.locator("iframe")).toBeVisible();
+
+    // Last, as each opens a context menu, which swallows the next click.
+    const otherTab = page.getByRole("tab", { name: "Tools" });
+    for (const press of [
+      { button: "right" as const },
+      { modifiers: ["Control" as const] }, // a right-click on macOS
+    ]) {
+      for (let i = 0; i < 3; i++) await clickInApp(page);
+      await otherTab.click(press);
+      await page.waitForTimeout(150);
+      await expect(page.locator("iframe")).toBeVisible();
+    }
   });
 
   test("typing carries on in the field, and the app can be reopened", async ({
