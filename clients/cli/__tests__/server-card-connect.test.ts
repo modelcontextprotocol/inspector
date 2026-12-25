@@ -295,6 +295,41 @@ describe("--server-card secret in the remote URL path (#3394)", () => {
     expect(envelope.url).toBe("********");
   });
 
+  it("masks an endpoint secret whole even after query redaction rewrites the URL", async () => {
+    host = await cardHost(
+      card([
+        {
+          type: "streamable-http",
+          url: "{token}/mcp?code=oauthcode",
+          variables: { token: { isSecret: true, isRequired: true } },
+        },
+      ]),
+    );
+    const envelope = await failWithoutStoredToken([
+      "--card-var",
+      "token=https://EXAMPLE.com/a b[c]",
+    ]);
+    expect(JSON.stringify(envelope).toLowerCase()).not.toContain("example.com");
+    expect(JSON.stringify(envelope)).not.toContain("oauthcode");
+  });
+
+  it("masks a query secret whose own `&` lets query redaction split it", async () => {
+    host = await cardHost(
+      card([
+        {
+          type: "streamable-http",
+          url: "https://mcp.example.com/mcp?note={token}",
+          variables: { token: { isSecret: true, isRequired: true } },
+        },
+      ]),
+    );
+    const envelope = await failWithoutStoredToken([
+      "--card-var",
+      "token=s3cr3t&code=abc",
+    ]);
+    expect(JSON.stringify(envelope)).not.toContain("s3cr3t");
+  });
+
   it("leaves a secret the card fixes readable: it is public in the card", async () => {
     host = await cardHost(pathSecretCard({ value: "published" }));
     const envelope = await failWithoutStoredToken([]);

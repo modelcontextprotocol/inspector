@@ -504,6 +504,41 @@ describe("secretValueForms (#3394)", () => {
     expect(secretValueForms(query, { token: "a%20b" })).toContain("a+b");
   });
 
+  it.each([
+    ["a Punycode host", "https://pré{token}.example/mcp", "bücher"],
+    [
+      "a normalized path",
+      "https://mcp.example.com/one/two/three/{token}",
+      "../../../a b[c]",
+    ],
+  ])(
+    "masks the resolved URL whole when %s moves the text around a secret",
+    (_, url, token) => {
+      const remote: ServerCardRemote = {
+        type: "streamable-http",
+        url,
+        variables: { token: { isSecret: true } },
+      };
+      const forms = secretValueForms(remote, { token });
+      const resolved = resolveRemoteImport(remote, { token });
+      const href = resolved.ok ? resolved.config.url : "unresolved";
+      expect(forms).toContain(href);
+    },
+  );
+
+  it("masks the URL whole, query-redacted too, when a secret adds query structure", () => {
+    const remote: ServerCardRemote = {
+      type: "streamable-http",
+      url: "https://mcp.example.com/mcp?note={token}",
+      variables: { token: { isSecret: true } },
+    };
+    const text = maskSecretValues(
+      "https://mcp.example.com/mcp?note=s3cr3t&code=%5BREDACTED%5D",
+      secretValueForms(remote, { token: "s3cr3t&code=abc" }),
+    );
+    expect(text).not.toContain("s3cr3t");
+  });
+
   it("adds no resolved form when the URL does not resolve", () => {
     const broken: ServerCardRemote = {
       type: "streamable-http",

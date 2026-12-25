@@ -28,6 +28,7 @@
  * Pure and browser-safe.
  */
 
+import { redactUrlQuery } from "../../mcp/fetchTracking.js";
 import type {
   SseServerConfig,
   StreamableHttpServerConfig,
@@ -309,6 +310,7 @@ function resolvedUrlForms(
     return [];
   }
   const forms: string[] = [];
+  let wholeUrl = false;
   for (const key of values.keys()) {
     if (!remote.url.includes(`{${key}}`)) continue;
     const declared = remote.variables?.[key];
@@ -324,50 +326,71 @@ function resolvedUrlForms(
       ).url.href;
     } catch {
       // The sentinel cannot stand in where the value sits (a whole endpoint,
-      // a scheme and host, a port), so mask the resolved URL whole: it is
-      // built from the secret.
-      forms.push(real);
+      // a scheme and host, a port).
+      wholeUrl = true;
       continue;
     }
-    forms.push(...textBetween(real, sentinel.split(SECRET_SENTINEL)));
+    const found = textBetween(real, sentinel.split(SECRET_SENTINEL));
+    // Normalization moved the text around the value (a Punycode host, a
+    // `..` path segment), or the value changed the URL's structure (its own
+    // `?`, `#`, `&` or `=`), which query redaction can then split apart.
+    if (found === undefined || found.some((form) => /[?#&=]/.test(form))) {
+      wholeUrl = true;
+    }
+    forms.push(...(found ?? []));
+  }
+  if (wholeUrl) {
+    // The URL is built from the secret in a way no part of it isolates, so
+    // mask it whole, as written and as query redaction rewrites it.
+    forms.push(real, redactUrlQuery(real));
   }
   return forms;
 }
 
 /**
  * The texts that fill the gaps between `pieces` in `whole`, when `whole` is
- * the pieces joined by them. Every gap is assumed the same length first (one
- * URL component, one encoding); when that does not reproduce `whole`, the
- * gaps are found by searching for each next piece.
+ * the pieces joined by them; `undefined` when it is not. Every gap is tried
+ * at one length first (one URL component, one encoding); when that does not
+ * rebuild `whole`, the gaps are found by searching for each next piece.
  */
-function textBetween(whole: string, pieces: readonly string[]): string[] {
+function textBetween(
+  whole: string,
+  pieces: readonly string[],
+): string[] | undefined {
   const gaps = pieces.length - 1;
+  if (gaps === 0) return undefined;
   const fixed = pieces.reduce((sum, piece) => sum + piece.length, 0);
   const each = (whole.length - fixed) / gaps;
   if (Number.isInteger(each) && each > 0) {
     const found: string[] = [];
-    let at = 0;
-    let rebuilt = "";
-    for (const [index, piece] of pieces.entries()) {
-      rebuilt += piece;
-      at += piece.length;
-      if (index === gaps) break;
-      const gap = whole.slice(at, at + each);
-      found.push(gap);
-      rebuilt += gap;
-      at += each;
+    let at = (pieces[0] ?? "").length;
+    for (const piece of pieces.slice(1)) {
+      found.push(whole.slice(at, at + each));
+      at += each + piece.length;
     }
-    if (rebuilt === whole) return found;
+    if (rebuilds(whole, pieces, found)) return found;
   }
   const found: string[] = [];
-  let at = pieces[0]?.length ?? 0;
-  for (const piece of pieces.slice(1)) {
-    const next = piece === "" ? whole.length : whole.indexOf(piece, at);
-    if (next < at) break;
+  let at = (pieces[0] ?? "").length;
+  for (const [index, piece] of pieces.slice(1).entries()) {
+    const last = index === gaps - 1;
+    const next = last ? whole.length - piece.length : whole.indexOf(piece, at);
+    if (next < at) return undefined;
     found.push(whole.slice(at, next));
     at = next + piece.length;
   }
-  return found;
+  return rebuilds(whole, pieces, found) ? found : undefined;
+}
+
+/** Whether `pieces` joined by `gaps` is `whole`. */
+function rebuilds(
+  whole: string,
+  pieces: readonly string[],
+  gaps: readonly string[],
+): boolean {
+  return (
+    pieces.map((piece, index) => piece + (gaps[index] ?? "")).join("") === whole
+  );
 }
 
 /** `text` with each of `forms` replaced by the secret mask. */
