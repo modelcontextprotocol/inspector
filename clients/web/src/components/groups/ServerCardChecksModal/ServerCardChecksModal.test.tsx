@@ -61,9 +61,12 @@ describe("ServerCardChecksModal", () => {
       report: CARD_REPORT,
     });
     expect(screen.getByText(CARD_REPORT.url)).toBeInTheDocument();
+    // The checks sit in an open pleat whose header carries the summary (#3398).
     expect(
-      screen.getByText("12 passed · 1 warning · 2 failed · 1 skipped"),
-    ).toBeInTheDocument();
+      screen.getByRole("button", {
+        name: /^Checks 12 passed · 1 warning · 2 failed · 1 skipped$/,
+      }),
+    ).toHaveAttribute("aria-expanded", "true");
     const exposed = within(screen.getByRole("table", { name: "CORS on GET" }));
     expect(exposed.getByText("Fail")).toBeInTheDocument();
     expect(
@@ -73,7 +76,9 @@ describe("ServerCardChecksModal", () => {
       screen.getByRole("table", { name: "Consistency" }),
     ).toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole("button", { name: "Requests (4)" }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Requests 4 sent" }),
+    );
     expect(
       await screen.findByText(
         `OPTIONS ${CARD_REPORT.url} → 204 · CORS preflight`,
@@ -106,7 +111,9 @@ describe("ServerCardChecksModal", () => {
       screen.getByRole("button", { name: "inline · inline card · 1 failed" }),
     );
     expect(await screen.findByText("name: Invalid string")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Requests (2)" }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Requests 2 sent" }),
+    );
     expect(
       await screen.findByText(
         `OPTIONS ${CATALOG_REPORT.url} → no answer (connect ECONNREFUSED) · CORS preflight`,
@@ -125,7 +132,9 @@ describe("ServerCardChecksModal", () => {
         ],
       },
     });
-    await userEvent.click(screen.getByRole("button", { name: "Requests (1)" }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Requests 1 sent" }),
+    );
     expect(
       await screen.findByText(
         `GET ${CARD_REPORT.url} → no answer (unknown error) · Plain GET`,

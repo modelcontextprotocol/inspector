@@ -197,6 +197,72 @@ describe("ImportServerCardPanel", () => {
   });
 
   describe("step 3", () => {
+    it("lays step 3 out as one accordion, in workflow order (#3398)", () => {
+      renderPanel({ step: "configure", configure: CONFIGURE });
+      const pleats = screen
+        .getAllByRole("button")
+        .filter((button) => button.hasAttribute("aria-expanded"))
+        .map((button) => [
+          button.textContent,
+          button.getAttribute("aria-expanded"),
+        ]);
+      expect(pleats).toEqual([
+        ["Validation1 passed", "true"],
+        ["Remote2 offered", "true"],
+        ["Headers", "true"],
+        ["What will be saved", "true"],
+        ["Server namedocs", "false"],
+        ["Card JSON", "false"],
+      ]);
+    });
+
+    it("summarises the validation by kind and names an overridden server", () => {
+      renderPanel({
+        step: "configure",
+        configure: {
+          ...CONFIGURE,
+          validation: [
+            { type: "error", message: "e" },
+            { type: "warning", message: "w1" },
+            { type: "warning", message: "w2" },
+            { type: "info", message: "i" },
+          ],
+          nameOverride: "mine",
+          remoteInputs: {
+            ...CONFIGURE.remoteInputs,
+            fixedVariables: [{ name: "region", value: "eu" }],
+          },
+        },
+      });
+      expect(
+        screen.getByRole("button", { name: /Validation/ }),
+      ).toHaveTextContent("1 error, 2 warnings, 1 note");
+      expect(
+        screen.getByRole("button", { name: "URL variables and headers" }),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: /Server name/ }),
+      ).toHaveTextContent("mine");
+    });
+
+    it("names a variables-only inputs pleat", () => {
+      renderPanel({
+        step: "configure",
+        configure: {
+          ...CONFIGURE,
+          remoteInputs: {
+            fields: [],
+            fixedVariables: [{ name: "region", value: "eu" }],
+            fixedHeaders: [],
+            warnings: [],
+          },
+        },
+      });
+      expect(
+        screen.getByRole("button", { name: "URL variables" }),
+      ).toBeInTheDocument();
+    });
+
     it("shows the card, its validation, the remote picker, inputs and preview", async () => {
       const user = userEvent.setup();
       const props = renderPanel({ step: "configure", configure: CONFIGURE });
@@ -206,7 +272,7 @@ describe("ImportServerCardPanel", () => {
       expect(
         screen.getByText("Valid Server Card (v1 schema)"),
       ).toBeInTheDocument();
-      expect(screen.getByText("Remote Selection:")).toBeInTheDocument();
+      expect(screen.getAllByRole("radio")).toHaveLength(2);
       expect(screen.getByLabelText("Resolved launch")).toHaveTextContent(
         "https://acme.test/sse",
       );
@@ -216,9 +282,10 @@ describe("ImportServerCardPanel", () => {
       expect(props.onSelectRemote).toHaveBeenCalledWith(1);
       await user.type(screen.getByLabelText(/X-Key/), "v");
       expect(props.onRemoteInputChange).toHaveBeenCalledWith("X-Key", "v");
+      await user.click(screen.getByRole("button", { name: /Server name/ }));
       await user.type(screen.getByLabelText(/Override/), "n");
       expect(props.onServerNameChange).toHaveBeenCalledWith("n");
-      await user.click(screen.getByRole("button", { name: "Card Contents" }));
+      await user.click(screen.getByRole("button", { name: "Card JSON" }));
       expect(screen.getByText('{ "name": "acme/docs" }')).toBeInTheDocument();
     });
 
@@ -249,11 +316,16 @@ describe("ImportServerCardPanel", () => {
         },
         { submitError: "disk full" },
       );
-      expect(screen.queryByText("Remote Selection:")).not.toBeInTheDocument();
-      expect(screen.queryByText("Headers:")).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: /Remote/ }),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: /Headers/ }),
+      ).not.toBeInTheDocument();
       expect(screen.getByText("disk full")).toBeInTheDocument();
       await user.click(screen.getByRole("button", { name: "Add Server" }));
       expect(props.onAddServer).toHaveBeenCalled();
+      await user.click(screen.getByRole("button", { name: /Server name/ }));
       await user.click(screen.getByRole("button", { name: /clear/i }));
       expect(props.onServerNameChange).toHaveBeenCalledWith("");
     });

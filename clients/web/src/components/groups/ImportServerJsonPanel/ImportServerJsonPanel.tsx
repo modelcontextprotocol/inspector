@@ -312,10 +312,28 @@ export interface ValidationResultsProps {
 }
 
 /**
- * The Validation Results disclosure, open by default. Shared with the Server
- * Card import's step 3 (#3367).
+ * The validation messages, one icon-led row each. The Server Card import
+ * (#3367, #3398) renders it inside its own accordion pleat; this panel wraps
+ * it in `ValidationResults`.
  */
-export function ValidationResults({ validation }: ValidationResultsProps) {
+export function ValidationList({ validation }: ValidationResultsProps) {
+  return (
+    <Stack gap="xs">
+      {validation.map((result, index) => {
+        const { icon, color } = validationIcons[result.type];
+        return (
+          <ValidationRow key={index}>
+            <Text c={color}>{icon}</Text>
+            <Text size="sm">{result.message}</Text>
+          </ValidationRow>
+        );
+      })}
+    </Stack>
+  );
+}
+
+/** The Validation Results disclosure, open by default. */
+function ValidationResults({ validation }: ValidationResultsProps) {
   // Accordion stays inline: a compound, `multiple`-discriminated generic, so
   // `.withProps()` loses its JSX call signature.
   return (
@@ -323,17 +341,7 @@ export function ValidationResults({ validation }: ValidationResultsProps) {
       <Accordion.Item value="validation">
         <Accordion.Control>Validation Results</Accordion.Control>
         <Accordion.Panel>
-          <Stack gap="xs">
-            {validation.map((result, index) => {
-              const { icon, color } = validationIcons[result.type];
-              return (
-                <ValidationRow key={index}>
-                  <Text c={color}>{icon}</Text>
-                  <Text size="sm">{result.message}</Text>
-                </ValidationRow>
-              );
-            })}
-          </Stack>
+          <ValidationList validation={validation} />
         </Accordion.Panel>
       </Accordion.Item>
     </Accordion>
@@ -345,19 +353,30 @@ export interface LaunchPreviewBlockProps {
 }
 
 /**
- * What an import will save: the command or URL, then the env vars or headers
- * it sets. Shared with the Server Card import's step 3 (#3367).
+ * What an import will save, without a heading: the review hint, the command
+ * or URL, then the env vars or headers it sets. The Server Card import (#3367,
+ * #3398) titles it with its accordion pleat; this panel uses
+ * `LaunchPreviewBlock`.
  */
-export function LaunchPreviewBlock({ preview }: LaunchPreviewBlockProps) {
+export function LaunchPreviewDetails({ preview }: LaunchPreviewBlockProps) {
   return (
     <>
-      <Title order={5}>{formatLaunchTitle(preview)}</Title>
       <HintText>{formatLaunchHint(preview)}</HintText>
       <LaunchCode aria-label="Resolved launch">{preview.value}</LaunchCode>
       {preview.env.length > 0 && <LaunchEnv env={preview.env} />}
       {preview.headers && preview.headers.length > 0 && (
         <LaunchHeaders headers={preview.headers} />
       )}
+    </>
+  );
+}
+
+/** `LaunchPreviewDetails` under its "Command to Run:" / "Remote URL:" title. */
+function LaunchPreviewBlock({ preview }: LaunchPreviewBlockProps) {
+  return (
+    <>
+      <Title order={5}>{formatLaunchTitle(preview)}</Title>
+      <LaunchPreviewDetails preview={preview} />
     </>
   );
 }

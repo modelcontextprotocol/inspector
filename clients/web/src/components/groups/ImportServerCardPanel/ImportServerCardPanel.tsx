@@ -9,6 +9,12 @@
  * Dumb: the step and everything in it come from `useServerCardImport`. Step
  * 3 reuses the registry import panel's validation list and launch preview, so
  * both imports describe what they save the same way.
+ *
+ * Step 3 is one accordion, its pleats in the order a user works through them
+ * (#3398): what the validation found, which remote, the values to fill in,
+ * what will be saved, the server's name, and last the raw card for reference.
+ * The working pleats start open; the name pleat starts closed but names the
+ * server in its header, so a collapsed pleat still says what it holds.
  */
 
 import type { FormEvent } from "react";
@@ -19,14 +25,12 @@ import {
   Badge,
   Button,
   Code,
-  Divider,
   Group,
   Loader,
   Radio,
   Stack,
   Text,
   TextInput,
-  Title,
 } from "@mantine/core";
 import type { CatalogRow } from "@inspector/core/extension/server-card/importCard.js";
 import type {
@@ -37,8 +41,9 @@ import type {
 } from "../../../hooks/useServerCardImport";
 import { ClearButton } from "../../elements/ClearButton/ClearButton";
 import {
-  LaunchPreviewBlock,
-  ValidationResults,
+  LaunchPreviewDetails,
+  ValidationList,
+  type ValidationResult,
 } from "../ImportServerJsonPanel/ImportServerJsonPanel";
 import { RemoteInputFields } from "../RemoteInputFields/RemoteInputFields";
 
@@ -136,6 +141,12 @@ const ErrorDetail = Text.withProps({ size: "sm", ff: "monospace" });
 const LoadingRow = Group.withProps({ gap: "sm" });
 
 const CardContents = Code.withProps({ block: true });
+
+const PleatStack = Stack.withProps({ gap: "sm" });
+
+const PleatLabel = Group.withProps({ gap: "xs", wrap: "nowrap" });
+
+const PleatMeta = Text.withProps({ size: "sm", c: "dimmed", truncate: "end" });
 
 const DefaultNameInput = TextInput.withProps({
   label: "From the card",
@@ -296,6 +307,58 @@ function formatConfigureHeader(configure: CardImportConfigure): string {
   return `${configure.title} · ${configure.sourceLabel}`;
 }
 
+const VALIDATION_SUMMARY: ReadonlyArray<
+  [ValidationResult["type"], string, string]
+> = [
+  ["error", "error", "errors"],
+  ["warning", "warning", "warnings"],
+  ["info", "note", "notes"],
+  ["success", "passed", "passed"],
+];
+
+/** "1 warning, 1 note, 1 passed": what the Validation pleat holds. */
+function formatValidationSummary(
+  validation: readonly ValidationResult[],
+): string {
+  return VALIDATION_SUMMARY.map(([type, one, many]) => {
+    const count = validation.filter((result) => result.type === type).length;
+    return count === 0 ? "" : `${count} ${count === 1 ? one : many}`;
+  })
+    .filter((part) => part !== "")
+    .join(", ");
+}
+
+/** The inputs pleat's title, naming only the kinds of input the remote has. */
+function inputsTitle(configure: CardImportConfigure): string {
+  const { fields, fixedVariables, fixedHeaders } = configure.remoteInputs;
+  const hasVariables =
+    fixedVariables.length > 0 ||
+    fields.some((field) => field.section === "variable");
+  const hasHeaders =
+    fixedHeaders.length > 0 ||
+    fields.some((field) => field.section === "header");
+  if (hasVariables && hasHeaders) return "URL variables and headers";
+  return hasVariables ? "URL variables" : "Headers";
+}
+
+/** The pleats open on arrival: everything but the name and the raw card. */
+const OPEN_PLEATS = ["validation", "remote", "inputs", "saved"];
+
+interface PleatTitleProps {
+  title: string;
+  meta?: string;
+}
+
+/** A pleat header: its name, then a dimmed summary of what it holds. */
+function PleatTitle({ title, meta }: PleatTitleProps) {
+  return (
+    <PleatLabel>
+      <Text>{title}</Text>
+      {meta && <PleatMeta>{meta}</PleatMeta>}
+    </PleatLabel>
+  );
+}
+
 function ConfigureStep({
   configure,
   submitError,
@@ -310,6 +373,7 @@ function ConfigureStep({
     remoteInputs.fields.length > 0 ||
     remoteInputs.fixedVariables.length > 0 ||
     remoteInputs.fixedHeaders.length > 0;
+  const serverName = configure.nameOverride || configure.defaultServerName;
   return (
     <BodyStack>
       <HeaderStart>
@@ -319,49 +383,74 @@ function ConfigureStep({
 
       {/* Accordion stays inline: a compound, `multiple`-discriminated generic,
           so `.withProps()` loses its JSX call signature. */}
-      <Accordion variant="separated">
-        <Accordion.Item value="card-contents">
-          <Accordion.Control>Card Contents</Accordion.Control>
+      <Accordion multiple variant="separated" defaultValue={OPEN_PLEATS}>
+        <Accordion.Item value="validation">
+          <Accordion.Control>
+            <PleatTitle
+              title="Validation"
+              meta={formatValidationSummary(configure.validation)}
+            />
+          </Accordion.Control>
           <Accordion.Panel>
-            <CardContents>{configure.cardJson}</CardContents>
+            <ValidationList validation={configure.validation} />
           </Accordion.Panel>
         </Accordion.Item>
-      </Accordion>
-      <ValidationResults validation={configure.validation} />
 
-      {configure.remotes.length > 1 && (
-        <>
-          <Divider />
-          <Title order={5}>Remote Selection:</Title>
-          <Radio.Group
-            value={String(configure.selectedRemoteIndex)}
-            onChange={(value) => onSelectRemote(Number(value))}
-          >
-            <RowList>
-              {configure.remotes.map((label, index) => (
-                <Radio key={label} value={String(index)} label={label} />
-              ))}
-            </RowList>
-          </Radio.Group>
-        </>
-      )}
+        {configure.remotes.length > 1 && (
+          <Accordion.Item value="remote">
+            <Accordion.Control>
+              <PleatTitle
+                title="Remote"
+                meta={`${configure.remotes.length} offered`}
+              />
+            </Accordion.Control>
+            <Accordion.Panel>
+              <Radio.Group
+                aria-label="Remote"
+                value={String(configure.selectedRemoteIndex)}
+                onChange={(value) => onSelectRemote(Number(value))}
+              >
+                <RowList>
+                  {configure.remotes.map((label, index) => (
+                    <Radio key={label} value={String(index)} label={label} />
+                  ))}
+                </RowList>
+              </Radio.Group>
+            </Accordion.Panel>
+          </Accordion.Item>
+        )}
 
-      {hasInputs && (
-        <>
-          <Divider />
-          <RemoteInputFields {...remoteInputs} onChange={onRemoteInputChange} />
-        </>
-      )}
+        {hasInputs && (
+          <Accordion.Item value="inputs">
+            <Accordion.Control>
+              <PleatTitle title={inputsTitle(configure)} />
+            </Accordion.Control>
+            <Accordion.Panel>
+              <RemoteInputFields
+                {...remoteInputs}
+                onChange={onRemoteInputChange}
+              />
+            </Accordion.Panel>
+          </Accordion.Item>
+        )}
 
-      <Divider />
-      <LaunchPreviewBlock preview={configure.launchPreview} />
-
-      {/* Accordion stays inline, as above. */}
-      <Accordion variant="separated" defaultValue="server-name">
-        <Accordion.Item value="server-name">
-          <Accordion.Control>Server Name</Accordion.Control>
+        <Accordion.Item value="saved">
+          <Accordion.Control>
+            <PleatTitle title="What will be saved" />
+          </Accordion.Control>
           <Accordion.Panel>
-            <Stack gap="sm">
+            <PleatStack>
+              <LaunchPreviewDetails preview={configure.launchPreview} />
+            </PleatStack>
+          </Accordion.Panel>
+        </Accordion.Item>
+
+        <Accordion.Item value="server-name">
+          <Accordion.Control>
+            <PleatTitle title="Server name" meta={serverName} />
+          </Accordion.Control>
+          <Accordion.Panel>
+            <PleatStack>
               <DefaultNameInput value={configure.defaultServerName} />
               <OverrideNameInput
                 value={configure.nameOverride}
@@ -372,7 +461,16 @@ function ConfigureStep({
                   ) : null
                 }
               />
-            </Stack>
+            </PleatStack>
+          </Accordion.Panel>
+        </Accordion.Item>
+
+        <Accordion.Item value="card-json">
+          <Accordion.Control>
+            <PleatTitle title="Card JSON" />
+          </Accordion.Control>
+          <Accordion.Panel>
+            <CardContents>{configure.cardJson}</CardContents>
           </Accordion.Panel>
         </Accordion.Item>
       </Accordion>

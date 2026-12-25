@@ -3,6 +3,10 @@
  * `core/extension/server-card/checks.ts` produces, grouped as the spec's
  * Surface 3 lays it out, with a Re-run action.
  *
+ * Everything below the target is one accordion (#3398): the checks in a pleat
+ * whose header carries the pass/warn/fail summary, open on arrival, then one
+ * pleat per catalog entry and the requests the run made, both closed.
+ *
  * Presentational: it renders a {@link HostingChecksState} and reports clicks.
  * The run itself lives in a `HostingChecksStore` the caller owns and reads
  * with `useServerCardChecks`, so the report survives the modal closing and a
@@ -62,9 +66,11 @@ const TargetUrl = Code.withProps({ fz: "sm" });
 
 const RerunButton = Button.withProps({ variant: "light", size: "xs" });
 
-const SummaryText = Text.withProps({ size: "sm", fw: 500 });
+const PleatLabel = Group.withProps({ gap: "xs", wrap: "nowrap" });
 
-const GroupTitle = Text.withProps({ size: "sm", fw: 600, mt: "sm" });
+const PleatMeta = Text.withProps({ size: "sm", c: "dimmed" });
+
+const GroupTitle = Text.withProps({ size: "sm", fw: 600 });
 
 const ChecksTable = Table.withProps({
   verticalSpacing: 4,
@@ -77,6 +83,13 @@ const StatusCell = Table.Td.withProps({ w: 80 });
 const LabelCell = Table.Td.withProps({ w: 150, fz: "sm" });
 
 const DetailCell = Table.Td.withProps({ fz: "sm" });
+
+// `wrapAnywhere`: a detail can be one unbroken token (an ETag, a URL), which
+// would otherwise run past the modal's edge.
+const DetailText = Text.withProps({
+  size: "sm",
+  variant: "wrapAnywhere",
+});
 
 const StatusBadge = Badge.withProps({
   size: "sm",
@@ -124,7 +137,7 @@ function requestLine(request: HostingCheckRequest): string {
 
 function ChecksGroups({ checks }: { checks: readonly HostingCheck[] }) {
   return (
-    <Stack gap={0}>
+    <Stack gap="sm">
       {groupChecks(checks).map(([group, rows]) => (
         <Stack key={group} gap={2}>
           <GroupTitle>{HOSTING_CHECK_GROUP_TITLES[group]}</GroupTitle>
@@ -138,7 +151,9 @@ function ChecksGroups({ checks }: { checks: readonly HostingCheck[] }) {
                     </StatusBadge>
                   </StatusCell>
                   <LabelCell>{row.label}</LabelCell>
-                  <DetailCell>{row.detail}</DetailCell>
+                  <DetailCell>
+                    <DetailText>{row.detail}</DetailText>
+                  </DetailCell>
                 </Table.Tr>
               ))}
             </Table.Tbody>
@@ -173,6 +188,16 @@ function entryTitle(entry: NonNullable<HostingCheckReport["entries"]>[number]) {
   return `${name} · ${carriage} · ${formatHostingCheckSummary(entry.report.summary)}`;
 }
 
+/** A pleat header: its name, then a dimmed summary of what it holds. */
+function PleatTitle({ title, meta }: { title: string; meta: string }) {
+  return (
+    <PleatLabel>
+      <Text>{title}</Text>
+      <PleatMeta>{meta}</PleatMeta>
+    </PleatLabel>
+  );
+}
+
 function Report({
   report,
   onRerun,
@@ -181,16 +206,25 @@ function Report({
   onRerun: () => void;
 }) {
   return (
-    <Stack gap="xs">
+    <Stack gap="sm">
       <TargetRow>
         <TargetUrl>{report.url}</TargetUrl>
         <RerunButton onClick={onRerun}>Re-run</RerunButton>
       </TargetRow>
-      <SummaryText>{formatHostingCheckSummary(report.summary)}</SummaryText>
-      <ChecksGroups checks={report.checks} />
       {/* Inline, not a `.withProps()` subcomponent: `Accordion` is a compound
           generic whose `multiple` discriminant does not survive `withProps`. */}
-      <Accordion multiple variant="contained" mt="sm">
+      <Accordion multiple variant="separated" defaultValue={["checks"]}>
+        <Accordion.Item value="checks">
+          <Accordion.Control>
+            <PleatTitle
+              title="Checks"
+              meta={formatHostingCheckSummary(report.summary)}
+            />
+          </Accordion.Control>
+          <Accordion.Panel>
+            <ChecksGroups checks={report.checks} />
+          </Accordion.Panel>
+        </Accordion.Item>
         {(report.entries ?? []).map((entry) => (
           <Accordion.Item
             key={entry.identifier}
@@ -210,7 +244,10 @@ function Report({
         ))}
         <Accordion.Item value="requests">
           <Accordion.Control>
-            Requests ({report.requests.length})
+            <PleatTitle
+              title="Requests"
+              meta={`${report.requests.length} sent`}
+            />
           </Accordion.Control>
           <Accordion.Panel>
             <RequestsList requests={report.requests} />

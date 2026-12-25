@@ -84,12 +84,10 @@ describe("ServerCardSection", () => {
   it("toggles the card JSON and an entry's JSON", async () => {
     const user = userEvent.setup();
     renderWithMantine(<ServerCardSection state={FOUND_MATCHING} />);
-    const cardToggle = screen.getByRole("button", { name: "▸ Card JSON" });
+    const cardToggle = screen.getByRole("button", { name: "Card JSON" });
+    expect(cardToggle).toHaveAttribute("aria-expanded", "false");
     await user.click(cardToggle);
-    expect(screen.getByRole("button", { name: "▾ Card JSON" })).toHaveAttribute(
-      "aria-expanded",
-      "true",
-    );
+    expect(cardToggle).toHaveAttribute("aria-expanded", "true");
     await user.click(screen.getByRole("button", { name: "View" }));
     expect(screen.getByRole("button", { name: "Hide" })).toHaveAttribute(
       "aria-expanded",
