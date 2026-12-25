@@ -150,6 +150,56 @@ describe("ImportServerJsonPanel", () => {
     expect(name).toHaveAttribute("aria-expanded", "true");
   });
 
+  it("says beside a disabled Add Server what blocks it (#3398)", () => {
+    const { rerender } = renderWithMantine(
+      <ImportServerJsonPanel
+        {...baseHandlers}
+        draft={draftWithContent}
+        validation={[{ type: "error", message: "Missing required input: K" }]}
+        envVars={[]}
+        addDisabled
+      />,
+    );
+    expect(screen.getAllByText("Missing required input: K")).toHaveLength(2);
+    // An unconfirmed runtime-control variable is the reason when nothing else is.
+    rerender(
+      <ImportServerJsonPanel
+        {...baseHandlers}
+        draft={draftWithContent}
+        validation={[]}
+        envVars={[]}
+        launchPreview={{
+          kind: "command",
+          value: "npx a",
+          env: [
+            {
+              name: "NODE_OPTIONS",
+              display: "NODE_OPTIONS=x",
+              masked: false,
+              runtimeControl: true,
+            },
+          ],
+        }}
+        addDisabled
+      />,
+    );
+    expect(
+      screen.getByText(
+        "Confirm the runtime-control variables to add this server.",
+      ),
+    ).toBeInTheDocument();
+    // Enabled, it shows no reason.
+    rerender(
+      <ImportServerJsonPanel
+        {...baseHandlers}
+        draft={draftWithContent}
+        validation={[{ type: "error", message: "Missing required input: K" }]}
+        envVars={[]}
+      />,
+    );
+    expect(screen.getAllByText("Missing required input: K")).toHaveLength(1);
+  });
+
   it("toggles File Contents locally when uncontrolled", async () => {
     const user = userEvent.setup();
     renderWithMantine(

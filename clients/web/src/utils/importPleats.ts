@@ -56,3 +56,10 @@ export function withNamePleat(
     ? [...open, "server-name"]
     : [...open];
 }
+
+/** The first finding that blocks Add Server, to show beside the button. */
+export function firstBlocker(
+  validation: readonly { type: ValidationKind; message: string }[],
+): string | undefined {
+  return validation.find((result) => result.type === "error")?.message;
+}

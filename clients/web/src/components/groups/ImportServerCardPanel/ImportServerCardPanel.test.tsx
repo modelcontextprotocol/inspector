@@ -330,6 +330,24 @@ describe("ImportServerCardPanel", () => {
       ).toHaveTextContent("mine");
     });
 
+    it("says beside a disabled Add Server what blocks it (#3398)", () => {
+      renderPanel({
+        step: "configure",
+        configure: {
+          ...CONFIGURE,
+          validation: [
+            { type: "warning", message: "Fetched over plain HTTP" },
+            { type: "error", message: "Missing required input: X-Key" },
+          ],
+        },
+      });
+      expect(screen.getByRole("button", { name: "Add Server" })).toBeDisabled();
+      // Once in the Validation list, once beside the button.
+      expect(screen.getAllByText("Missing required input: X-Key")).toHaveLength(
+        2,
+      );
+    });
+
     it("opens the Server name pleat when the id blocks Add Server (#3398)", () => {
       renderPanel({
         step: "configure",

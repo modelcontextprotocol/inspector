@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
+  firstBlocker,
   formatValidationSummary,
   remoteInputsTitle,
   withNamePleat,
@@ -45,5 +46,18 @@ describe("withNamePleat", () => {
     expect(withNamePleat(["a"], false)).toEqual(["a"]);
     expect(withNamePleat(["a"], true)).toEqual(["a", "server-name"]);
     expect(withNamePleat(["server-name"], true)).toEqual(["server-name"]);
+  });
+});
+
+describe("firstBlocker", () => {
+  it("names the first error, ignoring warnings", () => {
+    expect(
+      firstBlocker([
+        { type: "warning", message: "w" },
+        { type: "error", message: "e1" },
+        { type: "error", message: "e2" },
+      ]),
+    ).toBe("e1");
+    expect(firstBlocker([{ type: "success", message: "ok" }])).toBeUndefined();
   });
 });

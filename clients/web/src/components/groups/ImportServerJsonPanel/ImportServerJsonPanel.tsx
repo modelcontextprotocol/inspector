@@ -26,6 +26,7 @@ import { useValueChange } from "../../../hooks/useValueChange";
 import {
   formatValidationSummary,
   remoteInputsTitle,
+  firstBlocker,
   withNamePleat,
 } from "../../../utils/importPleats";
 import { ClearButton } from "../../elements/ClearButton/ClearButton";
@@ -387,6 +388,41 @@ export function LaunchPreviewDetails({ preview }: LaunchPreviewBlockProps) {
 }
 
 /** `LaunchPreviewDetails` under its "Command to Run:" / "Remote URL:" title. */
+const FooterRow = Group.withProps({
+  justify: "flex-end",
+  wrap: "nowrap",
+  align: "center",
+});
+
+const BlockReason = Text.withProps({ size: "sm", c: "red", ta: "right" });
+
+export interface AddServerFooterProps {
+  disabled: boolean;
+  /** Why Add Server is disabled; shown beside it only while it is. */
+  reason?: string;
+  onAddServer: () => void;
+}
+
+/**
+ * The imports' Add Server button, with the reason it is disabled beside it
+ * (#3398): the finding that blocks it can sit in a pleat far above, out of
+ * view, which left a disabled button with no visible cause.
+ */
+export function AddServerFooter({
+  disabled,
+  reason,
+  onAddServer,
+}: AddServerFooterProps) {
+  return (
+    <FooterRow>
+      {disabled && reason && <BlockReason>{reason}</BlockReason>}
+      <Button onClick={onAddServer} disabled={disabled}>
+        Add Server
+      </Button>
+    </FooterRow>
+  );
+}
+
 interface RuntimeControlWarningProps {
   flagged: LaunchEnvEntry[];
   acknowledged: boolean;
@@ -688,11 +724,16 @@ export function ImportServerJsonPanel({
         )}
       </Accordion>
 
-      <Group justify="flex-end">
-        <Button onClick={onAddServer} disabled={addDisabled}>
-          Add Server
-        </Button>
-      </Group>
+      <AddServerFooter
+        disabled={addDisabled ?? false}
+        reason={
+          firstBlocker(validation) ??
+          (flaggedEnv.length > 0 && !runtimeControlAcknowledged
+            ? "Confirm the runtime-control variables to add this server."
+            : undefined)
+        }
+        onAddServer={onAddServer}
+      />
     </Stack>
   );
 }

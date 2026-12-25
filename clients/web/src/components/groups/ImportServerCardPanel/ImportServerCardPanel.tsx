@@ -50,10 +50,12 @@ import { ContentViewer } from "../../elements/ContentViewer/ContentViewer";
 import { ClearButton } from "../../elements/ClearButton/ClearButton";
 import {
   formatValidationSummary,
+  firstBlocker,
   remoteInputsTitle,
   withNamePleat,
 } from "../../../utils/importPleats";
 import {
+  AddServerFooter,
   LaunchPreviewDetails,
   PleatTitle,
   ValidationList,
@@ -548,11 +550,11 @@ function ConfigureStep({
       </Accordion>
 
       {submitError && <ErrorAlert>{submitError}</ErrorAlert>}
-      <FooterRow>
-        <Button onClick={onAddServer} disabled={!configure.canAdd}>
-          Add Server
-        </Button>
-      </FooterRow>
+      <AddServerFooter
+        disabled={!configure.canAdd}
+        reason={firstBlocker(configure.validation)}
+        onAddServer={onAddServer}
+      />
     </BodyStack>
   );
 }

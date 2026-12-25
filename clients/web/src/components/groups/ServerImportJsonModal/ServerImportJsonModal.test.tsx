@@ -102,7 +102,8 @@ describe("ServerImportJsonModal", () => {
       />,
     );
     await pasteJson("{not json");
-    expect(await screen.findByText(/Invalid JSON/)).toBeInTheDocument();
+    // Once in the Validation list, once beside the disabled Add Server.
+    expect(await screen.findAllByText(/Invalid JSON/)).toHaveLength(2);
   });
 
   it("proposes a free id when the derived one already exists (#3398)", async () => {
@@ -334,8 +335,8 @@ describe("ServerImportJsonModal", () => {
     await user.click(screen.getByRole("button", { name: /^Server name/ }));
     await user.type(screen.getByLabelText("Override"), "bad id!");
     expect(
-      await screen.findByText(/Server id must use only letters/),
-    ).toBeInTheDocument();
+      await screen.findAllByText(/Server id must use only letters/),
+    ).toHaveLength(2);
     // An invalid id keeps the Add button disabled.
     expect(screen.getByRole("button", { name: "Add Server" })).toBeDisabled();
     expect(onAddServer).not.toHaveBeenCalled();
