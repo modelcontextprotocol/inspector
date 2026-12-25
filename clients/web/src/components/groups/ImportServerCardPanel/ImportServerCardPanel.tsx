@@ -25,7 +25,6 @@ import {
   Anchor,
   Badge,
   Button,
-  Code,
   Divider,
   Group,
   Loader,
@@ -46,6 +45,7 @@ import {
   isActionableCardTarget,
   type CardTargetAction,
 } from "../../../utils/cardTarget";
+import { ContentViewer } from "../../elements/ContentViewer/ContentViewer";
 import { ClearButton } from "../../elements/ClearButton/ClearButton";
 import {
   LaunchPreviewDetails,
@@ -146,8 +146,6 @@ const ErrorDetails = Stack.withProps({ gap: 2 });
 const ErrorDetail = Text.withProps({ size: "sm", ff: "monospace" });
 
 const LoadingRow = Group.withProps({ gap: "sm" });
-
-const CardContents = Code.withProps({ block: true });
 
 const PleatStack = Stack.withProps({ gap: "sm" });
 
@@ -574,7 +572,13 @@ function ConfigureStep({
             <PleatTitle title="Card JSON" />
           </Accordion.Control>
           <Accordion.Panel>
-            <CardContents>{configure.cardJson}</CardContents>
+            {/* The same viewer Connection Info's Card JSON pleat uses:
+                highlighted as JSON, with a copy button (#3398). */}
+            <ContentViewer
+              block={{ type: "text", text: configure.cardJson }}
+              copyable
+              jsonLabel="Server Card JSON"
+            />
           </Accordion.Panel>
         </Accordion.Item>
       </Accordion>

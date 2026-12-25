@@ -372,7 +372,10 @@ describe("ImportServerCardPanel", () => {
       await user.type(screen.getByLabelText(/Override/), "n");
       expect(props.onServerNameChange).toHaveBeenCalledWith("n");
       await user.click(screen.getByRole("button", { name: "Card JSON" }));
-      expect(screen.getByText('{ "name": "acme/docs" }')).toBeInTheDocument();
+      // Shown in the content viewer as JSON, with a copy button (#3398).
+      // (Ace renders no text under happy-dom; the label marks the JSON view.)
+      expect(screen.getByLabelText(/Server Card JSON/)).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /copy/i })).toBeInTheDocument();
     });
 
     it("keeps Back at its own width beside a long header (#3395)", () => {
