@@ -10,6 +10,10 @@
  * it. `extensionsInfo` entries are listed with their trust verdict and are
  * never acted on here.
  *
+ * It renders no heading of its own: Connection Info titles it as one of its
+ * accordion pleats with `SERVER_CARD_SECTION_TITLE`, and the actions sit in a
+ * row at the top of the pleat's content.
+ *
  * Layout (#3398): the answer a reader opens this for, whether the card agrees
  * with the live server, comes first; then the card's fields as a label/value
  * table whose narrow label column leaves the long values (URLs, the ETag,
@@ -33,7 +37,6 @@ import {
   Stack,
   Table,
   Text,
-  Title,
 } from "@mantine/core";
 import {
   DIFFERENCE_FIELD_LABELS,
@@ -69,16 +72,7 @@ export interface ServerCardSectionProps {
 export const SERVER_CARD_SECTION_TITLE = "Server Card (SEP-2127)";
 export const RUN_HOSTING_CHECKS_LABEL = "Run hosting checks";
 
-const SectionHeading = Title.withProps({
-  // Same level and size as the modal's other section headings.
-  order: 3,
-  size: "h5",
-  variant: "section",
-});
-
-const HeaderRow = Group.withProps({ justify: "space-between", wrap: "nowrap" });
-
-const HeaderActions = Group.withProps({ gap: "xs", wrap: "nowrap" });
+const ActionRow = Group.withProps({ gap: "xs" });
 
 const SectionAction = Button.withProps({ variant: "light", size: "xs" });
 
@@ -369,10 +363,9 @@ export function ServerCardSection({
       ? () => onRunHostingChecks(checksTarget)
       : undefined;
   return (
-    <Stack gap="xs" data-testid="server-card-section">
-      <HeaderRow>
-        <SectionHeading>{SERVER_CARD_SECTION_TITLE}</SectionHeading>
-        <HeaderActions>
+    <Stack gap="sm" data-testid="server-card-section">
+      {(runChecks || onRefresh) && (
+        <ActionRow>
           {runChecks && (
             <SectionAction onClick={runChecks}>
               {RUN_HOSTING_CHECKS_LABEL}
@@ -386,8 +379,8 @@ export function ServerCardSection({
               Refresh
             </SectionAction>
           )}
-        </HeaderActions>
-      </HeaderRow>
+        </ActionRow>
+      )}
       <SectionBody state={state} hasChecks={runChecks !== undefined} />
     </Stack>
   );

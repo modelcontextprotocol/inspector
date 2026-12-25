@@ -19,9 +19,10 @@ import {
 describe("ServerCardSection", () => {
   it("shows a found card that matches the live connection", () => {
     renderWithMantine(<ServerCardSection state={FOUND_MATCHING} />);
+    // Connection Info titles the section as a pleat; it has no heading.
     expect(
-      screen.getByRole("heading", { name: SERVER_CARD_SECTION_TITLE }),
-    ).toBeInTheDocument();
+      screen.queryByRole("heading", { name: SERVER_CARD_SECTION_TITLE }),
+    ).not.toBeInTheDocument();
     expect(screen.getByText("com.example/weather")).toBeInTheDocument();
     expect(screen.getByText("Weather")).toBeInTheDocument();
     expect(
