@@ -5,7 +5,7 @@
  * `useServerJsonImport` below.
  */
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useValueChange } from "./useValueChange";
 import {
   parseServerJson,
@@ -592,6 +592,10 @@ export function useServerJsonImport({
     }
   }
 
+  // True while a save is in flight: see useServerCardImport. A second Add
+  // Server click then could propose the next free id and save the server again.
+  const saving = useRef(false);
+
   async function submit(): Promise<boolean> {
     setSubmitError(undefined);
     // Refuse while an edit is still inside the debounce window: the preview
@@ -648,6 +652,8 @@ export function useServerJsonImport({
       );
       return false;
     }
+    if (saving.current) return false;
+    saving.current = true;
     try {
       // Settings only when a remote sends headers: a package import keeps the
       // two-argument call it has always made.
@@ -660,6 +666,8 @@ export function useServerJsonImport({
       if (err instanceof ServerListReloadError) return true;
       setSubmitError(errorMessage(err));
       return false;
+    } finally {
+      saving.current = false;
     }
   }
 

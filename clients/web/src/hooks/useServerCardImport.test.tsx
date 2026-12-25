@@ -279,6 +279,31 @@ describe("useServerCardImport", () => {
     expect(result.current.submitError).toBeUndefined();
   });
 
+  it("ignores a second Add Server while the first save is in flight (#3398)", async () => {
+    let finish: () => void = () => {};
+    const onAddServer = vi.fn<UseServerCardImportOptions["onAddServer"]>(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const { result } = setup({ [CARD_URL]: cardAnswer() }, { onAddServer });
+    await fetchFor(result, CARD_URL);
+    act(() => result.current.selectRemote(1));
+    let first: Promise<boolean> = Promise.resolve(false);
+    let second = true;
+    await act(async () => {
+      first = result.current.submit();
+      second = await result.current.submit();
+    });
+    expect(second).toBe(false);
+    await act(async () => {
+      finish();
+      expect(await first).toBe(true);
+    });
+    expect(onAddServer).toHaveBeenCalledTimes(1);
+  });
+
   it("probes <url>/server-card after an MCP URL and says so", async () => {
     const { result } = setup({
       "http://localhost:3000/mcp": status(405),

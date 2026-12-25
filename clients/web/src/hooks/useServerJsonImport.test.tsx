@@ -521,6 +521,30 @@ describe("useServerJsonImport", () => {
     );
   });
 
+  it("ignores a second Add Server while the first save is in flight (#3398)", async () => {
+    let finish: () => void = () => {};
+    const onAddServer = vi.fn<UseServerJsonImportOptions["onAddServer"]>(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const { result } = setup({ onAddServer });
+    typeAndFlush(result, VALID_SERVER_JSON);
+    let first: Promise<boolean> = Promise.resolve(false);
+    let second = true;
+    await act(async () => {
+      first = result.current.submit();
+      second = await result.current.submit();
+    });
+    expect(second).toBe(false);
+    await act(async () => {
+      finish();
+      expect(await first).toBe(true);
+    });
+    expect(onAddServer).toHaveBeenCalledTimes(1);
+  });
+
   describe("runtime-control env vars", () => {
     // Declares a runtime-control default (marked secret, which must not hide
     // it), a registry redirect, and an ordinary secret.
