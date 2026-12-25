@@ -133,6 +133,23 @@ describe("ImportServerJsonPanel", () => {
     expect(onFileContentsChange).toHaveBeenCalledWith(true);
   });
 
+  it("opens the Server name pleat once the id blocks Add Server (#3398)", () => {
+    const props = {
+      ...baseHandlers,
+      draft: draftWithContent,
+      validation: [],
+      envVars: [],
+      defaultServerName: "weather",
+    };
+    const { rerender } = renderWithMantine(
+      <ImportServerJsonPanel {...props} />,
+    );
+    const name = screen.getByRole("button", { name: /^Server name/ });
+    expect(name).toHaveAttribute("aria-expanded", "false");
+    rerender(<ImportServerJsonPanel {...props} nameBlocked />);
+    expect(name).toHaveAttribute("aria-expanded", "true");
+  });
+
   it("toggles File Contents locally when uncontrolled", async () => {
     const user = userEvent.setup();
     renderWithMantine(

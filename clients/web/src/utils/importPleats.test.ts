@@ -1,5 +1,9 @@
 import { describe, it, expect } from "vitest";
-import { formatValidationSummary, remoteInputsTitle } from "./importPleats";
+import {
+  formatValidationSummary,
+  remoteInputsTitle,
+  withNamePleat,
+} from "./importPleats";
 
 describe("formatValidationSummary", () => {
   it("counts each kind, errors first, and skips absent kinds", () => {
@@ -33,5 +37,13 @@ describe("remoteInputsTitle", () => {
         fields: [{ section: "header" }],
       }),
     ).toBe("URL variables and headers");
+  });
+});
+
+describe("withNamePleat", () => {
+  it("adds the Server name pleat only when the id blocks, and only once", () => {
+    expect(withNamePleat(["a"], false)).toEqual(["a"]);
+    expect(withNamePleat(["a"], true)).toEqual(["a", "server-name"]);
+    expect(withNamePleat(["server-name"], true)).toEqual(["server-name"]);
   });
 });

@@ -53,6 +53,7 @@ import { getAuthToken } from "../lib/authToken";
 import { getWebProxiedFetch } from "../lib/webProxiedFetch";
 import { errorMessage } from "../utils/errorFormat";
 import { describeLaunch, remoteFormValues } from "./useServerJsonImport";
+import { nextFreeServerId } from "../utils/serverIds";
 
 /** A failed lookup, shown in place of step 2 or 3 with Back and Retry. */
 export interface CardImportError {
@@ -87,6 +88,8 @@ export interface CardImportConfigure {
   defaultServerName: string;
   nameOverride: string;
   canAdd: boolean;
+  /** The server id is what blocks Add Server: malformed, or already taken. */
+  nameBlocked: boolean;
 }
 
 /** Which body the modal shows. */
@@ -216,7 +219,7 @@ function buildConfigureView(
   );
   const remote = remotes[selectedRemoteIndex];
   const validation = cardValidation(draft.found);
-  const defaultServerName = cardServerId(card);
+  const defaultServerName = nextFreeServerId(cardServerId(card), existingIds);
   const serverId = draft.nameOverride.trim() || defaultServerName;
 
   /* v8 ignore next 3 -- unreachable: a row without a remote is never offered for step 3 */
@@ -229,8 +232,9 @@ function buildConfigureView(
   for (const warning of form.warnings) {
     validation.push({ type: "warning", message: warning });
   }
+  // Anything that disables Add Server is an error, not a warning (#3398).
   if (!resolution.ok) {
-    validation.push({ type: "warning", message: resolution.message });
+    validation.push({ type: "error", message: resolution.message });
   }
   const idIsValid = validateStoreId(serverId);
   const idIsDuplicate = existingIds.includes(serverId);
@@ -242,7 +246,7 @@ function buildConfigureView(
     });
   } else if (idIsDuplicate) {
     validation.push({
-      type: "warning",
+      type: "error",
       message: `A server with id "${serverId}" already exists.`,
     });
   }
@@ -277,6 +281,7 @@ function buildConfigureView(
     defaultServerName,
     nameOverride: draft.nameOverride,
     canAdd: resolution.ok && idIsValid && !idIsDuplicate,
+    nameBlocked: !idIsValid || idIsDuplicate,
   };
 }
 

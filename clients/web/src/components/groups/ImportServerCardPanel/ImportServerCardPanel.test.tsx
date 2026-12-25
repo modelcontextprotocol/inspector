@@ -1,6 +1,10 @@
 import { describe, it, expect, vi } from "vitest";
 import userEvent from "@testing-library/user-event";
-import { renderWithMantine, screen } from "../../../test/renderWithMantine";
+import {
+  renderWithMantine,
+  screen,
+  waitFor,
+} from "../../../test/renderWithMantine";
 import type { CatalogRow } from "@inspector/core/extension/server-card/importCard.js";
 import { SERVER_CARD_SCHEMA_URL } from "@inspector/core/extension/server-card/constants.js";
 import type { FoundCard } from "@inspector/core/extension/server-card/importCard.js";
@@ -59,6 +63,7 @@ const CONFIGURE: CardImportConfigure = {
   defaultServerName: "docs",
   nameOverride: "",
   canAdd: false,
+  nameBlocked: false,
 };
 
 const ROWS: CatalogRow[] = [
@@ -154,8 +159,12 @@ describe("ImportServerCardPanel", () => {
       );
       await user.type(field, "{Enter}");
       expect(props.onFetch).toHaveBeenCalledTimes(1);
-      await user.click(screen.getByRole("button", { name: "Choose action" }));
+      const chooser = screen.getByRole("button", { name: "Choose action" });
+      await user.click(chooser);
       await user.click(await screen.findByRole("menuitem", { name: "Check" }));
+      // The menu returns focus to its target after it closes; wait for that,
+      // or it can land on the arrow after the Enter below is typed.
+      await waitFor(() => expect(chooser).toHaveFocus());
       await user.type(field, "{Enter}");
       expect(onCheckCard).toHaveBeenCalledWith("acme.test");
       expect(props.onFetch).toHaveBeenCalledTimes(1);
@@ -319,6 +328,16 @@ describe("ImportServerCardPanel", () => {
       expect(
         screen.getByRole("button", { name: /Server name/ }),
       ).toHaveTextContent("mine");
+    });
+
+    it("opens the Server name pleat when the id blocks Add Server (#3398)", () => {
+      renderPanel({
+        step: "configure",
+        configure: { ...CONFIGURE, nameOverride: "taken", nameBlocked: true },
+      });
+      expect(
+        screen.getByRole("button", { name: /^Server name/ }),
+      ).toHaveAttribute("aria-expanded", "true");
     });
 
     it("names the default server when the override is only whitespace", () => {

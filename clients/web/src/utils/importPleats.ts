@@ -43,3 +43,16 @@ export function remoteInputsTitle(inputs: RemoteInputsShape): string {
   if (hasVariables && hasHeaders) return "URL variables and headers";
   return hasVariables ? "URL variables" : "Headers";
 }
+
+/**
+ * `open`, plus the Server name pleat when the server id is what blocks Add
+ * Server, so the field that fixes it is in view (#3398).
+ */
+export function withNamePleat(
+  open: readonly string[],
+  nameBlocked: boolean,
+): string[] {
+  return nameBlocked && !open.includes("server-name")
+    ? [...open, "server-name"]
+    : [...open];
+}

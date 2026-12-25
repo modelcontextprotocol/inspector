@@ -22,9 +22,11 @@ import {
   TextInput,
 } from "@mantine/core";
 import { useState } from "react";
+import { useValueChange } from "../../../hooks/useValueChange";
 import {
   formatValidationSummary,
   remoteInputsTitle,
+  withNamePleat,
 } from "../../../utils/importPleats";
 import { ClearButton } from "../../elements/ClearButton/ClearButton";
 import { JsonEditor } from "../../elements/JsonEditor/JsonEditor";
@@ -145,6 +147,11 @@ export interface ImportServerJsonPanelProps {
    */
   remoteInputs?: Omit<RemoteInputFieldsProps, "onChange">;
   onRemoteInputChange?: (key: string, value: string) => void;
+  /**
+   * The server id is what blocks Add Server (malformed, or taken). Opens the
+   * Server name pleat so the field that fixes it is in view (#3398).
+   */
+  nameBlocked?: boolean;
 }
 
 const validationIcons: Record<
@@ -486,6 +493,7 @@ export function ImportServerJsonPanel({
   onPickFile,
   remoteInputs,
   onRemoteInputChange,
+  nameBlocked = false,
 }: ImportServerJsonPanelProps) {
   // Validation results + the name-override field only make sense once there's
   // something to validate, so they stay hidden until content is pasted/loaded.
@@ -494,7 +502,12 @@ export function ImportServerJsonPanel({
     launchPreview?.env.filter((entry) => entry.runtimeControl) ?? [];
   // One accordion (#3398). The File Contents pleat stays controllable by the
   // wiring layer, which collapses it once content loads; the rest are local.
-  const [otherPleats, setOtherPleats] = useState<string[]>(OPEN_PLEATS);
+  const [otherPleats, setOtherPleats] = useState<string[]>(() =>
+    withNamePleat(OPEN_PLEATS, nameBlocked),
+  );
+  useValueChange(nameBlocked, (blocked) =>
+    setOtherPleats((open) => withNamePleat(open, blocked)),
+  );
   const [localFileOpen, setLocalFileOpen] = useState(true);
   const fileOpen = onFileContentsChange
     ? (fileContentsOpen ?? false)

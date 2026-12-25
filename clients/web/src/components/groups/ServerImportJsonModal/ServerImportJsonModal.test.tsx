@@ -105,7 +105,7 @@ describe("ServerImportJsonModal", () => {
     expect(await screen.findByText(/Invalid JSON/)).toBeInTheDocument();
   });
 
-  it("warns when the derived id already exists", async () => {
+  it("proposes a free id when the derived one already exists (#3398)", async () => {
     renderWithMantine(
       <ServerImportJsonModal
         opened
@@ -116,8 +116,9 @@ describe("ServerImportJsonModal", () => {
     );
     await pasteJson(npmJson);
     expect(
-      await screen.findByText(/A server with id "weather" already exists/),
+      await screen.findByRole("button", { name: "Server name weather-2" }),
     ).toBeInTheDocument();
+    expect(screen.queryByText(/already exists/)).not.toBeInTheDocument();
   });
 
   it("builds the config with env overrides and calls onAddServer", async () => {

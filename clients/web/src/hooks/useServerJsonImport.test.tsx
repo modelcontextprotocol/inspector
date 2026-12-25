@@ -296,13 +296,23 @@ describe("useServerJsonImport", () => {
     ).toBe(true);
   });
 
-  it("warns on a duplicate id", () => {
+  it("proposes the next free id when the derived one is taken (#3398)", () => {
     const { result } = setup({ existingIds: ["weather"] });
     typeAndFlush(result, VALID_SERVER_JSON);
+    expect(result.current.defaultServerName).toBe("weather-2");
+    expect(result.current.nameBlocked).toBe(false);
+    expect(result.current.canAdd).toBe(true);
+  });
+
+  it("blocks a typed id that is already taken, as an error", () => {
+    const { result } = setup({ existingIds: ["weather"] });
+    typeAndFlush(result, VALID_SERVER_JSON);
+    act(() => result.current.setServerName("weather"));
     expect(result.current.canAdd).toBe(false);
+    expect(result.current.nameBlocked).toBe(true);
     expect(
       result.current.validation.some(
-        (v) => v.type === "warning" && v.message.includes("already exists"),
+        (v) => v.type === "error" && v.message.includes("already exists"),
       ),
     ).toBe(true);
   });
@@ -422,6 +432,7 @@ describe("useServerJsonImport", () => {
     const onAddServer = vi.fn(async () => {});
     const { result } = setup({ existingIds: ["weather"], onAddServer });
     typeAndFlush(result, VALID_SERVER_JSON);
+    act(() => result.current.setServerName("weather"));
     let ok = true;
     await act(async () => {
       ok = await result.current.submit();
@@ -788,7 +799,7 @@ describe("useServerJsonImport — remote inputs (#3367)", () => {
     ]);
     expect(result.current.canAdd).toBe(false);
     expect(result.current.validation).toContainEqual({
-      type: "warning",
+      type: "error",
       message: "Missing required input: X-Api-Key",
     });
     expect(result.current.launchPreview).toEqual({

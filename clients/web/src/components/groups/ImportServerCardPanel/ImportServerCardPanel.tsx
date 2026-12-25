@@ -45,11 +45,13 @@ import {
   isActionableCardTarget,
   type CardTargetAction,
 } from "../../../utils/cardTarget";
+import { useValueChange } from "../../../hooks/useValueChange";
 import { ContentViewer } from "../../elements/ContentViewer/ContentViewer";
 import { ClearButton } from "../../elements/ClearButton/ClearButton";
 import {
   formatValidationSummary,
   remoteInputsTitle,
+  withNamePleat,
 } from "../../../utils/importPleats";
 import {
   LaunchPreviewDetails,
@@ -417,6 +419,14 @@ function ConfigureStep({
   onAddServer,
 }: ConfigureStepProps) {
   const { remoteInputs } = configure;
+  // When the server id is what blocks Add Server, its pleat opens so the
+  // field that fixes it is in view (#3398).
+  const [openPleats, setOpenPleats] = useState<string[]>(() =>
+    withNamePleat(OPEN_PLEATS, configure.nameBlocked),
+  );
+  useValueChange(configure.nameBlocked, (blocked) =>
+    setOpenPleats((open) => withNamePleat(open, blocked)),
+  );
   const hasInputs =
     remoteInputs.fields.length > 0 ||
     remoteInputs.fixedVariables.length > 0 ||
@@ -434,7 +444,12 @@ function ConfigureStep({
 
       {/* Accordion stays inline: a compound, `multiple`-discriminated generic,
           so `.withProps()` loses its JSX call signature. */}
-      <Accordion multiple variant="separated" defaultValue={OPEN_PLEATS}>
+      <Accordion
+        multiple
+        variant="separated"
+        value={openPleats}
+        onChange={setOpenPleats}
+      >
         <Accordion.Item value="validation">
           <Accordion.Control>
             <PleatTitle

@@ -163,6 +163,7 @@ export const Configure: Story = {
         defaultServerName: "docs-search",
         nameOverride: "",
         canAdd: false,
+        nameBlocked: false,
       },
     },
   },

@@ -128,10 +128,12 @@ describe("useServerCardImport", () => {
     expect(configure.launchPreview.value).toBe(
       "https://saas.test/acme/{region}/mcp",
     );
+    // The form warning stays a warning; the unresolved remote blocks Add
+    // Server, so it is an error (#3398).
     expect(configure.validation.map((v) => v.type)).toEqual([
       "success",
       "warning",
-      "warning",
+      "error",
     ]);
 
     act(() => result.current.setRemoteInput("region", "eu-west"));
@@ -187,8 +189,12 @@ describe("useServerCardImport", () => {
       { existingIds: ["docs-search"] },
     );
     await fetchFor(result, CARD_URL);
+    // The taken default is not proposed: the next free id is (#3398).
+    expect(configureOf(result.current).defaultServerName).toBe("docs-search-2");
+    act(() => result.current.setServerName("docs-search"));
+    expect(configureOf(result.current).nameBlocked).toBe(true);
     expect(configureOf(result.current).validation).toContainEqual({
-      type: "warning",
+      type: "error",
       message: 'A server with id "docs-search" already exists.',
     });
     act(() => result.current.selectRemote(1));
