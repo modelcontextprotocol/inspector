@@ -78,6 +78,24 @@ describe("ServerImportCardModal", () => {
     );
   });
 
+  it("passes the registry-import switch through to its link (#3398)", async () => {
+    const user = userEvent.setup();
+    const onOpenRegistryImport = vi.fn();
+    renderWithMantine(
+      <ServerImportCardModal
+        opened
+        existingIds={[]}
+        onClose={vi.fn()}
+        onAddServer={vi.fn()}
+        onOpenRegistryImport={onOpenRegistryImport}
+      />,
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Import from registry config" }),
+    );
+    expect(onOpenRegistryImport).toHaveBeenCalledTimes(1);
+  });
+
   it("stays open when the add fails, and retries a failed lookup", async () => {
     const user = userEvent.setup();
     const onClose = vi.fn();

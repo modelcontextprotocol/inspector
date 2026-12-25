@@ -22,6 +22,7 @@ import { RiArrowDownSLine, RiCheckLine } from "react-icons/ri";
 import {
   Accordion,
   Alert,
+  Anchor,
   Badge,
   Button,
   Code,
@@ -74,6 +75,11 @@ export interface ImportServerCardPanelProps {
    * without it the button is a plain Fetch.
    */
   onCheckCard?: (target: string) => void;
+  /**
+   * Switches to the registry `server.json` import. When provided, step 1's
+   * "Import from registry config" hint is a link (#3398).
+   */
+  onOpenRegistryImport?: () => void;
 }
 
 const BodyStack = Stack.withProps({ gap: "md" });
@@ -165,6 +171,12 @@ const OverrideNameInput = TextInput.withProps({
 
 type TargetAction = CardTargetAction;
 
+const RegistryImportLink = Anchor.withProps({
+  component: "button",
+  type: "button",
+  inherit: true,
+});
+
 const ACTION_LABELS: Record<TargetAction, string> = {
   fetch: "Fetch",
   check: "Check",
@@ -233,6 +245,7 @@ interface TargetStepProps {
   onInputChange: (value: string) => void;
   onFetch: () => void;
   onCheckCard?: (target: string) => void;
+  onOpenRegistryImport?: () => void;
 }
 
 function TargetStep({
@@ -240,6 +253,7 @@ function TargetStep({
   onInputChange,
   onFetch,
   onCheckCard,
+  onOpenRegistryImport,
 }: TargetStepProps) {
   const [action, setAction] = useState<TargetAction>("fetch");
   // Enabled only for input the selected action would accept (#3398).
@@ -279,7 +293,15 @@ function TargetStep({
           URL is looked up at &lt;url&gt;/server-card.
         </HintText>
         <HintText>
-          Have the JSON already? Paste it in Import from registry config.
+          Have the JSON already? Paste it in{" "}
+          {onOpenRegistryImport ? (
+            <RegistryImportLink onClick={onOpenRegistryImport}>
+              Import from registry config
+            </RegistryImportLink>
+          ) : (
+            "Import from registry config"
+          )}
+          .
         </HintText>
       </BodyStack>
     </form>
@@ -613,6 +635,7 @@ export function ImportServerCardPanel({
   onServerNameChange,
   onAddServer,
   onCheckCard,
+  onOpenRegistryImport,
 }: ImportServerCardPanelProps) {
   switch (view.step) {
     case "target":
@@ -622,6 +645,7 @@ export function ImportServerCardPanel({
           onInputChange={onInputChange}
           onFetch={onFetch}
           onCheckCard={onCheckCard}
+          onOpenRegistryImport={onOpenRegistryImport}
         />
       );
     case "loading":

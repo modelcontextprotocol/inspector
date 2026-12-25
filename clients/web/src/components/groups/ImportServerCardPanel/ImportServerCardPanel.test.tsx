@@ -173,6 +173,26 @@ describe("ImportServerCardPanel", () => {
       ).toBeEnabled();
     });
 
+    it("links the registry import from the hint when wired (#3398)", async () => {
+      const user = userEvent.setup();
+      const onOpenRegistryImport = vi.fn();
+      renderPanel({ step: "target" }, { onOpenRegistryImport });
+      await user.click(
+        screen.getByRole("button", { name: "Import from registry config" }),
+      );
+      expect(onOpenRegistryImport).toHaveBeenCalledTimes(1);
+    });
+
+    it("names the registry import as plain text when not wired", () => {
+      renderPanel({ step: "target" });
+      expect(
+        screen.queryByRole("button", { name: "Import from registry config" }),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.getByText(/Paste it in Import from registry config\./),
+      ).toBeInTheDocument();
+    });
+
     it("judges the target by the selected action", async () => {
       const user = userEvent.setup();
       const onCheckCard = vi.fn();

@@ -2094,6 +2094,13 @@ function App() {
     setImportJsonOpen(true);
   }, []);
 
+  // The card import's "Import from registry config" link (#3398): swap one
+  // modal for the other.
+  const switchCardImportToRegistry = useCallback(() => {
+    setImportCardOpen(false);
+    setImportJsonOpen(true);
+  }, []);
+
   const onServerImportCard = useCallback(() => {
     setHighlightedServerIds([]);
     setImportCardOpen(true);
@@ -2606,6 +2613,7 @@ function App() {
           existingIds={existingIds}
           onClose={() => setImportCardOpen(false)}
           onCheckCard={checkImportTarget}
+          onOpenRegistryImport={switchCardImportToRegistry}
           onAddServer={refreshingPersist(
             addServerHighlighted,
             refreshInitialConfig,

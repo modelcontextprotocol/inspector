@@ -33,6 +33,8 @@ export interface ServerImportCardModalProps {
    * when this is provided (#3369).
    */
   onCheckCard?: (target: string) => void;
+  /** Switches to the registry `server.json` import (#3398). */
+  onOpenRegistryImport?: () => void;
 }
 
 /**
@@ -46,6 +48,7 @@ export function ServerImportCardModal({
   onClose,
   onAddServer,
   onCheckCard,
+  onOpenRegistryImport,
 }: ServerImportCardModalProps) {
   const vm = useServerCardImport({ opened, existingIds, onAddServer });
 
@@ -81,6 +84,7 @@ export function ServerImportCardModal({
         onServerNameChange={vm.setServerName}
         onAddServer={addAndClose}
         onCheckCard={onCheckCard}
+        onOpenRegistryImport={onOpenRegistryImport}
       />
     </AppModalLg>
   );
