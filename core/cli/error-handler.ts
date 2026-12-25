@@ -241,13 +241,17 @@ const UNREACHABLE_PATTERN =
  * different exit code.
  */
 function redactEnvelope(
-  unmasked: ErrorEnvelope,
+  envelope: ErrorEnvelope,
   maskText: ((text: string) => string) | undefined,
 ): ErrorEnvelope {
-  // Run-specific values first, in every string the envelope holds, so the
-  // query redaction below still sees well-formed URLs.
-  const envelope =
-    maskText === undefined ? unmasked : maskEnvelope(unmasked, maskText);
+  const redacted = redactEnvelopeQueries(envelope);
+  // Run-specific values last: masked first, a secret equal to a parameter
+  // name (`code`) would hide the name the query redaction keys on, and leave
+  // that parameter's credential in clear text.
+  return maskText === undefined ? redacted : maskEnvelope(redacted, maskText);
+}
+
+function redactEnvelopeQueries(envelope: ErrorEnvelope): ErrorEnvelope {
   return {
     ...envelope,
     message: redactUrlsInText(envelope.message),

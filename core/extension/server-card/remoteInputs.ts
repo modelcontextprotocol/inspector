@@ -212,11 +212,17 @@ export function secretHeaderNames(remote: ServerCardRemote): Set<string> {
 }
 
 /**
- * Every spelling of a secret value a run will send, longest first: the
- * value itself and its two percent-encoded forms, for each key the remote
- * declares secret. A value is the one entered for the key or, when none was,
- * the declared `default`. A value the card fixes is public in the card
- * already, so it is left out unless an entered value overrides it.
+ * Every spelling of a secret value a run will send, longest first, for each
+ * key the remote declares secret. A value is the one entered for the key or,
+ * when none was, the declared `default`. A value the card fixes is public in
+ * the card already, so it is left out unless an entered value overrides it.
+ *
+ * The spellings are the value itself, its two `encodeURI*` forms, its
+ * `application/x-www-form-urlencoded` form (what query redaction writes back
+ * when it re-serializes a query), and the exact text the resolver's URL
+ * serialization made of it, which percent-encodes by URL component and so
+ * matches none of the others in general (`a b[c]` becomes `a%20b[c]` in a
+ * path).
  *
  * For masking text that may quote a resolved URL: a resolver diagnostic here,
  * and the CLI's error envelope once a `--server-card` run is connected
@@ -226,23 +232,115 @@ export function secretValueForms(
   remote: ServerCardRemote,
   inputs: Readonly<Record<string, string>>,
 ): string[] {
-  const secret = secretKeys(remote);
-  const values = new Set<string>();
-  for (const { key, input } of requiredRemoteInputs(remote)) {
-    if (!secret.has(key) || Object.hasOwn(inputs, key)) continue;
-    if (input.value === undefined && input.default) values.add(input.default);
-  }
-  for (const key of secret) {
-    const value = inputs[key];
-    if (value) values.add(value);
-  }
+  const values = effectiveSecretValues(remote, inputs);
   const forms = new Set<string>();
-  for (const value of values) {
+  for (const value of values.values()) {
     forms.add(value);
     forms.add(encodeURI(value));
     forms.add(encodeURIComponent(value));
+    forms.add(new URLSearchParams([["k", value]]).toString().slice(2));
   }
+  for (const form of resolvedUrlForms(remote, inputs, values)) forms.add(form);
+  forms.delete("");
   return [...forms].sort((a, b) => b.length - a.length);
+}
+
+/** Each secret key's value as the run sends it, by key. */
+function effectiveSecretValues(
+  remote: ServerCardRemote,
+  inputs: Readonly<Record<string, string>>,
+): Map<string, string> {
+  const secret = secretKeys(remote);
+  const values = new Map<string, string>();
+  for (const { key, input } of requiredRemoteInputs(remote)) {
+    if (!secret.has(key) || Object.hasOwn(inputs, key)) continue;
+    if (input.value === undefined && input.default) {
+      values.set(key, input.default);
+    }
+  }
+  for (const key of secret) {
+    const value = inputs[key];
+    if (value) values.set(key, value);
+  }
+  return values;
+}
+
+/**
+ * What the resolved URL contains in place of each secret in `values`: the URL
+ * is resolved as sent, then again with one key set to a sentinel, and the
+ * text the sentinel stands in for is read off the real URL. The sentinel pass
+ * loosens that key's declaration (no `choices`, `default` or `format`), as
+ * the display masking does, so the sentinel passes validation.
+ */
+function resolvedUrlForms(
+  remote: ServerCardRemote,
+  inputs: Readonly<Record<string, string>>,
+  values: ReadonlyMap<string, string>,
+): string[] {
+  const urlOnly = { ...remote, headers: [] };
+  let real: string;
+  try {
+    real = resolveRemote(urlOnly, inputs).url.href;
+  } catch {
+    // Nothing resolved, so nothing was sent: the raw forms cover any message.
+    return [];
+  }
+  const forms: string[] = [];
+  for (const key of values.keys()) {
+    if (!remote.url.includes(`{${key}}`)) continue;
+    const declared = remote.variables?.[key];
+    const variables =
+      declared === undefined
+        ? remote.variables
+        : { ...remote.variables, [key]: { isSecret: true } };
+    let sentinel: string;
+    try {
+      sentinel = resolveRemote(
+        { ...urlOnly, ...(variables && { variables }) },
+        { ...inputs, [key]: SECRET_SENTINEL },
+      ).url.href;
+    } catch {
+      continue;
+    }
+    forms.push(...textBetween(real, sentinel.split(SECRET_SENTINEL)));
+  }
+  return forms;
+}
+
+/**
+ * The texts that fill the gaps between `pieces` in `whole`, when `whole` is
+ * the pieces joined by them. Every gap is assumed the same length first (one
+ * URL component, one encoding); when that does not reproduce `whole`, the
+ * gaps are found by searching for each next piece.
+ */
+function textBetween(whole: string, pieces: readonly string[]): string[] {
+  const gaps = pieces.length - 1;
+  const fixed = pieces.reduce((sum, piece) => sum + piece.length, 0);
+  const each = (whole.length - fixed) / gaps;
+  if (Number.isInteger(each) && each > 0) {
+    const found: string[] = [];
+    let at = 0;
+    let rebuilt = "";
+    for (const [index, piece] of pieces.entries()) {
+      rebuilt += piece;
+      at += piece.length;
+      if (index === gaps) break;
+      const gap = whole.slice(at, at + each);
+      found.push(gap);
+      rebuilt += gap;
+      at += each;
+    }
+    if (rebuilt === whole) return found;
+  }
+  const found: string[] = [];
+  let at = pieces[0]?.length ?? 0;
+  for (const piece of pieces.slice(1)) {
+    const next = piece === "" ? whole.length : whole.indexOf(piece, at);
+    if (next < at) break;
+    found.push(whole.slice(at, next));
+    at = next + piece.length;
+  }
+  return found;
 }
 
 /** `text` with each of `forms` replaced by the secret mask. */

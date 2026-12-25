@@ -1122,6 +1122,16 @@ describe("attachTextMask (#3394)", () => {
     expect(envelope.jsonRpcData).toEqual({ nested: ["********"] });
   });
 
+  it("redacts a query credential whose parameter name is the masked secret", () => {
+    const error = new CliExitCodeError(EXIT_CODES.AUTH_REQUIRED, "failed", {
+      url: "https://h.example/mcp/code?code=OAUTHSECRET",
+    });
+    attachTextMask(error, (text) => text.split("code").join("********"));
+    const { envelope } = classifyError(error);
+    expect(envelope.url).not.toContain("OAUTHSECRET");
+    expect(envelope.url).not.toContain("code");
+  });
+
   it("leaves an error with no mask, and a thrown primitive, as they were", () => {
     expect(classifyError(new Error("tok123")).envelope.message).toBe("tok123");
     attachTextMask("tok123", mask);

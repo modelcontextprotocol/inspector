@@ -234,6 +234,32 @@ describe("--server-card secret in the remote URL path (#3394)", () => {
     expect(JSON.stringify(envelope)).not.toMatch(/a(%20| )b/);
   });
 
+  it("masks the resolver's own mixed encoding of a secret", async () => {
+    host = await cardHost(pathSecretCard({ isRequired: true }));
+    const envelope = await failWithoutStoredToken([
+      "--card-var",
+      "token=a b[c]",
+    ]);
+    expect(envelope.url).toBe("https://mcp.example.com/mcp/********");
+    expect(envelope.message).not.toContain("a%20b[c]");
+  });
+
+  it("masks a query secret that query redaction re-serializes", async () => {
+    host = await cardHost(
+      card([
+        {
+          type: "streamable-http",
+          url: "https://mcp.example.com/mcp?key={token}&code=oauthcode",
+          variables: { token: { isSecret: true, isRequired: true } },
+        },
+      ]),
+    );
+    const envelope = await failWithoutStoredToken(["--card-var", "token=a b"]);
+    expect(envelope.url).not.toMatch(/a(\+|%20| )b/);
+    expect(envelope.url).not.toContain("oauthcode");
+    expect(envelope.url).toContain("key=********");
+  });
+
   it("leaves a secret the card fixes readable: it is public in the card", async () => {
     host = await cardHost(pathSecretCard({ value: "published" }));
     const envelope = await failWithoutStoredToken([]);

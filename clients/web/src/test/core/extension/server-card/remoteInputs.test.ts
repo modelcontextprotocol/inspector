@@ -436,7 +436,39 @@ describe("secretValueForms (#3394)", () => {
       token: "a b/c",
       "X-Api-Key": "k1",
     });
-    expect(forms).toEqual(["a%20b%2Fc", "a%20b/c", "a b/c", "anon", "k1"]);
+    expect(forms).toEqual([
+      "a%20b%2Fc",
+      "a%20b/c",
+      "a+b%2Fc",
+      "a b/c",
+      "anon",
+      "k1",
+    ]);
+  });
+
+  it("includes the text the resolved URL holds for a secret", () => {
+    const forms = secretValueForms(remote, { tenant: "acme", token: "a b[c]" });
+    expect(forms).toContain("a%20b[c]");
+  });
+
+  it("reads each occurrence when a secret appears in two URL components", () => {
+    const twice: ServerCardRemote = {
+      type: "streamable-http",
+      url: "https://mcp.example.com/{t}/x?q={t}",
+      variables: { t: { isSecret: true } },
+    };
+    const forms = secretValueForms(twice, { t: "a'b" });
+    // A path keeps `'`, a query percent-encodes it.
+    expect(forms).toEqual(expect.arrayContaining(["a'b", "a%27b"]));
+  });
+
+  it("adds no resolved form when the URL does not resolve", () => {
+    const broken: ServerCardRemote = {
+      type: "streamable-http",
+      url: "{token}",
+      variables: { token: { isSecret: true } },
+    };
+    expect(secretValueForms(broken, { token: "zz" })).toEqual(["zz"]);
   });
 
   it("falls back to a secret's default, and leaves fixed and public values out", () => {
