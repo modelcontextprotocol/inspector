@@ -521,6 +521,28 @@ describe("useServerJsonImport", () => {
     expect(onAddServer).toHaveBeenCalledTimes(1);
   });
 
+  it("leaves a draft edited during the save alone when the save fails late", async () => {
+    let fail: (error: Error) => void = () => {};
+    const onAddServer = vi.fn<UseServerJsonImportOptions["onAddServer"]>(
+      () =>
+        new Promise<void>((_resolve, reject) => {
+          fail = reject;
+        }),
+    );
+    const { result } = setup({ onAddServer });
+    typeAndFlush(result, VALID_SERVER_JSON);
+    let pending: Promise<boolean> = Promise.resolve(true);
+    act(() => {
+      pending = result.current.submit();
+    });
+    act(() => result.current.setServerName("renamed"));
+    await act(async () => {
+      fail(new Error("reload failed"));
+      await pending;
+    });
+    expect(result.current.draft.nameOverride).toBe("renamed");
+  });
+
   describe("runtime-control env vars", () => {
     // Declares a runtime-control default (marked secret, which must not hide
     // it), a registry redirect, and an ordinary secret.

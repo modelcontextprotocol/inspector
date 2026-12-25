@@ -283,6 +283,29 @@ describe("useServerCardImport", () => {
     expect(onAddServer).toHaveBeenCalledTimes(1);
   });
 
+  it("leaves a draft edited during the save alone when the save fails late", async () => {
+    let fail: (error: Error) => void = () => {};
+    const onAddServer = vi.fn<UseServerCardImportOptions["onAddServer"]>(
+      () =>
+        new Promise<void>((_resolve, reject) => {
+          fail = reject;
+        }),
+    );
+    const { result } = setup({ [CARD_URL]: cardAnswer() }, { onAddServer });
+    await fetchFor(result, CARD_URL);
+    act(() => result.current.selectRemote(1));
+    let pending: Promise<boolean> = Promise.resolve(true);
+    act(() => {
+      pending = result.current.submit();
+    });
+    act(() => result.current.setServerName("renamed"));
+    await act(async () => {
+      fail(new Error("reload failed"));
+      await pending;
+    });
+    expect(configureOf(result.current).nameOverride).toBe("renamed");
+  });
+
   it("probes <url>/server-card after an MCP URL and says so", async () => {
     const { result } = setup({
       "http://localhost:3000/mcp": status(405),

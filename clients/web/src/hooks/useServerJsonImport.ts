@@ -658,7 +658,9 @@ export function useServerJsonImport({
       // Pin the id this attempt used: see useServerCardImport's submit. A save
       // that landed before its list reload failed must not let a retry move
       // to the next free id and save the server twice.
-      setDraft((d) => ({ ...d, nameOverride: sel.serverId }));
+      // Only on the draft that was submitted: a failure arriving after the
+      // user edited the name or loaded another file must not overwrite it.
+      setDraft((d) => (d === draft ? { ...d, nameOverride: sel.serverId } : d));
       return false;
     }
   }

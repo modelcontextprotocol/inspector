@@ -591,9 +591,11 @@ export function useServerCardImport({
       // proposed id would move to the next free one, and a retry would save
       // the server a second time. Pinned, a retry reuses the id or is
       // blocked by the duplicate check.
-      // Set directly: `updateDraft` would clear the error just shown.
+      // Set directly: `updateDraft` would clear the error just shown. Only
+      // on the draft that was submitted: a failure arriving after the user
+      // renamed, or went Back to another card, must not overwrite that work.
       setState((current) =>
-        current.step === "configure"
+        current.step === "configure" && current.draft === draft
           ? {
               step: "configure",
               draft: { ...current.draft, nameOverride: serverId },
