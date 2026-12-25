@@ -5,7 +5,7 @@
  * `useServerJsonImport` below.
  */
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useValueChange } from "./useValueChange";
 import {
   parseServerJson,
@@ -36,6 +36,7 @@ import type {
   ValidationResult,
 } from "../components/groups/ImportServerJsonPanel/ImportServerJsonPanel";
 import type { RemoteInputFieldsProps } from "../components/groups/RemoteInputFields/RemoteInputFields";
+import { ServerListReloadError } from "@inspector/core/react/useServers.js";
 import { errorMessage } from "../utils/errorFormat";
 import { formatCommandLine, quoteShellArg } from "../utils/commandLine";
 import { nextFreeServerId } from "../utils/serverIds";
@@ -591,6 +592,10 @@ export function useServerJsonImport({
     }
   }
 
+  // True while a save is in flight: see useServerCardImport. A second Add
+  // Server click then could propose the next free id and save the server again.
+  const saving = useRef(false);
+
   async function submit(): Promise<boolean> {
     setSubmitError(undefined);
     // Refuse while an edit is still inside the debounce window: the preview
@@ -647,6 +652,8 @@ export function useServerJsonImport({
       );
       return false;
     }
+    if (saving.current) return false;
+    saving.current = true;
     try {
       // Settings only when a remote sends headers: a package import keeps the
       // two-argument call it has always made.
@@ -654,14 +661,13 @@ export function useServerJsonImport({
       else await onAddServer(sel.serverId, config, settings);
       return true;
     } catch (err) {
+      // The save landed and only the list reload failed: see
+      // useServerCardImport's submit. The server is on disk, so this is an add.
+      if (err instanceof ServerListReloadError) return true;
       setSubmitError(errorMessage(err));
-      // Pin the id this attempt used: see useServerCardImport's submit. A save
-      // that landed before its list reload failed must not let a retry move
-      // to the next free id and save the server twice.
-      // Only on the draft that was submitted: a failure arriving after the
-      // user edited the name or loaded another file must not overwrite it.
-      setDraft((d) => (d === draft ? { ...d, nameOverride: sel.serverId } : d));
       return false;
+    } finally {
+      saving.current = false;
     }
   }
 
