@@ -35,8 +35,8 @@ const RECHECK_INTERVAL_MS = 50;
  * focusable containers (a tab panel) are left out: clicking blank space in one
  * says nothing about where the user means to type.
  */
-const FIELDS = "input, textarea, select, [contenteditable], [role=combobox]";
-const CONTROLS = `${FIELDS}, button, a[href], [role=option]`;
+const CONTROLS =
+  "input, textarea, select, [contenteditable], [role=combobox], button, a[href], [role=option]";
 
 /**
  * Guard the app frame rendered anywhere inside `container`. `onStopped` runs
@@ -124,12 +124,15 @@ export function installAppFocusGuard(
     setControl(pressed);
     pressing = true;
     // Focusing a control by hand is right only for a press that would have done
-    // so: a right-click must not activate a tab, nor a label lose its selection.
-    const focusable =
+    // so: a tab cancels a right-click, and a label would lose its selection.
+    const direct =
       event.target instanceof Element &&
-      event.target.closest(CONTROLS) === pressed &&
-      (event.button === 0 || pressed.matches(FIELDS));
+      event.target.closest(CONTROLS) === pressed;
     setTimeout(() => {
+      const focusable =
+        direct &&
+        (event.button === 0 ||
+          (event.type === "mousedown" && !event.defaultPrevented));
       const frame = appFrame();
       const active = document.activeElement;
       if (frame && pressed.isConnected) {

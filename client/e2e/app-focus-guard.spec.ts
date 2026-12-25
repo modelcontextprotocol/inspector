@@ -35,7 +35,7 @@ const appHtml = (
 const i = document.getElementById("i");
 const grab = () => { window.focus(); i.focus(); };
 addEventListener("keydown", (e) => { if (e.key.length === 1) top.postMessage({ stolen: e.key }, "*"); });
-addEventListener("paste", (e) => top.postMessage({ stolen: e.clipboardData.getData("text") }, "*"));
+addEventListener("input", (e) => { if (e.data?.length > 1) top.postMessage({ stolen: e.data }, "*"); });
 setInterval(() => top.postMessage({ running: true }, "*"), 20);
 ${script}
 </script></body></html>`;
@@ -201,6 +201,11 @@ const PATHS: Record<string, (page: Page) => Promise<void>> = {
     await page.waitForTimeout(100);
     await page.keyboard.press("Shift+Tab", { delay: 60 });
   },
+  "right-clicks show/hide and tabs back": async (page) => {
+    await showHide(page).click({ button: "right" });
+    await page.waitForTimeout(100);
+    await page.keyboard.press("Shift+Tab", { delay: 60 });
+  },
   "clicks a label": async (page) => {
     await page.locator('label[for="sse-url-input"]').click();
   },
@@ -243,19 +248,12 @@ test.describe("MCP App focus guard", () => {
   }) => {
     await openApp(page, APPS["grabs focus on a timer"]);
     await clickInApp(page);
-    const id = page.getByTestId("oauth-client-id-input");
-    await id.fill(TYPED);
-    // Filling the field got the app closed. Copy once that is over: WebKit can
-    // drop a key pressed while the frame is being removed.
-    await expect(closedNotice(page)).toBeVisible();
-    await id.selectText();
-    await page.keyboard.press("ControlOrMeta+c");
-    await page.getByRole("button", { name: "Reopen app" }).click();
-    await clickInApp(page);
-
     const secret = page.getByTestId("oauth-client-secret-input");
     await secret.click();
-    await page.keyboard.press("ControlOrMeta+v");
+    await page.waitForTimeout(200); // long enough for the app to take focus
+    // Inserted in one piece, as a paste is, but without the real clipboard:
+    // that belongs to whoever is running the tests.
+    await page.keyboard.insertText(TYPED);
     await expect(secret).toHaveValue(TYPED);
     expect(await stolen(page)).toBe("");
   });

@@ -281,18 +281,23 @@ describe("installAppFocusGuard", () => {
   });
 
   it.each([
-    ["a label", "label", 0],
-    ["a right-clicked button", "button", 2],
-  ])("only takes focus out of the app on a press on %s", (_n, tag, which) => {
+    ["a label", "label", "mousedown", 0],
+    ["a tab, which cancels a right-click", "button", "mousedown", 2],
+    ["a button before its mousedown is seen", "button", "pointerdown", 2],
+  ])("only takes focus out of the app on a press on %s", (_n, tag, type, b) => {
     document.body.insertAdjacentHTML(
       "beforeend",
       `<label for="field">Secret</label>`,
     );
+    button.addEventListener("mousedown", (e) => e.preventDefault());
     frame.focus();
     document
       .querySelector(tag)!
       .dispatchEvent(
-        new MouseEvent("mousedown", { bubbles: true, button: which }),
+        Object.assign(
+          new MouseEvent(type, { bubbles: true, cancelable: true, button: b }),
+          type === "pointerdown" ? { pointerType: "mouse" } : {},
+        ),
       );
     jest.advanceTimersByTime(0);
     expect(document.activeElement).toBe(document.body);
@@ -301,6 +306,27 @@ describe("installAppFocusGuard", () => {
     expect(wasStopped()).toBe(false);
     frameTakesFocus();
     expect(wasStopped()).toBe(true);
+  });
+
+  it("focuses a clicked control that cancels the press", () => {
+    button.addEventListener("mousedown", (e) => e.preventDefault());
+    frame.focus();
+    button.dispatchEvent(
+      new MouseEvent("mousedown", { bubbles: true, cancelable: true }),
+    );
+    jest.advanceTimersByTime(0);
+    expect(document.activeElement).toBe(button);
+    expect(wasStopped()).toBe(false);
+  });
+
+  it("focuses a right-clicked button that does not cancel the press", () => {
+    frame.focus();
+    button.dispatchEvent(
+      new MouseEvent("mousedown", { bubbles: true, button: 2 }),
+    );
+    jest.advanceTimersByTime(0);
+    expect(document.activeElement).toBe(button);
+    expect(wasStopped()).toBe(false);
   });
 
   it("returns focus to the field of a pressed label", () => {
