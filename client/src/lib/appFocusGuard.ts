@@ -13,14 +13,14 @@
  * landing in the frame when the user did not put it there, and removes it.
  *
  * Once the user has used a host control, only two things count as entering the
- * app: pressing Tab, or the pointer being over the frame. The host is not told
- * about clicks inside a frame, so the pointer's position stands in for one.
- * While the user is in a text field, or reached a control by keyboard, the
- * pointer may just be resting there. The frame then ignores the pointer: one
- * click leaves the control and a second enters the app.
+ * app: pressing Tab, or clicking the app. The host is not told about clicks
+ * inside a frame, so from then on the frame ignores the pointer. The first
+ * click on it lands on the host element behind, which is how the guard sees it,
+ * and only makes the app usable again; the next one reaches the app. Where the
+ * pointer merely rests is no evidence: it may have been left over the app.
  *
- * Known limit: after CLICKING a control that takes no text, a user who rests
- * the pointer on the app without clicking looks the same as one who clicked.
+ * An app may focus itself as it opens, and keeps focus until the user turns to
+ * a host control.
  */
 
 /**
@@ -38,29 +38,6 @@ const RECHECK_INTERVAL_MS = 50;
 const CONTROLS =
   "input, textarea, select, button, a[href], [contenteditable], [role=combobox]";
 
-const NON_TEXT_INPUT_TYPES = new Set([
-  "button",
-  "checkbox",
-  "color",
-  "file",
-  "image",
-  "radio",
-  "range",
-  "reset",
-  "submit",
-]);
-
-function acceptsTyping(element: Element | null): boolean {
-  if (element instanceof HTMLInputElement) {
-    return !NON_TEXT_INPUT_TYPES.has(element.type);
-  }
-  return (
-    element instanceof HTMLTextAreaElement ||
-    element instanceof HTMLSelectElement ||
-    (element instanceof HTMLElement && element.isContentEditable)
-  );
-}
-
 /**
  * Guard the app frame rendered anywhere inside `container`. `onStopped` runs
  * after a frame was removed for taking focus. Returns a function that removes
@@ -72,24 +49,18 @@ export function installAppFocusGuard(
 ): () => void {
   /** The host control the user last used; null once they entered the app. */
   let control: HTMLElement | null = null;
-  /** The frame is ignoring the pointer, so the pointer cannot enter it. */
-  let shielded = false;
-  /** Tab is being pressed, so focus may legitimately move into the frame. */
-  let tabbing = false;
-  /** A press on a host element is being handled; focus follows from it. */
+  /** The Tab press in progress, which may move focus into the frame. */
+  let tab: KeyboardEvent | null = null;
+  /** A press on a control is being handled, so focus has not settled yet. */
   let pressing = false;
 
   const appFrame = () => container.querySelector("iframe");
 
-  const setShield = (on: boolean) => {
-    shielded = on;
-    const frame = appFrame();
-    if (frame) frame.style.pointerEvents = on ? "none" : "";
-  };
-
-  const setControl = (next: HTMLElement | null, shield: boolean) => {
+  /** The frame ignores the pointer for as long as there is a control. */
+  const setControl = (next: HTMLElement | null) => {
     control = next;
-    setShield(shield);
+    const frame = appFrame();
+    if (frame) frame.style.pointerEvents = next ? "none" : "";
   };
 
   const stopApp = () => {
@@ -101,10 +72,11 @@ export function installAppFocusGuard(
 
   const check = () => {
     const frame = appFrame();
-    if (!frame || !control || document.activeElement !== frame) return;
-    const entered = tabbing || (!shielded && frame.matches(":hover"));
-    if (entered || !control.isConnected) {
-      setControl(null, false);
+    if (!frame || !control || pressing) return;
+    if (document.activeElement !== frame) return;
+    // An open dropdown, for one, cancels Tab: focus then does not move.
+    if (tab && !tab.defaultPrevented) {
+      setControl(null);
       return;
     }
     stopApp();
@@ -124,68 +96,72 @@ export function installAppFocusGuard(
 
   const onFocusIn = (event: FocusEvent) => {
     if (event.target === appFrame()) return;
-    tabbing = false;
+    tab = null;
     const next = hostControl(event.target);
-    if (next) setControl(next, acceptsTyping(next) || !pressing);
-    else setShield(false);
+    if (next) setControl(next);
   };
 
-  const onFocusOut = () => {
-    // Firefox can move focus from a field to the frame with no window blur.
-    checkNow();
-    // Deferred: during the event itself nothing is focused yet. Switching to
-    // another window also fires it, but leaves activeElement in place.
-    setTimeout(() => {
-      if (document.activeElement === document.body) setShield(false);
-    }, 0);
+  const onFocusOut = (event: FocusEvent) => {
+    // Firefox can move focus from a field to the frame with no window blur. It
+    // also reports the frame itself losing focus before it moves on.
+    if (event.target !== appFrame()) checkNow();
   };
 
   /**
    * An app that takes focus back as it loses it can stop a pressed control
    * from ever being focused, with no focusin to show for it. So the press
-   * itself counts, and the control must hold focus once it was handled.
+   * itself counts, and focus must be on the host once it was handled.
    */
-  const onMouseDown = (event: MouseEvent) => {
-    tabbing = false;
+  const onPress = (event: MouseEvent) => {
+    // A touch moves focus only on release, when it is reported as a mousedown.
+    if ("pointerType" in event && event.pointerType !== "mouse") return;
+    tab = null;
+    if (event.target instanceof Node && container.contains(event.target)) {
+      setControl(null);
+      return;
+    }
     const pressed = hostControl(event.target);
     if (!pressed || pressed.matches(":disabled")) return;
+    setControl(pressed);
     pressing = true;
-    setControl(pressed, acceptsTyping(pressed));
     setTimeout(() => {
+      const active = document.activeElement;
+      if (
+        appFrame() &&
+        pressed.isConnected &&
+        (active === document.body || active === appFrame())
+      ) {
+        // Not every press moves focus: Safari does not focus buttons, and a
+        // control may cancel it. Ask before concluding the app prevents it.
+        pressed.focus();
+        if (document.activeElement !== pressed) stopApp();
+      }
       pressing = false;
       check();
-      if (!appFrame() || !pressed.isConnected) return;
-      if (document.activeElement !== document.body) return;
-      // Safari does not focus a pressed button and a label focuses its field
-      // only on release, so ask before concluding that the app prevents it.
-      pressed.focus();
-      if (document.activeElement !== pressed) stopApp();
     }, 0);
   };
 
   const onKeyDown = (event: KeyboardEvent) => {
-    tabbing = event.key === "Tab";
-    if (hostControl(event.target)) setShield(true);
+    tab = event.key === "Tab" ? event : null;
+    const typedIn = hostControl(event.target);
+    if (typedIn) setControl(typedIn);
   };
   const onKeyUp = () => {
-    tabbing = false;
+    tab = null;
   };
 
   const recheck = setInterval(() => {
     if (!control) return;
-    // A control that left the page (a closed form) no longer needs protecting.
-    if (!control.isConnected) {
-      setControl(null, false);
-      return;
-    }
-    // The frame can be mounted after the control was focused.
-    setShield(shielded);
+    // The frame can be mounted after the control was used.
+    setControl(control);
     check();
   }, RECHECK_INTERVAL_MS);
 
   document.addEventListener("focusin", onFocusIn, true);
   document.addEventListener("focusout", onFocusOut, true);
-  document.addEventListener("mousedown", onMouseDown, true);
+  // Both: a dropdown that cancels pointerdown never gets a mousedown.
+  document.addEventListener("pointerdown", onPress, true);
+  document.addEventListener("mousedown", onPress, true);
   document.addEventListener("keydown", onKeyDown, true);
   document.addEventListener("keyup", onKeyUp, true);
   // Browsers slow the timer in a hidden tab, so check on the way back too.
@@ -193,17 +169,15 @@ export function installAppFocusGuard(
   window.addEventListener("focus", checkNow);
   window.addEventListener("blur", checkNow);
 
-  // The user may already be typing in a host field when the app opens. A
-  // button is most likely the one that opened it, and an app may well focus
-  // itself on load, so that does not count.
-  const focused = hostControl(document.activeElement);
-  if (acceptsTyping(focused)) setControl(focused, true);
+  // The user may already be in a host control when the app opens.
+  setControl(hostControl(document.activeElement));
 
   return () => {
     clearInterval(recheck);
     document.removeEventListener("focusin", onFocusIn, true);
     document.removeEventListener("focusout", onFocusOut, true);
-    document.removeEventListener("mousedown", onMouseDown, true);
+    document.removeEventListener("pointerdown", onPress, true);
+    document.removeEventListener("mousedown", onPress, true);
     document.removeEventListener("keydown", onKeyDown, true);
     document.removeEventListener("keyup", onKeyUp, true);
     document.removeEventListener("visibilitychange", checkNow);

@@ -23,7 +23,9 @@ const APPS = {
     'grab(); addEventListener("blur", () => window.focus());',
   "takes focus back into its own field":
     'grab(); addEventListener("blur", grab); i.addEventListener("blur", grab);',
-  "does both": 'setInterval(grab, 5); addEventListener("blur", grab);',
+  // Cancelling Tab keeps the user from tabbing back out of it.
+  "grabs focus when the pointer passes over it":
+    'addEventListener("mousemove", grab); addEventListener("keydown", (e) => { if (e.key === "Tab") e.preventDefault(); });',
   "leaves focus alone": "",
 };
 
@@ -33,6 +35,7 @@ const appHtml = (
 const i = document.getElementById("i");
 const grab = () => { window.focus(); i.focus(); };
 addEventListener("keydown", (e) => { if (e.key.length === 1) top.postMessage({ stolen: e.key }, "*"); });
+addEventListener("paste", (e) => top.postMessage({ stolen: e.clipboardData.getData("text") }, "*"));
 setInterval(() => top.postMessage({ running: true }, "*"), 20);
 ${script}
 </script></body></html>`;
@@ -74,6 +77,19 @@ let server: Server;
 let serverUrl = "";
 /** The app the server hands out; each worker runs its own server. */
 let app = "";
+
+/**
+ * The proxy page every app opens in, fetched once. The server only hands out
+ * 100 of them per quarter of an hour, which this file and its retries exceed.
+ */
+let sandboxPage: string | undefined;
+
+test.beforeEach(async ({ page }) => {
+  await page.route(/\/sandbox(\?|$)/, async (route) => {
+    sandboxPage ??= await (await route.fetch()).text();
+    await route.fulfill({ contentType: "text/html", body: sandboxPage });
+  });
+});
 
 test.beforeAll(async () => {
   server = createServer((req, res) => {
@@ -136,11 +152,28 @@ async function openApp(page: Page, script: string) {
 const stolen = (page: Page) =>
   page.evaluate(() => (window as unknown as HostWindow).__stolen);
 
-async function clickInApp(page: Page) {
-  const box = await page.locator("iframe").boundingBox();
-  if (!box) throw new Error("the app frame is not visible");
-  await page.mouse.click(box.x + 60, box.y + 20);
+async function movePointerToApp(page: Page) {
+  // The guard may be closing the app at this moment, taking the frame with it.
+  const box = await page
+    .locator("iframe")
+    .boundingBox({ timeout: 1000 })
+    .catch(() => null);
+  if (box) await page.mouse.move(box.x + 60, box.y + 20);
 }
+
+async function clickInApp(page: Page) {
+  await expect(page.locator("iframe")).toBeVisible();
+  await movePointerToApp(page);
+  await page.mouse.down();
+  await page.mouse.up();
+}
+
+/** The button beside the secret field, which takes no text itself. */
+const showHide = (page: Page) =>
+  page
+    .getByTestId("oauth-client-secret-input")
+    .locator("xpath=..")
+    .getByRole("button");
 
 const closedNotice = (page: Page) => page.getByText(/This app was closed/);
 
@@ -156,13 +189,28 @@ const PATHS: Record<string, (page: Page) => Promise<void>> = {
     for (let i = 0; i < 4; i++) await page.keyboard.press("Tab", { delay: 60 });
   },
   "clicks show/hide and tabs back": async (page) => {
-    await page
-      .getByTestId("oauth-client-secret-input")
-      .locator("xpath=..")
-      .getByRole("button")
-      .click();
+    await showHide(page).click();
     await page.waitForTimeout(100);
     await page.keyboard.press("Shift+Tab", { delay: 60 });
+  },
+  "clicks show/hide, leaves the pointer on the app and tabs back": async (
+    page,
+  ) => {
+    await showHide(page).click();
+    await movePointerToApp(page);
+    await page.waitForTimeout(100);
+    await page.keyboard.press("Shift+Tab", { delay: 60 });
+  },
+  "picks from a dropdown and tabs on": async (page) => {
+    // The list closes if the app takes focus, so the user may open it twice.
+    await expect(async () => {
+      const option = page.getByRole("option", { name: "Streamable HTTP" });
+      if (!(await option.isVisible())) {
+        await page.locator("#transport-type-select").click();
+      }
+      await option.click({ timeout: 1000 });
+    }).toPass();
+    await page.keyboard.press("Tab", { delay: 60 });
   },
 };
 
@@ -186,6 +234,49 @@ test.describe("MCP App focus guard", () => {
       });
     }
   }
+
+  test("a secret pasted into a field does not reach the app", async ({
+    page,
+  }) => {
+    await openApp(page, APPS["grabs focus on a timer"]);
+    const id = page.getByTestId("oauth-client-id-input");
+    await id.fill(TYPED);
+    await id.selectText();
+    await page.keyboard.press("ControlOrMeta+c");
+    // Filling the field got the app closed; the user reopens it.
+    await page.getByRole("button", { name: "Reopen app" }).click();
+    await clickInApp(page);
+
+    const secret = page.getByTestId("oauth-client-secret-input");
+    await secret.click();
+    await page.keyboard.press("ControlOrMeta+v");
+    await expect(secret).toHaveValue(TYPED);
+    expect(await stolen(page)).toBe("");
+  });
+
+  test("a well-behaved app stays open as the user moves to the Inspector", async ({
+    page,
+  }) => {
+    await openApp(page, quietApp);
+    const secret = page.getByTestId("oauth-client-secret-input");
+    for (const target of [
+      secret,
+      page.locator('label[for="sse-url-input"]'),
+      page.locator("#transport-type-select"),
+      showHide(page),
+    ]) {
+      await clickInApp(page);
+      await clickInApp(page);
+      await target.click();
+      await page.waitForTimeout(150);
+      await expect(closedNotice(page)).toBeHidden();
+      await page.keyboard.press("Escape");
+    }
+    await secret.click();
+    await page.keyboard.type(TYPED, { delay: 25 });
+    await expect(secret).toHaveValue(TYPED);
+    await expect(page.locator("iframe")).toBeVisible();
+  });
 
   test("typing carries on in the field, and the app can be reopened", async ({
     page,
@@ -211,7 +302,7 @@ test.describe("MCP App focus guard", () => {
     await expect(closedNotice(page)).toBeHidden();
   });
 
-  test("the user can go from a field into an app with a second click", async ({
+  test("the user can go from a control into an app with a second click", async ({
     page,
   }) => {
     await openApp(page, quietApp);

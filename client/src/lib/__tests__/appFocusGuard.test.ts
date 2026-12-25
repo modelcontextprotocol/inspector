@@ -37,11 +37,6 @@ const click = (element: HTMLElement) => {
   jest.advanceTimersByTime(0);
 };
 
-/** jsdom has no pointer, so say whether it is over the app frame. */
-const pointerOverApp = (over: boolean) => {
-  frame.matches = (selector) => selector === ":hover" && over;
-};
-
 const shielded = () => frame.style.pointerEvents === "none";
 
 const wasStopped = () => !frame.isConnected;
@@ -123,18 +118,13 @@ describe("installAppFocusGuard", () => {
     expect(wasStopped()).toBe(true);
   });
 
-  it("releases the app when the focused field leaves the page", () => {
+  it("still guards after the control the user was in leaves the page", () => {
     field.focus();
-    jest.runAllTicks();
-    jest.advanceTimersByTime(0);
-    // Some browsers announce no focusout for a removed element.
-    const swallow = (e: Event) => e.stopImmediatePropagation();
-    window.addEventListener("focusout", swallow, true);
     field.remove();
-    window.removeEventListener("focusout", swallow, true);
-    expect(shielded()).toBe(true);
     jest.advanceTimersByTime(50);
-    expect(frame.style.pointerEvents).toBe("");
+    expect(shielded()).toBe(true);
+    frameTakesFocus();
+    expect(wasStopped()).toBe(true);
   });
 
   it("covers a field focused before the app opened, and a frame added later", () => {
@@ -150,63 +140,55 @@ describe("installAppFocusGuard", () => {
   });
 
   it.each([
-    ["text input", "<input>"],
-    ["search input", '<input type="search">'],
+    ["input", "<input>"],
     ["textarea", "<textarea></textarea>"],
     ["select", "<select></select>"],
-  ])("ignores the pointer on the app while in a %s", (_name, html) => {
-    document.body.insertAdjacentHTML("afterbegin", html);
-    const element = document.body.firstElementChild as HTMLElement;
-    click(element);
-    expect(shielded()).toBe(true);
-    pointerOverApp(true);
-    frameTakesFocus();
-    expect(wasStopped()).toBe(true);
-  });
-
-  it("treats a contenteditable element as a text field", () => {
-    const editor = document.createElement("div");
-    editor.setAttribute("contenteditable", "true");
-    editor.tabIndex = 0;
-    // jsdom does not implement isContentEditable.
-    Object.defineProperty(editor, "isContentEditable", { value: true });
-    document.body.prepend(editor);
-    click(editor);
-    expect(shielded()).toBe(true);
-  });
-
-  it.each(["checkbox", "radio", "button", "file", "range"])(
-    "leaves the app clickable after a click on a %s",
-    (type) => {
-      field.type = type;
-      click(field);
-      expect(shielded()).toBe(false);
-      pointerOverApp(true);
+    ["button", "<button></button>"],
+    ["link", '<a href="#x">x</a>'],
+    ["combobox", '<div role="combobox" tabindex="0"></div>'],
+    ["contenteditable", '<div contenteditable="true" tabindex="0"></div>'],
+  ])(
+    "keeps the app from the pointer and focus after a %s is used",
+    (_n, html) => {
+      document.body.insertAdjacentHTML("afterbegin", html);
+      const element = document.body.firstElementChild as HTMLElement;
+      click(element);
+      expect(shielded()).toBe(true);
       frameTakesFocus();
-      expect(wasStopped()).toBe(false);
+      expect(wasStopped()).toBe(true);
+      expect(document.activeElement).toBe(element);
     },
   );
 
-  it("removes an app that takes focus from a button with the pointer elsewhere", () => {
-    click(button);
-    pointerOverApp(false);
-    frameTakesFocus();
-    expect(wasStopped()).toBe(true);
-    expect(document.activeElement).toBe(button);
-  });
-
-  it("does not trust a resting pointer once the keyboard is in use", () => {
-    button.focus(); // no press: reached by keyboard
-    pointerOverApp(true);
-    expect(shielded()).toBe(true);
-    frameTakesFocus();
-    expect(wasStopped()).toBe(true);
-  });
-
-  it("shields the app when a key is pressed in a clicked control", () => {
-    click(button);
+  it("counts a key pressed in a host control", () => {
+    field.focus();
+    press(container);
+    expect(shielded()).toBe(false);
     key("keydown", "ArrowDown");
     expect(shielded()).toBe(true);
+  });
+
+  it("does not excuse a Tab press that the page cancelled", () => {
+    field.focus();
+    field.addEventListener("keydown", (e) => e.preventDefault());
+    field.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Tab",
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    frameTakesFocus();
+    expect(wasStopped()).toBe(true);
+  });
+
+  it("forgets a Tab press when the user clicks instead", () => {
+    field.focus();
+    key("keydown", "Tab");
+    press(field);
+    jest.advanceTimersByTime(0);
+    frameTakesFocus();
+    expect(wasStopped()).toBe(true);
   });
 
   it("only excuses the Tab key, not any key", () => {
@@ -216,12 +198,40 @@ describe("installAppFocusGuard", () => {
     expect(wasStopped()).toBe(true);
   });
 
-  it("removes an app that never lets go when a field is clicked", () => {
+  it("keeps an app the user leaves by clicking a host control", () => {
     frame.focus();
-    press(field); // Firefox: no focusin follows
+    press(field);
+    // Firefox reports both of these while the frame still counts as focused.
+    frame.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+    window.dispatchEvent(new Event("focus"));
     jest.advanceTimersByTime(0);
-    expect(wasStopped()).toBe(true);
     expect(document.activeElement).toBe(field);
+    jest.advanceTimersByTime(50);
+    expect(wasStopped()).toBe(false);
+  });
+
+  it("does not take the frame losing focus for the app gaining it", () => {
+    field.focus();
+    jest.runAllTicks();
+    const swallow = (e: Event) => e.stopImmediatePropagation();
+    window.addEventListener("focusout", swallow, true);
+    frame.focus();
+    window.removeEventListener("focusout", swallow, true);
+    frame.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+    expect(wasStopped()).toBe(false);
+  });
+
+  it("counts a press on a control that cancels the mousedown", () => {
+    const pointerDown = (pointerType: string) =>
+      button.dispatchEvent(
+        Object.assign(new MouseEvent("pointerdown", { bubbles: true }), {
+          pointerType,
+        }),
+      );
+    pointerDown("touch"); // its mousedown comes later, with the focus change
+    expect(shielded()).toBe(false);
+    pointerDown("mouse");
+    expect(shielded()).toBe(true);
   });
 
   it("removes an app that leaves a clicked control unfocusable", () => {
@@ -270,23 +280,34 @@ describe("installAppFocusGuard", () => {
   it.each([
     ["nothing", () => field.blur()],
     ["a focusable panel", () => document.getElementById("panel")!.focus()],
-  ])(
-    "lets the user enter the app after leaving a field for %s",
-    (_n, leave) => {
-      field.focus();
-      leave();
-      jest.advanceTimersByTime(0);
-      expect(shielded()).toBe(false);
-      pointerOverApp(true);
-      frameTakesFocus();
-      expect(wasStopped()).toBe(false);
-    },
-  );
+  ])("still guards after the user leaves a field for %s", (_n, leave) => {
+    field.focus();
+    leave();
+    jest.advanceTimersByTime(50);
+    expect(shielded()).toBe(true);
+    frameTakesFocus();
+    expect(wasStopped()).toBe(true);
+  });
 
-  it("allows an app that focuses itself when a button opened it", () => {
-    uninstall();
-    button.focus();
-    uninstall = installAppFocusGuard(container, onStopped);
+  it("lets the user into the app once they click it", () => {
+    click(field);
+    press(container); // the shielded frame lets the click through to this
+    expect(shielded()).toBe(false);
+    frameTakesFocus();
+    jest.advanceTimersByTime(50);
+    expect(wasStopped()).toBe(false);
+  });
+
+  it("guards again when the user returns from the app", () => {
+    click(field);
+    press(container);
+    frameTakesFocus();
+    click(button);
+    frameTakesFocus();
+    expect(wasStopped()).toBe(true);
+  });
+
+  it("allows an app that focuses itself as it opens", () => {
     frameTakesFocus();
     jest.advanceTimersByTime(50);
     expect(wasStopped()).toBe(false);
