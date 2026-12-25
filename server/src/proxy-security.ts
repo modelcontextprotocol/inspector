@@ -52,6 +52,8 @@ const METADATA_IPV4_ADDRESSES: ReadonlySet<string> = new Set([
  *    link-local, which the range above misses)
  *  - ::ffff: IPv4-mapped IPv6 variants of every IPv4 address above, in both
  *    the dotted and the hex serialization
+ *  - the SIIT (::ffff:0:0:0/96), 6to4 (2002::/16) and IPv4-compatible (::/96)
+ *    variants of the same addresses (see `embeddedIpv4`)
  *  - NAT64 variants of the same addresses, under the RFC 6052 well-known
  *    prefix 64:ff9b::/96 and the RFC 8215 local-use prefix 64:ff9b:1::/48
  *    (see `nat64EmbeddedIpv4s`): on a host with NAT64 egress,
@@ -81,20 +83,13 @@ export function isBlockedProxyAddress(ip: string): boolean {
     const groups = ipv6Groups(ip);
     const [g0, g1, g2, g3, g4, g5, g6, g7] = groups;
 
-    // IPv4-mapped (::ffff:0:0/96) addresses carry an IPv4 address in the low
-    // 32 bits; the verdict is that address's.
-    const highZero = g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0 && g4 === 0;
-    if (highZero && g5 === 0xffff) {
-      return isBlockedProxyAddress(
-        `${g6 >> 8}.${g6 & 0xff}.${g7 >> 8}.${g7 & 0xff}`,
-      );
-    }
+    // An address that carries an IPv4 address takes that address's verdict.
+    const ipv4 = embeddedIpv4(groups);
+    if (ipv4 !== undefined) return isBlockedProxyAddress(ipv4);
 
     // A NAT64 address is blocked if any IPv4 address it may embed is.
-    const embedded = nat64EmbeddedIpv4s(groups);
-    if (embedded !== undefined) {
-      return embedded.some((ipv4) => isBlockedProxyAddress(ipv4));
-    }
+    const nat64Ipv4s = nat64EmbeddedIpv4s(groups);
+    if (nat64Ipv4s !== undefined) return nat64Ipv4s.some(isBlockedProxyAddress);
 
     if ((g0 & 0xffc0) === 0xfe80) return true; // fe80::/10
     // fd00:ec2::254 (AWS IPv6 IMDS)
@@ -110,6 +105,28 @@ export function isBlockedProxyAddress(ip: string): boolean {
     );
   }
   return false;
+}
+
+/**
+ * The IPv4 address an IPv6 address (as `ipv6Groups`) carries at a fixed
+ * position, or `undefined` when it has none of these forms. NAT64 is separate
+ * (see `nat64EmbeddedIpv4s`) because its position can be ambiguous.
+ *
+ *  - `::ffff:0:0/96` (IPv4-mapped), `::ffff:0:0:0/96` (SIIT IPv4-translated,
+ *    RFC 2765) and `::/96` (IPv4-compatible, deprecated by RFC 4291): the low
+ *    32 bits
+ *  - `2002::/16` (6to4, RFC 3056): the 32 bits after the prefix
+ */
+function embeddedIpv4(groups: readonly number[]): string | undefined {
+  const [g0, g1, g2, g3, g4, g5, g6, g7] = groups;
+  const dotted = (high: number, low: number): string =>
+    `${high >> 8}.${high & 0xff}.${low >> 8}.${low & 0xff}`;
+  if (g0 === 0x2002) return dotted(g1, g2);
+  if (g0 !== 0 || g1 !== 0 || g2 !== 0 || g3 !== 0) return undefined;
+  const mapped = g4 === 0 && g5 === 0xffff;
+  const translated = g4 === 0xffff && g5 === 0;
+  const compatible = g4 === 0 && g5 === 0;
+  return mapped || translated || compatible ? dotted(g6, g7) : undefined;
 }
 
 /**
