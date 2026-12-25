@@ -586,6 +586,20 @@ export function useServerCardImport({
       return true;
     } catch (error) {
       setSubmitError(errorMessage(error));
+      // Pin the id this attempt used. A save can land and only the list
+      // reload after it fail; once a refresh then shows the new row, the
+      // proposed id would move to the next free one, and a retry would save
+      // the server a second time. Pinned, a retry reuses the id or is
+      // blocked by the duplicate check.
+      // Set directly: `updateDraft` would clear the error just shown.
+      setState((current) =>
+        current.step === "configure"
+          ? {
+              step: "configure",
+              draft: { ...current.draft, nameOverride: serverId },
+            }
+          : current,
+      );
       return false;
     }
   }

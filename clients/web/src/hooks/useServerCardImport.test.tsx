@@ -256,6 +256,33 @@ describe("useServerCardImport", () => {
     expect(result.current.submitError).toBeUndefined();
   });
 
+  it("keeps a failed save's id, so a retry never saves the server twice (#3398)", async () => {
+    // The save lands but the list reload after it fails; the refresh that
+    // follows then lists the new row. A retry must not move to the next free
+    // id and add a second copy.
+    const onAddServer = vi.fn<UseServerCardImportOptions["onAddServer"]>(
+      async () => Promise.reject(new Error("reload failed")),
+    );
+    const { result, rerender, opts } = setup(
+      { [CARD_URL]: cardAnswer() },
+      { onAddServer },
+    );
+    await fetchFor(result, CARD_URL);
+    act(() => result.current.selectRemote(1));
+    await act(async () => {
+      await result.current.submit();
+    });
+    const savedId = onAddServer.mock.calls[0]?.[0];
+    expect(savedId).toBeTypeOf("string");
+    rerender({ ...opts, existingIds: [String(savedId)] });
+    expect(configureOf(result.current).nameBlocked).toBe(true);
+    expect(configureOf(result.current).canAdd).toBe(false);
+    await act(async () => {
+      await result.current.submit();
+    });
+    expect(onAddServer).toHaveBeenCalledTimes(1);
+  });
+
   it("probes <url>/server-card after an MCP URL and says so", async () => {
     const { result } = setup({
       "http://localhost:3000/mcp": status(405),

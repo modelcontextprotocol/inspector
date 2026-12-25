@@ -655,6 +655,10 @@ export function useServerJsonImport({
       return true;
     } catch (err) {
       setSubmitError(errorMessage(err));
+      // Pin the id this attempt used: see useServerCardImport's submit. A save
+      // that landed before its list reload failed must not let a retry move
+      // to the next free id and save the server twice.
+      setDraft((d) => ({ ...d, nameOverride: sel.serverId }));
       return false;
     }
   }

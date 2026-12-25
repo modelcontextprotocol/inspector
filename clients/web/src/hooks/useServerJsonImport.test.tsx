@@ -498,6 +498,29 @@ describe("useServerJsonImport", () => {
       result.current.validation.some((v) => v.message.includes("save boom")),
     ).toBe(true);
   });
+  it("keeps a failed save's id, so a retry never saves the server twice (#3398)", async () => {
+    // The save lands but the list reload after it fails; the refresh that
+    // follows lists the new row. A retry must not move to `weather-2`.
+    const onAddServer = vi.fn<UseServerJsonImportOptions["onAddServer"]>(
+      async () => {
+        throw new Error("reload failed");
+      },
+    );
+    const { result, rerender } = setup({ onAddServer });
+    typeAndFlush(result, VALID_SERVER_JSON);
+    await act(async () => {
+      await result.current.submit();
+    });
+    expect(onAddServer.mock.calls[0]?.[0]).toBe("weather");
+    rerender({ opened: true, existingIds: ["weather"], onAddServer });
+    expect(result.current.nameBlocked).toBe(true);
+    expect(result.current.canAdd).toBe(false);
+    await act(async () => {
+      await result.current.submit();
+    });
+    expect(onAddServer).toHaveBeenCalledTimes(1);
+  });
+
   describe("runtime-control env vars", () => {
     // Declares a runtime-control default (marked secret, which must not hide
     // it), a registry redirect, and an ordinary secret.
