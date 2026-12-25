@@ -18,15 +18,16 @@
  */
 
 import type { FormEvent } from "react";
+import { RiArrowDownSLine } from "react-icons/ri";
 import {
   Accordion,
   Alert,
-  Anchor,
   Badge,
   Button,
   Code,
   Group,
   Loader,
+  Menu,
   Radio,
   Stack,
   Text,
@@ -63,8 +64,9 @@ export interface ImportServerCardPanelProps {
   onServerNameChange: (name: string) => void;
   onAddServer: () => void;
   /**
-   * Opens the hosting checks for what step 1 holds. The "Check a Server
-   * Card…" link renders only when this is provided (#3369 wires it).
+   * Opens the hosting checks for what step 1 holds. When provided (#3369
+   * wires it), step 1's button becomes a Fetch / Check dropdown (#3398);
+   * without it the button is a plain Fetch.
    */
   onCheckCard?: (target: string) => void;
 }
@@ -113,12 +115,6 @@ const RowTitle = Group.withProps({ gap: "xs", wrap: "nowrap" });
 
 const RowName = Text.withProps({ size: "sm", fw: 500 });
 
-const CheckCardLink = Anchor.withProps({
-  component: "button",
-  type: "button",
-  size: "sm",
-});
-
 const RowVersion = Text.withProps({ size: "sm", c: "dimmed" });
 
 const RowMeta = Stack.withProps({ gap: 2 });
@@ -162,6 +158,40 @@ const OverrideNameInput = TextInput.withProps({
   rightSectionPointerEvents: "auto",
 });
 
+interface FetchCheckMenuProps {
+  disabled: boolean;
+  onFetch: () => void;
+  onCheck: () => void;
+}
+
+/**
+ * Step 1's action as a dropdown, the way the server list's Add Servers is:
+ * Fetch imports the card, Check runs the hosting checks on it. The target is
+ * `type="button"`, so Enter in the field still submits the form, which
+ * fetches.
+ */
+function FetchCheckMenu({ disabled, onFetch, onCheck }: FetchCheckMenuProps) {
+  return (
+    // Stays inline: `Menu` is a compound, non-`factory()` component, so its
+    // `.withProps()` returns a props object rather than a component.
+    <Menu position="bottom-end">
+      <Menu.Target>
+        <Button
+          type="button"
+          disabled={disabled}
+          rightSection={<RiArrowDownSLine size={20} />}
+        >
+          Fetch
+        </Button>
+      </Menu.Target>
+      <Menu.Dropdown>
+        <Menu.Item onClick={onFetch}>Fetch</Menu.Item>
+        <Menu.Item onClick={onCheck}>Check</Menu.Item>
+      </Menu.Dropdown>
+    </Menu>
+  );
+}
+
 interface TargetStepProps {
   input: string;
   onInputChange: (value: string) => void;
@@ -188,9 +218,17 @@ function TargetStep({
             value={input}
             onChange={(e) => onInputChange(e.currentTarget.value)}
           />
-          <Button type="submit" disabled={input.trim() === ""}>
-            Fetch
-          </Button>
+          {onCheckCard ? (
+            <FetchCheckMenu
+              disabled={input.trim() === ""}
+              onFetch={onFetch}
+              onCheck={() => onCheckCard(input)}
+            />
+          ) : (
+            <Button type="submit" disabled={input.trim() === ""}>
+              Fetch
+            </Button>
+          )}
         </TargetRow>
         <HintText>
           A domain is looked up at /.well-known/ai-catalog.json. An MCP server
@@ -199,11 +237,6 @@ function TargetStep({
         <HintText>
           Have the JSON already? Paste it in Import from registry config.
         </HintText>
-        {onCheckCard && (
-          <CheckCardLink onClick={() => onCheckCard(input)}>
-            Check a Server Card…
-          </CheckCardLink>
-        )}
       </BodyStack>
     </form>
   );

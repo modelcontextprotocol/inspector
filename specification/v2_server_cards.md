@@ -184,8 +184,9 @@ is an optional prop, rendered only when supplied:
 
 - #3368's card section renders **Run hosting checks** when given an
   `onRunHostingChecks` callback.
-- #3367's step 1 renders **Check a Server Card…** when given an `onCheckCard`
-  callback.
+- #3367's step 1 turns its **Fetch** button into a **Fetch / Check** dropdown
+  when given an `onCheckCard` callback (#3398). Enter in the field still
+  fetches.
 
 #3369 supplies both, where the modals are composed. Neither surface imports the
 other's components.
@@ -288,12 +289,12 @@ One input field. The Inspector decides from what was typed:
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────┐
-│ Import from Server Card                                      [×] │
+│ Import from Server Card                                                 [×] │
 ├─────────────────────────────────────────────────────────────────────────────┤
 │                                                                             │
 │ Card URL, MCP server URL, or domain                                         │
 │ ┌─────────────────────────────────────────────────────────┐ ┌─────────────┐ │
-│ │ https://weather.example.com/mcp                         │ │    Fetch    │ │
+│ │ https://weather.example.com/mcp                         │ │  Fetch   ▾  │ │
 │ └─────────────────────────────────────────────────────────┘ └─────────────┘ │
 │ A domain is looked up at /.well-known/ai-catalog.json. An MCP server URL    │
 │ is looked up at <url>/server-card.                                          │
@@ -312,7 +313,7 @@ needs to see that before choosing.
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────┐
-│ Import from Server Card                                      [×] │
+│ Import from Server Card                                                 [×] │
 ├─────────────────────────────────────────────────────────────────────────────┤
 │ ← acme.com · AI Catalog · 3 Server Cards                          [Refresh] │
 │                                                                             │
@@ -352,7 +353,7 @@ short summary of what it holds:
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────┐
-│ Import from Server Card                                      [×] │
+│ Import from Server Card                                                 [×] │
 ├─────────────────────────────────────────────────────────────────────────────┤
 │ ← Docs Search · from https://mcp-host-saas.com/acme/docs/server-card        │
 │                                                                             │
@@ -532,8 +533,8 @@ modal again reuses the cache.
 ### Placement
 
 A modal, opened from **Run hosting checks** in the Connection Info card section.
-It can also be opened without a connection, from a **Check a Server Card…**
-link in the import modal's step 1, because a server author may want to check a
+It can also be opened without a connection, from **Check** in the import
+modal's step 1 Fetch / Check dropdown, because a server author may want to check a
 card before anything connects. The report is a structured finding list produced
 by `core/extension/server-card/checks.ts`, so the CLI can print the same list
 (see [TUI, CLI and mcpdo](#tui-cli-and-mcpdo)).

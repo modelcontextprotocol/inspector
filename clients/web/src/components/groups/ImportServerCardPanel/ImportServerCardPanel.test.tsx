@@ -116,24 +116,41 @@ describe("ImportServerCardPanel", () => {
         "a",
       );
       expect(props.onInputChange).toHaveBeenCalledWith("a");
-      expect(
-        screen.queryByRole("button", { name: "Check a Server Card…" }),
-      ).not.toBeInTheDocument();
+      // Without onCheckCard the button is a plain submit, not a dropdown.
+      expect(screen.getByRole("button", { name: "Fetch" })).toHaveAttribute(
+        "type",
+        "submit",
+      );
     });
 
-    it("fetches on submit and offers the check link when wired", async () => {
+    it("offers Fetch and Check from the button's dropdown when wired (#3398)", async () => {
       const user = userEvent.setup();
       const onCheckCard = vi.fn();
       const props = renderPanel(
         { step: "target" },
         { input: "acme.test", onCheckCard },
       );
-      await user.click(screen.getByRole("button", { name: "Fetch" }));
+      const button = screen.getByRole("button", { name: "Fetch" });
+      expect(button).toHaveAttribute("aria-haspopup", "menu");
+      await user.click(button);
+      await user.click(await screen.findByRole("menuitem", { name: "Fetch" }));
       expect(props.onFetch).toHaveBeenCalledTimes(1);
-      await user.click(
-        screen.getByRole("button", { name: "Check a Server Card…" }),
-      );
+      await user.click(screen.getByRole("button", { name: "Fetch" }));
+      await user.click(await screen.findByRole("menuitem", { name: "Check" }));
       expect(onCheckCard).toHaveBeenCalledWith("acme.test");
+    });
+
+    it("still fetches on Enter when the button is a dropdown", async () => {
+      const user = userEvent.setup();
+      const props = renderPanel(
+        { step: "target" },
+        { input: "acme.test", onCheckCard: vi.fn() },
+      );
+      await user.type(
+        screen.getByLabelText("Card URL, MCP server URL, or domain"),
+        "{Enter}",
+      );
+      expect(props.onFetch).toHaveBeenCalledTimes(1);
     });
   });
 

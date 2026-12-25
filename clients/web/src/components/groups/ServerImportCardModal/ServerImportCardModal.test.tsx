@@ -63,7 +63,9 @@ describe("ServerImportCardModal", () => {
       screen.getByLabelText("Card URL, MCP server URL, or domain"),
       "https://modal.test/server-card",
     );
+    // With onCheckCard wired, Fetch is a dropdown of Fetch / Check (#3398).
     await user.click(screen.getByRole("button", { name: "Fetch" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Fetch" }));
     const add = await screen.findByRole("button", { name: "Add Server" });
     await waitFor(() => expect(add).toBeEnabled());
     await user.click(add);
