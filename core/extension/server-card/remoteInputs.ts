@@ -28,6 +28,7 @@
  * Pure and browser-safe.
  */
 
+import { redactUrlQuery } from "../../mcp/fetchTracking.js";
 import type {
   SseServerConfig,
   StreamableHttpServerConfig,
@@ -212,28 +213,207 @@ export function secretHeaderNames(remote: ServerCardRemote): Set<string> {
 }
 
 /**
- * `message` with every entered secret value masked. A resolver diagnostic can
- * quote the substituted URL (an invalid-URL error, say), which would otherwise
- * show a masked field's value in clear text.
+ * Every spelling of a secret value a run will send, longest first, for each
+ * key the remote declares secret. A value is the one entered for the key or,
+ * when none was, the declared `default`. A value the card fixes is public in
+ * the card already, so it is left out unless an entered value overrides it.
+ *
+ * The spellings are the value itself, its two `encodeURI*` forms, its
+ * `application/x-www-form-urlencoded` form (what query redaction writes back
+ * when it re-serializes a query), and the exact text the resolver's URL
+ * serialization made of it, which percent-encodes by URL component and so
+ * matches none of the others in general (`a b[c]` becomes `a%20b[c]` in a
+ * path).
+ *
+ * For masking text that may quote a resolved URL: a resolver diagnostic here,
+ * and the CLI's error envelope once a `--server-card` run is connected
+ * (#3394). Longest first, so a form that contains another is replaced whole.
+ */
+export function secretValueForms(
+  remote: ServerCardRemote,
+  inputs: Readonly<Record<string, string>>,
+): string[] {
+  const { all, byKey } = effectiveSecretValues(remote, inputs);
+  const spelled = new Set<string>();
+  for (const value of all) {
+    spelled.add(value);
+    spelled.add(encodeURI(value));
+    spelled.add(encodeURIComponent(value));
+    spelled.add(formEncoded(value));
+  }
+  for (const form of resolvedUrlForms(remote, inputs, byKey)) {
+    spelled.add(form);
+  }
+  const forms = new Set<string>(spelled);
+  for (const form of spelled) {
+    // How query redaction re-serializes this text where it already sits in
+    // a query: decoded, then form-encoded (`a%20b` is written back `a+b`).
+    forms.add(new URLSearchParams(`k=${form}`).toString().slice(2));
+  }
+  forms.delete("");
+  return [...forms].sort((a, b) => b.length - a.length);
+}
+
+/** `value` as `application/x-www-form-urlencoded` writes it. */
+function formEncoded(value: string): string {
+  return new URLSearchParams([["k", value]]).toString().slice(2);
+}
+
+/**
+ * The secret values the run sends: `all` of them, a declaration's default
+ * included wherever two declarations of one key differ, and `byKey`, the one
+ * value per key that fills the URL.
+ */
+function effectiveSecretValues(
+  remote: ServerCardRemote,
+  inputs: Readonly<Record<string, string>>,
+): { all: Set<string>; byKey: Map<string, string> } {
+  const secret = secretKeys(remote);
+  const all = new Set<string>();
+  const byKey = new Map<string, string>();
+  for (const { key, input } of requiredRemoteInputs(remote)) {
+    if (!secret.has(key) || Object.hasOwn(inputs, key)) continue;
+    if (input.value === undefined && input.default) {
+      all.add(input.default);
+      if (!byKey.has(key) || input === remote.variables?.[key]) {
+        byKey.set(key, input.default);
+      }
+    }
+  }
+  for (const key of secret) {
+    const value = inputs[key];
+    if (!value) continue;
+    all.add(value);
+    byKey.set(key, value);
+  }
+  return { all, byKey };
+}
+
+/**
+ * What the resolved URL contains in place of each secret in `values`: the URL
+ * is resolved as sent, then again with one key set to a sentinel, and the
+ * text the sentinel stands in for is read off the real URL. The sentinel pass
+ * loosens that key's declaration (no `choices`, `default` or `format`), as
+ * the display masking does, so the sentinel passes validation.
+ */
+function resolvedUrlForms(
+  remote: ServerCardRemote,
+  inputs: Readonly<Record<string, string>>,
+  values: ReadonlyMap<string, string>,
+): string[] {
+  const urlOnly = { ...remote, headers: [] };
+  let real: string;
+  try {
+    real = resolveRemote(urlOnly, inputs).url.href;
+  } catch {
+    // Nothing resolved, so nothing was sent: the raw forms cover any message.
+    return [];
+  }
+  const forms: string[] = [];
+  let wholeUrl = false;
+  for (const key of values.keys()) {
+    if (!remote.url.includes(`{${key}}`)) continue;
+    const declared = remote.variables?.[key];
+    const variables =
+      declared === undefined
+        ? remote.variables
+        : { ...remote.variables, [key]: { isSecret: true } };
+    let sentinel: string;
+    try {
+      sentinel = resolveRemote(
+        { ...urlOnly, ...(variables && { variables }) },
+        { ...inputs, [key]: SECRET_SENTINEL },
+      ).url.href;
+    } catch {
+      // The sentinel cannot stand in where the value sits (a whole endpoint,
+      // a scheme and host, a port).
+      wholeUrl = true;
+      continue;
+    }
+    const found = textBetween(real, sentinel.split(SECRET_SENTINEL));
+    // Normalization moved the text around the value (a Punycode host, a
+    // `..` path segment), or the value changed the URL's structure (its own
+    // `?`, `#`, `&` or `=`), which query redaction can then split apart.
+    if (found === undefined || found.some((form) => /[?#&=]/.test(form))) {
+      wholeUrl = true;
+    }
+    forms.push(...(found ?? []));
+  }
+  if (wholeUrl) {
+    // The URL is built from the secret in a way no part of it isolates, so
+    // mask it whole, as written and as query redaction rewrites it.
+    forms.push(real, redactUrlQuery(real));
+  }
+  return forms;
+}
+
+/**
+ * The texts that fill the gaps between `pieces` in `whole`, when `whole` is
+ * the pieces joined by them; `undefined` when it is not. Every gap is tried
+ * at one length first (one URL component, one encoding); when that does not
+ * rebuild `whole`, the gaps are found by searching for each next piece.
+ */
+function textBetween(
+  whole: string,
+  pieces: readonly string[],
+): string[] | undefined {
+  const gaps = pieces.length - 1;
+  if (gaps === 0) return undefined;
+  const fixed = pieces.reduce((sum, piece) => sum + piece.length, 0);
+  const each = (whole.length - fixed) / gaps;
+  if (Number.isInteger(each) && each > 0) {
+    const found: string[] = [];
+    let at = (pieces[0] ?? "").length;
+    for (const piece of pieces.slice(1)) {
+      found.push(whole.slice(at, at + each));
+      at += each + piece.length;
+    }
+    if (rebuilds(whole, pieces, found)) return found;
+  }
+  const found: string[] = [];
+  let at = (pieces[0] ?? "").length;
+  for (const [index, piece] of pieces.slice(1).entries()) {
+    const last = index === gaps - 1;
+    const next = last ? whole.length - piece.length : whole.indexOf(piece, at);
+    if (next < at) return undefined;
+    found.push(whole.slice(at, next));
+    at = next + piece.length;
+  }
+  return rebuilds(whole, pieces, found) ? found : undefined;
+}
+
+/** Whether `pieces` joined by `gaps` is `whole`. */
+function rebuilds(
+  whole: string,
+  pieces: readonly string[],
+  gaps: readonly string[],
+): boolean {
+  return (
+    pieces.map((piece, index) => piece + (gaps[index] ?? "")).join("") === whole
+  );
+}
+
+/** `text` with each of `forms` replaced by the secret mask. */
+export function maskSecretValues(
+  text: string,
+  forms: readonly string[],
+): string {
+  let masked = text;
+  for (const form of forms) masked = masked.split(form).join(SECRET_URL_MASK);
+  return masked;
+}
+
+/**
+ * `message` with every secret value masked. A resolver diagnostic can quote
+ * the substituted URL (an invalid-URL error, say), which would otherwise show
+ * a masked field's value in clear text.
  */
 function redactSecrets(
   message: string,
   remote: ServerCardRemote,
   inputs: Readonly<Record<string, string>>,
 ): string {
-  let redacted = message;
-  for (const key of secretKeys(remote)) {
-    const value = inputs[key];
-    if (value === undefined) continue;
-    for (const form of new Set([
-      value,
-      encodeURI(value),
-      encodeURIComponent(value),
-    ])) {
-      redacted = redacted.split(form).join(SECRET_URL_MASK);
-    }
-  }
-  return redacted;
+  return maskSecretValues(message, secretValueForms(remote, inputs));
 }
 
 /**

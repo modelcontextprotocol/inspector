@@ -1,8 +1,10 @@
 import { describe, it, expect } from "vitest";
 import {
+  maskSecretValues,
   remoteForm,
   resolveRemoteImport,
   secretHeaderNames,
+  secretValueForms,
 } from "@inspector/core/extension/server-card/remoteInputs.js";
 import type { ServerCardRemote } from "@inspector/core/extension/server-card/sdkShim.js";
 
@@ -406,5 +408,163 @@ describe("review fixes (#3391)", () => {
     expect(result.ok && result.displayUrl).toBe(
       "https://host.test/mcp?t=published",
     );
+  });
+});
+
+describe("secretValueForms (#3394)", () => {
+  const remote: ServerCardRemote = {
+    type: "streamable-http",
+    url: "https://mcp.example.com/{tenant}/{token}",
+    variables: {
+      tenant: {},
+      token: { isSecret: true, default: "fallback" },
+      pinned: { isSecret: true, value: "published" },
+    },
+    headers: [
+      { name: "X-Api-Key", isSecret: true },
+      {
+        name: "Authorization",
+        value: "Bearer {bearer}",
+        variables: { bearer: { isSecret: true, default: "anon" } },
+      },
+    ],
+  };
+
+  it("lists entered secret values with their encoded forms, longest first", () => {
+    const forms = secretValueForms(remote, {
+      tenant: "acme",
+      token: "a b/c",
+      "X-Api-Key": "k1",
+    });
+    expect(forms).toEqual([
+      "a%20b%2Fc",
+      "a%20b/c",
+      "a+b%2Fc",
+      "a b/c",
+      "anon",
+      "k1",
+    ]);
+  });
+
+  it("includes the text the resolved URL holds for a secret", () => {
+    const forms = secretValueForms(remote, { tenant: "acme", token: "a b[c]" });
+    expect(forms).toContain("a%20b[c]");
+  });
+
+  it("reads each occurrence when a secret appears in two URL components", () => {
+    const twice: ServerCardRemote = {
+      type: "streamable-http",
+      url: "https://mcp.example.com/{t}/x?q={t}",
+      variables: { t: { isSecret: true } },
+    };
+    const forms = secretValueForms(twice, { t: "a'b" });
+    // A path keeps `'`, a query percent-encodes it.
+    expect(forms).toEqual(expect.arrayContaining(["a'b", "a%27b"]));
+  });
+
+  it("keeps every default when two declarations of a key differ", () => {
+    const repeated: ServerCardRemote = {
+      type: "streamable-http",
+      url: "https://mcp.example.com/mcp",
+      headers: [
+        {
+          name: "X-One",
+          value: "{token}",
+          variables: { token: { isSecret: true, default: "one-secret" } },
+        },
+        {
+          name: "X-Two",
+          value: "{token}",
+          variables: { token: { isSecret: true, default: "two-secret" } },
+        },
+      ],
+    };
+    expect(secretValueForms(repeated, {})).toEqual(
+      expect.arrayContaining(["one-secret", "two-secret"]),
+    );
+  });
+
+  it("masks the resolved URL whole when a secret supplies the endpoint", () => {
+    const endpoint: ServerCardRemote = {
+      type: "streamable-http",
+      url: "{token}/mcp",
+      variables: { token: { isSecret: true } },
+    };
+    expect(
+      secretValueForms(endpoint, { token: "https://EXAMPLE.com/a b[c]" }),
+    ).toContain("https://example.com/a%20b[c]/mcp");
+  });
+
+  it("includes how query redaction re-serializes an encoded secret", () => {
+    const query: ServerCardRemote = {
+      type: "streamable-http",
+      url: "https://mcp.example.com/mcp?key={token}",
+      variables: { token: { isSecret: true } },
+    };
+    expect(secretValueForms(query, { token: "a%20b" })).toContain("a+b");
+  });
+
+  it.each([
+    ["a Punycode host", "https://pré{token}.example/mcp", "bücher"],
+    [
+      "a normalized path",
+      "https://mcp.example.com/one/two/three/{token}",
+      "../../../a b[c]",
+    ],
+  ])(
+    "masks the resolved URL whole when %s moves the text around a secret",
+    (_, url, token) => {
+      const remote: ServerCardRemote = {
+        type: "streamable-http",
+        url,
+        variables: { token: { isSecret: true } },
+      };
+      const forms = secretValueForms(remote, { token });
+      const resolved = resolveRemoteImport(remote, { token });
+      const href = resolved.ok ? resolved.config.url : "unresolved";
+      expect(forms).toContain(href);
+    },
+  );
+
+  it("masks the URL whole, query-redacted too, when a secret adds query structure", () => {
+    const remote: ServerCardRemote = {
+      type: "streamable-http",
+      url: "https://mcp.example.com/mcp?note={token}",
+      variables: { token: { isSecret: true } },
+    };
+    const text = maskSecretValues(
+      "https://mcp.example.com/mcp?note=s3cr3t&code=%5BREDACTED%5D",
+      secretValueForms(remote, { token: "s3cr3t&code=abc" }),
+    );
+    expect(text).not.toContain("s3cr3t");
+  });
+
+  it("adds no resolved form when the URL does not resolve", () => {
+    const broken: ServerCardRemote = {
+      type: "streamable-http",
+      url: "{token}",
+      variables: { token: { isSecret: true } },
+    };
+    expect(secretValueForms(broken, { token: "zz" })).toEqual(["zz"]);
+  });
+
+  it("falls back to a secret's default, and leaves fixed and public values out", () => {
+    const forms = secretValueForms(remote, { tenant: "acme" });
+    expect(forms).toContain("fallback");
+    expect(forms).not.toContain("published");
+    expect(forms).not.toContain("acme");
+  });
+
+  it("includes a fixed value an entered one overrides", () => {
+    expect(secretValueForms(remote, { pinned: "mine" })).toContain("mine");
+  });
+
+  it("masks every form in text", () => {
+    expect(
+      maskSecretValues(
+        "https://mcp.example.com/acme/a%20b%2Fc and a b/c",
+        secretValueForms(remote, { token: "a b/c" }),
+      ),
+    ).toBe("https://mcp.example.com/acme/******** and ********");
   });
 });

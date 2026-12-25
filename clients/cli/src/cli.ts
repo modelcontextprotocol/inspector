@@ -202,10 +202,12 @@ import type {
   OAuthTokens,
 } from "@modelcontextprotocol/client";
 import {
+  attachTextMask,
   CliExitCodeError,
   EXIT_CODES,
   UsageError,
 } from "@inspector/core/cli/error-handler.js";
+import { maskSecretValues } from "@inspector/core/extension/server-card/remoteInputs.js";
 import { MutableRedirectUrlProvider } from "@inspector/core/auth/index.js";
 import { NodeOAuthStorage } from "@inspector/core/auth/node/index.js";
 import { createCliOAuthNavigation } from "@inspector/core/cli/cli-oauth-navigation.js";
@@ -1272,7 +1274,14 @@ function boundVariadicOptions(
   return out;
 }
 
-async function parseArgs(argv?: string[]): Promise<ParseResult> {
+/**
+ * @param secretValues filled with the secret values a `--server-card` run
+ *   connects with, so the caller can mask them in its error envelope
+ */
+async function parseArgs(
+  argv: string[] | undefined,
+  secretValues: string[],
+): Promise<ParseResult> {
   const program = new Command();
   // On a parse/usage ERROR (exitCode !== 0), throw the CommanderError instead
   // of letting commander call process.exit(). The binary entry (index.ts) still
@@ -2108,6 +2117,7 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
     options.serverUrl = connection.serverUrl;
     options.transport = connection.transport;
     options.header = connection.headers;
+    secretValues.push(...connection.secretValues);
   }
 
   // Honour MCP_CATALOG_PATH only when no other source is named. Applying it
@@ -2670,15 +2680,26 @@ export async function runCli(argv?: string[]): Promise<void> {
   // muted for whatever else shares the process — the launcher imports
   // `runCli` as a module, and so does the in-process test runner.
   const warn = console.warn;
+  const secretValues: string[] = [];
   try {
-    await runParsedCli(argv);
+    await runParsedCli(argv, secretValues);
+  } catch (error) {
+    // A `--server-card` secret can sit in the server URL's path, which every
+    // later error may quote and query redaction cannot see (#3394).
+    if (secretValues.length > 0) {
+      attachTextMask(error, (text) => maskSecretValues(text, secretValues));
+    }
+    throw error;
   } finally {
     if (console.warn === discardWarning) console.warn = warn;
   }
 }
 
-async function runParsedCli(argv?: string[]): Promise<void> {
-  const parsed = await parseArgs(argv ?? process.argv);
+async function runParsedCli(
+  argv: string[] | undefined,
+  secretValues: string[],
+): Promise<void> {
+  const parsed = await parseArgs(argv ?? process.argv, secretValues);
   // `--list-stored-auth` / `--print-handoff` already wrote their output.
   if (parsed.shortCircuit) return;
   const {

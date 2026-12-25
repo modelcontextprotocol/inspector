@@ -1362,7 +1362,11 @@ mcp-inspector --cli --server-card https://example.com/mcp/server-card \
 A required input that is not given fails the run (exit `1`) naming every
 missing one and the flag that gives it; a value outside the card's `choices`,
 or a `--card-var` the remote does not declare, fails the same way. A value
-the card declares secret is never echoed. `--header` values the card does not
+the card declares secret, whether given or taken from its `default`, is
+masked as `********` in those messages and in the error envelope of any later
+failure, wherever it sits in the URL (a secret in the URL's path included).
+A successful method's output and `--oauth-debug` lines are not masked.
+`--header` values the card does not
 declare are still sent, and a `--header` replaces a header of the same name the
 card fixes (names match case-insensitively), whose template variables are then
 not asked for. When the card has several remotes, `--transport http` or
