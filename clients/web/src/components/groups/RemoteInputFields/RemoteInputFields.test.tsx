@@ -145,7 +145,7 @@ describe("RemoteInputFields", () => {
     renderWithMantine(
       <RemoteInputFields
         fields={[]}
-        fixedVariables={[{ name: "env", value: "prod" }]}
+        fixedVariables={[{ name: "env", value: "prod", section: "variable" }]}
         fixedHeaders={[]}
         warnings={[]}
         onChange={vi.fn()}
@@ -154,5 +154,22 @@ describe("RemoteInputFields", () => {
     expect(screen.getByText("URL Variables:")).toBeInTheDocument();
     expect(screen.getByText("env: prod")).toBeInTheDocument();
     expect(screen.queryByText("Headers:")).not.toBeInTheDocument();
+  });
+
+  it("lists a fixed variable only a header uses with the headers (#3401)", () => {
+    renderWithMantine(
+      <RemoteInputFields
+        fields={[]}
+        fixedVariables={[
+          { name: "token", value: "fixed-token", section: "header" },
+        ]}
+        fixedHeaders={[]}
+        warnings={[]}
+        onChange={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("Headers:")).toBeInTheDocument();
+    expect(screen.getByText("token: fixed-token")).toBeInTheDocument();
+    expect(screen.queryByText("URL Variables:")).not.toBeInTheDocument();
   });
 });

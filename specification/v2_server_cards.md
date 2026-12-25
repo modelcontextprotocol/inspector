@@ -415,6 +415,13 @@ Mapping from the card's input fields to the form:
 | `format: "number" \| "boolean"` | `NumberInput` / `Switch`, converted to the string forms the spec names                           |
 | `format: "filepath"`            | Plain text field. A remote header has no file to read, so this is shown as a validation warning  |
 
+A fixed variable is listed under the section that uses it (#3401). A header's
+own `variables` entry goes under **Headers**. A remote-level variable goes under
+**URL Variables** when the URL references it, and under **Headers** when only
+a header template does. The pleat's title names only the sections present, so
+a remote whose URL has no variables, with `Authorization: Bearer {token}` and a
+fixed `token`, gets the title "Headers".
+
 The saved config is an ordinary `streamable-http` or `sse` server with `url` and
 `headers`. Nothing about the card is stored with it except, in the server's
 settings, a **card source**, so surface 2 can revisit the same card instead of

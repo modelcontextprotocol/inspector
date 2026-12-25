@@ -354,7 +354,9 @@ describe("ImportServerCardPanel", () => {
           nameOverride: "mine",
           remoteInputs: {
             ...CONFIGURE.remoteInputs,
-            fixedVariables: [{ name: "region", value: "eu" }],
+            fixedVariables: [
+              { name: "region", value: "eu", section: "variable" },
+            ],
           },
         },
       });
@@ -414,7 +416,9 @@ describe("ImportServerCardPanel", () => {
           ...CONFIGURE,
           remoteInputs: {
             fields: [],
-            fixedVariables: [{ name: "region", value: "eu" }],
+            fixedVariables: [
+              { name: "region", value: "eu", section: "variable" },
+            ],
             fixedHeaders: [],
             warnings: [],
           },

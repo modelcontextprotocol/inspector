@@ -27,19 +27,20 @@ export function formatValidationSummary(
 
 interface RemoteInputsShape {
   fields: readonly { section: string }[];
-  fixedVariables: readonly unknown[];
+  fixedVariables: readonly { section: string }[];
   fixedHeaders: readonly unknown[];
 }
 
 /** The inputs pleat's title, naming only the kinds of input the remote has. */
 export function remoteInputsTitle(inputs: RemoteInputsShape): string {
   const { fields, fixedVariables, fixedHeaders } = inputs;
-  const hasVariables =
-    fixedVariables.length > 0 ||
-    fields.some((field) => field.section === "variable");
-  const hasHeaders =
-    fixedHeaders.length > 0 ||
-    fields.some((field) => field.section === "header");
+  // A fixed variable counts where it is listed: one only a header template
+  // references is a header's, not a URL variable (#3401).
+  const inSection = (section: string) =>
+    fields.some((field) => field.section === section) ||
+    fixedVariables.some((fixed) => fixed.section === section);
+  const hasVariables = inSection("variable");
+  const hasHeaders = fixedHeaders.length > 0 || inSection("header");
   if (hasVariables && hasHeaders) return "URL variables and headers";
   return hasVariables ? "URL variables" : "Headers";
 }
