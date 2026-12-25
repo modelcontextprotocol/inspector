@@ -80,7 +80,13 @@ const FieldLabel = Text.withProps({ size: "sm", fw: 600 });
 
 const ValueText = Text.withProps({ size: "sm" });
 
-const MetaText = Text.withProps({ size: "xs", c: "dimmed" });
+// `wrapAnywhere` lets an unbroken value (a long ETag or URL) wrap inside the
+// modal instead of running past its edge (#3395).
+const MetaText = Text.withProps({
+  size: "xs",
+  c: "dimmed",
+  variant: "wrapAnywhere",
+});
 
 const FieldGrid = SimpleGrid.withProps({ cols: 2, spacing: "xs" });
 

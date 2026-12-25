@@ -37,6 +37,13 @@ describe("ServerCardSection", () => {
     );
   });
 
+  it("lets a long unbroken provenance value wrap inside the modal (#3395)", () => {
+    renderWithMantine(<ServerCardSection state={FOUND_MATCHING} />);
+    expect(screen.getByText(/ETag "a1b2"/)).toHaveStyle({
+      overflowWrap: "anywhere",
+    });
+  });
+
   it("lists differences with the live value", () => {
     renderWithMantine(<ServerCardSection state={FOUND_WITH_DIFFERENCES} />);
     expect(screen.getByTestId("server-card-differences")).toHaveTextContent(

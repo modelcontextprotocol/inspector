@@ -90,7 +90,13 @@ const HeaderStart = Group.withProps({ gap: "xs", wrap: "nowrap", miw: 0 });
 
 const HeaderText = Text.withProps({ size: "sm", fw: 500, truncate: "end" });
 
-const BackButton = Button.withProps({ variant: "subtle", size: "xs" });
+// `flex: "none"` keeps the button at its own width: in the nowrap header a
+// long card name would otherwise shrink it to "← Bac" (#3395).
+const BackButton = Button.withProps({
+  variant: "subtle",
+  size: "xs",
+  flex: "none",
+});
 
 const SmallButton = Button.withProps({ variant: "default", size: "xs" });
 
