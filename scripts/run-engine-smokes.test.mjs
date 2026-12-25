@@ -33,6 +33,7 @@ describe("ENGINE_SMOKES", () => {
       "smoke-web-sandbox-navigation.mjs",
       "smoke-web-app.mjs",
       "smoke-web-elicitation.mjs",
+      "smoke-web-app-focus.mjs",
     ]);
     for (const smoke of ENGINE_SMOKES) {
       assert.ok(
@@ -65,6 +66,7 @@ describe("every engine tier consumes ENGINE_SMOKES", () => {
       "smoke:web:sandbox",
       "smoke:web:app",
       "smoke:web:elicit",
+      "smoke:web:focus",
     ]) {
       assert.ok(
         !scripts.smoke.includes(individual),
@@ -134,6 +136,7 @@ describe("each smoke's own docs point at its own command", () => {
     "smoke-web-browser.mjs": "smoke:web:browser",
     "smoke-web-app.mjs": "smoke:web:app",
     "smoke-web-elicitation.mjs": "smoke:web:elicit",
+    "smoke-web-app-focus.mjs": "smoke:web:focus",
     "smoke-web-sandbox-navigation.mjs": "smoke:web:sandbox",
   };
 

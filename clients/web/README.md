@@ -221,9 +221,10 @@ The Apps screen exposes a small, stable set of `data-testid` / `data-*` attribut
 | Attribute                     | Where                | Meaning                                                                                                                                                                                                                |
 | ----------------------------- | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `data-testid="apps-form"`     | Apps content card    | The container that carries the status/error attributes below.                                                                                                                                                          |
-| `data-app-status`             | on `apps-form`       | Renderer lifecycle: `idle` (nothing running) → `loading` (bridge building / `ui/initialize` in flight) → `ready` (view fired `notifications/initialized`) → `error` (bridge factory threw/rejected). Poll for `ready`. |
+| `data-app-status`             | on `apps-form`       | Renderer lifecycle: `idle` (nothing running) → `loading` (bridge building / `ui/initialize` in flight) → `ready` (view fired `notifications/initialized`) → `error` (bridge factory threw/rejected), or `stopped` (closed for taking keyboard focus, see below). Poll for `ready`. |
 | `data-app-error`              | on `apps-form`       | The failure reason string when `data-app-status="error"` (e.g. no connected client); absent otherwise.                                                                                                                 |
 | `data-testid="apps-error"`    | error panel          | Rendered below the frame when the app fails to load (factory throw/reject); shows the reason so the failure isn't a silent blank frame.                                                                                |
+| `data-testid="app-stopped"` | notice in place of the app | Shown while `data-app-status="stopped"`; its button reopens the app with the same input and result. |
 | `data-testid="open-app"`      | Open App button      | Launches the selected app.                                                                                                                                                                                             |
 | `data-testid="apps-stage"`    | Stage-partial button | Snapshots the current form values for progressive-render testing.                                                                                                                                                      |
 | `data-testid="apps-messages"` | messages panel       | `ui/message` submissions from the running view.                                                                                                                                                                        |
@@ -238,7 +239,11 @@ App-rendered **elicitations** (#1854) render through the same `AppRenderer` but 
 
 `scripts/smoke-web-elicitation.mjs` drives both halves against the public fixture (`test-servers/configs/app-elicitation-http.json` and its `-native-` sibling).
 
-The renderer lifecycle itself is `AppRendererStatus` (`loading` | `ready` | `error`) reported via `AppRenderer`'s `onAppStatusChange`; the screen maps it to `data-app-status`. Resource-read failures (malformed/404 UI resource) are surfaced as a toast via the bridge factory's `onResourceError`; because the app never reaches `ready` in that case, a driver times out on `data-app-status` and reads the toast.
+The renderer lifecycle itself is `AppRendererStatus` (`loading` | `ready` | `error` | `stopped`) reported via `AppRenderer`'s `onAppStatusChange`; the screen maps it to `data-app-status`. Resource-read failures (malformed/404 UI resource) are surfaced as a toast via the bridge factory's `onResourceError`; because the app never reaches `ready` in that case, a driver times out on `data-app-status` and reads the toast.
+
+### Keyboard focus
+
+A script in an app's frame can take keyboard focus at any time and would then receive what the user types into the Inspector. While an app is on screen, `src/lib/appFocusGuard.ts` watches for that. Once the user has used one of the Inspector's own controls, or a dialog has opened over the app, only two things count as going back to the app: pressing <kbd>Tab</kbd>, or clicking it. The first click only makes the app usable again; the next one reaches it. An app that takes focus any other way is closed, and a notice offers to reopen it. An app-rendered elicitation closed this way falls back to the native elicitation form.
 
 ## Deep-link auto-connect
 

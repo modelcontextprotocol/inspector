@@ -5,12 +5,13 @@
  * StrictMode and the app handshake; see the comment on `AppRenderer` below.
  */
 
-import { Box } from "@mantine/core";
+import { Alert, Box, Button, Stack, Text } from "@mantine/core";
 import {
   useCallback,
   useEffect,
   useImperativeHandle,
   useRef,
+  useState,
   type Ref,
   type RefObject,
 } from "react";
@@ -26,6 +27,7 @@ import type {
   ElicitResult,
   LoggingMessageNotification,
 } from "@modelcontextprotocol/client";
+import { installAppFocusGuard } from "../../../lib/appFocusGuard";
 import { requestAppElicitation } from "./requestAppElicitation";
 import { endAppView } from "./appViewLiveness";
 import {
@@ -75,9 +77,10 @@ export interface AppRendererHandle {
  * `loading` while the bridge is being built and the view's `ui/initialize`
  * handshake is in flight; `ready` once the view has fired
  * `notifications/initialized`; `error` when the bridge factory throws or
- * rejects (no live view to wait on).
+ * rejects (no live view to wait on); `stopped` when the focus guard closed the
+ * app for taking the keyboard, until the user reopens it.
  */
-export type AppRendererStatus = "loading" | "ready" | "error";
+export type AppRendererStatus = "loading" | "ready" | "error" | "stopped";
 
 export interface AppRendererProps {
   sandboxPath: string;
@@ -87,7 +90,8 @@ export interface AppRendererProps {
   /**
    * Reports the renderer's high-level lifecycle (see {@link AppRendererStatus}).
    * Fires `loading` at the start of every (re)build, `ready` when the view
-   * signals `initialized`, and `error` on a factory throw/rejection.
+   * signals `initialized`, `error` on a factory throw/rejection, and `stopped`
+   * when the focus guard closed the app.
    */
   onAppStatusChange?: (status: AppRendererStatus) => void;
   /**
@@ -139,6 +143,18 @@ export interface AppRendererProps {
   containerRef?: RefObject<HTMLElement | null>;
   ref?: Ref<AppRendererHandle>;
 }
+
+/** What the focus guard watches: the box that holds the app's frame. */
+const FrameBox = Stack.withProps({ w: "100%", h: "100%", gap: 0 });
+
+const StoppedNotice = Alert.withProps({
+  color: "red",
+  title: "This app was closed",
+});
+
+const StoppedStack = Stack.withProps({ gap: "sm", align: "flex-start" });
+
+const ReopenButton = Button.withProps({ variant: "default", size: "xs" });
 
 function toError(err: unknown): Error {
   return err instanceof Error ? err : new Error(String(err));
@@ -211,11 +227,20 @@ export function AppRenderer({
   ref,
 }: AppRendererProps) {
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const frameBoxRef = useRef<HTMLDivElement | null>(null);
+  // The focus guard closed the app (see appFocusGuard.ts). The frame is then
+  // already out of the document, so this must swap the box that held it, not
+  // the frame itself, which React could no longer remove.
+  const [stopped, setStopped] = useState(false);
   const bridgeRef = useRef<AppBridge | null>(null);
   const initializedRef = useRef(false);
   const pendingPartialsRef = useRef<Record<string, unknown>[]>([]);
   const pendingInputRef = useRef<Record<string, unknown> | null>(null);
   const pendingResultRef = useRef<CallToolResult | null>(null);
+  // The last values the host sent, so a reopened app gets them again without
+  // the tool being called a second time.
+  const lastInputRef = useRef<Record<string, unknown> | null>(null);
+  const lastResultRef = useRef<CallToolResult | null>(null);
   const teardownStartedRef = useRef(false);
   // Bridge-lifecycle bookkeeping for the deferred-dispose / reuse dance that
   // keeps a single bridge alive across React StrictMode's dev-only
@@ -438,7 +463,25 @@ export function AppRenderer({
     containerRef,
     flushPending,
     scheduleDispose,
+    // Reopening mounts a new iframe, which needs a bridge of its own.
+    stopped,
   ]);
+
+  // Keep the app from taking the keyboard while the user is in the Inspector.
+  useEffect(() => {
+    const box = frameBoxRef.current;
+    if (stopped || !box) return;
+    return installAppFocusGuard(box, () => {
+      setStopped(true);
+      onAppStatusChangeRef.current?.("stopped");
+    });
+  }, [stopped]);
+
+  function handleReopen() {
+    pendingInputRef.current = lastInputRef.current;
+    pendingResultRef.current = lastResultRef.current;
+    setStopped(false);
+  }
 
   // Push live host-context changes to the running view as discrete partial
   // updates via AppBridge.sendHostContextChange (the SDK's
@@ -511,7 +554,7 @@ export function AppRenderer({
     });
     observer.observe(target);
     return () => observer.disconnect();
-  }, [containerRef]);
+  }, [containerRef, stopped]);
 
   // Display mode: pushes whenever the prop changes (Maximize/Restore). Gated on
   // `initialized` for the same reason as the other host-context pushes.
@@ -530,10 +573,12 @@ export function AppRenderer({
         // Buffered (latest-wins) and released by flushPending once the view is
         // initialized — the handle may be invoked before the bridge resolves.
         pendingInputRef.current = args;
+        lastInputRef.current = args;
         flushPending();
       },
       async sendToolResult(result) {
         pendingResultRef.current = result;
+        lastResultRef.current = result;
         flushPending();
       },
       async requestElicitation(params) {
@@ -569,11 +614,27 @@ export function AppRenderer({
         initializedRef.current = false;
         pendingInputRef.current = null;
         pendingResultRef.current = null;
+        lastInputRef.current = null;
+        lastResultRef.current = null;
         await disposeBridge(bridge);
       },
     }),
     [flushPending],
   );
+
+  if (stopped) {
+    return (
+      <StoppedNotice data-testid="app-stopped">
+        <StoppedStack>
+          <Text size="sm">
+            It took keyboard focus while you were using the Inspector. It may
+            have been trying to read what you type.
+          </Text>
+          <ReopenButton onClick={handleReopen}>Reopen app</ReopenButton>
+        </StoppedStack>
+      </StoppedNotice>
+    );
+  }
 
   // The iframe deliberately has no `sandbox` attribute: `sandboxPath` resolves
   // to the inspector's own bundled sandbox-proxy page (trusted, same-origin),
@@ -581,17 +642,19 @@ export function AppRenderer({
   // iframe. Sandboxing this outer frame would block the postMessage bridge
   // that `AppBridge` relies on.
   return (
-    // Box+iframe is a native element (not a Mantine primitive), so the
-    // `.withProps()` extraction rule doesn't apply.
-    <Box
-      component="iframe"
-      ref={iframeRef}
-      src={sandboxPath}
-      title={appSourceTitle(source)}
-      w="100%"
-      h="100%"
-      bd={0}
-      display="block"
-    />
+    <FrameBox ref={frameBoxRef}>
+      {/* Box+iframe is a native element (not a Mantine primitive), so the
+          `.withProps()` extraction rule doesn't apply. */}
+      <Box
+        component="iframe"
+        ref={iframeRef}
+        src={sandboxPath}
+        title={appSourceTitle(source)}
+        w="100%"
+        h="100%"
+        bd={0}
+        display="block"
+      />
+    </FrameBox>
   );
 }

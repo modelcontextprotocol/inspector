@@ -1,4 +1,4 @@
-import { act } from "@testing-library/react";
+import { act, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import type {
@@ -113,6 +113,47 @@ describe("AppElicitationHost (#1854)", () => {
     expect(screen.queryByTestId("app-elicitation")).toBeNull();
     expect(onFail).toHaveBeenCalledTimes(2);
     expect(onFail.mock.calls[0][1].message).toMatch(/sandbox is not available/);
+  });
+
+  it("falls back to the native form when the app takes the keyboard", async () => {
+    const mock = createMockBridge({});
+    const entry = makeEntry("req-focus");
+    renderWithMantine(
+      <AppElicitationHost
+        entries={[entry]}
+        sandboxPath="/sandbox.html"
+        bridgeFactory={(() => mock.bridge) as BridgeFactory}
+        onSettle={onSettle}
+        onFail={onFail}
+      />,
+    );
+    await flushAsync();
+    const iframe = screen
+      .getByTestId("app-elicitation")
+      .querySelector("iframe")!;
+    act(() => screen.getByRole("button").focus());
+    await act(async () => {
+      HTMLElement.prototype.focus.call(iframe); // as the app does it
+      window.dispatchEvent(new Event("blur"));
+    });
+    expect(onFail).toHaveBeenCalledTimes(1);
+    expect(onFail.mock.calls[0][1].message).toMatch(/taking the keyboard/);
+  });
+
+  it("does not put the user in one of the dialog's own controls", async () => {
+    renderWithMantine(
+      <AppElicitationHost
+        entries={[makeEntry("req-initial")]}
+        sandboxPath="/sandbox.html"
+        bridgeFactory={(() => createMockBridge({}).bridge) as BridgeFactory}
+        onSettle={onSettle}
+        onFail={onFail}
+      />,
+    );
+    await waitFor(() =>
+      expect(document.activeElement).toHaveAttribute("data-autofocus"),
+    );
+    expect(document.activeElement?.closest("button")).toBeNull();
   });
 
   it("forwards the request through the app's bridge once it is ready and settles with the result", async () => {

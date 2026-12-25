@@ -261,6 +261,10 @@ try {
     const app = page
       .frameLocator('[data-testid="app-elicitation"] iframe')
       .frameLocator("iframe");
+    // An app may focus itself as it opens. The focus guard must not close it
+    // for that, nor make the user click twice to answer.
+    await app.locator('[data-testid="choose-a"]').focus();
+    await delay(300);
     await app
       .locator('[data-testid="choose-a"]')
       .click({ timeout: BROWSER_TIMEOUTS.ui });
