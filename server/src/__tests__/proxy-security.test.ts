@@ -2,7 +2,7 @@
  * Unit tests for proxy-security.ts
  *
  * Tests cover:
- *  - isBlockedProxyAddress: IPv4, IPv6, IPv4-mapped and NAT64 IPv6 (hex + dotted), edge cases
+ *  - isBlockedProxyAddress: IPv4, IPv6, IPv6 forms that embed an IPv4 address (hex + dotted), edge cases
  *  - assertSafeProxyTarget: safe IPs, blocked IPs, literal-IP hosts, DNS errors
  *  - createPinnedAgent: correct agent type, lookup always returns pinned IP
  *  - TOCTOU guarantee: the pinned agent never invokes the OS resolver
@@ -230,16 +230,26 @@ describe("isBlockedProxyAddress", () => {
     });
 
     it.each([
-      // The same three forms of a public or loopback address.
+      // The same three forms of a public, loopback or private address.
       "::ffff:0:808:808",
       "::ffff:0:7f00:1",
+      "::ffff:0:a00:1",
       "2002:808:808::1",
       "2002:7f00:1::1",
+      "2002:a00:1::1",
       "::808:808",
+      "::7f00:1",
+      "::a00:1",
       "::",
       // 6to4 embeds its address after the prefix, not in the low 32 bits.
       "2002:808:808::a9fe:a9fe",
-      // Neighbours of the SIIT and 6to4 prefixes.
+      // Neighbours of the mapped, SIIT, compatible and 6to4 prefixes: one
+      // stray bit in any leading group means no embedded address.
+      "0:1::a9fe:a9fe",
+      "0:0:1::a9fe:a9fe",
+      "::1:ffff:a9fe:a9fe",
+      "::1:0:a9fe:a9fe",
+      "::1:a9fe:a9fe",
       "::1:ffff:0:a9fe:a9fe",
       "::ffff:1:a9fe:a9fe",
       "2003:a9fe:a9fe::1",
