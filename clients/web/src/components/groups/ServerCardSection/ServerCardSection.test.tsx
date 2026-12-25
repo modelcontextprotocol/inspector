@@ -45,6 +45,33 @@ describe("ServerCardSection", () => {
     });
   });
 
+  it("puts the agreement status before the card fields (#3398)", () => {
+    const { unmount } = renderWithMantine(
+      <ServerCardSection state={FOUND_MATCHING} />,
+    );
+    const fields = screen.getByRole("table", { name: "Server Card fields" });
+    expect(
+      screen.getByTestId("server-card-match").compareDocumentPosition(fields) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    unmount();
+
+    renderWithMantine(<ServerCardSection state={FOUND_WITH_DIFFERENCES} />);
+    const table = screen.getByRole("table", { name: "Server Card fields" });
+    const differences = screen
+      .getByRole("columnheader", { name: "Server says (live)" })
+      .closest("table");
+    for (const before of [
+      screen.getByTestId("server-card-differences"),
+      differences,
+    ]) {
+      expect(
+        before!.compareDocumentPosition(table) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    }
+  });
+
   it("lists differences with the live value", () => {
     renderWithMantine(<ServerCardSection state={FOUND_WITH_DIFFERENCES} />);
     expect(screen.getByTestId("server-card-differences")).toHaveTextContent(

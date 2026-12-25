@@ -36,6 +36,7 @@ import {
   type HostingCheckGroup,
   type HostingCheckReport,
   type HostingCheckRequest,
+  type HostingCheckSummary,
   type HostingCheckStatus,
 } from "@inspector/core/extension/server-card/checks.js";
 import type { HostingChecksState } from "@inspector/core/extension/server-card/checksStore.js";
@@ -188,6 +189,17 @@ function entryTitle(entry: NonNullable<HostingCheckReport["entries"]>[number]) {
   return `${name} · ${carriage} · ${formatHostingCheckSummary(entry.report.summary)}`;
 }
 
+/**
+ * The grades of `checks` alone. A catalog run's `report.summary` also counts
+ * its entries' checks, which sit in their own pleats, so the Checks pleat
+ * summarises only the rows it shows.
+ */
+function summarizeShown(checks: readonly HostingCheck[]): HostingCheckSummary {
+  const summary: HostingCheckSummary = { pass: 0, warn: 0, fail: 0, skip: 0 };
+  for (const check of checks) summary[check.status] += 1;
+  return summary;
+}
+
 /** A pleat header: its name, then a dimmed summary of what it holds. */
 function PleatTitle({ title, meta }: { title: string; meta: string }) {
   return (
@@ -218,7 +230,7 @@ function Report({
           <Accordion.Control>
             <PleatTitle
               title="Checks"
-              meta={formatHostingCheckSummary(report.summary)}
+              meta={formatHostingCheckSummary(summarizeShown(report.checks))}
             />
           </Accordion.Control>
           <Accordion.Panel>

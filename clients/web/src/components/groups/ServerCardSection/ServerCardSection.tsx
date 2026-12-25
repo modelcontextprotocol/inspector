@@ -69,7 +69,10 @@ export interface ServerCardSectionProps {
   onRunHostingChecks?: (cardUrl: string) => void;
 }
 
-export const SERVER_CARD_SECTION_TITLE = "Server Card (SEP-2127)";
+// Plain "Server Card", without the "(SEP-2127)" the naming rule asks for on a
+// first mention: as a pleat among Connection Info's sections the reference
+// was noise (#3398).
+export const SERVER_CARD_SECTION_TITLE = "Server Card";
 export const RUN_HOSTING_CHECKS_LABEL = "Run hosting checks";
 
 const ActionRow = Group.withProps({ gap: "xs" });

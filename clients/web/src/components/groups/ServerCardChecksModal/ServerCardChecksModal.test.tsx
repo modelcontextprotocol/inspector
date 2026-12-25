@@ -5,6 +5,7 @@ import {
   screen,
   within,
 } from "../../../test/renderWithMantine";
+import { formatHostingCheckSummary } from "@inspector/core/extension/server-card/checks.js";
 import { ServerCardChecksModal } from "./ServerCardChecksModal";
 import { CARD_REPORT, CATALOG_REPORT } from "./ServerCardChecksModal.fixtures";
 
@@ -118,6 +119,28 @@ describe("ServerCardChecksModal", () => {
       await screen.findByText(
         `OPTIONS ${CATALOG_REPORT.url} → no answer (connect ECONNREFUSED) · CORS preflight`,
       ),
+    ).toBeInTheDocument();
+  });
+
+  it("summarises only the catalog's own checks in the Checks pleat (#3398)", () => {
+    renderModal({
+      status: "done",
+      target: "example.com",
+      report: CATALOG_REPORT,
+    });
+    // The run's summary also counts the entries' checks, shown in their own
+    // pleats; the Checks pleat counts the rows it shows.
+    const count = (status: string) =>
+      CATALOG_REPORT.checks.filter((check) => check.status === status).length;
+    const shown = formatHostingCheckSummary({
+      pass: count("pass"),
+      warn: count("warn"),
+      fail: count("fail"),
+      skip: count("skip"),
+    });
+    expect(shown).not.toBe(formatHostingCheckSummary(CATALOG_REPORT.summary));
+    expect(
+      screen.getByRole("button", { name: `Checks ${shown}` }),
     ).toBeInTheDocument();
   });
 

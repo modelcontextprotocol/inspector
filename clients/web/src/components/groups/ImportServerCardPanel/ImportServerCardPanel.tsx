@@ -144,9 +144,11 @@ const CardContents = Code.withProps({ block: true });
 
 const PleatStack = Stack.withProps({ gap: "sm" });
 
-const PleatLabel = Group.withProps({ gap: "xs", wrap: "nowrap" });
+// Wraps rather than truncating: the summary is what a collapsed pleat is
+// read for, so it stays whole on a narrow or zoomed viewport.
+const PleatLabel = Group.withProps({ gap: "xs" });
 
-const PleatMeta = Text.withProps({ size: "sm", c: "dimmed", truncate: "end" });
+const PleatMeta = Text.withProps({ size: "sm", c: "dimmed" });
 
 const DefaultNameInput = TextInput.withProps({
   label: "From the card",
@@ -373,7 +375,10 @@ function ConfigureStep({
     remoteInputs.fields.length > 0 ||
     remoteInputs.fixedVariables.length > 0 ||
     remoteInputs.fixedHeaders.length > 0;
-  const serverName = configure.nameOverride || configure.defaultServerName;
+  // Trimmed as saving trims it: a whitespace-only override falls back to the
+  // card's name, so the header names the server that Add Server will save.
+  const serverName =
+    configure.nameOverride.trim() || configure.defaultServerName;
   return (
     <BodyStack>
       <HeaderStart>

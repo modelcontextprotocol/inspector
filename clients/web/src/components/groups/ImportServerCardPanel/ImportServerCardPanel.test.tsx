@@ -245,6 +245,16 @@ describe("ImportServerCardPanel", () => {
       ).toHaveTextContent("mine");
     });
 
+    it("names the default server when the override is only whitespace", () => {
+      renderPanel({
+        step: "configure",
+        configure: { ...CONFIGURE, nameOverride: "   " },
+      });
+      expect(
+        screen.getByRole("button", { name: /Server name/ }),
+      ).toHaveTextContent("Server namedocs");
+    });
+
     it("names a variables-only inputs pleat", () => {
       renderPanel({
         step: "configure",

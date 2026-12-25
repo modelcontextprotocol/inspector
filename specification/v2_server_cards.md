@@ -140,7 +140,7 @@ confused in code or in the UI.
 
 | Where                               | Name                                                                                                                                                             |
 | ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| UI copy, first mention on a surface | **Server Card (SEP-2127)**                                                                                                                                       |
+| UI copy, first mention on a surface | **Server Card (SEP-2127)**, except Connection Info's pleat title, which is plain **Server Card** among the modal's other section titles (#3398)                 |
 | UI copy, after that                 | **Server Card**, always capitalized                                                                                                                              |
 | `core/` namespace                   | `core/extension/server-card/`                                                                                                                                    |
 | Types and hooks                     | always qualified: `ServerCardDocument`, `ServerCardCheck`, `useServerCardDocument`. Never a bare `ServerCard` or `ServerCardProps`, which are the UI component's |
@@ -454,9 +454,9 @@ modal again reuses the cache.
 ┌─────────────────────────────────────────────────────────────────────────────┐
 │ Connection Info                                                         [×] │
 ├─────────────────────────────────────────────────────────────────────────────┤
-│ ...Server Implementation, Connection Activity, Discovery...                 │
-│                                                                             │
-│ Server Card (SEP-2127)                     [Run hosting checks] [Refresh]   │
+│ ▸ Server Implementation · ▸ Connection Activity · ▸ Discovery               │
+│ ▾ Server Card                                                               │
+│ [Run hosting checks] [Refresh]                                              │
 │ ⚠ 2 differences from the live connection (the live value is authoritative): │
 │ ┌──────────────────┬─────────────────────────┬────────────────────────────┐ │
 │ │ Field            │ Card says               │ Server says (live)         │ │
@@ -507,7 +507,8 @@ modal again reuses the cache.
 ### Not found, and errors
 
 ```
-│ Server Card (SEP-2127)                                         [Refresh]    │
+│ ▾ Server Card                                                               │
+│ [Refresh]                                                                   │
 │ This server doesn't publish a Server Card at                                │
 │ https://weather.example.com/mcp/server-card (404).                          │
 │ A card is optional. Learn more ↗                                            │
