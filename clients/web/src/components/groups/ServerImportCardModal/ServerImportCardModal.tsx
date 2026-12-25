@@ -61,7 +61,7 @@ export function ServerImportCardModal({
     <AppModalLg
       opened={opened}
       onClose={onClose}
-      title={<ModalTitle>Import from Server Card (SEP-2127)</ModalTitle>}
+      title={<ModalTitle>Import from Server Card</ModalTitle>}
     >
       <ImportServerCardPanel
         input={vm.input}

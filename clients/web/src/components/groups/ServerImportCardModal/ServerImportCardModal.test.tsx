@@ -41,7 +41,7 @@ describe("ServerImportCardModal", () => {
       />,
     );
     expect(
-      screen.queryByText("Import from Server Card (SEP-2127)"),
+      screen.queryByText("Import from Server Card"),
     ).not.toBeInTheDocument();
   });
 
@@ -58,9 +58,7 @@ describe("ServerImportCardModal", () => {
         onCheckCard={vi.fn()}
       />,
     );
-    expect(
-      screen.getByText("Import from Server Card (SEP-2127)"),
-    ).toBeInTheDocument();
+    expect(screen.getByText("Import from Server Card")).toBeInTheDocument();
     await user.type(
       screen.getByLabelText("Card URL, MCP server URL, or domain"),
       "https://modal.test/server-card",

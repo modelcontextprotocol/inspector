@@ -140,7 +140,7 @@ confused in code or in the UI.
 
 | Where                               | Name                                                                                                                                                             |
 | ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| UI copy, first mention on a surface | **Server Card (SEP-2127)**, except Connection Info's pleat title, which is plain **Server Card** among the modal's other section titles (#3398)                 |
+| UI copy, first mention on a surface | **Server Card (SEP-2127)** in the TUI and the CLI help. The web's titles (the import dialog, the Connection Info pleat) are plain **Server Card** (#3398)           |
 | UI copy, after that                 | **Server Card**, always capitalized                                                                                                                              |
 | `core/` namespace                   | `core/extension/server-card/`                                                                                                                                    |
 | Types and hooks                     | always qualified: `ServerCardDocument`, `ServerCardCheck`, `useServerCardDocument`. Never a bare `ServerCard` or `ServerCardProps`, which are the UI component's |
@@ -288,7 +288,7 @@ One input field. The Inspector decides from what was typed:
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────┐
-│ Import from Server Card (SEP-2127)                                      [×] │
+│ Import from Server Card                                      [×] │
 ├─────────────────────────────────────────────────────────────────────────────┤
 │                                                                             │
 │ Card URL, MCP server URL, or domain                                         │
@@ -312,7 +312,7 @@ needs to see that before choosing.
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────┐
-│ Import from Server Card (SEP-2127)                                      [×] │
+│ Import from Server Card                                      [×] │
 ├─────────────────────────────────────────────────────────────────────────────┤
 │ ← acme.com · AI Catalog · 3 Server Cards                          [Refresh] │
 │                                                                             │
@@ -352,7 +352,7 @@ short summary of what it holds:
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────┐
-│ Import from Server Card (SEP-2127)                                      [×] │
+│ Import from Server Card                                      [×] │
 ├─────────────────────────────────────────────────────────────────────────────┤
 │ ← Docs Search · from https://mcp-host-saas.com/acme/docs/server-card        │
 │                                                                             │
