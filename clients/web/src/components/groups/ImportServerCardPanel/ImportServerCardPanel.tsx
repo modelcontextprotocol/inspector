@@ -48,9 +48,13 @@ import {
 import { ContentViewer } from "../../elements/ContentViewer/ContentViewer";
 import { ClearButton } from "../../elements/ClearButton/ClearButton";
 import {
+  formatValidationSummary,
+  remoteInputsTitle,
+} from "../../../utils/importPleats";
+import {
   LaunchPreviewDetails,
+  PleatTitle,
   ValidationList,
-  type ValidationResult,
 } from "../ImportServerJsonPanel/ImportServerJsonPanel";
 import { RemoteInputFields } from "../RemoteInputFields/RemoteInputFields";
 
@@ -148,12 +152,6 @@ const ErrorDetail = Text.withProps({ size: "sm", ff: "monospace" });
 const LoadingRow = Group.withProps({ gap: "sm" });
 
 const PleatStack = Stack.withProps({ gap: "sm" });
-
-// Wraps rather than truncating: the summary is what a collapsed pleat is
-// read for, so it stays whole on a narrow or zoomed viewport.
-const PleatLabel = Group.withProps({ gap: "xs" });
-
-const PleatMeta = Text.withProps({ size: "sm", c: "dimmed" });
 
 const DefaultNameInput = TextInput.withProps({
   label: "From the card",
@@ -406,57 +404,8 @@ function formatConfigureHeader(configure: CardImportConfigure): string {
   return `${configure.title} · ${configure.sourceLabel}`;
 }
 
-const VALIDATION_SUMMARY: ReadonlyArray<
-  [ValidationResult["type"], string, string]
-> = [
-  ["error", "error", "errors"],
-  ["warning", "warning", "warnings"],
-  ["info", "note", "notes"],
-  ["success", "passed", "passed"],
-];
-
-/** "1 warning, 1 note, 1 passed": what the Validation pleat holds. */
-function formatValidationSummary(
-  validation: readonly ValidationResult[],
-): string {
-  return VALIDATION_SUMMARY.map(([type, one, many]) => {
-    const count = validation.filter((result) => result.type === type).length;
-    return count === 0 ? "" : `${count} ${count === 1 ? one : many}`;
-  })
-    .filter((part) => part !== "")
-    .join(", ");
-}
-
-/** The inputs pleat's title, naming only the kinds of input the remote has. */
-function inputsTitle(configure: CardImportConfigure): string {
-  const { fields, fixedVariables, fixedHeaders } = configure.remoteInputs;
-  const hasVariables =
-    fixedVariables.length > 0 ||
-    fields.some((field) => field.section === "variable");
-  const hasHeaders =
-    fixedHeaders.length > 0 ||
-    fields.some((field) => field.section === "header");
-  if (hasVariables && hasHeaders) return "URL variables and headers";
-  return hasVariables ? "URL variables" : "Headers";
-}
-
 /** The pleats open on arrival: everything but the name and the raw card. */
 const OPEN_PLEATS = ["validation", "remote", "inputs", "saved"];
-
-interface PleatTitleProps {
-  title: string;
-  meta?: string;
-}
-
-/** A pleat header: its name, then a dimmed summary of what it holds. */
-function PleatTitle({ title, meta }: PleatTitleProps) {
-  return (
-    <PleatLabel>
-      <Text>{title}</Text>
-      {meta && <PleatMeta>{meta}</PleatMeta>}
-    </PleatLabel>
-  );
-}
 
 function ConfigureStep({
   configure,
@@ -525,7 +474,7 @@ function ConfigureStep({
         {hasInputs && (
           <Accordion.Item value="inputs">
             <Accordion.Control>
-              <PleatTitle title={inputsTitle(configure)} />
+              <PleatTitle title={remoteInputsTitle(configure.remoteInputs)} />
             </Accordion.Control>
             <Accordion.Panel>
               <RemoteInputFields

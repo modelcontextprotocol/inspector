@@ -160,6 +160,7 @@ describe("ServerImportJsonModal", () => {
       />,
     );
     await pasteJson(npmJson);
+    await user.click(screen.getByRole("button", { name: /^Server name/ }));
     await user.type(screen.getByLabelText("Override"), "my-weather");
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "Add Server" })).toBeEnabled(),
@@ -329,6 +330,7 @@ describe("ServerImportJsonModal", () => {
       />,
     );
     await pasteJson(npmJson);
+    await user.click(screen.getByRole("button", { name: /^Server name/ }));
     await user.type(screen.getByLabelText("Override"), "bad id!");
     expect(
       await screen.findByText(/Server id must use only letters/),

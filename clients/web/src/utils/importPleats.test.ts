@@ -1,0 +1,37 @@
+import { describe, it, expect } from "vitest";
+import { formatValidationSummary, remoteInputsTitle } from "./importPleats";
+
+describe("formatValidationSummary", () => {
+  it("counts each kind, errors first, and skips absent kinds", () => {
+    expect(
+      formatValidationSummary([
+        { type: "success" },
+        { type: "warning" },
+        { type: "warning" },
+        { type: "error" },
+        { type: "info" },
+      ]),
+    ).toBe("1 error, 2 warnings, 1 note, 1 passed");
+    expect(formatValidationSummary([{ type: "info" }, { type: "info" }])).toBe(
+      "2 notes",
+    );
+    expect(formatValidationSummary([])).toBe("");
+  });
+});
+
+describe("remoteInputsTitle", () => {
+  const none = { fields: [], fixedVariables: [], fixedHeaders: [] };
+  it("names only the kinds of input present", () => {
+    expect(
+      remoteInputsTitle({ ...none, fields: [{ section: "variable" }] }),
+    ).toBe("URL variables");
+    expect(remoteInputsTitle({ ...none, fixedHeaders: [{}] })).toBe("Headers");
+    expect(
+      remoteInputsTitle({
+        ...none,
+        fixedVariables: [{}],
+        fields: [{ section: "header" }],
+      }),
+    ).toBe("URL variables and headers");
+  });
+});
