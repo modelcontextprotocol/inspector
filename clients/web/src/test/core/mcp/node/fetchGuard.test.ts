@@ -130,16 +130,26 @@ describe("isBlockedAddress", () => {
     "64:ff9b:0:0:1::a9fe:a9fe",
     "2001:db8::a9fe:a9fe",
     "fd00:ec2::",
-    // The same three forms of a public or loopback address.
+    // The same three forms of a public, loopback or private address.
     "::ffff:0:808:808",
     "::ffff:0:7f00:1",
+    "::ffff:0:a00:1",
     "2002:808:808::1",
     "2002:7f00:1::1",
+    "2002:a00:1::1",
     "::808:808",
+    "::7f00:1",
+    "::a00:1",
     "::",
     // 6to4 embeds its address after the prefix, not in the low 32 bits.
     "2002:808:808::a9fe:a9fe",
-    // Neighbours of the SIIT and 6to4 prefixes.
+    // Neighbours of the mapped, SIIT, compatible and 6to4 prefixes: one
+    // stray bit in any leading group means no embedded address.
+    "0:1::a9fe:a9fe",
+    "0:0:1::a9fe:a9fe",
+    "::1:ffff:a9fe:a9fe",
+    "::1:0:a9fe:a9fe",
+    "::1:a9fe:a9fe",
     "::1:ffff:0:a9fe:a9fe",
     "::ffff:1:a9fe:a9fe",
     "2003:a9fe:a9fe::1",
