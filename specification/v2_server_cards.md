@@ -270,9 +270,9 @@ input to the same panel.
 ┌─────────────────────────────────┐
 │ [Add Servers ▼]                 │
 ├─────────────────────────────────┤
-│ + Add manually                  │
-│ Import from client config       │
-│ Import from registry config     │
+│ Add manually…                   │
+│ Import from client config…      │
+│ Import from registry config…    │
 │ Import from Server Card…        │  ← new
 └─────────────────────────────────┘
 ```
