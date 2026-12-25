@@ -201,6 +201,9 @@ const PATHS: Record<string, (page: Page) => Promise<void>> = {
     await page.waitForTimeout(100);
     await page.keyboard.press("Shift+Tab", { delay: 60 });
   },
+  "clicks a label": async (page) => {
+    await page.locator('label[for="sse-url-input"]').click();
+  },
   "picks from a dropdown and tabs on": async (page) => {
     // The list closes if the app takes focus, so the user may open it twice.
     await expect(async () => {
@@ -239,11 +242,14 @@ test.describe("MCP App focus guard", () => {
     page,
   }) => {
     await openApp(page, APPS["grabs focus on a timer"]);
+    await clickInApp(page);
     const id = page.getByTestId("oauth-client-id-input");
     await id.fill(TYPED);
+    // Filling the field got the app closed. Copy once that is over: WebKit can
+    // drop a key pressed while the frame is being removed.
+    await expect(closedNotice(page)).toBeVisible();
     await id.selectText();
     await page.keyboard.press("ControlOrMeta+c");
-    // Filling the field got the app closed; the user reopens it.
     await page.getByRole("button", { name: "Reopen app" }).click();
     await clickInApp(page);
 
@@ -296,6 +302,33 @@ test.describe("MCP App focus guard", () => {
   test("the user can click into an app and type", async ({ page }) => {
     await openApp(page, APPS["grabs focus on a timer"]);
     await clickInApp(page);
+    await page.keyboard.type(TYPED, { delay: 25 });
+
+    await expect.poll(() => stolen(page)).toBe(TYPED);
+    await expect(closedNotice(page)).toBeHidden();
+  });
+
+  test("leaving the page with Tab held does not let the app in later", async ({
+    page,
+  }) => {
+    await openApp(page, APPS["grabs focus on a timer"]);
+    await clickInApp(page);
+    const secret = page.getByTestId("oauth-client-secret-input");
+    await secret.click();
+    await page.getByRole("button", { name: "Reopen app" }).click();
+    await clickInApp(page);
+    await secret.focus();
+    // As when switching browser tabs: the keyup goes to another page.
+    await secret.dispatchEvent("keydown", { key: "Tab", ctrlKey: true });
+    await page.waitForTimeout(100);
+    await page.keyboard.type(TYPED, { delay: 25 });
+    expect(await stolen(page)).toBe("");
+  });
+
+  test("the user can tab into an app and type", async ({ page }) => {
+    await openApp(page, quietApp);
+    await page.getByRole("button", { name: "Close app" }).focus();
+    await page.keyboard.press("Tab");
     await page.keyboard.type(TYPED, { delay: 25 });
 
     await expect.poll(() => stolen(page)).toBe(TYPED);

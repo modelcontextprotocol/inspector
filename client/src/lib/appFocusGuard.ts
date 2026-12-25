@@ -35,8 +35,8 @@ const RECHECK_INTERVAL_MS = 50;
  * focusable containers (a tab panel) are left out: clicking blank space in one
  * says nothing about where the user means to type.
  */
-const CONTROLS =
-  "input, textarea, select, button, a[href], [contenteditable], [role=combobox]";
+const FIELDS = "input, textarea, select, [contenteditable], [role=combobox]";
+const CONTROLS = `${FIELDS}, button, a[href], [role=option]`;
 
 /**
  * Guard the app frame rendered anywhere inside `container`. `onStopped` runs
@@ -49,7 +49,7 @@ export function installAppFocusGuard(
 ): () => void {
   /** The host control the user last used; null once they entered the app. */
   let control: HTMLElement | null = null;
-  /** The Tab press in progress, which may move focus into the frame. */
+  /** The Tab press being handled, which may move focus into the frame. */
   let tab: KeyboardEvent | null = null;
   /** A press on a control is being handled, so focus has not settled yet. */
   let pressing = false;
@@ -115,7 +115,6 @@ export function installAppFocusGuard(
   const onPress = (event: MouseEvent) => {
     // A touch moves focus only on release, when it is reported as a mousedown.
     if ("pointerType" in event && event.pointerType !== "mouse") return;
-    tab = null;
     if (event.target instanceof Node && container.contains(event.target)) {
       setControl(null);
       return;
@@ -124,30 +123,49 @@ export function installAppFocusGuard(
     if (!pressed || pressed.matches(":disabled")) return;
     setControl(pressed);
     pressing = true;
+    // Focusing a control by hand is right only for a press that would have done
+    // so: a right-click must not activate a tab, nor a label lose its selection.
+    const focusable =
+      event.target instanceof Element &&
+      event.target.closest(CONTROLS) === pressed &&
+      (event.button === 0 || pressed.matches(FIELDS));
     setTimeout(() => {
+      const frame = appFrame();
       const active = document.activeElement;
-      if (
-        appFrame() &&
-        pressed.isConnected &&
-        (active === document.body || active === appFrame())
-      ) {
-        // Not every press moves focus: Safari does not focus buttons, and a
-        // control may cancel it. Ask before concluding the app prevents it.
-        pressed.focus();
-        if (document.activeElement !== pressed) stopApp();
+      if (frame && pressed.isConnected) {
+        if (focusable && (active === document.body || active === frame)) {
+          // Not every press moves focus: Safari does not focus buttons, and a
+          // control may cancel it. Ask before concluding the app prevents it.
+          pressed.focus();
+          if (document.activeElement !== pressed) stopApp();
+        } else if (active === frame) {
+          frame.blur();
+        }
       }
       pressing = false;
       check();
     }, 0);
   };
 
+  // A label focuses its field only on release, once the click was handled.
+  const onClick = () => {
+    setTimeout(check, 0);
+  };
+
   const onKeyDown = (event: KeyboardEvent) => {
-    tab = event.key === "Tab" ? event : null;
     const typedIn = hostControl(event.target);
     if (typedIn) setControl(typedIn);
-  };
-  const onKeyUp = () => {
-    tab = null;
+    // With a modifier, Tab switches browser tabs or windows instead.
+    const movesFocus =
+      event.key === "Tab" && !event.ctrlKey && !event.altKey && !event.metaKey;
+    tab = movesFocus ? event : null;
+    if (!movesFocus) return;
+    // Focus has moved by then. Waiting for the keyup would leave Tab excusing
+    // the app for as long as the user is away, if it is released elsewhere.
+    setTimeout(() => {
+      check();
+      if (tab === event) tab = null;
+    }, 0);
   };
 
   const recheck = setInterval(() => {
@@ -162,8 +180,8 @@ export function installAppFocusGuard(
   // Both: a dropdown that cancels pointerdown never gets a mousedown.
   document.addEventListener("pointerdown", onPress, true);
   document.addEventListener("mousedown", onPress, true);
+  document.addEventListener("click", onClick, true);
   document.addEventListener("keydown", onKeyDown, true);
-  document.addEventListener("keyup", onKeyUp, true);
   // Browsers slow the timer in a hidden tab, so check on the way back too.
   document.addEventListener("visibilitychange", checkNow);
   window.addEventListener("focus", checkNow);
@@ -178,8 +196,8 @@ export function installAppFocusGuard(
     document.removeEventListener("focusout", onFocusOut, true);
     document.removeEventListener("pointerdown", onPress, true);
     document.removeEventListener("mousedown", onPress, true);
+    document.removeEventListener("click", onClick, true);
     document.removeEventListener("keydown", onKeyDown, true);
-    document.removeEventListener("keyup", onKeyUp, true);
     document.removeEventListener("visibilitychange", checkNow);
     window.removeEventListener("focus", checkNow);
     window.removeEventListener("blur", checkNow);

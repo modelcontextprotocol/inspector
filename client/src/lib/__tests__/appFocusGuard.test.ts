@@ -104,10 +104,40 @@ describe("installAppFocusGuard", () => {
 
   it("does not let an earlier Tab press excuse a later theft", () => {
     field.focus();
-    key("keydown", "Tab");
-    key("keyup", "Tab");
+    key("keydown", "Tab"); // released in another window: no keyup
+    jest.advanceTimersByTime(0);
     frameTakesFocus();
     expect(wasStopped()).toBe(true);
+  });
+
+  it.each(["ctrlKey", "altKey", "metaKey"])(
+    "does not excuse a Tab press with %s, which moves no focus",
+    (modifier) => {
+      field.focus();
+      field.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Tab",
+          bubbles: true,
+          [modifier]: true,
+        }),
+      );
+      frameTakesFocus();
+      expect(wasStopped()).toBe(true);
+    },
+  );
+
+  it("lets the user into the app when Tab reports nothing but the result", () => {
+    field.focus();
+    jest.runAllTicks();
+    jest.advanceTimersByTime(0);
+    key("keydown", "Tab");
+    const swallow = (e: Event) => e.stopImmediatePropagation();
+    window.addEventListener("focusout", swallow, true);
+    frame.focus();
+    window.removeEventListener("focusout", swallow, true);
+    jest.advanceTimersByTime(50);
+    expect(wasStopped()).toBe(false);
+    expect(shielded()).toBe(false);
   });
 
   it("does not let tabbing into a field excuse a theft from it", () => {
@@ -145,6 +175,7 @@ describe("installAppFocusGuard", () => {
     ["select", "<select></select>"],
     ["button", "<button></button>"],
     ["link", '<a href="#x">x</a>'],
+    ["option", '<div role="option" tabindex="0"></div>'],
     ["combobox", '<div role="combobox" tabindex="0"></div>'],
     ["contenteditable", '<div contenteditable="true" tabindex="0"></div>'],
   ])(
@@ -249,15 +280,61 @@ describe("installAppFocusGuard", () => {
     expect(wasStopped()).toBe(false);
   });
 
-  it("protects the field of a clicked label", () => {
+  it.each([
+    ["a label", "label", 0],
+    ["a right-clicked button", "button", 2],
+  ])("only takes focus out of the app on a press on %s", (_n, tag, which) => {
+    document.body.insertAdjacentHTML(
+      "beforeend",
+      `<label for="field">Secret</label>`,
+    );
+    frame.focus();
+    document
+      .querySelector(tag)!
+      .dispatchEvent(
+        new MouseEvent("mousedown", { bubbles: true, button: which }),
+      );
+    jest.advanceTimersByTime(0);
+    expect(document.activeElement).toBe(document.body);
+    expect(shielded()).toBe(true);
+    jest.advanceTimersByTime(50);
+    expect(wasStopped()).toBe(false);
+    frameTakesFocus();
+    expect(wasStopped()).toBe(true);
+  });
+
+  it("returns focus to the field of a pressed label", () => {
     document.body.insertAdjacentHTML(
       "beforeend",
       `<label for="field">Secret</label>`,
     );
     press(document.querySelector("label")!);
     jest.advanceTimersByTime(0);
+    frameTakesFocus();
     expect(document.activeElement).toBe(field);
+  });
+
+  it("checks as soon as a click was handled", () => {
+    field.focus();
+    jest.runAllTicks();
+    jest.advanceTimersByTime(0);
+    const swallow = (e: Event) => e.stopImmediatePropagation();
+    document.body.click();
+    window.addEventListener("focusout", swallow, true);
+    frame.focus();
+    window.removeEventListener("focusout", swallow, true);
     expect(wasStopped()).toBe(false);
+    jest.advanceTimersByTime(0);
+    expect(wasStopped()).toBe(true);
+  });
+
+  it("focuses a right-clicked field, where the user may paste", () => {
+    frame.focus();
+    field.dispatchEvent(
+      new MouseEvent("mousedown", { bubbles: true, button: 2 }),
+    );
+    jest.advanceTimersByTime(0);
+    expect(document.activeElement).toBe(field);
   });
 
   it("ignores a press on a disabled control or on blank space", () => {
