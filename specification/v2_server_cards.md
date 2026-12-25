@@ -140,7 +140,7 @@ confused in code or in the UI.
 
 | Where                               | Name                                                                                                                                                             |
 | ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| UI copy, first mention on a surface | **Server Card (SEP-2127)**                                                                                                                                       |
+| UI copy, first mention on a surface | **Server Card (SEP-2127)** in the TUI and the CLI help. The web's titles (the import dialog, the Connection Info pleat) are plain **Server Card** (#3398)           |
 | UI copy, after that                 | **Server Card**, always capitalized                                                                                                                              |
 | `core/` namespace                   | `core/extension/server-card/`                                                                                                                                    |
 | Types and hooks                     | always qualified: `ServerCardDocument`, `ServerCardCheck`, `useServerCardDocument`. Never a bare `ServerCard` or `ServerCardProps`, which are the UI component's |
@@ -184,8 +184,9 @@ is an optional prop, rendered only when supplied:
 
 - #3368's card section renders **Run hosting checks** when given an
   `onRunHostingChecks` callback.
-- #3367's step 1 renders **Check a Server Card…** when given an `onCheckCard`
-  callback.
+- #3367's step 1 turns its **Fetch** button into a **Fetch / Check** split
+  button when given an `onCheckCard` callback (#3398). The main part, and
+  Enter in the field, run the selected action; the arrow chooses which one.
 
 #3369 supplies both, where the modals are composed. Neither surface imports the
 other's components.
@@ -269,9 +270,9 @@ input to the same panel.
 ┌─────────────────────────────────┐
 │ [Add Servers ▼]                 │
 ├─────────────────────────────────┤
-│ + Add manually                  │
-│ Import from client config       │
-│ Import from registry config     │
+│ Add manually…                   │
+│ Import from client config…      │
+│ Import from registry config…    │
 │ Import from Server Card…        │  ← new
 └─────────────────────────────────┘
 ```
@@ -288,12 +289,12 @@ One input field. The Inspector decides from what was typed:
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────┐
-│ Import from Server Card (SEP-2127)                                      [×] │
+│ Import from Server Card                                                 [×] │
 ├─────────────────────────────────────────────────────────────────────────────┤
 │                                                                             │
 │ Card URL, MCP server URL, or domain                                         │
 │ ┌─────────────────────────────────────────────────────────┐ ┌─────────────┐ │
-│ │ https://weather.example.com/mcp                         │ │    Fetch    │ │
+│ │ https://weather.example.com/mcp                         │ │ Fetch │ ▾  │ │
 │ └─────────────────────────────────────────────────────────┘ └─────────────┘ │
 │ A domain is looked up at /.well-known/ai-catalog.json. An MCP server URL    │
 │ is looked up at <url>/server-card.                                          │
@@ -312,7 +313,7 @@ needs to see that before choosing.
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────┐
-│ Import from Server Card (SEP-2127)                                      [×] │
+│ Import from Server Card                                                 [×] │
 ├─────────────────────────────────────────────────────────────────────────────┤
 │ ← acme.com · AI Catalog · 3 Server Cards                          [Refresh] │
 │                                                                             │
@@ -339,57 +340,55 @@ needs to see that before choosing.
 
 ### Step 3: Configure the remote
 
-This reuses the body of the existing registry import panel
-(`ImportServerJsonPanel`): validation results, a picker when there are several
-options, the launch preview, the input fields and the server name. What a card
-adds is shown below.
+This reuses the registry import panel's (`ImportServerJsonPanel`) validation
+list, launch preview and input fields, laid out as one accordion (#3398). The
+pleats follow the order a user works through them, and each header carries a
+short summary of what it holds:
+1. Validation, with counts.
+2. Remote, only when the card offers more than one.
+3. URL variables and headers.
+4. What will be saved.
+5. Server name: closed, but its header names the server.
+6. Card JSON: closed, kept for reference.
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────┐
-│ Import from Server Card (SEP-2127)                                      [×] │
+│ Import from Server Card                                                 [×] │
 ├─────────────────────────────────────────────────────────────────────────────┤
 │ ← Docs Search · from https://mcp-host-saas.com/acme/docs/server-card        │
 │                                                                             │
-│ ▸ Card Contents                                                             │
-│ ▾ Validation Results                                                        │
+│ ▾ Validation   1 warning, 1 passed                                          │
 │     ✓ Valid Server Card (v1 schema)                                         │
 │     ⚠ Served as application/json, not application/mcp-server-card+json      │
-│                                                                             │
-│ ─────────────────────────────────────────────────────────────────────────── │
-│ Remote Selection:                                                           │
-│ (•) streamable-http  https://mcp-host-saas.com/acme/{region}/mcp            │
-│ ( ) sse              https://mcp-host-saas.com/acme/{region}/sse            │
-│                                                                             │
-│ ─────────────────────────────────────────────────────────────────────────── │
-│ URL Variables:                                                              │
-│ region *                                                                    │
-│ ┌───────────────────────────────────────────────────────────────────────┐   │
-│ │ us-east                                                             ▼ │   │
-│ └───────────────────────────────────────────────────────────────────────┘   │
-│ Data residency region  (choices: us-east, eu-west)                          │
-│                                                                             │
-│ Headers:                                                                    │
-│ X-Acme-Tenant *                                                             │
-│ ┌───────────────────────────────────────────────────────────────────────┐   │
-│ │ e.g. acme-prod                                                        │   │
-│ └───────────────────────────────────────────────────────────────────────┘   │
-│ X-Api-Key *  (secret)                                                       │
-│ ┌───────────────────────────────────────────────────────────────────┬───┐   │
-│ │ ••••••••••••                                                      │ ◉ │   │
-│ └───────────────────────────────────────────────────────────────────┴───┘   │
-│ X-Client: inspector   (fixed by the card)                                   │
-│                                                                             │
-│ ─────────────────────────────────────────────────────────────────────────── │
-│ Remote URL:                                                                 │
-│ Review this before adding: the URL and headers below are exactly what will  │
-│ be saved and sent.                                                          │
-│ ┌───────────────────────────────────────────────────────────────────────┐   │
-│ │ https://mcp-host-saas.com/acme/us-east/mcp                            │   │
-│ └───────────────────────────────────────────────────────────────────────┘   │
-│ Headers set: X-Acme-Tenant, X-Api-Key (masked), X-Client                    │
-│                                                                             │
-│ ▾ Server Name                                                               │
-│     Default: docs-search          Override: [                    ]          │
+│ ▾ Remote   2 offered                                                        │
+│     (•) streamable-http  https://mcp-host-saas.com/acme/{region}/mcp        │
+│     ( ) sse              https://mcp-host-saas.com/acme/{region}/sse        │
+│ ▾ URL variables and headers                                                 │
+│     URL Variables:                                                          │
+│     region *                                                                │
+│     ┌───────────────────────────────────────────────────────────────────┐   │
+│     │ us-east                                                         ▼ │   │
+│     └───────────────────────────────────────────────────────────────────┘   │
+│     Data residency region  (choices: us-east, eu-west)                      │
+│     Headers:                                                                │
+│     X-Acme-Tenant *                                                         │
+│     ┌───────────────────────────────────────────────────────────────────┐   │
+│     │ e.g. acme-prod                                                    │   │
+│     └───────────────────────────────────────────────────────────────────┘   │
+│     X-Api-Key *  (secret)                                                   │
+│     ┌───────────────────────────────────────────────────────────────┬───┐   │
+│     │ ••••••••••••                                                  │ ◉ │   │
+│     └───────────────────────────────────────────────────────────────┴───┘   │
+│     X-Client: inspector   (fixed by the card)                               │
+│ ▾ What will be saved                                                        │
+│     Review this before adding: the URL and headers below are exactly what   │
+│     will be saved and sent.                                                 │
+│     ┌───────────────────────────────────────────────────────────────────┐   │
+│     │ https://mcp-host-saas.com/acme/us-east/mcp                        │   │
+│     └───────────────────────────────────────────────────────────────────┘   │
+│     Headers set: X-Acme-Tenant, X-Api-Key (masked), X-Client                │
+│ ▸ Server name   docs-search                                                 │
+│ ▸ Card JSON                                                                 │
 │                                                                             │
 │                                                              [ Add Server ] │
 └─────────────────────────────────────────────────────────────────────────────┘
@@ -429,7 +428,7 @@ All shown in place of step 2 or 3's body, with **Back** and **Retry**:
 | Domain has no catalog (400/404/405/406/410)              | "No AI Catalog at https://acme.com/.well-known/ai-catalog.json. Try the server's card URL or MCP URL instead." |
 | Catalog has no card entries                              | "The AI Catalog at … lists no Server Cards."                                                                   |
 | URL is not a card, and `<url>/server-card` is not either | "No Server Card at … or at …/server-card." with the status of each                                             |
-| Card fails schema validation                             | Step 3 is shown with the errors under Validation Results and **Add Server** disabled                           |
+| Card fails schema validation                             | Step 3 is shown with the errors in the Validation pleat and **Add Server** disabled                            |
 | Destination refused by the fetch guard                   | The refusal message, as OAuth discovery shows it                                                               |
 | Timeout or network error                                 | The error, plus a link to the request in the Network tab                                                       |
 
@@ -456,21 +455,9 @@ modal again reuses the cache.
 ┌─────────────────────────────────────────────────────────────────────────────┐
 │ Connection Info                                                         [×] │
 ├─────────────────────────────────────────────────────────────────────────────┤
-│ ...Server Implementation, Connection Activity, Discovery...                 │
-│                                                                             │
-│ Server Card (SEP-2127)                     [Run hosting checks] [Refresh]   │
-│ ┌─────────────────────────────────────────────────────────────────────────┐ │
-│ │ Source       https://weather.example.com/mcp/server-card                │ │
-│ │              Same origin · HTTPS · fetched 2 min ago · ETag "a1b2"      │ │
-│ │ Name         com.example/weather                                        │ │
-│ │ Title        Weather                                                    │ │
-│ │ Version      1.0.0                                                      │ │
-│ │ Remotes      streamable-http  https://weather.example.com/mcp           │ │
-│ │              protocol versions: 2026-07-28, 2025-11-25                  │ │
-│ │ Extensions   io.modelcontextprotocol/events   [Trusted]  [View]         │ │
-│ │ info                                                                    │ │
-│ └─────────────────────────────────────────────────────────────────────────┘ │
-│                                                                             │
+│ ▸ Server Implementation · ▸ Connection Activity · ▸ Discovery               │
+│ ▾ Server Card                                                               │
+│ [Run hosting checks] [Refresh]                                              │
 │ ⚠ 2 differences from the live connection (the live value is authoritative): │
 │ ┌──────────────────┬─────────────────────────┬────────────────────────────┐ │
 │ │ Field            │ Card says               │ Server says (live)         │ │
@@ -480,10 +467,26 @@ modal again reuses the cache.
 │ │                  │                         │ not in the card's list     │ │
 │ └──────────────────┴─────────────────────────┴────────────────────────────┘ │
 │                                                                             │
+│ Source       https://weather.example.com/mcp/server-card                    │
+│              Same origin · HTTPS · fetched 2 min ago · ETag "a1b2"          │
+│ Name         com.example/weather                                            │
+│ Title        Weather                                                        │
+│ Version      1.0.0                                                          │
+│ Remotes      streamable-http  https://weather.example.com/mcp               │
+│              protocol versions: 2026-07-28, 2025-11-25                      │
+│ Extensions   io.modelcontextprotocol/events   [Trusted]  [View]             │
+│ info                                                                        │
+│                                                                             │
 │ ▸ Card JSON                                                                 │
 └─────────────────────────────────────────────────────────────────────────────┘
 ```
 
+- **Layout (#3398):** the agreement with the live connection comes first,
+  because it is what a reader opens the section for. The card's fields follow
+  as a label/value table with a narrow, fixed label column, so long values (the
+  source URL, the ETag, remotes) get most of the modal's width and wrap inside
+  it. **Card JSON** is a closed accordion pleat, the same disclosure the import
+  uses.
 - **Which fields are compared:** `name` and `version` against `serverInfo`, but
   only when the server reported it. A modern server may omit `serverInfo`, and
   the modal then shows a fallback name (`serverInfoReported` is false in
@@ -505,7 +508,8 @@ modal again reuses the cache.
 ### Not found, and errors
 
 ```
-│ Server Card (SEP-2127)                                         [Refresh]    │
+│ ▾ Server Card                                                               │
+│ [Refresh]                                                                   │
 │ This server doesn't publish a Server Card at                                │
 │ https://weather.example.com/mcp/server-card (404).                          │
 │ A card is optional. Learn more ↗                                            │
@@ -529,8 +533,8 @@ modal again reuses the cache.
 ### Placement
 
 A modal, opened from **Run hosting checks** in the Connection Info card section.
-It can also be opened without a connection, from a **Check a Server Card…**
-link in the import modal's step 1, because a server author may want to check a
+It can also be opened without a connection, from **Check** on the import
+modal's step 1 Fetch / Check split button, because a server author may want to check a
 card before anything connects. The report is a structured finding list produced
 by `core/extension/server-card/checks.ts`, so the CLI can print the same list
 (see [TUI, CLI and mcpdo](#tui-cli-and-mcpdo)).
@@ -540,40 +544,46 @@ by `core/extension/server-card/checks.ts`, so the CLI can print the same list
 │ Server Card Hosting Checks                                              [×] │
 ├─────────────────────────────────────────────────────────────────────────────┤
 │ https://weather.example.com/mcp/server-card                       [Re-run]  │
-│ 12 passed · 1 warning · 2 failed · 1 skipped                                │
-│                                                                             │
-│ Card                                                                        │
-│ ✓ Reachable          200 OK on a plain GET, no Origin header                │
-│ ✓ Schema             Valid against the v1 Server Card schema                │
-│ ⚠ Media type         Content-Type is application/json; expected             │
-│                      application/mcp-server-card+json                       │
-│ ✓ HTTPS              Served over HTTPS                                      │
-│                                                                             │
-│ CORS preflight (OPTIONS, Origin: https://inspector.invalid)                 │
-│ ✓ Status             204 No Content                                         │
-│ ✓ Allow-Origin       *                                                      │
-│ ✓ Allow-Methods      GET                                                    │
-│ ✓ Allow-Headers      Content-Type, If-None-Match (both requested)           │
-│                                                                             │
-│ CORS on GET (Origin: https://inspector.invalid)                             │
-│ ✓ Allow-Origin       *                                                      │
-│ ✗ Expose-Headers     Missing ETag, so browser clients can't revalidate      │
-│                                                                             │
-│ CORS (this browser)                                                         │
-│ ✓ Readable           The card is readable from http://localhost:6274        │
-│ ✗ ETag visible       The server sent an ETag, but this page can't read it   │
-│                                                                             │
-│ Caching                                                                     │
-│ ✓ Cache-Control      public, max-age=3600                                   │
-│ ✓ ETag               "a1b2c3"                                               │
-│ ✓ 304 on revalidate  If-None-Match: "a1b2c3" → 304 Not Modified             │
-│                                                                             │
-│ Consistency (needs a connection)                                            │
-│ – Skipped            Connect to compare the card with the live server       │
-│                                                                             │
-│ ▸ Requests (4)                                                              │
+│ ┌─────────────────────────────────────────────────────────────────────────┐ │
+│ │ ▾ Checks   12 passed · 1 warning · 2 failed · 1 skipped                 │ │
+│ │   Card                                                                  │ │
+│ │   ✓ Reachable          200 OK on a plain GET, no Origin header          │ │
+│ │   ✓ Schema             Valid against the v1 Server Card schema          │ │
+│ │   ⚠ Media type         Content-Type is application/json; expected       │ │
+│ │                        application/mcp-server-card+json                 │ │
+│ │   ✓ HTTPS              Served over HTTPS                                │ │
+│ │                                                                         │ │
+│ │   CORS preflight (OPTIONS, Origin: https://inspector.invalid)           │ │
+│ │   ✓ Status             204 No Content                                   │ │
+│ │   ✓ Allow-Origin       *                                                │ │
+│ │   ✓ Allow-Methods      GET                                              │ │
+│ │   ✓ Allow-Headers      Content-Type, If-None-Match (both requested)     │ │
+│ │                                                                         │ │
+│ │   CORS on GET (Origin: https://inspector.invalid)                       │ │
+│ │   ✓ Allow-Origin       *                                                │ │
+│ │   ✗ Expose-Headers     Missing ETag, so browser clients can't revalidate│ │
+│ │                                                                         │ │
+│ │   CORS (this browser)                                                   │ │
+│ │   ✓ Readable           The card is readable from http://localhost:6274  │ │
+│ │   ✗ ETag visible       The server sent an ETag, but this page can't     │ │
+│ │                        read it                                          │ │
+│ │                                                                         │ │
+│ │   Caching                                                               │ │
+│ │   ✓ Cache-Control      public, max-age=3600                             │ │
+│ │   ✓ ETag               "a1b2c3"                                         │ │
+│ │   ✓ 304 on revalidate  If-None-Match: "a1b2c3" → 304 Not Modified       │ │
+│ │                                                                         │ │
+│ │   Consistency (needs a connection)                                      │ │
+│ │   – Skipped            Connect to compare the card with the live server │ │
+│ └─────────────────────────────────────────────────────────────────────────┘ │
+│ ▸ Requests   4 sent                                                         │
 └─────────────────────────────────────────────────────────────────────────────┘
 ```
+
+Everything below the target is one accordion (#3398): the checks sit in a pleat
+whose header carries the summary, open by default; a catalog run adds one
+closed pleat per entry; and **Requests** is a closed pleat listing every
+request the run made.
 
 **The checks**, following conformance#605's grading:
 

@@ -102,10 +102,11 @@ describe("ServerImportJsonModal", () => {
       />,
     );
     await pasteJson("{not json");
-    expect(await screen.findByText(/Invalid JSON/)).toBeInTheDocument();
+    // Once in the Validation list, once beside the disabled Add Server.
+    expect(await screen.findAllByText(/Invalid JSON/)).toHaveLength(2);
   });
 
-  it("warns when the derived id already exists", async () => {
+  it("proposes a free id when the derived one already exists (#3398)", async () => {
     renderWithMantine(
       <ServerImportJsonModal
         opened
@@ -116,8 +117,9 @@ describe("ServerImportJsonModal", () => {
     );
     await pasteJson(npmJson);
     expect(
-      await screen.findByText(/A server with id "weather" already exists/),
+      await screen.findByRole("button", { name: "Server name weather-2" }),
     ).toBeInTheDocument();
+    expect(screen.queryByText(/already exists/)).not.toBeInTheDocument();
   });
 
   it("builds the config with env overrides and calls onAddServer", async () => {
@@ -160,6 +162,7 @@ describe("ServerImportJsonModal", () => {
       />,
     );
     await pasteJson(npmJson);
+    await user.click(screen.getByRole("button", { name: /^Server name/ }));
     await user.type(screen.getByLabelText("Override"), "my-weather");
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "Add Server" })).toBeEnabled(),
@@ -329,10 +332,11 @@ describe("ServerImportJsonModal", () => {
       />,
     );
     await pasteJson(npmJson);
+    await user.click(screen.getByRole("button", { name: /^Server name/ }));
     await user.type(screen.getByLabelText("Override"), "bad id!");
     expect(
-      await screen.findByText(/Server id must use only letters/),
-    ).toBeInTheDocument();
+      await screen.findAllByText(/Server id must use only letters/),
+    ).toHaveLength(2);
     // An invalid id keeps the Add button disabled.
     expect(screen.getByRole("button", { name: "Add Server" })).toBeDisabled();
     expect(onAddServer).not.toHaveBeenCalled();

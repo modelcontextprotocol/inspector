@@ -1,6 +1,10 @@
 import { describe, it, expect, vi } from "vitest";
 import userEvent from "@testing-library/user-event";
-import { renderWithMantine, screen } from "../../../test/renderWithMantine";
+import {
+  renderWithMantine,
+  screen,
+  waitFor,
+} from "../../../test/renderWithMantine";
 import type { CatalogRow } from "@inspector/core/extension/server-card/importCard.js";
 import { SERVER_CARD_SCHEMA_URL } from "@inspector/core/extension/server-card/constants.js";
 import type { FoundCard } from "@inspector/core/extension/server-card/importCard.js";
@@ -59,6 +63,7 @@ const CONFIGURE: CardImportConfigure = {
   defaultServerName: "docs",
   nameOverride: "",
   canAdd: false,
+  nameBlocked: false,
 };
 
 const ROWS: CatalogRow[] = [
@@ -116,24 +121,108 @@ describe("ImportServerCardPanel", () => {
         "a",
       );
       expect(props.onInputChange).toHaveBeenCalledWith("a");
-      expect(
-        screen.queryByRole("button", { name: "Check a Server Card…" }),
-      ).not.toBeInTheDocument();
+      // Without onCheckCard the button is a plain submit, not a dropdown.
+      expect(screen.getByRole("button", { name: "Fetch" })).toHaveAttribute(
+        "type",
+        "submit",
+      );
     });
 
-    it("fetches on submit and offers the check link when wired", async () => {
+    it("runs the selected action from a Fetch / Check split button (#3398)", async () => {
       const user = userEvent.setup();
       const onCheckCard = vi.fn();
       const props = renderPanel(
         { step: "target" },
         { input: "acme.test", onCheckCard },
       );
+      // The main part runs the selected action, Fetch by default.
       await user.click(screen.getByRole("button", { name: "Fetch" }));
       expect(props.onFetch).toHaveBeenCalledTimes(1);
-      await user.click(
-        screen.getByRole("button", { name: "Check a Server Card…" }),
-      );
+      // The arrow only chooses; it runs nothing.
+      await user.click(screen.getByRole("button", { name: "Choose action" }));
+      // The selected action is exposed by aria-current, not just a checkmark.
+      expect(
+        await screen.findByRole("menuitem", { name: "Fetch" }),
+      ).toHaveAttribute("aria-current", "true");
+      expect(
+        screen.getByRole("menuitem", { name: "Check" }),
+      ).not.toHaveAttribute("aria-current");
+      await user.click(screen.getByRole("menuitem", { name: "Check" }));
+      expect(onCheckCard).not.toHaveBeenCalled();
+      await user.click(screen.getByRole("button", { name: "Check" }));
       expect(onCheckCard).toHaveBeenCalledWith("acme.test");
+      expect(props.onFetch).toHaveBeenCalledTimes(1);
+    });
+
+    it("runs the selected action on Enter", async () => {
+      const user = userEvent.setup();
+      const onCheckCard = vi.fn();
+      const props = renderPanel(
+        { step: "target" },
+        { input: "acme.test", onCheckCard },
+      );
+      const field = screen.getByLabelText(
+        "Card URL, MCP server URL, or domain",
+      );
+      await user.type(field, "{Enter}");
+      expect(props.onFetch).toHaveBeenCalledTimes(1);
+      const chooser = screen.getByRole("button", { name: "Choose action" });
+      await user.click(chooser);
+      await user.click(await screen.findByRole("menuitem", { name: "Check" }));
+      // The menu returns focus to its target after it closes; wait for that,
+      // or it can land on the arrow after the Enter below is typed.
+      await waitFor(() => expect(chooser).toHaveFocus());
+      await user.type(field, "{Enter}");
+      expect(onCheckCard).toHaveBeenCalledWith("acme.test");
+      expect(props.onFetch).toHaveBeenCalledTimes(1);
+    });
+
+    it("enables the action only for a target it would accept (#3398)", () => {
+      renderPanel({ step: "target" }, { input: "exa", onCheckCard: vi.fn() });
+      expect(screen.getByRole("button", { name: "Fetch" })).toBeDisabled();
+      // The arrow stays usable, so a refused target never traps the choice.
+      expect(
+        screen.getByRole("button", { name: "Choose action" }),
+      ).toBeEnabled();
+    });
+
+    it("links the registry import from the hint when wired (#3398)", async () => {
+      const user = userEvent.setup();
+      const onOpenRegistryImport = vi.fn();
+      renderPanel({ step: "target" }, { onOpenRegistryImport });
+      await user.click(
+        screen.getByRole("button", { name: "Import from registry config" }),
+      );
+      expect(onOpenRegistryImport).toHaveBeenCalledTimes(1);
+    });
+
+    it("names the registry import as plain text when not wired", () => {
+      renderPanel({ step: "target" });
+      expect(
+        screen.queryByRole("button", { name: "Import from registry config" }),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.getByText(/Paste it in Import from registry config\./),
+      ).toBeInTheDocument();
+    });
+
+    it("judges the target by the selected action", async () => {
+      const user = userEvent.setup();
+      const onCheckCard = vi.fn();
+      renderPanel(
+        { step: "target" },
+        { input: "example.com/mcp", onCheckCard },
+      );
+      expect(screen.getByRole("button", { name: "Fetch" })).toBeEnabled();
+      await user.click(screen.getByRole("button", { name: "Choose action" }));
+      await user.click(await screen.findByRole("menuitem", { name: "Check" }));
+      expect(screen.getByRole("button", { name: "Check" })).toBeDisabled();
+      // Enter does nothing while the action would refuse the target.
+      await user.type(
+        screen.getByLabelText("Card URL, MCP server URL, or domain"),
+        "{Enter}",
+      );
+      expect(onCheckCard).not.toHaveBeenCalled();
     });
   });
 
@@ -197,6 +286,110 @@ describe("ImportServerCardPanel", () => {
   });
 
   describe("step 3", () => {
+    it("lays step 3 out as one accordion, in workflow order (#3398)", () => {
+      renderPanel({ step: "configure", configure: CONFIGURE });
+      const pleats = screen
+        .getAllByRole("button")
+        .filter((button) => button.hasAttribute("aria-expanded"))
+        .map((button) => [
+          button.textContent,
+          button.getAttribute("aria-expanded"),
+        ]);
+      expect(pleats).toEqual([
+        ["Validation1 passed", "true"],
+        ["Remote2 offered", "true"],
+        ["Headers", "true"],
+        ["What will be saved", "true"],
+        ["Server namedocs", "false"],
+        ["Card JSON", "false"],
+      ]);
+    });
+
+    it("summarises the validation by kind and names an overridden server", () => {
+      renderPanel({
+        step: "configure",
+        configure: {
+          ...CONFIGURE,
+          validation: [
+            { type: "error", message: "e" },
+            { type: "warning", message: "w1" },
+            { type: "warning", message: "w2" },
+            { type: "info", message: "i" },
+          ],
+          nameOverride: "mine",
+          remoteInputs: {
+            ...CONFIGURE.remoteInputs,
+            fixedVariables: [{ name: "region", value: "eu" }],
+          },
+        },
+      });
+      expect(
+        screen.getByRole("button", { name: /Validation/ }),
+      ).toHaveTextContent("1 error, 2 warnings, 1 note");
+      expect(
+        screen.getByRole("button", { name: "URL variables and headers" }),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: /Server name/ }),
+      ).toHaveTextContent("mine");
+    });
+
+    it("says beside a disabled Add Server what blocks it (#3398)", () => {
+      renderPanel({
+        step: "configure",
+        configure: {
+          ...CONFIGURE,
+          validation: [
+            { type: "warning", message: "Fetched over plain HTTP" },
+            { type: "error", message: "Missing required input: X-Key" },
+          ],
+        },
+      });
+      expect(screen.getByRole("button", { name: "Add Server" })).toBeDisabled();
+      // Once in the Validation list, once beside the button.
+      expect(screen.getAllByText("Missing required input: X-Key")).toHaveLength(
+        2,
+      );
+    });
+
+    it("opens the Server name pleat when the id blocks Add Server (#3398)", () => {
+      renderPanel({
+        step: "configure",
+        configure: { ...CONFIGURE, nameOverride: "taken", nameBlocked: true },
+      });
+      expect(
+        screen.getByRole("button", { name: /^Server name/ }),
+      ).toHaveAttribute("aria-expanded", "true");
+    });
+
+    it("names the default server when the override is only whitespace", () => {
+      renderPanel({
+        step: "configure",
+        configure: { ...CONFIGURE, nameOverride: "   " },
+      });
+      expect(
+        screen.getByRole("button", { name: /Server name/ }),
+      ).toHaveTextContent("Server namedocs");
+    });
+
+    it("names a variables-only inputs pleat", () => {
+      renderPanel({
+        step: "configure",
+        configure: {
+          ...CONFIGURE,
+          remoteInputs: {
+            fields: [],
+            fixedVariables: [{ name: "region", value: "eu" }],
+            fixedHeaders: [],
+            warnings: [],
+          },
+        },
+      });
+      expect(
+        screen.getByRole("button", { name: "URL variables" }),
+      ).toBeInTheDocument();
+    });
+
     it("shows the card, its validation, the remote picker, inputs and preview", async () => {
       const user = userEvent.setup();
       const props = renderPanel({ step: "configure", configure: CONFIGURE });
@@ -206,7 +399,7 @@ describe("ImportServerCardPanel", () => {
       expect(
         screen.getByText("Valid Server Card (v1 schema)"),
       ).toBeInTheDocument();
-      expect(screen.getByText("Remote Selection:")).toBeInTheDocument();
+      expect(screen.getAllByRole("radio")).toHaveLength(2);
       expect(screen.getByLabelText("Resolved launch")).toHaveTextContent(
         "https://acme.test/sse",
       );
@@ -216,10 +409,14 @@ describe("ImportServerCardPanel", () => {
       expect(props.onSelectRemote).toHaveBeenCalledWith(1);
       await user.type(screen.getByLabelText(/X-Key/), "v");
       expect(props.onRemoteInputChange).toHaveBeenCalledWith("X-Key", "v");
+      await user.click(screen.getByRole("button", { name: /Server name/ }));
       await user.type(screen.getByLabelText(/Override/), "n");
       expect(props.onServerNameChange).toHaveBeenCalledWith("n");
-      await user.click(screen.getByRole("button", { name: "Card Contents" }));
-      expect(screen.getByText('{ "name": "acme/docs" }')).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Card JSON" }));
+      // Shown in the content viewer as JSON, with a copy button (#3398).
+      // (Ace renders no text under happy-dom; the label marks the JSON view.)
+      expect(screen.getByLabelText(/Server Card JSON/)).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /copy/i })).toBeInTheDocument();
     });
 
     it("keeps Back at its own width beside a long header (#3395)", () => {
@@ -249,11 +446,16 @@ describe("ImportServerCardPanel", () => {
         },
         { submitError: "disk full" },
       );
-      expect(screen.queryByText("Remote Selection:")).not.toBeInTheDocument();
-      expect(screen.queryByText("Headers:")).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: /Remote/ }),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: /Headers/ }),
+      ).not.toBeInTheDocument();
       expect(screen.getByText("disk full")).toBeInTheDocument();
       await user.click(screen.getByRole("button", { name: "Add Server" }));
       expect(props.onAddServer).toHaveBeenCalled();
+      await user.click(screen.getByRole("button", { name: /Server name/ }));
       await user.click(screen.getByRole("button", { name: /clear/i }));
       expect(props.onServerNameChange).toHaveBeenCalledWith("");
     });

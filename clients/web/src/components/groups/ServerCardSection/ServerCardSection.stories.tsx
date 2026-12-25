@@ -89,9 +89,8 @@ export const CardJsonOpen: Story = {
   args: { state: FOUND_MATCHING },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await userEvent.click(canvas.getByRole("button", { name: "▸ Card JSON" }));
-    await expect(
-      canvas.getByRole("button", { name: "▾ Card JSON" }),
-    ).toHaveAttribute("aria-expanded", "true");
+    const toggle = canvas.getByRole("button", { name: "Card JSON" });
+    await userEvent.click(toggle);
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
   },
 };

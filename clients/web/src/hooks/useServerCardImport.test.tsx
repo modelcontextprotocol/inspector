@@ -1,3 +1,4 @@
+import { ServerListReloadError } from "@inspector/core/react/useServers.js";
 import { describe, it, expect, vi } from "vitest";
 import { renderHook, act } from "@testing-library/react";
 import { ServerCardCache } from "@inspector/core/extension/server-card/fetchCard.js";
@@ -128,10 +129,12 @@ describe("useServerCardImport", () => {
     expect(configure.launchPreview.value).toBe(
       "https://saas.test/acme/{region}/mcp",
     );
+    // The form warning stays a warning; the unresolved remote blocks Add
+    // Server, so it is an error (#3398).
     expect(configure.validation.map((v) => v.type)).toEqual([
       "success",
       "warning",
-      "warning",
+      "error",
     ]);
 
     act(() => result.current.setRemoteInput("region", "eu-west"));
@@ -187,8 +190,12 @@ describe("useServerCardImport", () => {
       { existingIds: ["docs-search"] },
     );
     await fetchFor(result, CARD_URL);
+    // The taken default is not proposed: the next free id is (#3398).
+    expect(configureOf(result.current).defaultServerName).toBe("docs-search-2");
+    act(() => result.current.setServerName("docs-search"));
+    expect(configureOf(result.current).nameBlocked).toBe(true);
     expect(configureOf(result.current).validation).toContainEqual({
-      type: "warning",
+      type: "error",
       message: 'A server with id "docs-search" already exists.',
     });
     act(() => result.current.selectRemote(1));
@@ -248,6 +255,53 @@ describe("useServerCardImport", () => {
     // Editing clears the stale failure.
     act(() => result.current.setServerName("x"));
     expect(result.current.submitError).toBeUndefined();
+  });
+
+  it("counts a save whose list reload failed as added (#3398)", async () => {
+    // The save landed and only the reload after it failed. Reporting it as a
+    // failure would invite a retry that saves the server a second time.
+    const onAddServer = vi.fn<UseServerCardImportOptions["onAddServer"]>(
+      async () =>
+        Promise.reject(
+          new ServerListReloadError(
+            "The server was saved, but the server list could not be reloaded",
+          ),
+        ),
+    );
+    const { result } = setup({ [CARD_URL]: cardAnswer() }, { onAddServer });
+    await fetchFor(result, CARD_URL);
+    act(() => result.current.selectRemote(1));
+    let added = false;
+    await act(async () => {
+      added = await result.current.submit();
+    });
+    expect(added).toBe(true);
+    expect(result.current.submitError).toBeUndefined();
+  });
+
+  it("ignores a second Add Server while the first save is in flight (#3398)", async () => {
+    let finish: () => void = () => {};
+    const onAddServer = vi.fn<UseServerCardImportOptions["onAddServer"]>(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const { result } = setup({ [CARD_URL]: cardAnswer() }, { onAddServer });
+    await fetchFor(result, CARD_URL);
+    act(() => result.current.selectRemote(1));
+    let first: Promise<boolean> = Promise.resolve(false);
+    let second = true;
+    await act(async () => {
+      first = result.current.submit();
+      second = await result.current.submit();
+    });
+    expect(second).toBe(false);
+    await act(async () => {
+      finish();
+      expect(await first).toBe(true);
+    });
+    expect(onAddServer).toHaveBeenCalledTimes(1);
   });
 
   it("probes <url>/server-card after an MCP URL and says so", async () => {

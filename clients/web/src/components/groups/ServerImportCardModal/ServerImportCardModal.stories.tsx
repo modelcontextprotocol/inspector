@@ -45,7 +45,7 @@ export const Empty: Story = {
   play: async ({ canvasElement }) => {
     const body = within(canvasElement.ownerDocument.body);
     await expect(
-      await body.findByText("Import from Server Card (SEP-2127)"),
+      await body.findByText("Import from Server Card"),
     ).toBeInTheDocument();
     await expect(body.getByRole("button", { name: "Fetch" })).toBeDisabled();
   },

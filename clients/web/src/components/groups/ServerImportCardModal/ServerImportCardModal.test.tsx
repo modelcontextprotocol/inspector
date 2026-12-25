@@ -41,7 +41,7 @@ describe("ServerImportCardModal", () => {
       />,
     );
     expect(
-      screen.queryByText("Import from Server Card (SEP-2127)"),
+      screen.queryByText("Import from Server Card"),
     ).not.toBeInTheDocument();
   });
 
@@ -58,13 +58,12 @@ describe("ServerImportCardModal", () => {
         onCheckCard={vi.fn()}
       />,
     );
-    expect(
-      screen.getByText("Import from Server Card (SEP-2127)"),
-    ).toBeInTheDocument();
+    expect(screen.getByText("Import from Server Card")).toBeInTheDocument();
     await user.type(
       screen.getByLabelText("Card URL, MCP server URL, or domain"),
       "https://modal.test/server-card",
     );
+    // With onCheckCard wired, Fetch is a split button; its main part fetches.
     await user.click(screen.getByRole("button", { name: "Fetch" }));
     const add = await screen.findByRole("button", { name: "Add Server" });
     await waitFor(() => expect(add).toBeEnabled());
@@ -77,6 +76,24 @@ describe("ServerImportCardModal", () => {
         serverCard: { kind: "url", cardUrl: "https://modal.test/server-card" },
       }),
     );
+  });
+
+  it("passes the registry-import switch through to its link (#3398)", async () => {
+    const user = userEvent.setup();
+    const onOpenRegistryImport = vi.fn();
+    renderWithMantine(
+      <ServerImportCardModal
+        opened
+        existingIds={[]}
+        onClose={vi.fn()}
+        onAddServer={vi.fn()}
+        onOpenRegistryImport={onOpenRegistryImport}
+      />,
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Import from registry config" }),
+    );
+    expect(onOpenRegistryImport).toHaveBeenCalledTimes(1);
   });
 
   it("stays open when the add fails, and retries a failed lookup", async () => {

@@ -10,24 +10,33 @@
  * it. `extensionsInfo` entries are listed with their trust verdict and are
  * never acted on here.
  *
+ * It renders no heading of its own: Connection Info titles it as one of its
+ * accordion pleats with `SERVER_CARD_SECTION_TITLE`, and the actions sit in a
+ * row at the top of the pleat's content.
+ *
+ * Layout (#3398): the answer a reader opens this for, whether the card agrees
+ * with the live server, comes first; then the card's fields as a label/value
+ * table whose narrow label column leaves the long values (URLs, the ETag,
+ * remotes) most of the width; then the raw card JSON as a closed accordion
+ * pleat, the same disclosure the import flow uses.
+ *
  * **Run hosting checks** renders only when `onRunHostingChecks` is supplied:
  * the hosting-checks modal (#3369) is composed elsewhere, and this section
  * neither imports nor knows about it.
  */
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import {
+  Accordion,
   Anchor,
   Badge,
   Button,
   Code,
   Collapse,
   Group,
-  SimpleGrid,
   Stack,
   Table,
   Text,
-  Title,
 } from "@mantine/core";
 import {
   DIFFERENCE_FIELD_LABELS,
@@ -60,25 +69,19 @@ export interface ServerCardSectionProps {
   onRunHostingChecks?: (cardUrl: string) => void;
 }
 
-export const SERVER_CARD_SECTION_TITLE = "Server Card (SEP-2127)";
+// Plain "Server Card", without the "(SEP-2127)" the naming rule asks for on a
+// first mention: as a pleat among Connection Info's sections the reference
+// was noise (#3398).
+export const SERVER_CARD_SECTION_TITLE = "Server Card";
 export const RUN_HOSTING_CHECKS_LABEL = "Run hosting checks";
 
-const SectionHeading = Title.withProps({
-  // Same level and size as the modal's other section headings.
-  order: 3,
-  size: "h5",
-  variant: "section",
-});
-
-const HeaderRow = Group.withProps({ justify: "space-between", wrap: "nowrap" });
-
-const HeaderActions = Group.withProps({ gap: "xs", wrap: "nowrap" });
+const ActionRow = Group.withProps({ gap: "xs" });
 
 const SectionAction = Button.withProps({ variant: "light", size: "xs" });
 
-const FieldLabel = Text.withProps({ size: "sm", fw: 600 });
-
-const ValueText = Text.withProps({ size: "sm" });
+// `wrapAnywhere` lets an unbroken value (a URL, a card name) wrap inside its
+// cell instead of widening the table past the modal.
+const ValueText = Text.withProps({ size: "sm", variant: "wrapAnywhere" });
 
 // `wrapAnywhere` lets an unbroken value (a long ETag or URL) wrap inside the
 // modal instead of running past its edge (#3395).
@@ -88,7 +91,17 @@ const MetaText = Text.withProps({
   variant: "wrapAnywhere",
 });
 
-const FieldGrid = SimpleGrid.withProps({ cols: 2, spacing: "xs" });
+// Label/value rows. `layout: "fixed"` holds the label column at `FieldLabel`'s
+// width whatever the values hold, so a long URL wraps in the value column
+// rather than squeezing the labels or the modal (#3398).
+const FieldTable = Table.withProps({
+  variant: "vertical",
+  layout: "fixed",
+  verticalSpacing: "xs",
+  withRowBorders: false,
+});
+
+const FieldLabel = Table.Th.withProps({ w: 120, fz: "sm", fw: 600 });
 
 const FieldStack = Stack.withProps({ gap: 2 });
 
@@ -164,120 +177,139 @@ function ExtensionsInfoRow({ entry }: { entry: ExtensionsInfoEntry }) {
   );
 }
 
+interface FieldRowProps {
+  label: string;
+  children: ReactNode;
+}
+
+function FieldRow({ label, children }: FieldRowProps) {
+  return (
+    <Table.Tr>
+      <FieldLabel>{label}</FieldLabel>
+      <Table.Td>{children}</Table.Td>
+    </Table.Tr>
+  );
+}
+
+function Agreement({ found }: { found: FoundServerCard }) {
+  const differences = found.reconciliation.differences;
+  if (differences.length === 0) {
+    return (
+      <MatchText data-testid="server-card-match">
+        ✓ {describeDifferenceCount(0)}
+      </MatchText>
+    );
+  }
+  return (
+    <Stack gap="xs">
+      <WarningText data-testid="server-card-differences">
+        ⚠ {describeDifferenceCount(differences.length)}:
+      </WarningText>
+      <DifferenceTable>
+        <Table.Thead>
+          <Table.Tr>
+            <Table.Th>Field</Table.Th>
+            <Table.Th>Card says</Table.Th>
+            <Table.Th>Server says (live)</Table.Th>
+          </Table.Tr>
+        </Table.Thead>
+        <Table.Tbody>
+          {differences.map((difference) => (
+            <Table.Tr key={difference.field}>
+              <Table.Td>{DIFFERENCE_FIELD_LABELS[difference.field]}</Table.Td>
+              <Table.Td>{difference.cardValue}</Table.Td>
+              <Table.Td>{difference.liveValue}</Table.Td>
+            </Table.Tr>
+          ))}
+        </Table.Tbody>
+      </DifferenceTable>
+    </Stack>
+  );
+}
+
 function FoundCard({ found }: { found: FoundServerCard }) {
-  const [jsonOpen, setJsonOpen] = useState(false);
-  const toggleJson = () => setJsonOpen((value) => !value);
   const now = useTickingClock(found.fetchedAt);
   const { card, reconciliation } = found;
   const notReported = describeNotReported(reconciliation.notReported);
-  const differences = reconciliation.differences;
+  const remotes = card.remotes ?? [];
   return (
     <Stack gap="sm">
-      <FieldGrid>
-        <FieldLabel>Source</FieldLabel>
-        <FieldStack>
-          <ValueText>{found.cardUrl ?? found.lookup.url}</ValueText>
-          <MetaText>{describeLookup(found.lookup)}</MetaText>
-          <MetaText>{describeProvenance(found, now)}</MetaText>
-        </FieldStack>
-
-        <FieldLabel>Name</FieldLabel>
-        <ValueText>{card.name}</ValueText>
-
-        {card.title !== undefined && (
-          <>
-            <FieldLabel>Title</FieldLabel>
-            <ValueText>{card.title}</ValueText>
-          </>
-        )}
-
-        <FieldLabel>Version</FieldLabel>
-        <ValueText>{card.version}</ValueText>
-
-        <FieldLabel>Description</FieldLabel>
-        <ValueText>{card.description}</ValueText>
-
-        <FieldLabel>Remotes</FieldLabel>
-        <FieldStack>
-          {(card.remotes ?? []).length === 0 ? (
-            <ValueText>—</ValueText>
-          ) : (
-            (card.remotes ?? []).map((remote) => (
-              <FieldStack key={`${remote.type} ${remote.url}`}>
-                <ValueText>
-                  {remote.type} <Code>{remote.url}</Code>
-                </ValueText>
-                {remote.supportedProtocolVersions !== undefined && (
-                  <MetaText>
-                    protocol versions:{" "}
-                    {remote.supportedProtocolVersions.join(", ")}
-                  </MetaText>
-                )}
-              </FieldStack>
-            ))
-          )}
-        </FieldStack>
-
-        {found.extensionsInfo.length > 0 && (
-          <>
-            <FieldLabel>Extensions info</FieldLabel>
-            <Stack gap="xs">
-              {found.extensionsInfo.map((entry) => (
-                <ExtensionsInfoRow
-                  key={`${entry.remoteUrl} ${entry.key}`}
-                  entry={entry}
-                />
-              ))}
-            </Stack>
-          </>
-        )}
-      </FieldGrid>
-
-      {differences.length === 0 ? (
-        <MatchText data-testid="server-card-match">
-          ✓ {describeDifferenceCount(0)}
-        </MatchText>
-      ) : (
-        <Stack gap="xs">
-          <WarningText data-testid="server-card-differences">
-            ⚠ {describeDifferenceCount(differences.length)}:
-          </WarningText>
-          <DifferenceTable>
-            <Table.Thead>
-              <Table.Tr>
-                <Table.Th>Field</Table.Th>
-                <Table.Th>Card says</Table.Th>
-                <Table.Th>Server says (live)</Table.Th>
-              </Table.Tr>
-            </Table.Thead>
-            <Table.Tbody>
-              {differences.map((difference) => (
-                <Table.Tr key={difference.field}>
-                  <Table.Td>
-                    {DIFFERENCE_FIELD_LABELS[difference.field]}
-                  </Table.Td>
-                  <Table.Td>{difference.cardValue}</Table.Td>
-                  <Table.Td>{difference.liveValue}</Table.Td>
-                </Table.Tr>
-              ))}
-            </Table.Tbody>
-          </DifferenceTable>
-        </Stack>
-      )}
+      <Agreement found={found} />
       {notReported !== undefined && <MetaText>{notReported}</MetaText>}
 
-      <Group>
-        <ViewToggle onClick={toggleJson} aria-expanded={jsonOpen}>
-          {jsonOpen ? "▾ Card JSON" : "▸ Card JSON"}
-        </ViewToggle>
-      </Group>
-      <Collapse in={jsonOpen}>
-        <ContentViewer
-          block={{ type: "text", text: JSON.stringify(card, null, 2) }}
-          copyable
-          jsonLabel="Server Card JSON"
-        />
-      </Collapse>
+      <FieldTable aria-label="Server Card fields">
+        <Table.Tbody>
+          <FieldRow label="Source">
+            <FieldStack>
+              <ValueText>{found.cardUrl ?? found.lookup.url}</ValueText>
+              <MetaText>{describeLookup(found.lookup)}</MetaText>
+              <MetaText>{describeProvenance(found, now)}</MetaText>
+            </FieldStack>
+          </FieldRow>
+          <FieldRow label="Name">
+            <ValueText>{card.name}</ValueText>
+          </FieldRow>
+          {card.title !== undefined && (
+            <FieldRow label="Title">
+              <ValueText>{card.title}</ValueText>
+            </FieldRow>
+          )}
+          <FieldRow label="Version">
+            <ValueText>{card.version}</ValueText>
+          </FieldRow>
+          <FieldRow label="Description">
+            <ValueText>{card.description}</ValueText>
+          </FieldRow>
+          <FieldRow label="Remotes">
+            <FieldStack>
+              {remotes.length === 0 ? (
+                <ValueText>—</ValueText>
+              ) : (
+                remotes.map((remote) => (
+                  <FieldStack key={`${remote.type} ${remote.url}`}>
+                    <ValueText>
+                      {remote.type} <Code>{remote.url}</Code>
+                    </ValueText>
+                    {remote.supportedProtocolVersions !== undefined && (
+                      <MetaText>
+                        protocol versions:{" "}
+                        {remote.supportedProtocolVersions.join(", ")}
+                      </MetaText>
+                    )}
+                  </FieldStack>
+                ))
+              )}
+            </FieldStack>
+          </FieldRow>
+          {found.extensionsInfo.length > 0 && (
+            <FieldRow label="Extensions info">
+              <Stack gap="xs">
+                {found.extensionsInfo.map((entry) => (
+                  <ExtensionsInfoRow
+                    key={`${entry.remoteUrl} ${entry.key}`}
+                    entry={entry}
+                  />
+                ))}
+              </Stack>
+            </FieldRow>
+          )}
+        </Table.Tbody>
+      </FieldTable>
+
+      {/* Accordion stays inline: a compound, `multiple`-discriminated generic,
+          so `.withProps()` loses its JSX call signature. */}
+      <Accordion variant="separated">
+        <Accordion.Item value="card-json">
+          <Accordion.Control>Card JSON</Accordion.Control>
+          <Accordion.Panel>
+            <ContentViewer
+              block={{ type: "text", text: JSON.stringify(card, null, 2) }}
+              copyable
+              jsonLabel="Server Card JSON"
+            />
+          </Accordion.Panel>
+        </Accordion.Item>
+      </Accordion>
     </Stack>
   );
 }
@@ -334,10 +366,9 @@ export function ServerCardSection({
       ? () => onRunHostingChecks(checksTarget)
       : undefined;
   return (
-    <Stack gap="xs" data-testid="server-card-section">
-      <HeaderRow>
-        <SectionHeading>{SERVER_CARD_SECTION_TITLE}</SectionHeading>
-        <HeaderActions>
+    <Stack gap="sm" data-testid="server-card-section">
+      {(runChecks || onRefresh) && (
+        <ActionRow>
           {runChecks && (
             <SectionAction onClick={runChecks}>
               {RUN_HOSTING_CHECKS_LABEL}
@@ -351,8 +382,8 @@ export function ServerCardSection({
               Refresh
             </SectionAction>
           )}
-        </HeaderActions>
-      </HeaderRow>
+        </ActionRow>
+      )}
       <SectionBody state={state} hasChecks={runChecks !== undefined} />
     </Stack>
   );

@@ -13,7 +13,6 @@ import {
   Button,
   Checkbox,
   Code,
-  Divider,
   FileButton,
   Group,
   PasswordInput,
@@ -21,8 +20,15 @@ import {
   Stack,
   Text,
   TextInput,
-  Title,
 } from "@mantine/core";
+import { useState } from "react";
+import { useValueChange } from "../../../hooks/useValueChange";
+import {
+  formatValidationSummary,
+  remoteInputsTitle,
+  firstBlocker,
+  withNamePleat,
+} from "../../../utils/importPleats";
 import { ClearButton } from "../../elements/ClearButton/ClearButton";
 import { JsonEditor } from "../../elements/JsonEditor/JsonEditor";
 import type { InspectorServerJsonDraft } from "@inspector/core/mcp/types.js";
@@ -142,6 +148,11 @@ export interface ImportServerJsonPanelProps {
    */
   remoteInputs?: Omit<RemoteInputFieldsProps, "onChange">;
   onRemoteInputChange?: (key: string, value: string) => void;
+  /**
+   * The server id is what blocks Add Server (malformed, or taken). Opens the
+   * Server name pleat so the field that fixes it is in view (#3398).
+   */
+  nameBlocked?: boolean;
 }
 
 const validationIcons: Record<
@@ -158,6 +169,30 @@ const HintText = Text.withProps({
   size: "sm",
   c: "dimmed",
 });
+
+// Wraps rather than truncating: the summary is what a collapsed pleat is
+// read for, so it stays whole on a narrow or zoomed viewport.
+const PleatLabel = Group.withProps({ gap: "xs" });
+
+const PleatMeta = Text.withProps({ size: "sm", c: "dimmed" });
+
+export interface PleatTitleProps {
+  title: string;
+  meta?: string;
+}
+
+/**
+ * A pleat header: its name, then a dimmed summary of what it holds. Shared by
+ * the registry and the Server Card imports, so both read alike (#3398).
+ */
+export function PleatTitle({ title, meta }: PleatTitleProps) {
+  return (
+    <PleatLabel>
+      <Text>{title}</Text>
+      {meta && <PleatMeta>{meta}</PleatMeta>}
+    </PleatLabel>
+  );
+}
 
 const HeaderRow = Group.withProps({
   justify: "space-between",
@@ -245,10 +280,6 @@ const AlertBody = Stack.withProps({ gap: "sm" });
 
 const AlertText = Text.withProps({ size: "sm" });
 
-function formatLaunchTitle(preview: LaunchPreview): string {
-  return preview.kind === "command" ? "Command to Run:" : "Remote URL:";
-}
-
 function formatLaunchHint(preview: LaunchPreview): string {
   return preview.kind === "command"
     ? "Review this before adding: the command and environment below are exactly what will be saved and run."
@@ -312,46 +343,40 @@ export interface ValidationResultsProps {
 }
 
 /**
- * The Validation Results disclosure, open by default. Shared with the Server
- * Card import's step 3 (#3367).
+ * The validation messages, one icon-led row each. The Server Card import
+ * (#3367, #3398) renders it inside its own accordion pleat; this panel wraps
+ * it in `ValidationResults`.
  */
-export function ValidationResults({ validation }: ValidationResultsProps) {
-  // Accordion stays inline: a compound, `multiple`-discriminated generic, so
-  // `.withProps()` loses its JSX call signature.
+export function ValidationList({ validation }: ValidationResultsProps) {
   return (
-    <Accordion variant="separated" defaultValue="validation">
-      <Accordion.Item value="validation">
-        <Accordion.Control>Validation Results</Accordion.Control>
-        <Accordion.Panel>
-          <Stack gap="xs">
-            {validation.map((result, index) => {
-              const { icon, color } = validationIcons[result.type];
-              return (
-                <ValidationRow key={index}>
-                  <Text c={color}>{icon}</Text>
-                  <Text size="sm">{result.message}</Text>
-                </ValidationRow>
-              );
-            })}
-          </Stack>
-        </Accordion.Panel>
-      </Accordion.Item>
-    </Accordion>
+    <Stack gap="xs">
+      {validation.map((result, index) => {
+        const { icon, color } = validationIcons[result.type];
+        return (
+          <ValidationRow key={index}>
+            <Text c={color}>{icon}</Text>
+            <Text size="sm">{result.message}</Text>
+          </ValidationRow>
+        );
+      })}
+    </Stack>
   );
 }
 
+/** The Validation Results disclosure, open by default. */
 export interface LaunchPreviewBlockProps {
   preview: LaunchPreview;
 }
 
 /**
- * What an import will save: the command or URL, then the env vars or headers
- * it sets. Shared with the Server Card import's step 3 (#3367).
+ * What an import will save, without a heading: the review hint, the command
+ * or URL, then the env vars or headers it sets. The Server Card import (#3367,
+ * #3398) titles it with its accordion pleat; this panel uses
+ * `LaunchPreviewBlock`.
  */
-export function LaunchPreviewBlock({ preview }: LaunchPreviewBlockProps) {
+export function LaunchPreviewDetails({ preview }: LaunchPreviewBlockProps) {
   return (
     <>
-      <Title order={5}>{formatLaunchTitle(preview)}</Title>
       <HintText>{formatLaunchHint(preview)}</HintText>
       <LaunchCode aria-label="Resolved launch">{preview.value}</LaunchCode>
       {preview.env.length > 0 && <LaunchEnv env={preview.env} />}
@@ -359,6 +384,42 @@ export function LaunchPreviewBlock({ preview }: LaunchPreviewBlockProps) {
         <LaunchHeaders headers={preview.headers} />
       )}
     </>
+  );
+}
+
+/** `LaunchPreviewDetails` under its "Command to Run:" / "Remote URL:" title. */
+const FooterRow = Group.withProps({
+  justify: "flex-end",
+  wrap: "nowrap",
+  align: "center",
+});
+
+const BlockReason = Text.withProps({ size: "sm", c: "red", ta: "right" });
+
+export interface AddServerFooterProps {
+  disabled: boolean;
+  /** Why Add Server is disabled; shown beside it only while it is. */
+  reason?: string;
+  onAddServer: () => void;
+}
+
+/**
+ * The imports' Add Server button, with the reason it is disabled beside it
+ * (#3398): the finding that blocks it can sit in a pleat far above, out of
+ * view, which left a disabled button with no visible cause.
+ */
+export function AddServerFooter({
+  disabled,
+  reason,
+  onAddServer,
+}: AddServerFooterProps) {
+  return (
+    <FooterRow>
+      {disabled && reason && <BlockReason>{reason}</BlockReason>}
+      <Button onClick={onAddServer} disabled={disabled}>
+        Add Server
+      </Button>
+    </FooterRow>
   );
 }
 
@@ -429,6 +490,20 @@ function EnvVarField({ envVar, onEnvVarChange }: EnvVarFieldProps) {
 
 function noop(): void {}
 
+/** The pleats open on arrival, besides File Contents: all but the name. */
+const OPEN_PLEATS = ["validation", "package", "inputs", "saved"];
+
+function hasRemoteInputs(
+  inputs: Omit<RemoteInputFieldsProps, "onChange">,
+): boolean {
+  return (
+    inputs.fields.length > 0 ||
+    inputs.fixedHeaders.length > 0 ||
+    inputs.fixedVariables.length > 0 ||
+    inputs.warnings.length > 0
+  );
+}
+
 function formatPackageLabel(pkg: PackageInfo): string {
   return `${pkg.registryType}: ${pkg.identifier} (${pkg.runtimeHint})`;
 }
@@ -454,12 +529,33 @@ export function ImportServerJsonPanel({
   onPickFile,
   remoteInputs,
   onRemoteInputChange,
+  nameBlocked = false,
 }: ImportServerJsonPanelProps) {
   // Validation results + the name-override field only make sense once there's
   // something to validate, so they stay hidden until content is pasted/loaded.
   const hasContent = draft.rawText.trim().length > 0;
   const flaggedEnv =
     launchPreview?.env.filter((entry) => entry.runtimeControl) ?? [];
+  // One accordion (#3398). The File Contents pleat stays controllable by the
+  // wiring layer, which collapses it once content loads; the rest are local.
+  const [otherPleats, setOtherPleats] = useState<string[]>(() =>
+    withNamePleat(OPEN_PLEATS, nameBlocked),
+  );
+  useValueChange(nameBlocked, (blocked) =>
+    setOtherPleats((open) => withNamePleat(open, blocked)),
+  );
+  const [localFileOpen, setLocalFileOpen] = useState(true);
+  const fileOpen = onFileContentsChange
+    ? (fileContentsOpen ?? false)
+    : localFileOpen;
+  const openPleats = fileOpen ? ["file-contents", ...otherPleats] : otherPleats;
+  const changePleats = (values: string[]) => {
+    const nextFileOpen = values.includes("file-contents");
+    setOtherPleats(values.filter((value) => value !== "file-contents"));
+    if (nextFileOpen === fileOpen) return;
+    if (onFileContentsChange) onFileContentsChange(nextFileOpen);
+    else setLocalFileOpen(nextFileOpen);
+  };
   return (
     <Stack gap="md">
       <HeaderRow>
@@ -480,19 +576,14 @@ export function ImportServerJsonPanel({
         </HeaderActions>
       </HeaderRow>
 
-      {/* Accordions here stay inline: Accordion is a compound,
-          `multiple`-discriminated generic, so `.withProps()` loses its JSX call
-          signature (same tooling limit as Box). */}
+      {/* Stays inline: Accordion is a compound, `multiple`-discriminated
+          generic, so `.withProps()` loses its JSX call signature. */}
       <Accordion
+        multiple
         variant="separated"
         transitionDuration={325}
-        {...(onFileContentsChange
-          ? {
-              value: fileContentsOpen ? "file-contents" : null,
-              onChange: (value: string | null) =>
-                onFileContentsChange(value === "file-contents"),
-            }
-          : { defaultValue: "file-contents" })}
+        value={openPleats}
+        onChange={changePleats}
       >
         <Accordion.Item value="file-contents">
           <Accordion.Control
@@ -502,7 +593,7 @@ export function ImportServerJsonPanel({
                 : undefined
             }
           >
-            File Contents
+            <PleatTitle title="File Contents" />
           </Accordion.Control>
           <Accordion.Panel>
             <JsonEditor
@@ -514,17 +605,29 @@ export function ImportServerJsonPanel({
             />
           </Accordion.Panel>
         </Accordion.Item>
-      </Accordion>
 
-      {hasContent && (
-        <>
-          <ValidationResults validation={validation} />
+        {hasContent && (
+          <Accordion.Item value="validation">
+            <Accordion.Control>
+              <PleatTitle
+                title="Validation"
+                meta={formatValidationSummary(validation)}
+              />
+            </Accordion.Control>
+            <Accordion.Panel>
+              <ValidationList validation={validation} />
+            </Accordion.Panel>
+          </Accordion.Item>
+        )}
 
-          {packages && packages.length > 1 && (
-            <>
-              <Divider />
-              <Title order={5}>Package Selection:</Title>
+        {hasContent && packages && packages.length > 1 && (
+          <Accordion.Item value="package">
+            <Accordion.Control>
+              <PleatTitle title="Package" meta={`${packages.length} offered`} />
+            </Accordion.Control>
+            <Accordion.Panel>
               <Radio.Group
+                aria-label="Package"
                 value={String(draft.selectedPackageIndex ?? 0)}
                 onChange={(value) => onSelectPackage(Number(value))}
               >
@@ -538,78 +641,99 @@ export function ImportServerJsonPanel({
                   ))}
                 </Stack>
               </Radio.Group>
-            </>
-          )}
+            </Accordion.Panel>
+          </Accordion.Item>
+        )}
 
-          {launchPreview && (
-            <>
-              <Divider />
-              <LaunchPreviewBlock preview={launchPreview} />
-              {flaggedEnv.length > 0 && (
-                <RuntimeControlWarning
-                  flagged={flaggedEnv}
-                  acknowledged={runtimeControlAcknowledged ?? false}
-                  onAcknowledgedChange={onRuntimeControlAcknowledgedChange}
-                />
-              )}
-            </>
-          )}
+        {hasContent && remoteInputs && hasRemoteInputs(remoteInputs) && (
+          <Accordion.Item value="inputs">
+            <Accordion.Control>
+              <PleatTitle title={remoteInputsTitle(remoteInputs)} />
+            </Accordion.Control>
+            <Accordion.Panel>
+              <RemoteInputFields
+                {...remoteInputs}
+                onChange={onRemoteInputChange ?? noop}
+              />
+            </Accordion.Panel>
+          </Accordion.Item>
+        )}
 
-          {remoteInputs &&
-            (remoteInputs.fields.length > 0 ||
-              remoteInputs.fixedHeaders.length > 0 ||
-              remoteInputs.fixedVariables.length > 0 ||
-              remoteInputs.warnings.length > 0) && (
-              <>
-                <Divider />
-                <RemoteInputFields
-                  {...remoteInputs}
-                  onChange={onRemoteInputChange ?? noop}
-                />
-              </>
-            )}
-
-          {envVars.length > 0 && (
-            <>
-              <Divider />
-              <Title order={5}>Environment Variables:</Title>
-              {envVars.map((envVar) => (
-                <EnvVarField
-                  key={envVar.name}
-                  envVar={envVar}
-                  onEnvVarChange={onEnvVarChange}
-                />
-              ))}
-            </>
-          )}
-
-          <Accordion variant="separated" defaultValue="server-name">
-            <Accordion.Item value="server-name">
-              <Accordion.Control>Server Name</Accordion.Control>
-              <Accordion.Panel>
-                <Stack gap="sm">
-                  <DefaultNameInput value={defaultServerName ?? ""} />
-                  <OverrideNameInput
-                    value={draft.nameOverride ?? ""}
-                    onChange={(e) => onServerNameChange(e.currentTarget.value)}
-                    rightSection={
-                      draft.nameOverride ? (
-                        <ClearButton onClick={() => onServerNameChange("")} />
-                      ) : null
-                    }
+        {hasContent && envVars.length > 0 && (
+          <Accordion.Item value="inputs">
+            <Accordion.Control>
+              <PleatTitle title="Environment variables" />
+            </Accordion.Control>
+            <Accordion.Panel>
+              <Stack gap="sm">
+                {envVars.map((envVar) => (
+                  <EnvVarField
+                    key={envVar.name}
+                    envVar={envVar}
+                    onEnvVarChange={onEnvVarChange}
                   />
-                </Stack>
-              </Accordion.Panel>
-            </Accordion.Item>
-          </Accordion>
-        </>
-      )}
+                ))}
+              </Stack>
+            </Accordion.Panel>
+          </Accordion.Item>
+        )}
 
-      <Group justify="flex-end">
-        <Button onClick={onAddServer} disabled={addDisabled}>
-          Add Server
-        </Button>
-      </Group>
+        {hasContent && launchPreview && (
+          <Accordion.Item value="saved">
+            <Accordion.Control>
+              <PleatTitle title="What will be saved" />
+            </Accordion.Control>
+            <Accordion.Panel>
+              <Stack gap="sm">
+                <LaunchPreviewDetails preview={launchPreview} />
+                {flaggedEnv.length > 0 && (
+                  <RuntimeControlWarning
+                    flagged={flaggedEnv}
+                    acknowledged={runtimeControlAcknowledged ?? false}
+                    onAcknowledgedChange={onRuntimeControlAcknowledgedChange}
+                  />
+                )}
+              </Stack>
+            </Accordion.Panel>
+          </Accordion.Item>
+        )}
+
+        {hasContent && (
+          <Accordion.Item value="server-name">
+            <Accordion.Control>
+              <PleatTitle
+                title="Server name"
+                meta={draft.nameOverride?.trim() || defaultServerName}
+              />
+            </Accordion.Control>
+            <Accordion.Panel>
+              <Stack gap="sm">
+                <DefaultNameInput value={defaultServerName ?? ""} />
+                <OverrideNameInput
+                  value={draft.nameOverride ?? ""}
+                  onChange={(e) => onServerNameChange(e.currentTarget.value)}
+                  rightSection={
+                    draft.nameOverride ? (
+                      <ClearButton onClick={() => onServerNameChange("")} />
+                    ) : null
+                  }
+                />
+              </Stack>
+            </Accordion.Panel>
+          </Accordion.Item>
+        )}
+      </Accordion>
+
+      <AddServerFooter
+        disabled={addDisabled ?? false}
+        reason={
+          firstBlocker(validation) ??
+          (flaggedEnv.length > 0 && !runtimeControlAcknowledged
+            ? "Confirm the runtime-control variables to add this server."
+            : undefined)
+        }
+        onAddServer={onAddServer}
+      />
     </Stack>
   );
 }

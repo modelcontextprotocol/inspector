@@ -5,6 +5,7 @@ import {
   screen,
   within,
 } from "../../../test/renderWithMantine";
+import { formatHostingCheckSummary } from "@inspector/core/extension/server-card/checks.js";
 import { ServerCardChecksModal } from "./ServerCardChecksModal";
 import { CARD_REPORT, CATALOG_REPORT } from "./ServerCardChecksModal.fixtures";
 
@@ -61,9 +62,12 @@ describe("ServerCardChecksModal", () => {
       report: CARD_REPORT,
     });
     expect(screen.getByText(CARD_REPORT.url)).toBeInTheDocument();
+    // The checks sit in an open pleat whose header carries the summary (#3398).
     expect(
-      screen.getByText("12 passed · 1 warning · 2 failed · 1 skipped"),
-    ).toBeInTheDocument();
+      screen.getByRole("button", {
+        name: /^Checks 12 passed · 1 warning · 2 failed · 1 skipped$/,
+      }),
+    ).toHaveAttribute("aria-expanded", "true");
     const exposed = within(screen.getByRole("table", { name: "CORS on GET" }));
     expect(exposed.getByText("Fail")).toBeInTheDocument();
     expect(
@@ -73,7 +77,9 @@ describe("ServerCardChecksModal", () => {
       screen.getByRole("table", { name: "Consistency" }),
     ).toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole("button", { name: "Requests (4)" }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Requests 4 sent" }),
+    );
     expect(
       await screen.findByText(
         `OPTIONS ${CARD_REPORT.url} → 204 · CORS preflight`,
@@ -106,11 +112,35 @@ describe("ServerCardChecksModal", () => {
       screen.getByRole("button", { name: "inline · inline card · 1 failed" }),
     );
     expect(await screen.findByText("name: Invalid string")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Requests (2)" }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Requests 2 sent" }),
+    );
     expect(
       await screen.findByText(
         `OPTIONS ${CATALOG_REPORT.url} → no answer (connect ECONNREFUSED) · CORS preflight`,
       ),
+    ).toBeInTheDocument();
+  });
+
+  it("summarises only the catalog's own checks in the Checks pleat (#3398)", () => {
+    renderModal({
+      status: "done",
+      target: "example.com",
+      report: CATALOG_REPORT,
+    });
+    // The run's summary also counts the entries' checks, shown in their own
+    // pleats; the Checks pleat counts the rows it shows.
+    const count = (status: string) =>
+      CATALOG_REPORT.checks.filter((check) => check.status === status).length;
+    const shown = formatHostingCheckSummary({
+      pass: count("pass"),
+      warn: count("warn"),
+      fail: count("fail"),
+      skip: count("skip"),
+    });
+    expect(shown).not.toBe(formatHostingCheckSummary(CATALOG_REPORT.summary));
+    expect(
+      screen.getByRole("button", { name: `Checks ${shown}` }),
     ).toBeInTheDocument();
   });
 
@@ -125,7 +155,9 @@ describe("ServerCardChecksModal", () => {
         ],
       },
     });
-    await userEvent.click(screen.getByRole("button", { name: "Requests (1)" }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Requests 1 sent" }),
+    );
     expect(
       await screen.findByText(
         `GET ${CARD_REPORT.url} → no answer (unknown error) · Plain GET`,

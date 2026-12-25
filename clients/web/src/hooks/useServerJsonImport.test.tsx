@@ -1,3 +1,4 @@
+import { ServerListReloadError } from "@inspector/core/react/useServers.js";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { renderHook, act } from "@testing-library/react";
 import {
@@ -296,13 +297,23 @@ describe("useServerJsonImport", () => {
     ).toBe(true);
   });
 
-  it("warns on a duplicate id", () => {
+  it("proposes the next free id when the derived one is taken (#3398)", () => {
     const { result } = setup({ existingIds: ["weather"] });
     typeAndFlush(result, VALID_SERVER_JSON);
+    expect(result.current.defaultServerName).toBe("weather-2");
+    expect(result.current.nameBlocked).toBe(false);
+    expect(result.current.canAdd).toBe(true);
+  });
+
+  it("blocks a typed id that is already taken, as an error", () => {
+    const { result } = setup({ existingIds: ["weather"] });
+    typeAndFlush(result, VALID_SERVER_JSON);
+    act(() => result.current.setServerName("weather"));
     expect(result.current.canAdd).toBe(false);
+    expect(result.current.nameBlocked).toBe(true);
     expect(
       result.current.validation.some(
-        (v) => v.type === "warning" && v.message.includes("already exists"),
+        (v) => v.type === "error" && v.message.includes("already exists"),
       ),
     ).toBe(true);
   });
@@ -422,6 +433,7 @@ describe("useServerJsonImport", () => {
     const onAddServer = vi.fn(async () => {});
     const { result } = setup({ existingIds: ["weather"], onAddServer });
     typeAndFlush(result, VALID_SERVER_JSON);
+    act(() => result.current.setServerName("weather"));
     let ok = true;
     await act(async () => {
       ok = await result.current.submit();
@@ -487,6 +499,52 @@ describe("useServerJsonImport", () => {
       result.current.validation.some((v) => v.message.includes("save boom")),
     ).toBe(true);
   });
+  it("counts a save whose list reload failed as added (#3398)", async () => {
+    // The save landed and only the reload after it failed. Reporting it as a
+    // failure would invite a retry that saves the server a second time.
+    const onAddServer = vi.fn<UseServerJsonImportOptions["onAddServer"]>(
+      async () => {
+        throw new ServerListReloadError(
+          "The server was saved, but the server list could not be reloaded",
+        );
+      },
+    );
+    const { result } = setup({ onAddServer });
+    typeAndFlush(result, VALID_SERVER_JSON);
+    let ok = false;
+    await act(async () => {
+      ok = await result.current.submit();
+    });
+    expect(ok).toBe(true);
+    expect(result.current.validation.some((v) => v.type === "error")).toBe(
+      false,
+    );
+  });
+
+  it("ignores a second Add Server while the first save is in flight (#3398)", async () => {
+    let finish: () => void = () => {};
+    const onAddServer = vi.fn<UseServerJsonImportOptions["onAddServer"]>(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const { result } = setup({ onAddServer });
+    typeAndFlush(result, VALID_SERVER_JSON);
+    let first: Promise<boolean> = Promise.resolve(false);
+    let second = true;
+    await act(async () => {
+      first = result.current.submit();
+      second = await result.current.submit();
+    });
+    expect(second).toBe(false);
+    await act(async () => {
+      finish();
+      expect(await first).toBe(true);
+    });
+    expect(onAddServer).toHaveBeenCalledTimes(1);
+  });
+
   describe("runtime-control env vars", () => {
     // Declares a runtime-control default (marked secret, which must not hide
     // it), a registry redirect, and an ordinary secret.
@@ -788,7 +846,7 @@ describe("useServerJsonImport — remote inputs (#3367)", () => {
     ]);
     expect(result.current.canAdd).toBe(false);
     expect(result.current.validation).toContainEqual({
-      type: "warning",
+      type: "error",
       message: "Missing required input: X-Api-Key",
     });
     expect(result.current.launchPreview).toEqual({

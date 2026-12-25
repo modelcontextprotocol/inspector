@@ -9,24 +9,30 @@
  * Dumb: the step and everything in it come from `useServerCardImport`. Step
  * 3 reuses the registry import panel's validation list and launch preview, so
  * both imports describe what they save the same way.
+ *
+ * Step 3 is one accordion, its pleats in the order a user works through them
+ * (#3398): what the validation found, which remote, the values to fill in,
+ * what will be saved, the server's name, and last the raw card for reference.
+ * The working pleats start open; the name pleat starts closed but names the
+ * server in its header, so a collapsed pleat still says what it holds.
  */
 
-import type { FormEvent } from "react";
+import { useState, type FormEvent } from "react";
+import { RiArrowDownSLine, RiCheckLine } from "react-icons/ri";
 import {
   Accordion,
   Alert,
   Anchor,
   Badge,
   Button,
-  Code,
   Divider,
   Group,
   Loader,
+  Menu,
   Radio,
   Stack,
   Text,
   TextInput,
-  Title,
 } from "@mantine/core";
 import type { CatalogRow } from "@inspector/core/extension/server-card/importCard.js";
 import type {
@@ -35,10 +41,24 @@ import type {
   CardImportError,
   CardImportStep,
 } from "../../../hooks/useServerCardImport";
+import {
+  isActionableCardTarget,
+  type CardTargetAction,
+} from "../../../utils/cardTarget";
+import { useValueChange } from "../../../hooks/useValueChange";
+import { ContentViewer } from "../../elements/ContentViewer/ContentViewer";
 import { ClearButton } from "../../elements/ClearButton/ClearButton";
 import {
-  LaunchPreviewBlock,
-  ValidationResults,
+  formatValidationSummary,
+  firstBlocker,
+  remoteInputsTitle,
+  withNamePleat,
+} from "../../../utils/importPleats";
+import {
+  AddServerFooter,
+  LaunchPreviewDetails,
+  PleatTitle,
+  ValidationList,
 } from "../ImportServerJsonPanel/ImportServerJsonPanel";
 import { RemoteInputFields } from "../RemoteInputFields/RemoteInputFields";
 
@@ -58,10 +78,16 @@ export interface ImportServerCardPanelProps {
   onServerNameChange: (name: string) => void;
   onAddServer: () => void;
   /**
-   * Opens the hosting checks for what step 1 holds. The "Check a Server
-   * Card…" link renders only when this is provided (#3369 wires it).
+   * Opens the hosting checks for what step 1 holds. When provided (#3369
+   * wires it), step 1's button becomes a Fetch / Check dropdown (#3398);
+   * without it the button is a plain Fetch.
    */
   onCheckCard?: (target: string) => void;
+  /**
+   * Switches to the registry `server.json` import. When provided, step 1's
+   * "Import from registry config" hint is a link (#3398).
+   */
+  onOpenRegistryImport?: () => void;
 }
 
 const BodyStack = Stack.withProps({ gap: "md" });
@@ -108,12 +134,6 @@ const RowTitle = Group.withProps({ gap: "xs", wrap: "nowrap" });
 
 const RowName = Text.withProps({ size: "sm", fw: 500 });
 
-const CheckCardLink = Anchor.withProps({
-  component: "button",
-  type: "button",
-  size: "sm",
-});
-
 const RowVersion = Text.withProps({ size: "sm", c: "dimmed" });
 
 const RowMeta = Stack.withProps({ gap: 2 });
@@ -135,7 +155,7 @@ const ErrorDetail = Text.withProps({ size: "sm", ff: "monospace" });
 
 const LoadingRow = Group.withProps({ gap: "sm" });
 
-const CardContents = Code.withProps({ block: true });
+const PleatStack = Stack.withProps({ gap: "sm" });
 
 const DefaultNameInput = TextInput.withProps({
   label: "From the card",
@@ -149,11 +169,89 @@ const OverrideNameInput = TextInput.withProps({
   rightSectionPointerEvents: "auto",
 });
 
+type TargetAction = CardTargetAction;
+
+const RegistryImportLink = Anchor.withProps({
+  component: "button",
+  type: "button",
+  inherit: true,
+});
+
+const ACTION_LABELS: Record<TargetAction, string> = {
+  fetch: "Fetch",
+  check: "Check",
+};
+
+const SplitDivider = Divider.withProps({
+  orientation: "vertical",
+  color: "white",
+});
+
+// A fixed minimum width, so switching between Fetch and Check does not
+// resize the input beside it.
+const RunAction = Button.withProps({ type: "submit", miw: 84 });
+
+const ActionChooser = Button.withProps({ type: "button", px: "xs" });
+
+interface FetchCheckSplitButtonProps {
+  action: TargetAction;
+  disabled: boolean;
+  onActionChange: (action: TargetAction) => void;
+}
+
+/**
+ * Step 1's action as a split button (#3398). The main part is the form's
+ * submit and runs the selected action, so Enter in the field runs it too.
+ * The arrow, set off by a divider, opens a menu that chooses which action
+ * that is.
+ */
+function FetchCheckSplitButton({
+  action,
+  disabled,
+  onActionChange,
+}: FetchCheckSplitButtonProps) {
+  return (
+    <Button.Group>
+      <RunAction disabled={disabled}>{ACTION_LABELS[action]}</RunAction>
+      <SplitDivider />
+      {/* Stays inline: `Menu` is a compound, non-`factory()` component, so
+          its `.withProps()` returns a props object rather than a component. */}
+      <Menu position="bottom-end">
+        <Menu.Target>
+          {/* Never disabled: choosing an action needs no input, and input
+              only Fetch accepts must not trap a user who selected Check. */}
+          <ActionChooser aria-label="Choose action">
+            <RiArrowDownSLine size={20} />
+          </ActionChooser>
+        </Menu.Target>
+        <Menu.Dropdown>
+          {(Object.keys(ACTION_LABELS) as TargetAction[]).map((option) => (
+            <Menu.Item
+              key={option}
+              rightSection={
+                option === action ? <RiCheckLine aria-hidden /> : null
+              }
+              // The check is decorative; `aria-current` tells a screen reader
+              // which action is selected. Mantine fixes the item's role at
+              // `menuitem`, so `menuitemradio` + `aria-checked` isn't available.
+              aria-current={option === action ? "true" : undefined}
+              onClick={() => onActionChange(option)}
+            >
+              {ACTION_LABELS[option]}
+            </Menu.Item>
+          ))}
+        </Menu.Dropdown>
+      </Menu>
+    </Button.Group>
+  );
+}
+
 interface TargetStepProps {
   input: string;
   onInputChange: (value: string) => void;
   onFetch: () => void;
   onCheckCard?: (target: string) => void;
+  onOpenRegistryImport?: () => void;
 }
 
 function TargetStep({
@@ -161,10 +259,19 @@ function TargetStep({
   onInputChange,
   onFetch,
   onCheckCard,
+  onOpenRegistryImport,
 }: TargetStepProps) {
+  const [action, setAction] = useState<TargetAction>("fetch");
+  // Enabled only for input the selected action would accept (#3398).
+  const actionable = isActionableCardTarget(
+    input,
+    onCheckCard ? action : "fetch",
+  );
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    onFetch();
+    if (!actionable) return;
+    if (action === "check" && onCheckCard) onCheckCard(input);
+    else onFetch();
   };
   return (
     <form onSubmit={submit}>
@@ -175,22 +282,33 @@ function TargetStep({
             value={input}
             onChange={(e) => onInputChange(e.currentTarget.value)}
           />
-          <Button type="submit" disabled={input.trim() === ""}>
-            Fetch
-          </Button>
+          {onCheckCard ? (
+            <FetchCheckSplitButton
+              action={action}
+              disabled={!actionable}
+              onActionChange={setAction}
+            />
+          ) : (
+            <Button type="submit" disabled={!actionable}>
+              Fetch
+            </Button>
+          )}
         </TargetRow>
         <HintText>
           A domain is looked up at /.well-known/ai-catalog.json. An MCP server
           URL is looked up at &lt;url&gt;/server-card.
         </HintText>
         <HintText>
-          Have the JSON already? Paste it in Import from registry config.
+          Have the JSON already? Paste it in{" "}
+          {onOpenRegistryImport ? (
+            <RegistryImportLink onClick={onOpenRegistryImport}>
+              Import from registry config
+            </RegistryImportLink>
+          ) : (
+            "Import from registry config"
+          )}
+          .
         </HintText>
-        {onCheckCard && (
-          <CheckCardLink onClick={() => onCheckCard(input)}>
-            Check a Server Card…
-          </CheckCardLink>
-        )}
       </BodyStack>
     </form>
   );
@@ -296,6 +414,9 @@ function formatConfigureHeader(configure: CardImportConfigure): string {
   return `${configure.title} · ${configure.sourceLabel}`;
 }
 
+/** The pleats open on arrival: everything but the name and the raw card. */
+const OPEN_PLEATS = ["validation", "remote", "inputs", "saved"];
+
 function ConfigureStep({
   configure,
   submitError,
@@ -306,10 +427,22 @@ function ConfigureStep({
   onAddServer,
 }: ConfigureStepProps) {
   const { remoteInputs } = configure;
+  // When the server id is what blocks Add Server, its pleat opens so the
+  // field that fixes it is in view (#3398).
+  const [openPleats, setOpenPleats] = useState<string[]>(() =>
+    withNamePleat(OPEN_PLEATS, configure.nameBlocked),
+  );
+  useValueChange(configure.nameBlocked, (blocked) =>
+    setOpenPleats((open) => withNamePleat(open, blocked)),
+  );
   const hasInputs =
     remoteInputs.fields.length > 0 ||
     remoteInputs.fixedVariables.length > 0 ||
     remoteInputs.fixedHeaders.length > 0;
+  // Trimmed as saving trims it: a whitespace-only override falls back to the
+  // card's name, so the header names the server that Add Server will save.
+  const serverName =
+    configure.nameOverride.trim() || configure.defaultServerName;
   return (
     <BodyStack>
       <HeaderStart>
@@ -319,49 +452,79 @@ function ConfigureStep({
 
       {/* Accordion stays inline: a compound, `multiple`-discriminated generic,
           so `.withProps()` loses its JSX call signature. */}
-      <Accordion variant="separated">
-        <Accordion.Item value="card-contents">
-          <Accordion.Control>Card Contents</Accordion.Control>
+      <Accordion
+        multiple
+        variant="separated"
+        value={openPleats}
+        onChange={setOpenPleats}
+      >
+        <Accordion.Item value="validation">
+          <Accordion.Control>
+            <PleatTitle
+              title="Validation"
+              meta={formatValidationSummary(configure.validation)}
+            />
+          </Accordion.Control>
           <Accordion.Panel>
-            <CardContents>{configure.cardJson}</CardContents>
+            <ValidationList validation={configure.validation} />
           </Accordion.Panel>
         </Accordion.Item>
-      </Accordion>
-      <ValidationResults validation={configure.validation} />
 
-      {configure.remotes.length > 1 && (
-        <>
-          <Divider />
-          <Title order={5}>Remote Selection:</Title>
-          <Radio.Group
-            value={String(configure.selectedRemoteIndex)}
-            onChange={(value) => onSelectRemote(Number(value))}
-          >
-            <RowList>
-              {configure.remotes.map((label, index) => (
-                <Radio key={label} value={String(index)} label={label} />
-              ))}
-            </RowList>
-          </Radio.Group>
-        </>
-      )}
+        {configure.remotes.length > 1 && (
+          <Accordion.Item value="remote">
+            <Accordion.Control>
+              <PleatTitle
+                title="Remote"
+                meta={`${configure.remotes.length} offered`}
+              />
+            </Accordion.Control>
+            <Accordion.Panel>
+              <Radio.Group
+                aria-label="Remote"
+                value={String(configure.selectedRemoteIndex)}
+                onChange={(value) => onSelectRemote(Number(value))}
+              >
+                <RowList>
+                  {configure.remotes.map((label, index) => (
+                    <Radio key={label} value={String(index)} label={label} />
+                  ))}
+                </RowList>
+              </Radio.Group>
+            </Accordion.Panel>
+          </Accordion.Item>
+        )}
 
-      {hasInputs && (
-        <>
-          <Divider />
-          <RemoteInputFields {...remoteInputs} onChange={onRemoteInputChange} />
-        </>
-      )}
+        {hasInputs && (
+          <Accordion.Item value="inputs">
+            <Accordion.Control>
+              <PleatTitle title={remoteInputsTitle(configure.remoteInputs)} />
+            </Accordion.Control>
+            <Accordion.Panel>
+              <RemoteInputFields
+                {...remoteInputs}
+                onChange={onRemoteInputChange}
+              />
+            </Accordion.Panel>
+          </Accordion.Item>
+        )}
 
-      <Divider />
-      <LaunchPreviewBlock preview={configure.launchPreview} />
-
-      {/* Accordion stays inline, as above. */}
-      <Accordion variant="separated" defaultValue="server-name">
-        <Accordion.Item value="server-name">
-          <Accordion.Control>Server Name</Accordion.Control>
+        <Accordion.Item value="saved">
+          <Accordion.Control>
+            <PleatTitle title="What will be saved" />
+          </Accordion.Control>
           <Accordion.Panel>
-            <Stack gap="sm">
+            <PleatStack>
+              <LaunchPreviewDetails preview={configure.launchPreview} />
+            </PleatStack>
+          </Accordion.Panel>
+        </Accordion.Item>
+
+        <Accordion.Item value="server-name">
+          <Accordion.Control>
+            <PleatTitle title="Server name" meta={serverName} />
+          </Accordion.Control>
+          <Accordion.Panel>
+            <PleatStack>
               <DefaultNameInput value={configure.defaultServerName} />
               <OverrideNameInput
                 value={configure.nameOverride}
@@ -372,17 +535,32 @@ function ConfigureStep({
                   ) : null
                 }
               />
-            </Stack>
+            </PleatStack>
+          </Accordion.Panel>
+        </Accordion.Item>
+
+        <Accordion.Item value="card-json">
+          <Accordion.Control>
+            <PleatTitle title="Card JSON" />
+          </Accordion.Control>
+          <Accordion.Panel>
+            {/* The same viewer Connection Info's Card JSON pleat uses:
+                highlighted as JSON, with a copy button (#3398). */}
+            <ContentViewer
+              block={{ type: "text", text: configure.cardJson }}
+              copyable
+              jsonLabel="Server Card JSON"
+            />
           </Accordion.Panel>
         </Accordion.Item>
       </Accordion>
 
       {submitError && <ErrorAlert>{submitError}</ErrorAlert>}
-      <FooterRow>
-        <Button onClick={onAddServer} disabled={!configure.canAdd}>
-          Add Server
-        </Button>
-      </FooterRow>
+      <AddServerFooter
+        disabled={!configure.canAdd}
+        reason={firstBlocker(configure.validation)}
+        onAddServer={onAddServer}
+      />
     </BodyStack>
   );
 }
@@ -433,6 +611,7 @@ export function ImportServerCardPanel({
   onServerNameChange,
   onAddServer,
   onCheckCard,
+  onOpenRegistryImport,
 }: ImportServerCardPanelProps) {
   switch (view.step) {
     case "target":
@@ -442,6 +621,7 @@ export function ImportServerCardPanel({
           onInputChange={onInputChange}
           onFetch={onFetch}
           onCheckCard={onCheckCard}
+          onOpenRegistryImport={onOpenRegistryImport}
         />
       );
     case "loading":

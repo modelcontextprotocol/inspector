@@ -5,7 +5,7 @@
  * `useServerJsonImport` below.
  */
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useValueChange } from "./useValueChange";
 import {
   parseServerJson,
@@ -36,8 +36,22 @@ import type {
   ValidationResult,
 } from "../components/groups/ImportServerJsonPanel/ImportServerJsonPanel";
 import type { RemoteInputFieldsProps } from "../components/groups/RemoteInputFields/RemoteInputFields";
+import { ServerListReloadError } from "@inspector/core/react/useServers.js";
 import { errorMessage } from "../utils/errorFormat";
 import { formatCommandLine, quoteShellArg } from "../utils/commandLine";
+import { nextFreeServerId } from "../utils/serverIds";
+
+/**
+ * The id to select with: what the user typed, else the document's name made
+ * free of the existing ids (#3398). An empty override means "use the default".
+ */
+function proposedId(
+  nameOverride: string | undefined,
+  serverName: string,
+  existingIds: readonly string[],
+): string {
+  return nameOverride?.trim() || nextFreeServerId(serverName, existingIds);
+}
 
 /** Debounce (ms) before a textarea edit re-triggers parse/validation. */
 export const VALIDATE_DEBOUNCE_MS = 300;
@@ -249,6 +263,8 @@ export interface ServerJsonImportViewModel {
   canAdd: boolean;
   /** Derived id from the server.json `name` (before any override). */
   defaultServerName: string;
+  /** The server id is what blocks Add Server: malformed, or already taken. */
+  nameBlocked: boolean;
   fileContentsOpen: boolean;
   fileContentsHighlight: boolean;
   setRawText: (content: string) => void;
@@ -349,7 +365,11 @@ export function useServerJsonImport({
     if (parseState.ok !== true) return undefined;
     return selectServerJsonOption(parseState.parsed, {
       selectedIndex: draft.selectedPackageIndex,
-      idOverride: draft.nameOverride,
+      idOverride: proposedId(
+        draft.nameOverride,
+        parseState.parsed.serverName,
+        existingIds,
+      ),
       existingIds,
     });
   }, [parseState, draft.selectedPackageIndex, draft.nameOverride, existingIds]);
@@ -498,8 +518,9 @@ export function useServerJsonImport({
         message: `${parseState.parsed.options.length} runnable option(s) found.`,
       },
     ];
+    // Anything that disables Add Server is an error, not a warning (#3398).
     if (resolution && !resolution.ok) {
-      results.push({ type: "warning", message: resolution.message });
+      results.push({ type: "error", message: resolution.message });
     }
     if (selection && !selection.idIsValid) {
       results.push({
@@ -509,7 +530,7 @@ export function useServerJsonImport({
       });
     } else if (selection?.idIsDuplicate) {
       results.push({
-        type: "warning",
+        type: "error",
         message: `A server with id "${selection.serverId}" already exists.`,
       });
     }
@@ -571,6 +592,10 @@ export function useServerJsonImport({
     }
   }
 
+  // True while a save is in flight: see useServerCardImport. A second Add
+  // Server click then could propose the next free id and save the server again.
+  const saving = useRef(false);
+
   async function submit(): Promise<boolean> {
     setSubmitError(undefined);
     // Refuse while an edit is still inside the debounce window: the preview
@@ -588,7 +613,11 @@ export function useServerJsonImport({
     }
     const sel = selectServerJsonOption(live.parsed, {
       selectedIndex: draft.selectedPackageIndex,
-      idOverride: draft.nameOverride,
+      idOverride: proposedId(
+        draft.nameOverride,
+        live.parsed.serverName,
+        existingIds,
+      ),
       existingIds,
     });
     if (!sel.idIsValid || sel.idIsDuplicate) {
@@ -623,6 +652,8 @@ export function useServerJsonImport({
       );
       return false;
     }
+    if (saving.current) return false;
+    saving.current = true;
     try {
       // Settings only when a remote sends headers: a package import keeps the
       // two-argument call it has always made.
@@ -630,8 +661,13 @@ export function useServerJsonImport({
       else await onAddServer(sel.serverId, config, settings);
       return true;
     } catch (err) {
+      // The save landed and only the list reload failed: see
+      // useServerCardImport's submit. The server is on disk, so this is an add.
+      if (err instanceof ServerListReloadError) return true;
       setSubmitError(errorMessage(err));
       return false;
+    } finally {
+      saving.current = false;
     }
   }
 
@@ -644,7 +680,12 @@ export function useServerJsonImport({
     launchPreview,
     runtimeControlAcknowledged,
     canAdd,
-    defaultServerName: parsed?.serverName ?? "",
+    defaultServerName: parsed
+      ? nextFreeServerId(parsed.serverName, existingIds)
+      : "",
+    nameBlocked:
+      selection !== undefined &&
+      (!selection.idIsValid || selection.idIsDuplicate),
     fileContentsOpen,
     fileContentsHighlight,
     setRawText,

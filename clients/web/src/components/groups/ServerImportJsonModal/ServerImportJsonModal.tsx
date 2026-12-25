@@ -69,6 +69,7 @@ export function ServerImportJsonModal({
         onRuntimeControlAcknowledgedChange={vm.setRuntimeControlAcknowledged}
         addDisabled={!vm.canAdd}
         fileContentsOpen={vm.fileContentsOpen}
+        nameBlocked={vm.nameBlocked}
         onFileContentsChange={vm.setFileContentsOpen}
         fileContentsHighlight={vm.fileContentsHighlight}
         onJsonChange={vm.setRawText}

@@ -19,9 +19,10 @@ import {
 describe("ServerCardSection", () => {
   it("shows a found card that matches the live connection", () => {
     renderWithMantine(<ServerCardSection state={FOUND_MATCHING} />);
+    // Connection Info titles the section as a pleat; it has no heading.
     expect(
-      screen.getByRole("heading", { name: SERVER_CARD_SECTION_TITLE }),
-    ).toBeInTheDocument();
+      screen.queryByRole("heading", { name: SERVER_CARD_SECTION_TITLE }),
+    ).not.toBeInTheDocument();
     expect(screen.getByText("com.example/weather")).toBeInTheDocument();
     expect(screen.getByText("Weather")).toBeInTheDocument();
     expect(
@@ -42,6 +43,33 @@ describe("ServerCardSection", () => {
     expect(screen.getByText(/ETag "a1b2"/)).toHaveStyle({
       overflowWrap: "anywhere",
     });
+  });
+
+  it("puts the agreement status before the card fields (#3398)", () => {
+    const { unmount } = renderWithMantine(
+      <ServerCardSection state={FOUND_MATCHING} />,
+    );
+    const fields = screen.getByRole("table", { name: "Server Card fields" });
+    expect(
+      screen.getByTestId("server-card-match").compareDocumentPosition(fields) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    unmount();
+
+    renderWithMantine(<ServerCardSection state={FOUND_WITH_DIFFERENCES} />);
+    const table = screen.getByRole("table", { name: "Server Card fields" });
+    const differences = screen
+      .getByRole("columnheader", { name: "Server says (live)" })
+      .closest("table");
+    for (const before of [
+      screen.getByTestId("server-card-differences"),
+      differences,
+    ]) {
+      expect(
+        before!.compareDocumentPosition(table) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    }
   });
 
   it("lists differences with the live value", () => {
@@ -84,12 +112,10 @@ describe("ServerCardSection", () => {
   it("toggles the card JSON and an entry's JSON", async () => {
     const user = userEvent.setup();
     renderWithMantine(<ServerCardSection state={FOUND_MATCHING} />);
-    const cardToggle = screen.getByRole("button", { name: "▸ Card JSON" });
+    const cardToggle = screen.getByRole("button", { name: "Card JSON" });
+    expect(cardToggle).toHaveAttribute("aria-expanded", "false");
     await user.click(cardToggle);
-    expect(screen.getByRole("button", { name: "▾ Card JSON" })).toHaveAttribute(
-      "aria-expanded",
-      "true",
-    );
+    expect(cardToggle).toHaveAttribute("aria-expanded", "true");
     await user.click(screen.getByRole("button", { name: "View" }));
     expect(screen.getByRole("button", { name: "Hide" })).toHaveAttribute(
       "aria-expanded",

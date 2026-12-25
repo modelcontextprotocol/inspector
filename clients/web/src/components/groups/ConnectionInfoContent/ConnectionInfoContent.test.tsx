@@ -87,6 +87,35 @@ describe("ConnectionInfoContent", () => {
     expect(onRun).toHaveBeenCalledOnce();
   });
 
+  it("lays every section out as an open accordion pleat (#3398)", () => {
+    renderWithMantine(
+      <ConnectionInfoContent
+        initializeResult={fullResult}
+        clientCapabilities={fullClientCaps}
+        transport="stdio"
+      />,
+    );
+    const pleats = screen
+      .getAllByRole("button")
+      .filter((button) => button.hasAttribute("aria-expanded"));
+    expect(pleats.map((button) => button.textContent)).toEqual([
+      "Server Implementation",
+      "Capabilities",
+      "Extensions",
+      "Server Instructions",
+    ]);
+    for (const pleat of pleats) {
+      expect(pleat).toHaveAttribute("aria-expanded", "true");
+    }
+    // Pleat titles are h3, the column headings inside them h4.
+    expect(
+      screen.getByRole("heading", { level: 3, name: "Capabilities" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { level: 4, name: "Server Capabilities" }),
+    ).toBeInTheDocument();
+  });
+
   it("renders server implementation fields under the heading", () => {
     renderWithMantine(
       <ConnectionInfoContent
