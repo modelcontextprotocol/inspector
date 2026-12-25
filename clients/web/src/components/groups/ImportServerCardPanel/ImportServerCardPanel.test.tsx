@@ -123,34 +123,50 @@ describe("ImportServerCardPanel", () => {
       );
     });
 
-    it("offers Fetch and Check from the button's dropdown when wired (#3398)", async () => {
+    it("runs the selected action from a Fetch / Check split button (#3398)", async () => {
       const user = userEvent.setup();
       const onCheckCard = vi.fn();
       const props = renderPanel(
         { step: "target" },
         { input: "acme.test", onCheckCard },
       );
-      const button = screen.getByRole("button", { name: "Fetch" });
-      expect(button).toHaveAttribute("aria-haspopup", "menu");
-      await user.click(button);
-      await user.click(await screen.findByRole("menuitem", { name: "Fetch" }));
-      expect(props.onFetch).toHaveBeenCalledTimes(1);
+      // The main part runs the selected action, Fetch by default.
       await user.click(screen.getByRole("button", { name: "Fetch" }));
+      expect(props.onFetch).toHaveBeenCalledTimes(1);
+      // The arrow only chooses; it runs nothing.
+      await user.click(screen.getByRole("button", { name: "Choose action" }));
       await user.click(await screen.findByRole("menuitem", { name: "Check" }));
+      expect(onCheckCard).not.toHaveBeenCalled();
+      await user.click(screen.getByRole("button", { name: "Check" }));
       expect(onCheckCard).toHaveBeenCalledWith("acme.test");
+      expect(props.onFetch).toHaveBeenCalledTimes(1);
     });
 
-    it("still fetches on Enter when the button is a dropdown", async () => {
+    it("runs the selected action on Enter", async () => {
       const user = userEvent.setup();
+      const onCheckCard = vi.fn();
       const props = renderPanel(
         { step: "target" },
-        { input: "acme.test", onCheckCard: vi.fn() },
+        { input: "acme.test", onCheckCard },
       );
-      await user.type(
-        screen.getByLabelText("Card URL, MCP server URL, or domain"),
-        "{Enter}",
+      const field = screen.getByLabelText(
+        "Card URL, MCP server URL, or domain",
       );
+      await user.type(field, "{Enter}");
       expect(props.onFetch).toHaveBeenCalledTimes(1);
+      await user.click(screen.getByRole("button", { name: "Choose action" }));
+      await user.click(await screen.findByRole("menuitem", { name: "Check" }));
+      await user.type(field, "{Enter}");
+      expect(onCheckCard).toHaveBeenCalledWith("acme.test");
+      expect(props.onFetch).toHaveBeenCalledTimes(1);
+    });
+
+    it("disables both parts of the split button until something is typed", () => {
+      renderPanel({ step: "target" }, { onCheckCard: vi.fn() });
+      expect(screen.getByRole("button", { name: "Fetch" })).toBeDisabled();
+      expect(
+        screen.getByRole("button", { name: "Choose action" }),
+      ).toBeDisabled();
     });
   });
 

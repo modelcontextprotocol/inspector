@@ -17,14 +17,15 @@
  * server in its header, so a collapsed pleat still says what it holds.
  */
 
-import type { FormEvent } from "react";
-import { RiArrowDownSLine } from "react-icons/ri";
+import { useState, type FormEvent } from "react";
+import { RiArrowDownSLine, RiCheckLine } from "react-icons/ri";
 import {
   Accordion,
   Alert,
   Badge,
   Button,
   Code,
+  Divider,
   Group,
   Loader,
   Menu,
@@ -158,37 +159,66 @@ const OverrideNameInput = TextInput.withProps({
   rightSectionPointerEvents: "auto",
 });
 
-interface FetchCheckMenuProps {
+type TargetAction = "fetch" | "check";
+
+const ACTION_LABELS: Record<TargetAction, string> = {
+  fetch: "Fetch",
+  check: "Check",
+};
+
+const SplitDivider = Divider.withProps({
+  orientation: "vertical",
+  color: "white",
+});
+
+// A fixed minimum width, so switching between Fetch and Check does not
+// resize the input beside it.
+const RunAction = Button.withProps({ type: "submit", miw: 84 });
+
+const ActionChooser = Button.withProps({ type: "button", px: "xs" });
+
+interface FetchCheckSplitButtonProps {
+  action: TargetAction;
   disabled: boolean;
-  onFetch: () => void;
-  onCheck: () => void;
+  onActionChange: (action: TargetAction) => void;
 }
 
 /**
- * Step 1's action as a dropdown, the way the server list's Add Servers is:
- * Fetch imports the card, Check runs the hosting checks on it. The target is
- * `type="button"`, so Enter in the field still submits the form, which
- * fetches.
+ * Step 1's action as a split button (#3398). The main part is the form's
+ * submit and runs the selected action, so Enter in the field runs it too.
+ * The arrow, set off by a divider, opens a menu that chooses which action
+ * that is.
  */
-function FetchCheckMenu({ disabled, onFetch, onCheck }: FetchCheckMenuProps) {
+function FetchCheckSplitButton({
+  action,
+  disabled,
+  onActionChange,
+}: FetchCheckSplitButtonProps) {
   return (
-    // Stays inline: `Menu` is a compound, non-`factory()` component, so its
-    // `.withProps()` returns a props object rather than a component.
-    <Menu position="bottom-end">
-      <Menu.Target>
-        <Button
-          type="button"
-          disabled={disabled}
-          rightSection={<RiArrowDownSLine size={20} />}
-        >
-          Fetch
-        </Button>
-      </Menu.Target>
-      <Menu.Dropdown>
-        <Menu.Item onClick={onFetch}>Fetch</Menu.Item>
-        <Menu.Item onClick={onCheck}>Check</Menu.Item>
-      </Menu.Dropdown>
-    </Menu>
+    <Button.Group>
+      <RunAction disabled={disabled}>{ACTION_LABELS[action]}</RunAction>
+      <SplitDivider />
+      {/* Stays inline: `Menu` is a compound, non-`factory()` component, so
+          its `.withProps()` returns a props object rather than a component. */}
+      <Menu position="bottom-end">
+        <Menu.Target>
+          <ActionChooser aria-label="Choose action" disabled={disabled}>
+            <RiArrowDownSLine size={20} />
+          </ActionChooser>
+        </Menu.Target>
+        <Menu.Dropdown>
+          {(Object.keys(ACTION_LABELS) as TargetAction[]).map((option) => (
+            <Menu.Item
+              key={option}
+              rightSection={option === action ? <RiCheckLine /> : null}
+              onClick={() => onActionChange(option)}
+            >
+              {ACTION_LABELS[option]}
+            </Menu.Item>
+          ))}
+        </Menu.Dropdown>
+      </Menu>
+    </Button.Group>
   );
 }
 
@@ -205,9 +235,11 @@ function TargetStep({
   onFetch,
   onCheckCard,
 }: TargetStepProps) {
+  const [action, setAction] = useState<TargetAction>("fetch");
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    onFetch();
+    if (action === "check" && onCheckCard) onCheckCard(input);
+    else onFetch();
   };
   return (
     <form onSubmit={submit}>
@@ -219,10 +251,10 @@ function TargetStep({
             onChange={(e) => onInputChange(e.currentTarget.value)}
           />
           {onCheckCard ? (
-            <FetchCheckMenu
+            <FetchCheckSplitButton
+              action={action}
               disabled={input.trim() === ""}
-              onFetch={onFetch}
-              onCheck={() => onCheckCard(input)}
+              onActionChange={setAction}
             />
           ) : (
             <Button type="submit" disabled={input.trim() === ""}>

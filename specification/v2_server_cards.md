@@ -184,9 +184,9 @@ is an optional prop, rendered only when supplied:
 
 - #3368's card section renders **Run hosting checks** when given an
   `onRunHostingChecks` callback.
-- #3367's step 1 turns its **Fetch** button into a **Fetch / Check** dropdown
-  when given an `onCheckCard` callback (#3398). Enter in the field still
-  fetches.
+- #3367's step 1 turns its **Fetch** button into a **Fetch / Check** split
+  button when given an `onCheckCard` callback (#3398). The main part, and
+  Enter in the field, run the selected action; the arrow chooses which one.
 
 #3369 supplies both, where the modals are composed. Neither surface imports the
 other's components.
@@ -294,7 +294,7 @@ One input field. The Inspector decides from what was typed:
 │                                                                             │
 │ Card URL, MCP server URL, or domain                                         │
 │ ┌─────────────────────────────────────────────────────────┐ ┌─────────────┐ │
-│ │ https://weather.example.com/mcp                         │ │  Fetch   ▾  │ │
+│ │ https://weather.example.com/mcp                         │ │ Fetch │ ▾  │ │
 │ └─────────────────────────────────────────────────────────┘ └─────────────┘ │
 │ A domain is looked up at /.well-known/ai-catalog.json. An MCP server URL    │
 │ is looked up at <url>/server-card.                                          │
@@ -533,8 +533,8 @@ modal again reuses the cache.
 ### Placement
 
 A modal, opened from **Run hosting checks** in the Connection Info card section.
-It can also be opened without a connection, from **Check** in the import
-modal's step 1 Fetch / Check dropdown, because a server author may want to check a
+It can also be opened without a connection, from **Check** on the import
+modal's step 1 Fetch / Check split button, because a server author may want to check a
 card before anything connects. The report is a structured finding list produced
 by `core/extension/server-card/checks.ts`, so the CLI can print the same list
 (see [TUI, CLI and mcpdo](#tui-cli-and-mcpdo)).
