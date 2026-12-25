@@ -140,7 +140,14 @@ describe("ImportServerCardPanel", () => {
       expect(props.onFetch).toHaveBeenCalledTimes(1);
       // The arrow only chooses; it runs nothing.
       await user.click(screen.getByRole("button", { name: "Choose action" }));
-      await user.click(await screen.findByRole("menuitem", { name: "Check" }));
+      // The selected action is exposed by aria-current, not just a checkmark.
+      expect(
+        await screen.findByRole("menuitem", { name: "Fetch" }),
+      ).toHaveAttribute("aria-current", "true");
+      expect(
+        screen.getByRole("menuitem", { name: "Check" }),
+      ).not.toHaveAttribute("aria-current");
+      await user.click(screen.getByRole("menuitem", { name: "Check" }));
       expect(onCheckCard).not.toHaveBeenCalled();
       await user.click(screen.getByRole("button", { name: "Check" }));
       expect(onCheckCard).toHaveBeenCalledWith("acme.test");
@@ -171,10 +178,7 @@ describe("ImportServerCardPanel", () => {
     });
 
     it("enables the action only for a target it would accept (#3398)", () => {
-      renderPanel(
-        { step: "target" },
-        { input: "https://exa", onCheckCard: vi.fn() },
-      );
+      renderPanel({ step: "target" }, { input: "exa", onCheckCard: vi.fn() });
       expect(screen.getByRole("button", { name: "Fetch" })).toBeDisabled();
       // The arrow stays usable, so a refused target never traps the choice.
       expect(

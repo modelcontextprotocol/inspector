@@ -228,7 +228,13 @@ function FetchCheckSplitButton({
           {(Object.keys(ACTION_LABELS) as TargetAction[]).map((option) => (
             <Menu.Item
               key={option}
-              rightSection={option === action ? <RiCheckLine /> : null}
+              rightSection={
+                option === action ? <RiCheckLine aria-hidden /> : null
+              }
+              // The check is decorative; `aria-current` tells a screen reader
+              // which action is selected. Mantine fixes the item's role at
+              // `menuitem`, so `menuitemradio` + `aria-checked` isn't available.
+              aria-current={option === action ? "true" : undefined}
               onClick={() => onActionChange(option)}
             >
               {ACTION_LABELS[option]}

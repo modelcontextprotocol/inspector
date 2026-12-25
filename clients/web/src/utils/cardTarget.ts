@@ -4,11 +4,14 @@
  *
  * Each action defers to the parser that will run it: Fetch to
  * `classifyCardTarget`, Check to `parseHostingCheckTarget`, which is
- * stricter (it reads a schemeless `host/path` as no target at all). Both
- * accept any single word as a host name, so `a` or `https://exa` midway
- * through typing would read as valid; the host must also look like one a
- * fetch could reach: `localhost`, an IP address, or a dotted name whose last
- * label is at least two characters.
+ * stricter (it reads a schemeless `host/path` as no target at all).
+ *
+ * An explicit `http(s)://` URL is taken as the parser takes it: a single-label
+ * host (`http://devbox:8080/mcp`) is a real local-network target. Schemeless
+ * input is screened further, because both parsers read any single word as a
+ * host, so `a` midway through typing would otherwise read as valid: its host
+ * must be `localhost`, an IP address, or a dotted name whose last label is at
+ * least two characters, with a trailing DNS root dot allowed.
  */
 
 import { classifyCardTarget } from "@inspector/core/extension/server-card/importCard.js";
@@ -17,9 +20,11 @@ import { parseHostingCheckTarget } from "@inspector/core/extension/server-card/c
 export type CardTargetAction = "fetch" | "check";
 
 const IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/;
+const EXPLICIT_HTTP = /^https?:\/\//i;
 const DOTTED_NAME = /\.[a-z0-9-]{2,}$/i;
 
-function isPlausibleHost(hostname: string): boolean {
+function isPlausibleHost(name: string): boolean {
+  const hostname = name.endsWith(".") ? name.slice(0, -1) : name;
   return (
     hostname === "localhost" ||
     hostname.startsWith("[") ||
@@ -50,5 +55,8 @@ export function isActionableCardTarget(
   action: CardTargetAction,
 ): boolean {
   const url = targetUrl(input, action);
-  return url !== undefined && isPlausibleHost(new URL(url).hostname);
+  if (url === undefined) return false;
+  return (
+    EXPLICIT_HTTP.test(input.trim()) || isPlausibleHost(new URL(url).hostname)
+  );
 }

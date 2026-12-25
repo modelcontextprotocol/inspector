@@ -15,7 +15,20 @@ describe("isActionableCardTarget", () => {
     expect(isActionableCardTarget(input, "check")).toBe(true);
   });
 
-  it.each(["", "   ", "a", "https://exa", "example.c", "ftp://example.com/x"])(
+  it.each([
+    "http://devbox:8080/mcp",
+    "https://exa",
+    "https://example.com./server-card",
+    "example.com.",
+  ])(
+    "accepts %s, an explicit URL or a dotted host, for both actions",
+    (input) => {
+      expect(isActionableCardTarget(input, "fetch")).toBe(true);
+      expect(isActionableCardTarget(input, "check")).toBe(true);
+    },
+  );
+
+  it.each(["", "   ", "a", "devbox", "example.c", "ftp://example.com/x"])(
     "refuses %j for both actions",
     (input) => {
       expect(isActionableCardTarget(input, "fetch")).toBe(false);
