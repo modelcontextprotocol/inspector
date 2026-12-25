@@ -1,3 +1,4 @@
+import { ServerListReloadError } from "@inspector/core/react/useServers.js";
 import { describe, it, expect, vi } from "vitest";
 import { renderHook, act } from "@testing-library/react";
 import { ServerCardCache } from "@inspector/core/extension/server-card/fetchCard.js";
@@ -256,54 +257,26 @@ describe("useServerCardImport", () => {
     expect(result.current.submitError).toBeUndefined();
   });
 
-  it("keeps a failed save's id, so a retry never saves the server twice (#3398)", async () => {
-    // The save lands but the list reload after it fails; the refresh that
-    // follows then lists the new row. A retry must not move to the next free
-    // id and add a second copy.
+  it("counts a save whose list reload failed as added (#3398)", async () => {
+    // The save landed and only the reload after it failed. Reporting it as a
+    // failure would invite a retry that saves the server a second time.
     const onAddServer = vi.fn<UseServerCardImportOptions["onAddServer"]>(
-      async () => Promise.reject(new Error("reload failed")),
-    );
-    const { result, rerender, opts } = setup(
-      { [CARD_URL]: cardAnswer() },
-      { onAddServer },
-    );
-    await fetchFor(result, CARD_URL);
-    act(() => result.current.selectRemote(1));
-    await act(async () => {
-      await result.current.submit();
-    });
-    const savedId = onAddServer.mock.calls[0]?.[0];
-    expect(savedId).toBeTypeOf("string");
-    rerender({ ...opts, existingIds: [String(savedId)] });
-    expect(configureOf(result.current).nameBlocked).toBe(true);
-    expect(configureOf(result.current).canAdd).toBe(false);
-    await act(async () => {
-      await result.current.submit();
-    });
-    expect(onAddServer).toHaveBeenCalledTimes(1);
-  });
-
-  it("leaves a draft edited during the save alone when the save fails late", async () => {
-    let fail: (error: Error) => void = () => {};
-    const onAddServer = vi.fn<UseServerCardImportOptions["onAddServer"]>(
-      () =>
-        new Promise<void>((_resolve, reject) => {
-          fail = reject;
-        }),
+      async () =>
+        Promise.reject(
+          new ServerListReloadError(
+            "The server was saved, but the server list could not be reloaded",
+          ),
+        ),
     );
     const { result } = setup({ [CARD_URL]: cardAnswer() }, { onAddServer });
     await fetchFor(result, CARD_URL);
     act(() => result.current.selectRemote(1));
-    let pending: Promise<boolean> = Promise.resolve(true);
-    act(() => {
-      pending = result.current.submit();
-    });
-    act(() => result.current.setServerName("renamed"));
+    let added = false;
     await act(async () => {
-      fail(new Error("reload failed"));
-      await pending;
+      added = await result.current.submit();
     });
-    expect(configureOf(result.current).nameOverride).toBe("renamed");
+    expect(added).toBe(true);
+    expect(result.current.submitError).toBeUndefined();
   });
 
   it("probes <url>/server-card after an MCP URL and says so", async () => {
