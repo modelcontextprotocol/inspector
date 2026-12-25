@@ -222,6 +222,13 @@ describe("ImportServerCardPanel", () => {
       expect(screen.getByText('{ "name": "acme/docs" }')).toBeInTheDocument();
     });
 
+    it("keeps Back at its own width beside a long header (#3395)", () => {
+      renderPanel({ step: "configure", configure: CONFIGURE });
+      expect(screen.getByRole("button", { name: "← Back" })).toHaveStyle({
+        flex: "none",
+      });
+    });
+
     it("adds, shows a submit error, and clears an override", async () => {
       const user = userEvent.setup();
       const props = renderPanel(

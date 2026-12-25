@@ -22,6 +22,15 @@ export const ThemeText = Text.extend({
         },
       };
     }
+    // Prose that breaks an unbroken token only where it would overflow (a long
+    // ETag or URL in a metadata line), leaving ordinary words whole (#3395).
+    if (props.variant === "wrapAnywhere") {
+      return {
+        root: {
+          overflowWrap: "anywhere",
+        },
+      };
+    }
     // Single-line text that never wraps — used inside a horizontal ScrollArea so
     // a long value (e.g. a network URL in the compact column) scrolls instead of
     // wrapping to many lines (#1616).
