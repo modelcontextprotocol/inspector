@@ -34,10 +34,19 @@ describe("remoteInputsTitle", () => {
     expect(
       remoteInputsTitle({
         ...none,
-        fixedVariables: [{}],
+        fixedVariables: [{ section: "variable" }],
         fields: [{ section: "header" }],
       }),
     ).toBe("URL variables and headers");
+  });
+
+  it("counts a fixed variable in the section it belongs to (#3401)", () => {
+    expect(
+      remoteInputsTitle({ ...none, fixedVariables: [{ section: "header" }] }),
+    ).toBe("Headers");
+    expect(
+      remoteInputsTitle({ ...none, fixedVariables: [{ section: "variable" }] }),
+    ).toBe("URL variables");
   });
 });
 

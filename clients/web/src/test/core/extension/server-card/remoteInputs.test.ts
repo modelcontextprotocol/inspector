@@ -202,14 +202,44 @@ describe("review fixes (#3379)", () => {
     const form = remoteForm(remote);
     expect(form.fields).toEqual([]);
     expect(form.fixedVariables).toEqual([
-      { name: "env", value: "prod" },
-      { name: "token (in Authorization)", value: "fixed-token" },
+      { name: "env", value: "prod", section: "variable" },
+      {
+        name: "token (in Authorization)",
+        value: "fixed-token",
+        section: "header",
+      },
     ]);
     const resolution = resolveRemoteImport(remote, {});
     expect(resolution).toMatchObject({
       ok: true,
       config: { url: "https://host.test/prod/mcp" },
     });
+  });
+
+  it("places a fixed remote-level variable by what references it (#3401)", () => {
+    const remote: ServerCardRemote = {
+      type: "streamable-http",
+      url: "https://host.test/{env}/mcp",
+      variables: {
+        env: { value: "prod" },
+        token: { value: "fixed-token" },
+        unused: { value: "spare" },
+      },
+      headers: [
+        { name: "X-Client", isRequired: false },
+        { name: "Authorization", value: "Bearer {token}" },
+      ],
+    };
+    expect(remoteForm(remote).fixedVariables).toEqual([
+      { name: "env", value: "prod", section: "variable" },
+      { name: "token", value: "fixed-token", section: "header" },
+      { name: "unused", value: "spare", section: "variable" },
+    ]);
+    expect(
+      remoteForm({ ...remote, headers: undefined }).fixedVariables.map(
+        (fixed) => fixed.section,
+      ),
+    ).toEqual(["variable", "variable", "variable"]);
   });
 
   it("starts a boolean with no default as false, so a required one resolves", () => {

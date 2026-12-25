@@ -1,6 +1,8 @@
 import { describe, it, expect, vi } from "vitest";
 import userEvent from "@testing-library/user-event";
 import type { InspectorServerJsonDraft } from "@inspector/core/mcp/types.js";
+import { remoteForm } from "@inspector/core/extension/server-card/remoteInputs.js";
+import type { ServerCardRemote } from "@inspector/core/extension/server-card/sdkShim.js";
 import { renderWithMantine, screen } from "../../../test/renderWithMantine";
 import { setAceText } from "../../../test/aceEditor";
 import {
@@ -30,6 +32,22 @@ const baseHandlers = {
   onEnvVarChange: vi.fn(),
   onServerNameChange: vi.fn(),
   onAddServer: vi.fn(),
+};
+
+/**
+ * A remote whose URL has no variables and whose only fixed value fills a
+ * header template (#3401): `Authorization: Bearer {token}`, `token` fixed.
+ */
+const HEADER_ONLY_FIXED_TOKEN: ServerCardRemote = {
+  type: "streamable-http",
+  url: "https://host.test/mcp",
+  headers: [
+    {
+      name: "Authorization",
+      value: "Bearer {token}",
+      variables: { token: { value: "fixed-token" } },
+    },
+  ],
 };
 
 const plainEntry = (name: string, value: string): LaunchEnvEntry => ({
@@ -795,5 +813,30 @@ describe("ImportServerJsonPanel", () => {
       />,
     );
     expect(screen.queryByText("URL Variables:")).not.toBeInTheDocument();
+  });
+
+  it("groups and titles a header-only fixed value as a header (#3401)", () => {
+    const form = remoteForm(HEADER_ONLY_FIXED_TOKEN);
+    renderWithMantine(
+      <ImportServerJsonPanel
+        {...baseHandlers}
+        draft={draftWithContent}
+        validation={[]}
+        envVars={[]}
+        remoteInputs={{ ...form, fields: [] }}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Headers" })).toBeInTheDocument();
+    expect(screen.getByText("Headers:")).toBeInTheDocument();
+    expect(
+      screen.getByText("Authorization: Bearer {token}"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("token (in Authorization): fixed-token"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("URL Variables:")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /URL variables/ }),
+    ).not.toBeInTheDocument();
   });
 });

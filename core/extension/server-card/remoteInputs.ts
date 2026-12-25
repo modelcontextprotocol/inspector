@@ -56,7 +56,7 @@ export interface RemoteField {
   /** Where the input sits on the remote (`variables.region`, `headers.X-Key`). */
   path: string;
   /** What the field is for: a URL variable or an HTTP header. */
-  section: "variable" | "header";
+  section: RemoteSection;
   /** Field label: the variable or header name, with its header for a nested one. */
   label: string;
   control: RemoteFieldControl;
@@ -78,11 +78,23 @@ export interface FixedInput {
   value: string;
 }
 
+/** Where a form shows an input: with the URL variables, or with the headers. */
+type RemoteSection = "variable" | "header";
+
+/**
+ * A `{var}` the card fixes, with the section it belongs to (#3401): a header
+ * template's variable sits with the headers, and so does a remote-level
+ * variable that only a header references.
+ */
+export interface FixedVariable extends FixedInput {
+  section: RemoteSection;
+}
+
 /** Everything a form needs to render one remote's inputs. */
 export interface RemoteForm {
   fields: RemoteField[];
-  /** URL variables the card fixes. Not overridable: the resolver uses `value`. */
-  fixedVariables: FixedInput[];
+  /** Variables the card fixes. Not overridable: the resolver uses `value`. */
+  fixedVariables: FixedVariable[];
   fixedHeaders: FixedInput[];
   /** Problems the form can show but not fix, such as a `filepath` header. */
   warnings: string[];
@@ -108,13 +120,33 @@ function labelFor(path: string, key: string): string {
 }
 
 /**
+ * The section a fixed variable at `path` belongs to. A header's own variable
+ * is a header's. A remote-level one fills every `{key}` in one flat namespace,
+ * so it is a URL variable when the URL references it, and a header's when only
+ * a header template does.
+ */
+function fixedSectionFor(
+  remote: ServerCardRemote,
+  path: string,
+  key: string,
+): RemoteSection {
+  if (path.startsWith("headers.")) return "header";
+  const reference = `{${key}}`;
+  if (remote.url.includes(reference)) return "variable";
+  const inHeader = (remote.headers ?? []).some(
+    (header) => header.value?.includes(reference) === true,
+  );
+  return inHeader ? "header" : "variable";
+}
+
+/**
  * The form for `remote`: one field per promptable input, in the SDK's order
  * (URL variables, then headers and their nested variables), plus the headers
  * the card fixes.
  */
 export function remoteForm(remote: ServerCardRemote): RemoteForm {
   const warnings: string[] = [];
-  const fixedVariables: FixedInput[] = [];
+  const fixedVariables: FixedVariable[] = [];
   // One flat namespace: a key declared secret anywhere is secret everywhere.
   const secret = secretKeys(remote);
   const seen = new Map<string, RemoteField>();
@@ -130,7 +162,11 @@ export function remoteForm(remote: ServerCardRemote): RemoteForm {
       // A fixed `value` is not a prompt: an editable field would let the user
       // override it, and pre-filling the `default` would silently replace it.
       if (input.value !== undefined) {
-        fixedVariables.push({ name: labelFor(path, key), value: input.value });
+        fixedVariables.push({
+          name: labelFor(path, key),
+          value: input.value,
+          section: fixedSectionFor(remote, path, key),
+        });
         return [];
       }
       if (input.format === "filepath" && path.startsWith("headers.")) {

@@ -2,7 +2,9 @@
  * The form fields of one remote's inputs (#3367): its URL variables and its
  * headers, each rendered by the control the card declares (a select for
  * `choices`, a masked field for `isSecret`, a number or a switch for its
- * `format`), plus the headers the card fixes, shown read-only.
+ * `format`), plus the values the card fixes, shown read-only. A fixed
+ * variable sits in the section `remoteForm` assigns it, so one only a header
+ * template references is listed with the headers (#3401).
  *
  * Shared by the Server Card import and the registry `server.json` import,
  * whose remotes have the same shape. Dumb: the field list comes from
@@ -26,6 +28,7 @@ import {
 } from "@mantine/core";
 import type {
   FixedInput,
+  FixedVariable,
   RemoteField,
 } from "@inspector/core/extension/server-card/remoteInputs.js";
 
@@ -36,7 +39,7 @@ export interface RemoteFieldView extends RemoteField {
 
 export interface RemoteInputFieldsProps {
   fields: RemoteFieldView[];
-  fixedVariables: FixedInput[];
+  fixedVariables: FixedVariable[];
   fixedHeaders: FixedInput[];
   warnings: string[];
   onChange: (key: string, value: string) => void;
@@ -137,9 +140,15 @@ export function RemoteInputFields({
 }: RemoteInputFieldsProps) {
   const variables = fields.filter((field) => field.section === "variable");
   const headers = fields.filter((field) => field.section === "header");
+  const fixedUrl = fixedVariables.filter(
+    (fixed) => fixed.section === "variable",
+  );
+  const fixedInHeaders = fixedVariables.filter(
+    (fixed) => fixed.section === "header",
+  );
   return (
     <SectionStack>
-      {(variables.length > 0 || fixedVariables.length > 0) && (
+      {(variables.length > 0 || fixedUrl.length > 0) && (
         <>
           <Title order={5}>URL Variables:</Title>
           {variables.map((field) => (
@@ -149,12 +158,14 @@ export function RemoteInputFields({
               onChange={onChange}
             />
           ))}
-          {fixedVariables.map((variable) => (
+          {fixedUrl.map((variable) => (
             <FixedInputRow key={variable.name} input={variable} />
           ))}
         </>
       )}
-      {(headers.length > 0 || fixedHeaders.length > 0) && (
+      {(headers.length > 0 ||
+        fixedHeaders.length > 0 ||
+        fixedInHeaders.length > 0) && (
         <>
           <Title order={5}>Headers:</Title>
           {headers.map((field) => (
@@ -166,6 +177,9 @@ export function RemoteInputFields({
           ))}
           {fixedHeaders.map((header) => (
             <FixedInputRow key={header.name} input={header} />
+          ))}
+          {fixedInHeaders.map((variable) => (
+            <FixedInputRow key={variable.name} input={variable} />
           ))}
         </>
       )}
