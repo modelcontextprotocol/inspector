@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import {
+  attachTextMask,
   CliExitCodeError,
   EXIT_CODES,
   classifyError,
@@ -1094,5 +1095,36 @@ describe("envelope URL redaction", () => {
     });
     expect(stderr).not.toContain("abc123");
     expect(stderr).not.toContain("tok456");
+  });
+});
+
+describe("attachTextMask (#3394)", () => {
+  const mask = (text: string) => text.split("tok123").join("********");
+
+  it("masks the attached values in every string field and in jsonRpcData", () => {
+    const error = new CliExitCodeError(
+      EXIT_CODES.AUTH_REQUIRED,
+      "No stored OAuth token for https://h.example/mcp/tok123",
+      {
+        code: "no_stored_token",
+        url: "https://h.example/mcp/tok123?code=abc",
+        jsonRpcData: { nested: ["tok123"] },
+      },
+    );
+    attachTextMask(error, mask);
+    const { envelope } = classifyError(error);
+    expect(envelope.message).toBe(
+      "No stored OAuth token for https://h.example/mcp/********",
+    );
+    // The query redaction still runs after the mask.
+    expect(envelope.url).not.toContain("tok123");
+    expect(envelope.url).not.toContain("abc");
+    expect(envelope.jsonRpcData).toEqual({ nested: ["********"] });
+  });
+
+  it("leaves an error with no mask, and a thrown primitive, as they were", () => {
+    expect(classifyError(new Error("tok123")).envelope.message).toBe("tok123");
+    attachTextMask("tok123", mask);
+    expect(classifyError("tok123").envelope.message).toBe("tok123");
   });
 });

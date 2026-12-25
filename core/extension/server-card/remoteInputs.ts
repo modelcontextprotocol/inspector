@@ -212,28 +212,60 @@ export function secretHeaderNames(remote: ServerCardRemote): Set<string> {
 }
 
 /**
- * `message` with every entered secret value masked. A resolver diagnostic can
- * quote the substituted URL (an invalid-URL error, say), which would otherwise
- * show a masked field's value in clear text.
+ * Every spelling of a secret value a run will send, longest first: the
+ * value itself and its two percent-encoded forms, for each key the remote
+ * declares secret. A value is the one entered for the key or, when none was,
+ * the declared `default`. A value the card fixes is public in the card
+ * already, so it is left out unless an entered value overrides it.
+ *
+ * For masking text that may quote a resolved URL: a resolver diagnostic here,
+ * and the CLI's error envelope once a `--server-card` run is connected
+ * (#3394). Longest first, so a form that contains another is replaced whole.
+ */
+export function secretValueForms(
+  remote: ServerCardRemote,
+  inputs: Readonly<Record<string, string>>,
+): string[] {
+  const secret = secretKeys(remote);
+  const values = new Set<string>();
+  for (const { key, input } of requiredRemoteInputs(remote)) {
+    if (!secret.has(key) || Object.hasOwn(inputs, key)) continue;
+    if (input.value === undefined && input.default) values.add(input.default);
+  }
+  for (const key of secret) {
+    const value = inputs[key];
+    if (value) values.add(value);
+  }
+  const forms = new Set<string>();
+  for (const value of values) {
+    forms.add(value);
+    forms.add(encodeURI(value));
+    forms.add(encodeURIComponent(value));
+  }
+  return [...forms].sort((a, b) => b.length - a.length);
+}
+
+/** `text` with each of `forms` replaced by the secret mask. */
+export function maskSecretValues(
+  text: string,
+  forms: readonly string[],
+): string {
+  let masked = text;
+  for (const form of forms) masked = masked.split(form).join(SECRET_URL_MASK);
+  return masked;
+}
+
+/**
+ * `message` with every secret value masked. A resolver diagnostic can quote
+ * the substituted URL (an invalid-URL error, say), which would otherwise show
+ * a masked field's value in clear text.
  */
 function redactSecrets(
   message: string,
   remote: ServerCardRemote,
   inputs: Readonly<Record<string, string>>,
 ): string {
-  let redacted = message;
-  for (const key of secretKeys(remote)) {
-    const value = inputs[key];
-    if (value === undefined) continue;
-    for (const form of new Set([
-      value,
-      encodeURI(value),
-      encodeURIComponent(value),
-    ])) {
-      redacted = redacted.split(form).join(SECRET_URL_MASK);
-    }
-  }
-  return redacted;
+  return maskSecretValues(message, secretValueForms(remote, inputs));
 }
 
 /**

@@ -18,9 +18,11 @@
  *   alike, comes from `--card-var <key>=<value>`.
  *
  * A missing required input fails the run naming every one, and how to give
- * it. Secret values are never echoed: a missing-input error names keys and
- * flags only, and the resolver's own messages pass through
- * `resolveRemoteImport`, which masks every input the card declares secret.
+ * it. Secret values are not echoed: a missing-input error names keys and
+ * flags only, the resolver's own messages pass through
+ * `resolveRemoteImport`, which masks every input the card declares secret,
+ * and the result's `secretValues` let the run mask them in its error envelope
+ * once connected (#3394).
  *
  * A `--header` replaces a header of the same name the card fixes (names match
  * case-insensitively), and that header's template is then not resolved, so
@@ -47,6 +49,7 @@ import {
 import {
   remoteForm,
   resolveRemoteImport,
+  secretValueForms,
   type RemoteField,
 } from "@inspector/core/extension/server-card/remoteInputs.js";
 import {
@@ -64,6 +67,12 @@ export interface ServerCardConnection {
    * `--header` values on top, so a header the user typed always wins.
    */
   headers: Record<string, string>;
+  /**
+   * Every spelling of a secret value the connection carries (see
+   * `secretValueForms`), for masking the run's error envelope: a secret
+   * placed in the URL's path is past what query redaction can see (#3394).
+   */
+  secretValues: string[];
 }
 
 export interface ServerCardConnectOptions {
@@ -275,7 +284,20 @@ export async function resolveServerCardConnection(
       resolution.headers,
       withoutFilledInputs(remote, options.headers),
     ),
+    secretValues: secretValueForms(remote, nonEmpty(values)),
   };
+}
+
+/**
+ * `values` without empty entries, as the resolver reads them: an empty value
+ * falls back to the declared default, which is then the value sent.
+ */
+function nonEmpty(
+  values: Readonly<Record<string, string>>,
+): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(values).filter(([, value]) => value !== ""),
+  );
 }
 
 /**

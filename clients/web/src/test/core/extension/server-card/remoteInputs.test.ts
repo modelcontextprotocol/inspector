@@ -1,8 +1,10 @@
 import { describe, it, expect } from "vitest";
 import {
+  maskSecretValues,
   remoteForm,
   resolveRemoteImport,
   secretHeaderNames,
+  secretValueForms,
 } from "@inspector/core/extension/server-card/remoteInputs.js";
 import type { ServerCardRemote } from "@inspector/core/extension/server-card/sdkShim.js";
 
@@ -406,5 +408,54 @@ describe("review fixes (#3391)", () => {
     expect(result.ok && result.displayUrl).toBe(
       "https://host.test/mcp?t=published",
     );
+  });
+});
+
+describe("secretValueForms (#3394)", () => {
+  const remote: ServerCardRemote = {
+    type: "streamable-http",
+    url: "https://mcp.example.com/{tenant}/{token}",
+    variables: {
+      tenant: {},
+      token: { isSecret: true, default: "fallback" },
+      pinned: { isSecret: true, value: "published" },
+    },
+    headers: [
+      { name: "X-Api-Key", isSecret: true },
+      {
+        name: "Authorization",
+        value: "Bearer {bearer}",
+        variables: { bearer: { isSecret: true, default: "anon" } },
+      },
+    ],
+  };
+
+  it("lists entered secret values with their encoded forms, longest first", () => {
+    const forms = secretValueForms(remote, {
+      tenant: "acme",
+      token: "a b/c",
+      "X-Api-Key": "k1",
+    });
+    expect(forms).toEqual(["a%20b%2Fc", "a%20b/c", "a b/c", "anon", "k1"]);
+  });
+
+  it("falls back to a secret's default, and leaves fixed and public values out", () => {
+    const forms = secretValueForms(remote, { tenant: "acme" });
+    expect(forms).toContain("fallback");
+    expect(forms).not.toContain("published");
+    expect(forms).not.toContain("acme");
+  });
+
+  it("includes a fixed value an entered one overrides", () => {
+    expect(secretValueForms(remote, { pinned: "mine" })).toContain("mine");
+  });
+
+  it("masks every form in text", () => {
+    expect(
+      maskSecretValues(
+        "https://mcp.example.com/acme/a%20b%2Fc and a b/c",
+        secretValueForms(remote, { token: "a b/c" }),
+      ),
+    ).toBe("https://mcp.example.com/acme/******** and ********");
   });
 });

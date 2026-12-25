@@ -168,6 +168,79 @@ describe("--server-card against the fixture", () => {
   });
 });
 
+describe("--server-card secret in the remote URL path (#3394)", () => {
+  let host: { server: Server; base: string } | undefined;
+
+  afterEach(async () => {
+    const closing = host?.server;
+    host = undefined;
+    if (closing) await new Promise<void>((r) => closing.close(() => r()));
+  });
+
+  function pathSecretCard(variable: Record<string, unknown>) {
+    return card([
+      {
+        type: "streamable-http",
+        url: "https://mcp.example.com/mcp/{token}",
+        variables: { token: { isSecret: true, ...variable } },
+      },
+    ]);
+  }
+
+  /**
+   * `--use-stored-auth` with no stored token fails before any connection,
+   * with the resolved server URL in both the envelope's `url` and `message`.
+   */
+  async function failWithoutStoredToken(cardVars: string[]) {
+    const result = await runCli([
+      "--server-card",
+      `${host!.base}/card`,
+      ...cardVars,
+      "--use-stored-auth",
+      "--method",
+      "tools/list",
+    ]);
+    expectCliFailure(result);
+    const line = result.stderr.trim().split("\n").at(-1) ?? "";
+    return (JSON.parse(line) as { error: { url?: string; message: string } })
+      .error;
+  }
+
+  it("masks an entered secret in the envelope's url and message", async () => {
+    host = await cardHost(pathSecretCard({ isRequired: true }));
+    const envelope = await failWithoutStoredToken([
+      "--card-var",
+      `token=${SECRET}`,
+    ]);
+    expect(envelope.url).toBe("https://mcp.example.com/mcp/********");
+    expect(envelope.message).toContain("mcp.example.com/mcp/********");
+    expect(JSON.stringify(envelope)).not.toContain(SECRET);
+  });
+
+  it("masks a defaulted secret the same way", async () => {
+    host = await cardHost(pathSecretCard({ default: SECRET }));
+    const envelope = await failWithoutStoredToken([]);
+    expect(envelope.url).toBe("https://mcp.example.com/mcp/********");
+    expect(JSON.stringify(envelope)).not.toContain(SECRET);
+  });
+
+  it("masks a secret in its percent-encoded form", async () => {
+    host = await cardHost(pathSecretCard({ isRequired: true }));
+    const envelope = await failWithoutStoredToken([
+      "--card-var",
+      "token=a b/c",
+    ]);
+    expect(envelope.url).toBe("https://mcp.example.com/mcp/********");
+    expect(JSON.stringify(envelope)).not.toMatch(/a(%20| )b/);
+  });
+
+  it("leaves a secret the card fixes readable: it is public in the card", async () => {
+    host = await cardHost(pathSecretCard({ value: "published" }));
+    const envelope = await failWithoutStoredToken([]);
+    expect(envelope.url).toBe("https://mcp.example.com/mcp/published");
+  });
+});
+
 describe("--server-card flag validation", () => {
   it.each([
     [
@@ -330,6 +403,7 @@ describe("resolveServerCardConnection", () => {
       serverUrl: "https://acme.example.com/mcp",
       transport: "http",
       headers: { "X-Client": "mine", "X-Extra": "1" },
+      secretValues: [],
     });
   });
 
