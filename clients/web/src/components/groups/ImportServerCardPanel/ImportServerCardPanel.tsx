@@ -100,11 +100,7 @@ const TargetRow = Group.withProps({
   wrap: "nowrap",
 });
 
-const TargetInput = TextInput.withProps({
-  label: "Card URL, MCP server URL, or domain",
-  placeholder: "https://example.com/mcp",
-  flex: 1,
-});
+const TargetInput = TextInput.withProps({ flex: 1 });
 
 const StepHeader = Group.withProps({
   justify: "space-between",
@@ -180,6 +176,29 @@ const RegistryImportLink = Anchor.withProps({
 const ACTION_LABELS: Record<TargetAction, string> = {
   fetch: "Fetch",
   check: "Check",
+};
+
+interface TargetPrompt {
+  label: string;
+  placeholder: string;
+  hint: string;
+}
+
+// What the field asks for follows the selected action (#3400). Fetch finds
+// a card behind an MCP server URL; Check takes any URL as the card itself,
+// so asking it for a server URL would check the endpoint as though it were
+// the card.
+const TARGET_PROMPTS: Record<TargetAction, TargetPrompt> = {
+  fetch: {
+    label: "Card URL, MCP server URL, or domain",
+    placeholder: "https://example.com/mcp",
+    hint: "A domain is looked up at /.well-known/ai-catalog.json. An MCP server URL is looked up at <url>/server-card.",
+  },
+  check: {
+    label: "Card URL, catalog URL, or domain",
+    placeholder: "https://example.com/mcp/server-card",
+    hint: "A domain is checked at /.well-known/ai-catalog.json. A URL is checked as the card or catalog it points to, so give the card's URL, not the MCP server's.",
+  },
 };
 
 const SplitDivider = Divider.withProps({
@@ -262,11 +281,11 @@ function TargetStep({
   onOpenRegistryImport,
 }: TargetStepProps) {
   const [action, setAction] = useState<TargetAction>("fetch");
+  // Without onCheckCard there is no Check to select, so the step is Fetch.
+  const effectiveAction: TargetAction = onCheckCard ? action : "fetch";
+  const prompt = TARGET_PROMPTS[effectiveAction];
   // Enabled only for input the selected action would accept (#3398).
-  const actionable = isActionableCardTarget(
-    input,
-    onCheckCard ? action : "fetch",
-  );
+  const actionable = isActionableCardTarget(input, effectiveAction);
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (!actionable) return;
@@ -279,6 +298,8 @@ function TargetStep({
         <TargetRow>
           <TargetInput
             data-autofocus
+            label={prompt.label}
+            placeholder={prompt.placeholder}
             value={input}
             onChange={(e) => onInputChange(e.currentTarget.value)}
           />
@@ -294,10 +315,7 @@ function TargetStep({
             </Button>
           )}
         </TargetRow>
-        <HintText>
-          A domain is looked up at /.well-known/ai-catalog.json. An MCP server
-          URL is looked up at &lt;url&gt;/server-card.
-        </HintText>
+        <HintText>{prompt.hint}</HintText>
         <HintText>
           Have the JSON already? Paste it in{" "}
           {onOpenRegistryImport ? (
