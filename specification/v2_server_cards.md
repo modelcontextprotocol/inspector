@@ -304,6 +304,13 @@ One input field. The Inspector decides from what was typed:
 └─────────────────────────────────────────────────────────────────────────────┘
 ```
 
+With **Check** selected on the split button, the field asks for what the
+hosting checks accept instead (#3400). Check takes any URL as the card or
+catalog itself and never probes `<url>/server-card`, so the label reads
+"Card URL, catalog URL, or domain", the placeholder is a card URL
+(`https://example.com/mcp/server-card`), and the hint says a URL is checked as
+the card or catalog it points to, so give the card's URL, not the MCP server's.
+
 ### Step 2 (domain only): Pick a server from the catalog
 
 Shown only when the input was a domain. One row per card entry, de-duplicated on

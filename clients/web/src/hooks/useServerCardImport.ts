@@ -51,6 +51,7 @@ import type {
 import type { RemoteInputFieldsProps } from "../components/groups/RemoteInputFields/RemoteInputFields";
 import { getAuthToken } from "../lib/authToken";
 import { getWebProxiedFetch } from "../lib/webProxiedFetch";
+import { ServerListReloadError } from "@inspector/core/react/useServers.js";
 import { errorMessage } from "../utils/errorFormat";
 import { describeLaunch, remoteFormValues } from "./useServerJsonImport";
 import { nextFreeServerId } from "../utils/serverIds";
@@ -332,6 +333,10 @@ export function useServerCardImport({
   // latest (the user went Back, closed the modal, or looked up again) is
   // dropped instead of overwriting the newer state.
   const ticket = useRef(0);
+  // True while a save is in flight. A second Add Server click in that window
+  // could see a refreshed list, propose the next free id, and save the server
+  // again; it is ignored instead.
+  const saving = useRef(false);
   // App keeps the modal mounted, so closing it must drop a lookup still in
   // flight; otherwise it lands on the freshly reset step after a reopen.
   useEffect(() => {
@@ -577,6 +582,8 @@ export function useServerCardImport({
       return false;
     }
     const serverId = draft.nameOverride.trim() || configure.defaultServerName;
+    if (saving.current) return false;
+    saving.current = true;
     try {
       await onAddServer(
         serverId,
@@ -585,24 +592,15 @@ export function useServerCardImport({
       );
       return true;
     } catch (error) {
+      // The save landed and only the list reload after it failed: the server
+      // is on disk, so this is an add. Reporting it as a failure would invite
+      // a retry that, once a refresh lists the new row, saves it again under
+      // the next free id.
+      if (error instanceof ServerListReloadError) return true;
       setSubmitError(errorMessage(error));
-      // Pin the id this attempt used. A save can land and only the list
-      // reload after it fail; once a refresh then shows the new row, the
-      // proposed id would move to the next free one, and a retry would save
-      // the server a second time. Pinned, a retry reuses the id or is
-      // blocked by the duplicate check.
-      // Set directly: `updateDraft` would clear the error just shown. Only
-      // on the draft that was submitted: a failure arriving after the user
-      // renamed, or went Back to another card, must not overwrite that work.
-      setState((current) =>
-        current.step === "configure" && current.draft === draft
-          ? {
-              step: "configure",
-              draft: { ...current.draft, nameOverride: serverId },
-            }
-          : current,
-      );
       return false;
+    } finally {
+      saving.current = false;
     }
   }
 

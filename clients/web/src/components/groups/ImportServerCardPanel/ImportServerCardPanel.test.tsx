@@ -206,6 +206,41 @@ describe("ImportServerCardPanel", () => {
       ).toBeInTheDocument();
     });
 
+    it("asks for what the selected action accepts (#3400)", async () => {
+      const user = userEvent.setup();
+      renderPanel({ step: "target" }, { onCheckCard: vi.fn() });
+      const fetchField = screen.getByLabelText(
+        "Card URL, MCP server URL, or domain",
+      );
+      expect(fetchField).toHaveAttribute(
+        "placeholder",
+        "https://example.com/mcp",
+      );
+      expect(
+        screen.getByText(
+          /An MCP server URL is looked up at <url>\/server-card\./,
+        ),
+      ).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Choose action" }));
+      await user.click(await screen.findByRole("menuitem", { name: "Check" }));
+      const checkField = screen.getByLabelText(
+        "Card URL, catalog URL, or domain",
+      );
+      expect(checkField).toHaveAttribute(
+        "placeholder",
+        "https://example.com/mcp/server-card",
+      );
+      expect(
+        screen.getByText(/give the card's URL, not the MCP server's\./),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/looked up at <url>/)).not.toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Choose action" }));
+      await user.click(await screen.findByRole("menuitem", { name: "Fetch" }));
+      expect(
+        screen.getByLabelText("Card URL, MCP server URL, or domain"),
+      ).toBeInTheDocument();
+    });
+
     it("judges the target by the selected action", async () => {
       const user = userEvent.setup();
       const onCheckCard = vi.fn();
@@ -219,7 +254,7 @@ describe("ImportServerCardPanel", () => {
       expect(screen.getByRole("button", { name: "Check" })).toBeDisabled();
       // Enter does nothing while the action would refuse the target.
       await user.type(
-        screen.getByLabelText("Card URL, MCP server URL, or domain"),
+        screen.getByLabelText("Card URL, catalog URL, or domain"),
         "{Enter}",
       );
       expect(onCheckCard).not.toHaveBeenCalled();

@@ -88,6 +88,7 @@ import { useTaskToasts } from "./hooks/useTaskToasts";
 import type { ListPaginationControlsProps } from "./components/elements/ListPaginationControls/ListPaginationControls";
 import { useInitialConfig } from "@inspector/core/react/useInitialConfig.js";
 import { refreshingPersist } from "./lib/refreshingPersist";
+import { warnOnListReload } from "./lib/warnOnListReload";
 import { usePendingClientRequests } from "@inspector/core/react/usePendingClientRequests.js";
 import { InspectorView } from "./components/views/InspectorView/InspectorView";
 import type {
@@ -2603,9 +2604,8 @@ function App() {
           opened={importJsonOpen}
           existingIds={existingIds}
           onClose={() => setImportJsonOpen(false)}
-          onAddServer={refreshingPersist(
-            addServerHighlighted,
-            refreshInitialConfig,
+          onAddServer={warnOnListReload(
+            refreshingPersist(addServerHighlighted, refreshInitialConfig),
           )}
         />
         <ServerImportCardModal
@@ -2614,9 +2614,8 @@ function App() {
           onClose={() => setImportCardOpen(false)}
           onCheckCard={checkImportTarget}
           onOpenRegistryImport={switchCardImportToRegistry}
-          onAddServer={refreshingPersist(
-            addServerHighlighted,
-            refreshInitialConfig,
+          onAddServer={warnOnListReload(
+            refreshingPersist(addServerHighlighted, refreshInitialConfig),
           )}
         />
         <ServerSettingsModal
