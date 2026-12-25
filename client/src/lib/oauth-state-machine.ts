@@ -13,6 +13,7 @@ import {
   OAuthProtectedResourceMetadata,
 } from "@modelcontextprotocol/sdk/shared/auth.js";
 import { generateOAuthState } from "@/utils/oauthUtils";
+import { boundElsewhereError, isBoundElsewhere } from "./oauthIssuerBinding";
 
 export interface StateMachineContext {
   state: AuthDebuggerState;
@@ -26,6 +27,13 @@ export interface StateTransition {
   canTransition: (context: StateMachineContext) => Promise<boolean>;
   execute: (context: StateMachineContext) => Promise<void>;
 }
+
+/**
+ * The authorization server URL discovery used, which credentials are bound to.
+ * After a redirect the state is restored from JSON, so this may be a string.
+ */
+const getIssuer = (context: StateMachineContext): string =>
+  String(context.state.authServerUrl ?? new URL("/", context.serverUrl));
 
 // State machine transitions
 export const oauthTransitions: Record<OAuthStep, StateTransition> = {
@@ -99,13 +107,22 @@ export const oauthTransitions: Record<OAuthStep, StateTransition> = {
       }
 
       // Try Static client first, with DCR as fallback
+      const issuer = getIssuer(context);
       let fullInformation = await context.provider.clientInformation();
+      if (fullInformation && isBoundElsewhere(fullInformation, issuer)) {
+        if (context.provider.hasPreregisteredClient()) {
+          throw boundElsewhereError(fullInformation, issuer);
+        }
+        // Registered with another authorization server: register with this one.
+        fullInformation = undefined;
+      }
       if (!fullInformation) {
-        fullInformation = await registerClient(context.serverUrl, {
+        const registered = await registerClient(context.serverUrl, {
           metadata,
           clientMetadata,
           fetchFn: context.fetchFn,
         });
+        fullInformation = { ...registered, issuer };
         context.provider.saveClientInformation(fullInformation);
       }
 
@@ -185,6 +202,10 @@ export const oauthTransitions: Record<OAuthStep, StateTransition> = {
       const codeVerifier = context.provider.codeVerifier();
       const metadata = context.provider.getServerMetadata()!;
       const clientInformation = (await context.provider.clientInformation())!;
+      const issuer = getIssuer(context);
+      if (isBoundElsewhere(clientInformation, issuer)) {
+        throw boundElsewhereError(clientInformation, issuer);
+      }
 
       const tokens = await exchangeAuthorization(context.serverUrl, {
         metadata,
@@ -200,9 +221,12 @@ export const oauthTransitions: Record<OAuthStep, StateTransition> = {
         fetchFn: context.fetchFn,
       });
 
-      context.provider.saveTokens(tokens);
+      // Accepted here, so bind both to this authorization server.
+      context.provider.saveClientInformation({ ...clientInformation, issuer });
+      const boundTokens = { ...tokens, issuer };
+      context.provider.saveTokens(boundTokens);
       context.updateState({
-        oauthTokens: tokens,
+        oauthTokens: boundTokens,
         oauthStep: "complete",
       });
     },

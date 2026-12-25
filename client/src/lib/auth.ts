@@ -75,6 +75,30 @@ export const getClientInformationFromSessionStorage = async ({
   return await OAuthClientInformationSchema.parseAsync(JSON.parse(value));
 };
 
+/**
+ * The stored preregistered entry when it holds the same credentials as
+ * `clientInformation`, whatever issuer either one is bound to.
+ */
+const findMatchingPreregisteredClient = (
+  serverUrl: string,
+  clientInformation: OAuthClientInformation,
+): OAuthClientInformation | undefined => {
+  const value = sessionStorage.getItem(
+    getServerSpecificKey(
+      SESSION_KEYS.PREREGISTERED_CLIENT_INFORMATION,
+      serverUrl,
+    ),
+  );
+  if (!value) {
+    return undefined;
+  }
+  const stored = OAuthClientInformationSchema.parse(JSON.parse(value));
+  return stored.client_id === clientInformation.client_id &&
+    stored.client_secret === clientInformation.client_secret
+    ? stored
+    : undefined;
+};
+
 export const saveClientInformationToSessionStorage = ({
   serverUrl,
   clientInformation,
@@ -90,7 +114,20 @@ export const saveClientInformationToSessionStorage = ({
       : SESSION_KEYS.CLIENT_INFORMATION,
     serverUrl,
   );
-  sessionStorage.setItem(key, JSON.stringify(clientInformation));
+
+  // The configured credentials are rewritten on every mount, without an issuer.
+  // Keep the stored binding while they are unchanged; new ones start unbound.
+  const issuer =
+    clientInformation.issuer ??
+    (isPreregistered
+      ? findMatchingPreregisteredClient(serverUrl, clientInformation)?.issuer
+      : undefined);
+  sessionStorage.setItem(
+    key,
+    JSON.stringify(
+      issuer ? { ...clientInformation, issuer } : clientInformation,
+    ),
+  );
 };
 
 export const clearClientInformationFromSessionStorage = ({
@@ -213,12 +250,28 @@ export class InspectorOAuthClientProvider implements OAuthClientProvider {
     );
   }
 
+  /** Whether `clientInformation()` returns configured, not registered, credentials. */
+  hasPreregisteredClient(): boolean {
+    return (
+      sessionStorage.getItem(
+        getServerSpecificKey(
+          SESSION_KEYS.PREREGISTERED_CLIENT_INFORMATION,
+          this.serverUrl,
+        ),
+      ) !== null
+    );
+  }
+
   saveClientInformation(clientInformation: OAuthClientInformation) {
-    // Save the dynamically registered client information to session storage
+    // The SDK also calls this to stamp `issuer` on credentials already in use.
+    // For preregistered ones the stamp must land on the entry that
+    // `clientInformation()` reads back, or the binding is never enforced.
     saveClientInformationToSessionStorage({
       serverUrl: this.serverUrl,
       clientInformation,
-      isPreregistered: false,
+      isPreregistered:
+        findMatchingPreregisteredClient(this.serverUrl, clientInformation) !==
+        undefined,
     });
   }
 
