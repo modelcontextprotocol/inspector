@@ -77,6 +77,24 @@ describe("isBlockedAddress", () => {
     // /64: a9.fe.a9.fe in bytes 9-12 (bytes 6-7 are prefix).
     "64:ff9b:1:0:a9:fea9:fe00:0",
     "64:ff9b:1:beef:a9:fea9:fe00:0",
+    // SIIT IPv4-translated (::ffff:0:0:0/96).
+    "::ffff:0:a9fe:a9fe",
+    "::ffff:0:169.254.169.254",
+    "::ffff:0:6464:64c8", // 100.100.100.200
+    "::ffff:0:c000:c0", // 192.0.0.192
+    "0:0:0:0:FFFF:0:A9FE:A9FE",
+    // 6to4 (2002::/16): the IPv4 address follows the prefix, and the rest of
+    // the address does not change the verdict.
+    "2002:a9fe:a9fe::",
+    "2002:a9fe:a9fe::1",
+    "2002:a9fe:a9fe:1:2:3:4:5",
+    "2002:6464:64c8::1",
+    "2002:c000:c0::1",
+    // IPv4-compatible (::/96, deprecated).
+    "::a9fe:a9fe",
+    "::169.254.169.254",
+    "::6464:64c8",
+    "::c000:c0",
   ])("blocks %s", (ip) => {
     expect(isBlockedAddress(ip)).toBe(true);
   });
@@ -112,6 +130,19 @@ describe("isBlockedAddress", () => {
     "64:ff9b:0:0:1::a9fe:a9fe",
     "2001:db8::a9fe:a9fe",
     "fd00:ec2::",
+    // The same three forms of a public or loopback address.
+    "::ffff:0:808:808",
+    "::ffff:0:7f00:1",
+    "2002:808:808::1",
+    "2002:7f00:1::1",
+    "::808:808",
+    "::",
+    // 6to4 embeds its address after the prefix, not in the low 32 bits.
+    "2002:808:808::a9fe:a9fe",
+    // Neighbours of the SIIT and 6to4 prefixes.
+    "::1:ffff:0:a9fe:a9fe",
+    "::ffff:1:a9fe:a9fe",
+    "2003:a9fe:a9fe::1",
     // fe8::1 is group 0x0fe8, below fe80::/10.
     "fe8::1",
   ])("allows %s", (ip) => {
