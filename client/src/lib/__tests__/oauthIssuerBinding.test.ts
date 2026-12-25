@@ -189,6 +189,20 @@ describe("OAuth issuer binding (#3269)", () => {
       expect(sentTo(AS_B)).not.toContain(`secret-from-${AS_A}`);
     });
 
+    it("resumes a paused flow against its own server, not one discovered since", async () => {
+      const { net, fetchFn, sentTo } = fakeNetwork();
+      configure();
+      await runDebugger(fetchFn);
+      const paused = await runDebugger(fetchFn, {
+        until: "authorization_code",
+      });
+      net.as = AS_B;
+      await expect(runDebugger(fetchFn)).rejects.toThrow(/bound to/);
+      const resumed = await runDebugger(fetchFn, {}, paused);
+      expect(resumed.oauthTokens?.refresh_token).toBe(`refresh-from-${AS_A}`);
+      expect(sentTo(AS_B)).not.toContain(SECRET);
+    });
+
     it("checks the binding at the token request, on state restored from JSON", async () => {
       const { net, fetchFn, sentTo } = fakeNetwork();
       net.as = AS_B;

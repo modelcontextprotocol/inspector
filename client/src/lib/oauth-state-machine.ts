@@ -194,13 +194,15 @@ export const oauthTransitions: Record<OAuthStep, StateTransition> = {
     canTransition: async (context) => {
       return (
         !!context.state.authorizationCode &&
-        !!context.provider.getServerMetadata() &&
+        !!context.state.oauthMetadata &&
         !!(await context.provider.clientInformation())
       );
     },
     execute: async (context) => {
       const codeVerifier = context.provider.codeVerifier();
-      const metadata = context.provider.getServerMetadata()!;
+      // From this flow, like the issuer checked below. The copy in session storage
+      // may have been overwritten by a later discovery of another server.
+      const metadata = context.state.oauthMetadata!;
       const clientInformation = (await context.provider.clientInformation())!;
       const issuer = getIssuer(context);
       if (isBoundElsewhere(clientInformation, issuer)) {
