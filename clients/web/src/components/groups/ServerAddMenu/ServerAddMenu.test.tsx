@@ -18,6 +18,26 @@ describe("ServerAddMenu", () => {
     ).toBeInTheDocument();
   });
 
+  it("ends every item in an ellipsis, since each opens a dialog (#3398)", async () => {
+    const user = userEvent.setup();
+    renderWithMantine(
+      <ServerAddMenu
+        onAddManually={vi.fn()}
+        onImportConfig={vi.fn()}
+        onImportServerJson={vi.fn()}
+        onImportServerCard={vi.fn()}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: /Add Servers/ }));
+    const items = await screen.findAllByRole("menuitem");
+    expect(items.map((item) => item.textContent)).toEqual([
+      "Add manually…",
+      "Import from client config…",
+      "Import from registry config…",
+      "Import from Server Card…",
+    ]);
+  });
+
   it("invokes onAddManually when 'Add manually' is clicked", async () => {
     const user = userEvent.setup();
     const onAddManually = vi.fn();
