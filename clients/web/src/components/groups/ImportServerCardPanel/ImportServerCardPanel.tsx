@@ -41,6 +41,10 @@ import type {
   CardImportError,
   CardImportStep,
 } from "../../../hooks/useServerCardImport";
+import {
+  isActionableCardTarget,
+  type CardTargetAction,
+} from "../../../utils/cardTarget";
 import { ClearButton } from "../../elements/ClearButton/ClearButton";
 import {
   LaunchPreviewDetails,
@@ -159,7 +163,7 @@ const OverrideNameInput = TextInput.withProps({
   rightSectionPointerEvents: "auto",
 });
 
-type TargetAction = "fetch" | "check";
+type TargetAction = CardTargetAction;
 
 const ACTION_LABELS: Record<TargetAction, string> = {
   fetch: "Fetch",
@@ -202,7 +206,9 @@ function FetchCheckSplitButton({
           its `.withProps()` returns a props object rather than a component. */}
       <Menu position="bottom-end">
         <Menu.Target>
-          <ActionChooser aria-label="Choose action" disabled={disabled}>
+          {/* Never disabled: choosing an action needs no input, and input
+              only Fetch accepts must not trap a user who selected Check. */}
+          <ActionChooser aria-label="Choose action">
             <RiArrowDownSLine size={20} />
           </ActionChooser>
         </Menu.Target>
@@ -236,8 +242,14 @@ function TargetStep({
   onCheckCard,
 }: TargetStepProps) {
   const [action, setAction] = useState<TargetAction>("fetch");
+  // Enabled only for input the selected action would accept (#3398).
+  const actionable = isActionableCardTarget(
+    input,
+    onCheckCard ? action : "fetch",
+  );
   const submit = (event: FormEvent) => {
     event.preventDefault();
+    if (!actionable) return;
     if (action === "check" && onCheckCard) onCheckCard(input);
     else onFetch();
   };
@@ -253,11 +265,11 @@ function TargetStep({
           {onCheckCard ? (
             <FetchCheckSplitButton
               action={action}
-              disabled={input.trim() === ""}
+              disabled={!actionable}
               onActionChange={setAction}
             />
           ) : (
-            <Button type="submit" disabled={input.trim() === ""}>
+            <Button type="submit" disabled={!actionable}>
               Fetch
             </Button>
           )}

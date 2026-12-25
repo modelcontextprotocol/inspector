@@ -161,12 +161,35 @@ describe("ImportServerCardPanel", () => {
       expect(props.onFetch).toHaveBeenCalledTimes(1);
     });
 
-    it("disables both parts of the split button until something is typed", () => {
-      renderPanel({ step: "target" }, { onCheckCard: vi.fn() });
+    it("enables the action only for a target it would accept (#3398)", () => {
+      renderPanel(
+        { step: "target" },
+        { input: "https://exa", onCheckCard: vi.fn() },
+      );
       expect(screen.getByRole("button", { name: "Fetch" })).toBeDisabled();
+      // The arrow stays usable, so a refused target never traps the choice.
       expect(
         screen.getByRole("button", { name: "Choose action" }),
-      ).toBeDisabled();
+      ).toBeEnabled();
+    });
+
+    it("judges the target by the selected action", async () => {
+      const user = userEvent.setup();
+      const onCheckCard = vi.fn();
+      renderPanel(
+        { step: "target" },
+        { input: "example.com/mcp", onCheckCard },
+      );
+      expect(screen.getByRole("button", { name: "Fetch" })).toBeEnabled();
+      await user.click(screen.getByRole("button", { name: "Choose action" }));
+      await user.click(await screen.findByRole("menuitem", { name: "Check" }));
+      expect(screen.getByRole("button", { name: "Check" })).toBeDisabled();
+      // Enter does nothing while the action would refuse the target.
+      await user.type(
+        screen.getByLabelText("Card URL, MCP server URL, or domain"),
+        "{Enter}",
+      );
+      expect(onCheckCard).not.toHaveBeenCalled();
     });
   });
 
