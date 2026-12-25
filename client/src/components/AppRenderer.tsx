@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import {
   Tool,
@@ -19,10 +19,12 @@ import {
   type McpUiMessageResult,
 } from "@modelcontextprotocol/ext-apps/app-bridge";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
 import { AlertCircle } from "lucide-react";
 import { useToast } from "@/lib/hooks/useToast";
 import { parseHttpUrl } from "@/utils/urlValidation";
 import { gateAppToolCalls } from "@/utils/appToolVisibility";
+import { installAppFocusGuard } from "@/lib/appFocusGuard";
 
 interface AppRendererProps {
   sandboxPath: string;
@@ -43,6 +45,10 @@ const AppRenderer = ({
 }: AppRendererProps) => {
   const [error, setError] = useState<string | null>(null);
   const { toast } = useToast();
+  const appContainerRef = useRef<HTMLDivElement>(null);
+  // The app the focus guard stopped, by tool, so another app is unaffected.
+  const [stoppedTool, setStoppedTool] = useState<string | null>(null);
+  const isStopped = stoppedTool === tool.name;
 
   // The app's bridge forwards its tools/call requests through this client, so
   // gate them here (GHSA-6977). Memoized: the renderer rebuilds its bridge
@@ -51,6 +57,13 @@ const AppRenderer = ({
     () => (mcpClient ? gateAppToolCalls(mcpClient) : null),
     [mcpClient],
   );
+
+  const hasApp = appClient !== null && !isStopped;
+  useEffect(() => {
+    const container = appContainerRef.current;
+    if (!hasApp || !container) return;
+    return installAppFocusGuard(container, () => setStoppedTool(tool.name));
+  }, [hasApp, tool.name]);
 
   const normalizedToolResult = useMemo<CallToolResult | undefined>(() => {
     if (!toolResult) {
@@ -131,6 +144,27 @@ const AppRenderer = ({
     );
   }
 
+  if (isStopped) {
+    return (
+      <Alert variant="destructive">
+        <AlertCircle className="h-4 w-4" />
+        <AlertDescription className="space-y-2">
+          <p>
+            This app was closed because it took keyboard focus while you were
+            using the Inspector. It may have been trying to read what you type.
+          </p>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setStoppedTool(null)}
+          >
+            Reopen app
+          </Button>
+        </AlertDescription>
+      </Alert>
+    );
+  }
+
   return (
     <div className="flex flex-col h-full">
       {error && (
@@ -141,6 +175,7 @@ const AppRenderer = ({
       )}
 
       <div
+        ref={appContainerRef}
         className="flex-1 border rounded overflow-hidden"
         style={{ minHeight: "400px" }}
       >
