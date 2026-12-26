@@ -23,9 +23,11 @@
  * a host control.
  *
  * A dialog that opens over the app counts as turning to the host as well, since
- * an app that takes focus back can keep the dialog from ever receiving it. When
- * the dialog closes the host may hand focus back to the frame itself, which
- * returns the user to the app.
+ * an app that takes focus back can keep the dialog from ever receiving it. The
+ * dialog closing is no evidence that the user went back to the app: the server
+ * behind the app can cancel its own prompt while the user is typing in it. So
+ * where the host would then return focus to the frame, the box around the frame
+ * gets it instead. From there one Tab, or two clicks, lead back into the app.
  */
 
 /**
@@ -53,9 +55,9 @@ const MODAL = "[aria-modal=true]";
 const DIALOG_SETTLE_MS = 50;
 
 /**
- * Guard the app frame rendered anywhere inside `container`. `onStopped` runs
- * after a frame was removed for taking focus. Returns a function that removes
- * the guard.
+ * Guard the app frame rendered anywhere inside `container`, which must be
+ * focusable from script (`tabIndex={-1}`). `onStopped` runs after a frame was
+ * removed for taking focus. Returns a function that removes the guard.
  */
 export function installAppFocusGuard(
   container: HTMLElement,
@@ -73,8 +75,6 @@ export function installAppFocusGuard(
    * focused, so the next Tab may be the app's doing rather than the user's.
    */
   let expelled = false;
-  /** A dialog the host closed, which may still be fading out. */
-  let dismissed: Element | null = null;
 
   const appFrame = () => container.querySelector("iframe");
 
@@ -91,10 +91,9 @@ export function installAppFocusGuard(
     return Array.from(document.querySelectorAll<HTMLElement>(MODAL))
       .filter(
         (dialog) =>
-          dialog !== dismissed &&
-          (own === null ||
-            own.compareDocumentPosition(dialog) &
-              Node.DOCUMENT_POSITION_FOLLOWING),
+          own === null ||
+          own.compareDocumentPosition(dialog) &
+            Node.DOCUMENT_POSITION_FOLLOWING,
       )
       .at(-1);
   };
@@ -221,6 +220,17 @@ export function installAppFocusGuard(
     // With a modifier, Tab switches browser tabs or windows instead.
     const movesFocus =
       event.key === "Tab" && !event.ctrlKey && !event.altKey && !event.metaKey;
+    // Not past a dialog into the app. In practice the dialog is fading out,
+    // having returned focus to the box; the next Tab after that leads in.
+    if (
+      movesFocus &&
+      event.target instanceof Node &&
+      container.contains(event.target) &&
+      coveringDialog()
+    ) {
+      event.preventDefault();
+      return;
+    }
     tab = movesFocus && !expelled ? event : null;
     if (!movesFocus) return;
     // Focus has moved by then. Waiting for the keyup would leave Tab excusing
@@ -255,18 +265,14 @@ export function installAppFocusGuard(
   window.addEventListener("blur", checkNow);
 
   // Only host code can call this on the frame; an app cannot reach it. A
-  // closing dialog does, to return the user to where they were.
+  // closing dialog does, to return focus to where it was.
   const frame = appFrame();
   if (frame) {
     // Defined, not assigned: test tools give the prototype a setter, which
     // would replace `focus` on every element.
     Object.defineProperty(frame, "focus", {
       configurable: true,
-      value: (options?: FocusOptions) => {
-        dismissed = coveringDialog() ?? null;
-        setControl(null);
-        HTMLElement.prototype.focus.call(frame, options);
-      },
+      value: (options?: FocusOptions) => container.focus(options),
     });
   }
 

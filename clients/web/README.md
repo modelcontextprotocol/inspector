@@ -243,7 +243,7 @@ The renderer lifecycle itself is `AppRendererStatus` (`loading` | `ready` | `err
 
 ### Keyboard focus
 
-A script in an app's frame can take keyboard focus at any time and would then receive what the user types into the Inspector. While an app is on screen, `src/lib/appFocusGuard.ts` watches for that. Once the user has used one of the Inspector's own controls, or a dialog has opened over the app, only two things count as going back to the app: pressing <kbd>Tab</kbd>, or clicking it. The first click only makes the app usable again; the next one reaches it. An app that takes focus any other way is closed, and a notice offers to reopen it. An app-rendered elicitation closed this way falls back to the native elicitation form.
+A script in an app's frame can take keyboard focus at any time and would then receive what the user types into the Inspector. While an app is on screen, `src/lib/appFocusGuard.ts` watches for that. Once the user has used one of the Inspector's own controls, or a dialog has opened over the app, only two things count as going back to the app: pressing <kbd>Tab</kbd>, or clicking it. The first click only makes the app usable again; the next one reaches it. That holds after a dialog closes too, however it closed, so an app that focuses itself at that point is closed as well: it should wait for the user. From the keyboard, one Tab leads back into the app once the dialog has faded out. An app that takes focus any other way is closed, and a notice offers to reopen it. An app-rendered elicitation closed this way falls back to the native elicitation form.
 
 ## Deep-link auto-connect
 

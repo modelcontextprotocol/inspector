@@ -836,6 +836,31 @@ describe("AppRenderer", () => {
       expect(observedEl).toBeInstanceOf(HTMLIFrameElement);
     });
 
+    it("watches the new frame once a closed app was reopened", async () => {
+      renderWithMantine(
+        <>
+          <input aria-label="secret" />
+          <AppRenderer
+            sandboxPath="/sandbox.html"
+            source={{ kind: "tool", tool }}
+            bridgeFactory={() => asBridge(createMockBridge())}
+          />
+        </>,
+      );
+      await flushAsync();
+      const first = screen.getByTitle("Cohort App");
+      expect(observedEl).toBe(first);
+      act(() => screen.getByLabelText("secret").focus());
+      await act(async () => {
+        HTMLElement.prototype.focus.call(first); // as the app does it
+        window.dispatchEvent(new Event("blur"));
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Reopen app" }));
+      await flushAsync();
+      expect(observedEl).not.toBe(first);
+      expect(observedEl).toBe(screen.getByTitle("Cohort App"));
+    });
+
     it("disconnects the ResizeObserver on unmount", async () => {
       const bridge = createMockBridge();
       const { unmount } = renderWithMantine(

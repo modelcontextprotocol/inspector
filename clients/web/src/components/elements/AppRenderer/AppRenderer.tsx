@@ -144,8 +144,16 @@ export interface AppRendererProps {
   ref?: Ref<AppRendererHandle>;
 }
 
-/** What the focus guard watches: the box that holds the app's frame. */
-const FrameBox = Stack.withProps({ w: "100%", h: "100%", gap: 0 });
+/**
+ * What the focus guard watches: the box that holds the app's frame. It is
+ * focusable so that a closing dialog can return focus to it.
+ */
+const FrameBox = Stack.withProps({
+  w: "100%",
+  h: "100%",
+  gap: 0,
+  tabIndex: -1,
+});
 
 const StoppedNotice = Alert.withProps({
   color: "red",
@@ -614,8 +622,6 @@ export function AppRenderer({
         initializedRef.current = false;
         pendingInputRef.current = null;
         pendingResultRef.current = null;
-        lastInputRef.current = null;
-        lastResultRef.current = null;
         await disposeBridge(bridge);
       },
     }),

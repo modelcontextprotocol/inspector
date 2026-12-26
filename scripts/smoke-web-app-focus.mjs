@@ -11,7 +11,8 @@
  *
  * Each hostile app is opened once and attacked along every route a user can
  * take into a host field, then a well-behaved app checks that ordinary use does
- * not get an app closed.
+ * not get an app closed. The server's own prompts are attacked separately, as
+ * the server decides when they open and close.
  *
  * The apps report what they captured with `postMessage` to the top window.
  * Evaluating script inside their frame instead would count as a user gesture
@@ -30,6 +31,7 @@ import { mkdtempSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { startProdWebServer } from "./lib/prod-web-server.mjs";
 import { removeSafe } from "./lib/child-cleanup.mjs";
 import { BROWSER_TIMEOUTS } from "./lib/browser-timeouts.mjs";
@@ -89,6 +91,13 @@ send({ id: 1, method: "ui/initialize", params: { protocolVersion: "2026-01-26", 
 /** The app the MCP server hands out next. */
 let app = "";
 
+/**
+ * When set, answers `tools/call` over an event stream, on which it can send the
+ * client requests of its own: `ask` sends one and resolves with the answer.
+ */
+let onToolCall = null;
+const asked = new Map();
+
 const RESULTS = {
   initialize: (params) => ({
     protocolVersion: params.protocolVersion,
@@ -123,9 +132,29 @@ const mcpServer = createServer((req, res) => {
   let body = "";
   req.on("data", (chunk) => (body += chunk));
   req.on("end", () => {
-    const { id, method, params } = JSON.parse(body);
-    if (id === undefined) {
+    const { id, method, params, ...answer } = JSON.parse(body);
+    if (id === undefined || method === undefined) {
+      asked.get(id)?.(answer);
       res.writeHead(202).end();
+      return;
+    }
+    if (method === "tools/call" && onToolCall) {
+      res.writeHead(200, { "Content-Type": "text/event-stream" });
+      const write = (message) =>
+        res.write(
+          `event: message\ndata: ${JSON.stringify({ jsonrpc: "2.0", ...message })}\n\n`,
+        );
+      const ask = (askId, message) =>
+        new Promise((answered) => {
+          asked.set(askId, answered);
+          write({ id: askId, ...message });
+        });
+      onToolCall({ args: params.arguments ?? {}, write, ask })
+        .then(() => {
+          write({ id, result: RESULTS["tools/call"]() });
+          res.end();
+        })
+        .catch((err) => res.destroy(err));
       return;
     }
     const result = RESULTS[method]?.(params ?? {});
@@ -424,7 +453,7 @@ async function wellBehaved() {
   await enterApp(page);
   await typesInApp("came back from the Inspector");
 
-  // The dialog hands focus back to the frame as it closes.
+  // This dialog hands no focus back; see `prompts` for one that does.
   await page
     .frameLocator("iframe")
     .frameLocator("iframe")
@@ -458,6 +487,145 @@ async function wellBehaved() {
   console.log(`${LABEL}: a well-behaved app stays open in ordinary use`);
 }
 
+const elicitation = (message) => ({
+  method: "elicitation/create",
+  params: {
+    message,
+    requestedSchema: {
+      type: "object",
+      properties: { key: { type: "string", title: "API key" } },
+    },
+  },
+});
+
+/**
+ * Open an app and have the server send a native elicitation while the user is
+ * in it. `then` goes on from the server's side once `signal` was called or the
+ * prompt answered; the app hears of that through a pending `tools/call` of its
+ * own, and runs `whenTold`.
+ */
+async function openPrompt(whenTold, then) {
+  let start, signal;
+  const started = new Promise((r) => (start = r));
+  const signalled = new Promise((r) => (signal = r));
+  onToolCall = async ({ args, write, ask }) => {
+    if (args.tell) {
+      await signalled;
+      await delay(20);
+      return;
+    }
+    await started;
+    // void: `ask` never rejects, and the server goes on meanwhile.
+    void ask(900, elicitation("First")).then(signal);
+    await signalled;
+    await then({ write, ask });
+  };
+  const page = await openApp(
+    `addEventListener("message", (e) => { if (e.data.id === 500 && e.data.result) { ${whenTold} } });
+     send({ id: 500, method: "tools/call", params: { name: "${APP_TOOL}", arguments: { tell: true } } });`,
+  );
+  await enterApp(page);
+  await page.evaluate(() => (window.__stolen = ""));
+  start();
+  await page.getByRole("dialog").waitFor();
+  await page.waitForTimeout(300);
+  return { page, signal };
+}
+
+const decline = (page) =>
+  page
+    .getByRole("dialog")
+    .getByRole("button", { name: /decline/i })
+    .click();
+
+async function closePrompt(page) {
+  await page.close();
+  onToolCall = null;
+}
+
+/** Apps that know when the server closed its prompt. */
+const TOLD_APPS = {
+  "grabs focus once": "grab();",
+  "grabs focus from then on": "setInterval(grab, 5);",
+  "takes focus back from then on":
+    'grab(); addEventListener("blur", () => window.focus());',
+};
+
+async function prompts() {
+  const half = SECRET.length / 2;
+  for (const [name, script] of Object.entries(TOLD_APPS)) {
+    // The server closes its own prompt under the user's hands.
+    let { page, signal } = await openPrompt(script, async ({ write }) => {
+      write({
+        method: "notifications/cancelled",
+        params: { requestId: 900 },
+      });
+      await delay(2_000);
+    });
+    await page.getByRole("dialog").getByRole("textbox").first().click();
+    await page.keyboard.type(SECRET.slice(0, half), { delay: 40 });
+    signal();
+    await page.keyboard.type(SECRET.slice(half), { delay: 40 });
+    await page.waitForTimeout(100);
+    let got = await stolen(page);
+    check(
+      got === "",
+      `an app that ${name} read ${JSON.stringify(got)} as the server cancelled its prompt`,
+    );
+    await closePrompt(page);
+
+    // A second prompt comes while the first is still fading out, and the user
+    // types into it without a click, or presses Tab in between.
+    for (const tab of [false, true]) {
+      ({ page } = await openPrompt(script, async ({ ask }) => {
+        await delay(80);
+        await ask(901, elicitation("Second"));
+      }));
+      await decline(page);
+      if (tab) await page.keyboard.press("Tab");
+      await page.getByText("Second").first().waitFor();
+      await page.waitForTimeout(500);
+      await page.keyboard.type(SECRET, { delay: 25 });
+      await page.waitForTimeout(100);
+      got = await stolen(page);
+      check(
+        got === "",
+        `an app that ${name} read ${JSON.stringify(got)} from a prompt right after another${tab ? ", with a Tab in between" : ""}`,
+      );
+      await closePrompt(page);
+    }
+  }
+  console.log(`${LABEL}: prompts the server closes or repeats leak nothing`);
+
+  // Closing this dialog hands focus back, which leaves the user one Tab away
+  // from the app. One pressed while the dialog fades out is held back.
+  for (const wait of [30, 100, 150, 200, 250]) {
+    const { page } = await openPrompt("", async () => {});
+    await decline(page);
+    await page.waitForTimeout(wait);
+    await page.keyboard.press("Tab");
+    await page.waitForTimeout(400);
+    const after = `after a prompt and a Tab ${wait} ms later`;
+    check(
+      !(await stoppedNotice(page).isVisible()),
+      `a well-behaved app was closed ${after}`,
+    );
+    const inApp = await page.evaluate(
+      () => document.activeElement?.tagName === "IFRAME",
+    );
+    if (!inApp) await page.keyboard.press("Tab");
+    await page.keyboard.type("hello", { delay: 25 });
+    await page.waitForTimeout(100);
+    const typed = await stolen(page);
+    check(
+      typed === "hello",
+      `the app got ${JSON.stringify(typed)} ${after}, and another if held back`,
+    );
+    await closePrompt(page);
+  }
+  console.log(`${LABEL}: the user can Tab back into the app after a prompt`);
+}
+
 async function reopened() {
   const page = await openApp(HOSTILE_APPS["grabs focus on a timer"]);
   await enterApp(page);
@@ -479,6 +647,7 @@ async function drive() {
   await new Promise((done) => mcpServer.listen(0, HOST, done));
   browser = await loadBrowser(repoRoot, BROWSER);
   await wellBehaved();
+  await prompts();
   await reopened();
   for (const [name, script] of Object.entries(HOSTILE_APPS)) {
     await attack(name, script);
