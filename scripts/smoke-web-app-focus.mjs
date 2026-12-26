@@ -739,7 +739,8 @@ async function prompts() {
  * user is typing in. WebKit lets Tab into the app from there.
  */
 async function appPrompts() {
-  for (const shift of [false, true]) {
+  // The last case goes back to a field of the covered dialog, then on from it.
+  for (const keys of [["Tab"], ["Shift+Tab"], ["Shift+Tab", "Tab"]]) {
     let start;
     const started = new Promise((r) => (start = r));
     onToolCall = async ({ ask }) => {
@@ -758,12 +759,16 @@ async function appPrompts() {
       .locator('[data-app-elicitation-status="ready"]')
       .waitFor({ state: "attached" });
     await page.waitForTimeout(300);
-    await tabAndInsert(page, SECRET, { shift });
+    for (const key of keys.slice(0, -1)) {
+      await page.keyboard.press(key);
+      await page.waitForTimeout(100);
+    }
+    await tabAndInsert(page, SECRET, { shift: keys.at(-1) === "Shift+Tab" });
     await page.waitForTimeout(200);
     const got = await stolen(page);
     check(
       got === "",
-      `an app that opened over Client Settings read ${JSON.stringify(got)} after ${shift ? "Shift+Tab" : "Tab"}`,
+      `an app that opened over Client Settings read ${JSON.stringify(got)} after ${keys.join(", then ")}`,
     );
 
     // Two clicks lead in, as the user was in a field when it opened.

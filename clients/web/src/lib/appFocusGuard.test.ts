@@ -808,6 +808,39 @@ describe("installAppFocusGuard", () => {
       expect(skipped()).toBe(true);
     });
 
+    describe("after that first Tab", () => {
+      const tabFrom = (control: HTMLElement) => {
+        key("keydown", "Tab");
+        vi.advanceTimersByTime(0);
+        control.focus();
+        expect(skipped()).toBe(true);
+        key("keydown", "Tab");
+      };
+
+      it("still skips the app from a field in a dialog below", () => {
+        const below = document.createElement("section");
+        below.setAttribute("aria-modal", "true");
+        below.innerHTML = "<input>";
+        document.body.prepend(below);
+        tabFrom(below.querySelector("input")!);
+        expect(skipped()).toBe(true);
+        vi.advanceTimersByTime(0);
+        expect(skipped()).toBe(true);
+      });
+
+      it("leads into the app from a control in its own dialog", () => {
+        const close = document.createElement("button");
+        container.before(close);
+        tabFrom(close);
+        expect(skipped()).toBe(false);
+      });
+
+      it("leads into the app from a control outside any dialog", () => {
+        tabFrom(field);
+        expect(skipped()).toBe(false);
+      });
+    });
+
     it("lets the app focus itself, and the user click it", () => {
       expect(shielded()).toBe(false);
       frameTakesFocus();

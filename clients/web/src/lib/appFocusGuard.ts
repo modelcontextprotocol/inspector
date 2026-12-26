@@ -42,7 +42,11 @@
  * server, which is the one the app belongs to.
  *
  * An app can also open in a dialog of its own, for a server's prompt, on top of
- * whatever the user was typing in. The first Tab skips such an app too.
+ * whatever the user was typing in. The first Tab skips such an app too, and so
+ * does any Tab from a control in a dialog beneath it. That covers Inspector's
+ * own secret fields, but not tool arguments and other fields outside dialogs:
+ * in WebKit a second Tab from one of those can still lead into the app, as
+ * skipping it there too would leave no way in by plain Tab.
  */
 
 /**
@@ -253,7 +257,10 @@ export function installAppFocusGuard(
     // them, or is about to, they mean its next field and not the app.
     const dialog = coveringDialog();
     if (dialog) afterDialog = true;
-    const trusted = !expelled && !afterDialog && control?.isConnected;
+    // From a dialog that this app's own one covers, they mean its next field.
+    const from = control?.closest(MODAL);
+    const below = !!from && from !== container.closest(MODAL);
+    const trusted = !expelled && !afterDialog && !below && control?.isConnected;
     // Wherever this Tab leads, the user can see it and go on from there.
     if (movesFocus && !dialog) afterDialog = false;
     tab = movesFocus && trusted ? event : null;
