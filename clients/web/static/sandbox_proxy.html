@@ -343,8 +343,11 @@
       //     404, about:blank) or a document rewritten in place
       //     (`document.open`, which removes the departure listeners too).
       // An announced page's own `load` is not reported: that page may already
-      // have asked for something. (WebKit also fires `load` for a `#hash`
-      // change, which cannot be told apart from the third case.)
+      // have asked for something. Two limits, both only costing the app a
+      // request it can make again: WebKit also fires `load` for a `#hash`
+      // change, which cannot be told apart from the third case, and a
+      // rewritten document is not announced, so what it asks for before its
+      // own `load` is dropped by that `load`.
       let pageArrived = false;
       let loadAnnounced = false;
       function loadSrcWatchingForNavigation(url) {
@@ -365,7 +368,7 @@
           if (pageArrived) reportPageGone();
           pageArrived = true;
           loadAnnounced = true;
-        } else if (event === "beforeunload") {
+        } else if (kind === "departing" && event === "beforeunload") {
           // `pagehide` is not used: it can be delivered after the next page
           // has started.
           loadAnnounced = false;
@@ -584,13 +587,19 @@
             );
             return;
           }
-          const signal = event.data && event.data[DEPARTURE_MESSAGE_KEY];
-          if (signal === "departing" || signal === "arrived") {
+          if (
+            typeof event.data === "object" &&
+            event.data !== null &&
+            DEPARTURE_MESSAGE_KEY in event.data
+          ) {
+            // Never relayed, whatever the value: the host must hear `page-gone`
+            // and `closed` only from this proxy, or an app could withdraw its
+            // own download prompt and put another in its place.
             // A dedicated-origin page may be followed by another one; a srcdoc
             // may not, so its departure closes the frame.
             if (innerOrigin !== "null") {
               onDedicatedPageSignal(event.data);
-            } else if (signal === "departing") {
+            } else if (event.data[DEPARTURE_MESSAGE_KEY] === "departing") {
               closeNavigatedFrame(
                 "navigated its frame away from the document the host loaded",
               );

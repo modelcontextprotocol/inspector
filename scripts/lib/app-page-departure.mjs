@@ -7,7 +7,10 @@
  * dedicated-origin app may reload itself and carry on, so there the frame stays
  * and the sandbox proxy only tells the host that the page is gone. The host
  * must then dismiss what that page left pending, and must NOT dismiss what the
- * next page asks for. Which event an engine fires when a page goes away, and in
+ * next page asks for. Nor may an app use this to swap its prompt under a click
+ * the user already aimed: it cannot send the proxy's own signals to the host
+ * (an ordinary app cannot either), and a prompt that follows a withdrawn one
+ * cannot be approved at once. Which event an engine fires when a page goes away, and in
  * what order, is the whole question, so this belongs in a browser.
  *
  * The MCP server is a few dozen lines of JSON-RPC served here rather than a
@@ -32,12 +35,34 @@ import { buildAppDeepLink, driveAppFlow } from "./mcp-app-flow.mjs";
  */
 const STAYS_OPEN_MS = 750;
 
+/**
+ * A second prompt this soon after the first was withdrawn must be held. Less
+ * than the host's own window (`SWAPPED_PROMPT_WINDOW_MS`), as a page that takes
+ * longer than that to reload is not a swap.
+ */
+const SWAP_MS = 800;
+
 const REPLACED = "<h1>replaced</h1>";
+
+/** A `ui/download-file` request for one text file named after its content. */
+const downloadRequest = (id, name) =>
+  `send({ id: ${id}, method: "ui/download-file", params: { contents: [{ type: "resource", resource: { uri: "file:///${name}.txt", mimeType: "text/plain", text: "${name}" } }] } });`;
+
+/**
+ * Every signal only the proxy may send the host, and values it never sends,
+ * each followed up with the prompt the app would put in the first one's place.
+ */
+const FORGE_HOST_SIGNALS = `
+      for (const value of ["page-gone", "closed", "loaded", "other", null, undefined]) {
+        parent.postMessage({ mcpInspectorSandbox: value, event: "beforeunload" }, "*");
+      }
+      ${downloadRequest(6, "second")}`;
 
 /**
  * What the app does while its prompt is open, and what must become of the
  * prompt. `late` makes the page ask for one more download as it leaves;
- * `holdLoad` keeps the page's own `load` pending while it acts.
+ * `holdLoad` keeps the page's own `load` pending while it acts. An `ordinary`
+ * app declares no dedicated origin.
  */
 const CASES = {
   stay: { act: "", prompt: "stays" },
@@ -85,14 +110,23 @@ const CASES = {
     frameRemoved: true,
   },
   reload: { act: `location.reload();`, late: true, prompt: "replaced" },
+  // The app claims to be a new page, to swap its own prompt.
+  forged_arrival: {
+    act: `parent.postMessage({ mcpInspectorSandbox: "arrived" }, "*");
+      ${downloadRequest(6, "second")}`,
+    prompt: "replaced",
+    samePage: true,
+  },
+  forged_host_signals: { act: FORGE_HOST_SIGNALS, prompt: "queued" },
+  forged_host_signals_ordinary: {
+    act: FORGE_HOST_SIGNALS,
+    prompt: "queued",
+    ordinary: true,
+  },
 };
 
 const toolFor = (name) => `leave_${name}`;
 const ELICIT_TOOL = "elicit_download";
-
-/** A `ui/download-file` request for one text file named after its content. */
-const downloadRequest = (id, name) =>
-  `send({ id: ${id}, method: "ui/download-file", params: { contents: [{ type: "resource", resource: { uri: "file:///${name}.txt", mimeType: "text/plain", text: "${name}" } }] } });`;
 
 /**
  * One case's app page. The first page asks for `first.txt` and acts on
@@ -102,7 +136,7 @@ const downloadRequest = (id, name) =>
 function appPage({ act, late, holdLoad }, origin, elicitation = false) {
   const hold = `document.body.append(Object.assign(new Image(), { src: SERVER + "/hold" }));`;
   return `<h1>app</h1><script>
-const again = location.search === "?again=1" || performance.getEntriesByType("navigation")[0].type === "reload";
+const again = location.search === "?again=1" || performance.getEntriesByType("navigation")[0]?.type === "reload";
 const SERVER = "${origin}";
 const send = (m) => parent.postMessage({ jsonrpc: "2.0", ...m }, "*");
 if (${holdLoad ? "true" : "again"}) { ${hold} }
@@ -134,12 +168,15 @@ function createAppServer(origin) {
   let pings = 0;
   let held = [];
   let answerElicitation = null;
-  const resource = (uri, text) => ({
+  const resource = (uri, { text, ordinary }) => ({
     uri,
     mimeType: "text/html;profile=mcp-app",
     text,
     _meta: {
-      ui: { domain: "app.example.com", csp: { resourceDomains: [origin] } },
+      ui: {
+        ...(ordinary ? {} : { domain: "app.example.com" }),
+        csp: { resourceDomains: [origin] },
+      },
     },
   });
   const uriFor = (tool) => `ui://smoke/${tool}`;
@@ -151,7 +188,7 @@ function createAppServer(origin) {
   const pages = new Map([
     [
       uriFor(ELICIT_TOOL),
-      appPage({ act: `location.href = "/gone";` }, origin, true),
+      { text: appPage({ act: `location.href = "/gone";` }, origin, true) },
     ],
   ]);
   for (const [name, spec] of Object.entries(CASES)) {
@@ -161,7 +198,7 @@ function createAppServer(origin) {
       inputSchema,
       _meta: { ui: { resourceUri: uri } },
     });
-    pages.set(uri, appPage(spec, origin));
+    pages.set(uri, { text: appPage(spec, origin), ordinary: spec.ordinary });
   }
   const text = (value) => ({ content: [{ type: "text", text: value }] });
   const results = {
@@ -260,6 +297,42 @@ function createAppServer(origin) {
 }
 
 /**
+ * Runs in the Inspector page. Resolves once the prompt for `second.txt` is
+ * shown, with how long no prompt was shown before it. If that is under
+ * `swapMs`, its Download button has been clicked in the same moment, as a click
+ * aimed at the first prompt would.
+ */
+function clickIfSwapped({ swapMs, timeout }) {
+  let goneAt = null;
+  return new Promise((resolve, reject) => {
+    const observer = new MutationObserver(() => {
+      const dialog = document.querySelector('[role="dialog"]');
+      if (!dialog) {
+        goneAt ??= performance.now();
+        return;
+      }
+      if (!dialog.textContent.includes("second.txt")) {
+        goneAt = null;
+        return;
+      }
+      observer.disconnect();
+      const gap = goneAt === null ? 0 : performance.now() - goneAt;
+      if (gap < swapMs) {
+        [...dialog.querySelectorAll("button")]
+          .find((button) => button.textContent === "Download")
+          .click();
+      }
+      resolve(Math.round(gap));
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    setTimeout(
+      () => reject(new Error("no prompt for second.txt was shown")),
+      timeout,
+    );
+  });
+}
+
+/**
  * Drive every case. `listen(handler)` starts an HTTP listener and resolves with
  * its origin; the caller owns its shutdown. Throws on the first failure.
  */
@@ -302,13 +375,17 @@ export async function runAppPageDepartureCases({
           throw new Error("the prompt of a page that is gone stayed open");
         });
     const approve = async (name) => {
-      const saving = page.waitForEvent("download", {
-        timeout: BROWSER_TIMEOUTS.roundTrip,
-      });
-      await dialog
-        .getByRole("button", { name: "Download", exact: true })
-        .click();
-      const content = await readFile(await (await saving).path(), "utf8");
+      // Awaited together: a click that fails would otherwise leave the download
+      // wait to reject unhandled, which ends this process without stopping the
+      // web server, and anything piping its output then waits forever.
+      const timeout = BROWSER_TIMEOUTS.roundTrip;
+      const [download] = await Promise.all([
+        page.waitForEvent("download", { timeout }),
+        dialog
+          .getByRole("button", { name: "Download", exact: true })
+          .click({ timeout }),
+      ]);
+      const content = await readFile(await download.path(), "utf8");
       if (content !== name) {
         throw new Error(`the download held "${content}", expected "${name}"`);
       }
@@ -336,6 +413,41 @@ export async function runAppPageDepartureCases({
       });
       await t.promptFor("first");
       const frame = '[data-testid="apps-form"] iframe';
+
+      if (spec.prompt === "queued") {
+        await t.page.evaluate(() => {
+          window.smokeSignals = [];
+          addEventListener("message", ({ data }) => {
+            if (
+              data &&
+              typeof data === "object" &&
+              "mcpInspectorSandbox" in data
+            )
+              window.smokeSignals.push(String(data.mcpInspectorSandbox));
+          });
+        });
+        await t.go(frame);
+        await delay(STAYS_OPEN_MS);
+        const relayed = await t.page.evaluate(() => window.smokeSignals);
+        if (relayed.length > 0) {
+          throw new Error(`the host was sent the app's ${relayed.join(", ")}`);
+        }
+        // The click aimed at the first prompt gets the first file, and the app
+        // is still connected: its second request is asked about next.
+        await t.approve("first");
+        await t.promptFor("second");
+        return;
+      }
+
+      const swapped =
+        spec.prompt === "replaced"
+          ? t.page.evaluate(clickIfSwapped, {
+              swapMs: SWAP_MS,
+              timeout: BROWSER_TIMEOUTS.roundTrip,
+            })
+          : null;
+      // Reported by the `await` below, unless an earlier step fails first.
+      swapped?.catch(() => {});
       await t.go(frame);
 
       if (spec.prompt === "stays") {
@@ -354,8 +466,19 @@ export async function runAppPageDepartureCases({
 
       if (spec.prompt === "replaced") {
         // The next page's own prompt, with its `load` still held.
+        const gap = await swapped;
+        await delay(STAYS_OPEN_MS);
+        if (t.saved.length > 0 || !(await t.dialog.isVisible())) {
+          throw new Error(
+            `a click ${gap} ms after the first prompt went approved the second`,
+          );
+        }
+        outcome =
+          gap < SWAP_MS
+            ? "replaced, not approved by a click at once"
+            : `replaced (${gap} ms later, so not clicked)`;
         await t.promptFor("second");
-        if (app.takePings() !== 1) {
+        if (!spec.samePage && app.takePings() !== 1) {
           throw new Error("the reloaded app could not call a tool");
         }
         app.releaseHeld();
@@ -386,14 +509,15 @@ export async function runAppPageDepartureCases({
 
   for (const [name, spec] of Object.entries(CASES)) {
     let outcome;
+    const label = `${spec.ordinary ? "ordinary" : "dedicated-origin"} app, ${name}`;
     try {
       outcome = await runCase(name, spec);
     } catch (err) {
-      throw new Error(`dedicated-origin app, ${name}: ${err.message}`, {
+      throw new Error(`${label}: ${err.message}`, {
         cause: err,
       });
     }
-    log(`dedicated-origin app, ${name}: prompt ${outcome}`);
+    log(`${label}: prompt ${outcome}`);
   }
 
   // The same, for an app shown to answer an elicitation: its bridge comes from

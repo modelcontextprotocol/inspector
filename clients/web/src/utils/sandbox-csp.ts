@@ -251,8 +251,9 @@ export const SANDBOX_ARRIVAL_MESSAGE = { mcpInspectorSandbox: "arrived" };
  * page went away but its frame and relay stay open (static/sandbox_proxy.html's
  * `reportPageGone`, which spells the same literal): what that page was waiting
  * for must be dropped, while the next page in the frame may make requests of
- * its own. Not JSON-RPC. An app can post the same shape through the relay,
- * which only drops its own pending requests.
+ * its own. Not JSON-RPC. Only the proxy sends it: the relay drops every app
+ * message carrying this key, because an app that could withdraw its own download
+ * prompt could put another under the user's pointer.
  */
 export const SANDBOX_PAGE_GONE_MESSAGE = { mcpInspectorSandbox: "page-gone" };
 
@@ -261,8 +262,8 @@ export const SANDBOX_PAGE_GONE_MESSAGE = { mcpInspectorSandbox: "page-gone" };
  * (static/sandbox_proxy.html's `closeNavigatedFrame`, which spells the same
  * literal): the view the bridge was built for is gone, so anything still
  * pending for it — a download confirmation above all — must be dropped rather
- * than acted on. Not JSON-RPC, so the bridge's transport ignores it. An app can
- * post the same shape through the relay, which only ends its own view.
+ * than acted on. Not JSON-RPC, so the bridge's transport ignores it. Like
+ * {@link SANDBOX_PAGE_GONE_MESSAGE}, only the proxy sends it.
  */
 export const SANDBOX_CLOSED_MESSAGE = { mcpInspectorSandbox: "closed" };
 
@@ -287,7 +288,9 @@ export function scriptLiteral(value: unknown): string {
  * captures `parent` (replaceable by the app) and its listeners are registered
  * first, in the capture phase, where no later listener can stop them. The app
  * can still post the messages itself, which only affects its own frame and
- * requests.
+ * requests. Withdrawing a download prompt that way (or by really reloading) and
+ * asking again is why `AppDownloadConfirmController` holds the approval of a
+ * prompt that follows a withdrawn one.
  */
 const DEPARTURE_SCRIPT = `<script>(function(){var p=parent;function f(e){var m=${scriptLiteral(SANDBOX_DEPARTURE_MESSAGE)};m.event=e.type;p.postMessage(m,"*")}addEventListener("beforeunload",f,true);addEventListener("pagehide",f,true);p.postMessage(${scriptLiteral(SANDBOX_ARRIVAL_MESSAGE)},"*")})()</script>`;
 
