@@ -6,6 +6,7 @@ import {
   buildSandboxCspPolicy,
   escapeHtmlAttr,
   wrapSandboxedHtml,
+  SANDBOX_ARRIVAL_MESSAGE,
   SANDBOX_DEPARTURE_MESSAGE,
   scriptLiteral,
 } from "./sandbox-csp";
@@ -232,7 +233,7 @@ describe("wrapSandboxedHtml", () => {
     expect(wrapped).toContain(JSON.stringify(SANDBOX_DEPARTURE_MESSAGE));
   });
 
-  it("posts the departure message to the parent on beforeunload and pagehide, from capture listeners", () => {
+  it("posts its arrival at once, and its departure on beforeunload and pagehide, from capture listeners", () => {
     // Run the script against stand-ins for the frame's globals; the real
     // engine behaviour (a navigation firing them, even mid-load) is pinned by
     // smoke:web:sandbox.
@@ -242,9 +243,13 @@ describe("wrapSandboxedHtml", () => {
     const open = wrapped.indexOf("<script>") + "<script>".length;
     const source = wrapped.slice(open, wrapped.indexOf("</script>", open));
     const parent = { postMessage: vi.fn() };
-    const listeners: Array<() => void> = [];
+    const listeners: Array<(event: { type: string }) => void> = [];
     const addEventListener = vi.fn<
-      (type: string, fn: () => void, capture: boolean) => void
+      (
+        type: string,
+        fn: (event: { type: string }) => void,
+        capture: boolean,
+      ) => void
     >((_type, fn) => {
       listeners.push(fn);
     });
@@ -258,13 +263,16 @@ describe("wrapSandboxedHtml", () => {
       ["beforeunload", true],
       ["pagehide", true],
     ]);
-    expect(parent.postMessage).not.toHaveBeenCalled();
-    listeners.forEach((fn) => fn());
-    expect(parent.postMessage).toHaveBeenCalledTimes(2);
-    expect(parent.postMessage).toHaveBeenCalledWith(
-      SANDBOX_DEPARTURE_MESSAGE,
-      "*",
-    );
+    expect(parent.postMessage.mock.calls).toEqual([
+      [SANDBOX_ARRIVAL_MESSAGE, "*"],
+    ]);
+    parent.postMessage.mockClear();
+    listeners[0]!({ type: "beforeunload" });
+    listeners[1]!({ type: "pagehide" });
+    expect(parent.postMessage.mock.calls).toEqual([
+      [{ ...SANDBOX_DEPARTURE_MESSAGE, event: "beforeunload" }, "*"],
+      [{ ...SANDBOX_DEPARTURE_MESSAGE, event: "pagehide" }, "*"],
+    ]);
   });
 
   it("attribute-encodes the policy value", () => {

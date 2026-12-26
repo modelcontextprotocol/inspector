@@ -230,11 +230,31 @@ export function escapeHtmlAttr(s: string): string {
 
 /**
  * The message the wrapper's departure script posts to the sandbox proxy when
- * the wrapped document is being unloaded. The proxy (static/sandbox_proxy.html,
+ * the wrapped document is being unloaded, with the `event` that said so
+ * (`beforeunload` or `pagehide`). The proxy (static/sandbox_proxy.html,
  * which spells the same literal) treats it as the frame leaving the document
  * the host loaded. Not JSON-RPC, and never relayed to the host.
  */
 export const SANDBOX_DEPARTURE_MESSAGE = { mcpInspectorSandbox: "departing" };
+
+/**
+ * The message the same script posts as the wrapped document starts, ahead of
+ * anything the app sends. On a dedicated origin a page may reload itself and
+ * carry on, so the proxy needs to know where the new page's messages begin:
+ * its own first requests must not be taken for the old page's. Not JSON-RPC,
+ * and never relayed to the host.
+ */
+export const SANDBOX_ARRIVAL_MESSAGE = { mcpInspectorSandbox: "arrived" };
+
+/**
+ * The message the sandbox proxy posts to the HOST when a dedicated-origin app's
+ * page went away but its frame and relay stay open (static/sandbox_proxy.html's
+ * `reportPageGone`, which spells the same literal): what that page was waiting
+ * for must be dropped, while the next page in the frame may make requests of
+ * its own. Not JSON-RPC. An app can post the same shape through the relay,
+ * which only drops its own pending requests.
+ */
+export const SANDBOX_PAGE_GONE_MESSAGE = { mcpInspectorSandbox: "page-gone" };
 
 /**
  * The message the sandbox proxy posts to the HOST once it has closed the frame
@@ -259,16 +279,17 @@ export function scriptLiteral(value: unknown): string {
 }
 
 /**
- * Posts {@link SANDBOX_DEPARTURE_MESSAGE} to the proxy when the document starts
- * to leave: on `beforeunload`, which a navigation fires even when it aborts the
+ * Posts {@link SANDBOX_ARRIVAL_MESSAGE} to the proxy at once, and
+ * {@link SANDBOX_DEPARTURE_MESSAGE} when the document starts to leave: on `beforeunload`, which a navigation fires even when it aborts the
  * document before its own `load` (where `pagehide` does not fire, and where
  * the proxy's load watch alone cannot tell the next document's `load` from the
  * srcdoc's), and on `pagehide` as well. It runs before any app script, so it
  * captures `parent` (replaceable by the app) and its listeners are registered
  * first, in the capture phase, where no later listener can stop them. The app
- * can still post the message itself, which only closes its own frame.
+ * can still post the messages itself, which only affects its own frame and
+ * requests.
  */
-const DEPARTURE_SCRIPT = `<script>(function(){var p=parent;function f(){p.postMessage(${scriptLiteral(SANDBOX_DEPARTURE_MESSAGE)},"*")}addEventListener("beforeunload",f,true);addEventListener("pagehide",f,true)})()</script>`;
+const DEPARTURE_SCRIPT = `<script>(function(){var p=parent;function f(e){var m=${scriptLiteral(SANDBOX_DEPARTURE_MESSAGE)};m.event=e.type;p.postMessage(m,"*")}addEventListener("beforeunload",f,true);addEventListener("pagehide",f,true);p.postMessage(${scriptLiteral(SANDBOX_ARRIVAL_MESSAGE)},"*")})()</script>`;
 
 /**
  * Wrap an app's untrusted HTML in a host-authored document whose first

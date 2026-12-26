@@ -343,6 +343,15 @@ and a second loopback address is not portable) — so it is stated rather than
 papered over. Don't run the Inspector beside a loopback service whose session
 cookie you would not hand to an app under test.
 
+**The app may replace its own page.** An ordinary app that leaves its document
+has its frame removed. An app on a dedicated origin may reload itself, or move to
+another URL on that origin, and keep running: the new page connects again and can
+make its own requests. What the old page was waiting for goes with it, so a
+download confirmation it left open is dismissed as declined. Rewriting the page
+in place (`document.open`) counts as leaving too. In WebKit so does a `#hash`
+change, which that engine reports the same way; only an open confirmation is
+affected, and the app can ask again.
+
 **Every failure falls back rather than blanking the app.** No app-origin
 listener, a port that never bound, an older backend with no
 `POST /api/app-document` route, a network error — each renders the app the
