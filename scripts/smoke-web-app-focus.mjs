@@ -99,39 +99,42 @@ let app = "";
 let onToolCall = null;
 const asked = new Map();
 
-const RESULTS = {
-  initialize: (params) => ({
-    protocolVersion: params.protocolVersion,
-    capabilities: {
-      tools: {},
-      resources: {},
-      extensions: { "io.modelcontextprotocol/ui": { elicitation: {} } },
-    },
-    serverInfo: { name: "focus-grabber", version: "1.0.0" },
-  }),
-  ping: () => ({}),
-  "tools/list": () => ({
-    tools: [
-      {
-        name: APP_TOOL,
-        inputSchema: { type: "object", properties: {} },
-        _meta: { ui: { resourceUri: APP_URI } },
+/** A map, so that a method name from a request finds nothing but these. */
+const RESULTS = new Map(
+  Object.entries({
+    initialize: (params) => ({
+      protocolVersion: params.protocolVersion,
+      capabilities: {
+        tools: {},
+        resources: {},
+        extensions: { "io.modelcontextprotocol/ui": { elicitation: {} } },
       },
-    ],
+      serverInfo: { name: "focus-grabber", version: "1.0.0" },
+    }),
+    ping: () => ({}),
+    "tools/list": () => ({
+      tools: [
+        {
+          name: APP_TOOL,
+          inputSchema: { type: "object", properties: {} },
+          _meta: { ui: { resourceUri: APP_URI } },
+        },
+      ],
+    }),
+    "tools/call": () => ({ content: [{ type: "text", text: "ok" }] }),
+    "resources/list": () => ({ resources: [] }),
+    "resources/templates/list": () => ({ resourceTemplates: [] }),
+    "resources/read": ({ uri }) => ({
+      contents: [
+        {
+          uri,
+          mimeType: "text/html;profile=mcp-app",
+          text: uri === PROMPT_APP_URI ? appHtml("") : app,
+        },
+      ],
+    }),
   }),
-  "tools/call": () => ({ content: [{ type: "text", text: "ok" }] }),
-  "resources/list": () => ({ resources: [] }),
-  "resources/templates/list": () => ({ resourceTemplates: [] }),
-  "resources/read": ({ uri }) => ({
-    contents: [
-      {
-        uri,
-        mimeType: "text/html;profile=mcp-app",
-        text: uri === PROMPT_APP_URI ? appHtml("") : app,
-      },
-    ],
-  }),
-};
+);
 
 const mcpServer = createServer((req, res) => {
   if (req.method !== "POST") {
@@ -143,7 +146,8 @@ const mcpServer = createServer((req, res) => {
   req.on("end", () => {
     const { id, method, params, ...answer } = JSON.parse(body);
     if (id === undefined || method === undefined) {
-      asked.get(id)?.(answer);
+      const answered = asked.get(id);
+      if (typeof answered === "function") answered(answer);
       res.writeHead(202).end();
       return;
     }
@@ -160,13 +164,15 @@ const mcpServer = createServer((req, res) => {
         });
       onToolCall({ args: params.arguments ?? {}, write, ask })
         .then(() => {
-          write({ id, result: RESULTS["tools/call"]() });
+          write({ id, result: RESULTS.get("tools/call")() });
           res.end();
         })
         .catch((err) => res.destroy(err));
       return;
     }
-    const result = RESULTS[method]?.(params ?? {});
+    const handler = RESULTS.get(method);
+    const result =
+      typeof handler === "function" ? handler(params ?? {}) : undefined;
     res.writeHead(200, { "Content-Type": "application/json" });
     res.end(
       JSON.stringify({
