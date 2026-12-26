@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import type { Tool } from "@modelcontextprotocol/client";
 import type { InspectorServerSettings } from "@inspector/core/mcp/types.js";
 import { PagedToolsState } from "@inspector/core/mcp/state/pagedToolsState";
@@ -76,6 +76,68 @@ describe("PagedToolsState", () => {
     const second = await state.loadPage("c1");
     expect(second.nextCursor).toBeUndefined();
     expect(state.getTools().map((t) => t.name)).toEqual(["a", "b"]);
+  });
+
+  describe("excluded tools (SEP-2243, #3343)", () => {
+    const bad = (name: string) => ({ tool: tool(name), reason: "invalid" });
+    const excludedNames = () =>
+      state.getExcludedTools().map((x) => x.tool.name);
+
+    async function loadTwoPages() {
+      client.setStatus("connected");
+      client.queueToolPages(
+        { tools: [tool("a")], excluded: [bad("x")], nextCursor: "c1" },
+        { tools: [tool("b")], excluded: [bad("y")] },
+      );
+      await state.loadPage();
+      await state.loadPage("c1");
+    }
+
+    it("accumulates them across pages, beside the tools", async () => {
+      const changes: string[][] = [];
+      state.addEventListener("excludedToolsChange", (e) =>
+        changes.push(e.detail.map((x) => x.tool.name)),
+      );
+      await loadTwoPages();
+      expect(state.getTools().map((t) => t.name)).toEqual(["a", "b"]);
+      expect(excludedNames()).toEqual(["x", "y"]);
+      expect(changes).toEqual([["x"], ["x", "y"]]);
+      expect(state.getExcludedTools()).not.toBe(state.getExcludedTools());
+    });
+
+    it("replaces them when page 1 is loaded again", async () => {
+      await loadTwoPages();
+      client.queueToolPages({ tools: [tool("a")], excluded: [bad("z")] });
+      await state.loadPage();
+      expect(excludedNames()).toEqual(["z"]);
+    });
+
+    it("keeps them when a later page fails to load", async () => {
+      await loadTwoPages();
+      client.listTools.mockRejectedValueOnce(new Error("page 3 failed"));
+      await expect(state.loadPage("c2")).rejects.toThrow("page 3 failed");
+      expect(excludedNames()).toEqual(["x", "y"]);
+    });
+
+    it.each([
+      ["clear()", () => state.clear()],
+      ["a disconnect", () => client.setStatus("disconnected")],
+    ])("drops them on %s", async (_what, reset) => {
+      await loadTwoPages();
+      const changes: number[] = [];
+      state.addEventListener("excludedToolsChange", (e) =>
+        changes.push(e.detail.length),
+      );
+      reset();
+      expect(excludedNames()).toEqual([]);
+      expect(changes).toEqual([0]);
+    });
+
+    it("drops them on destroy", async () => {
+      await loadTwoPages();
+      state.destroy();
+      expect(excludedNames()).toEqual([]);
+    });
   });
 
   it("clear empties the aggregated list and dispatches", async () => {
@@ -301,6 +363,113 @@ describe("PagedToolsState", () => {
       expect(await errored).toBe(boom);
       expect(spState.getError()).toBe(boom);
       spState.destroy();
+    });
+  });
+
+  // #3327: the session outlives a same-user sign-in, so no `connect` follows it
+  // and this store has to reload by itself.
+  describe("a sign-in that keeps the session (#3327)", () => {
+    function connected(settings?: InspectorServerSettings) {
+      const spClient = new FakeInspectorClient({ serverSettings: settings });
+      spClient.setStatus("connected");
+      return { spClient, spState: new PagedToolsState(spClient) };
+    }
+
+    /** Hold the next page request open until the test settles it. */
+    function holdNextPage(spClient: FakeInspectorClient) {
+      const held: { resolve: (item: Tool) => void; reject: () => void } = {
+        resolve: () => {},
+        reject: () => {},
+      };
+      spClient.listTools.mockImplementationOnce(
+        () =>
+          new Promise((resolve, reject) => {
+            held.resolve = (item) => resolve({ tools: [item], excluded: [] });
+            held.reject = () => reject(new Error("old grant"));
+          }),
+      );
+      return held;
+    }
+
+    it("reloads page 1, dropping the old grant's pages and cursor", async () => {
+      const { spClient, spState } = connected(PAGINATED_SETTINGS);
+      spClient.queueToolPages(
+        { tools: [tool("a")], nextCursor: "old-2" },
+        { tools: [tool("b")], nextCursor: "old-3" },
+        { tools: [tool("granted")], nextCursor: "new-2" },
+      );
+      await spState.loadPage();
+      await spState.loadPage("old-2");
+      const errors: (Error | null)[] = [];
+      spState.addEventListener("errorChange", (e) => errors.push(e.detail));
+
+      spClient.dispatchTypedEvent("sessionReauthorized");
+      // Cleared at once: a "Load next page" on an old cursor must not be offered.
+      expect(spState.getPagination()).toEqual({
+        nextCursor: undefined,
+        pageCount: 0,
+      });
+      await vi.waitFor(() =>
+        expect(spState.getTools()).toEqual([tool("granted")]),
+      );
+      expect(spClient.listTools).toHaveBeenLastCalledWith(undefined, undefined);
+      expect(spState.getPagination()).toEqual({
+        nextCursor: "new-2",
+        pageCount: 1,
+      });
+      expect(errors).toEqual([]);
+    });
+
+    it("leaves the store alone when paginated mode is off", async () => {
+      const { spClient, spState } = connected();
+      spClient.queueToolPages({ tools: [tool("a")] });
+      await spState.loadPage();
+      spClient.dispatchTypedEvent("sessionReauthorized");
+      expect(spClient.listTools).toHaveBeenCalledTimes(1);
+      expect(spState.getTools()).toEqual([tool("a")]);
+    });
+
+    it("is neither held up nor overwritten by a page requested before it", async () => {
+      const { spClient, spState } = connected(PAGINATED_SETTINGS);
+      const held = holdNextPage(spClient);
+      const stale = spState.loadPage();
+      spClient.queueToolPages({ tools: [tool("granted")] });
+      spClient.dispatchTypedEvent("sessionReauthorized");
+      await vi.waitFor(() =>
+        expect(spState.getTools()).toEqual([tool("granted")]),
+      );
+
+      held.resolve(tool("stale"));
+      expect(await stale).toEqual({ tools: [], nextCursor: undefined });
+      expect(spState.getTools()).toEqual([tool("granted")]);
+      expect(spState.getPagination().pageCount).toBe(1);
+    });
+
+    it("keeps an older page's failure out, and its guard release", async () => {
+      const { spClient, spState } = connected(PAGINATED_SETTINGS);
+      const old = holdNextPage(spClient);
+      const stale = spState.loadPage();
+      const current = holdNextPage(spClient);
+      spClient.dispatchTypedEvent("sessionReauthorized");
+
+      old.reject();
+      await expect(stale).rejects.toThrow("old grant");
+      expect(spState.getError()).toBeNull();
+      // The reload still holds the double-click guard.
+      await spState.loadPage();
+      expect(spClient.listTools).toHaveBeenCalledTimes(2);
+
+      current.resolve(tool("granted"));
+      await vi.waitFor(() =>
+        expect(spState.getTools()).toEqual([tool("granted")]),
+      );
+    });
+
+    it("stops listening once destroyed", () => {
+      const { spClient, spState } = connected(PAGINATED_SETTINGS);
+      spState.destroy();
+      spClient.dispatchTypedEvent("sessionReauthorized");
+      expect(spClient.listTools).not.toHaveBeenCalled();
     });
   });
 });

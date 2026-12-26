@@ -186,6 +186,43 @@ describe("EventSubscriptionsState webhook deliveries (#3064)", () => {
     expect(state.getSubscription(sub.id)!.counts.events).toBe(1);
   });
 
+  it("records the receiver's server-identity check on the occurrence (#3370)", async () => {
+    await granted();
+    state.receiveWebhookDelivery("sub_1", occurrence("e1"), "verified");
+    state.receiveWebhookDelivery("sub_1", occurrence("e2"));
+    const events = state.getLog().filter((e) => e.kind === "event");
+    expect(events.map((e) => e.kind === "event" && e.serverIdentity)).toEqual([
+      "verified",
+      undefined,
+    ]);
+  });
+
+  it("keeps a held delivery's server-identity check for its replay (#3370)", async () => {
+    let answer!: () => void;
+    client.subscribeEvents.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          answer = () =>
+            resolve({
+              id: "sub_late",
+              refreshBefore: new Date(NOW + HOUR).toISOString(),
+              cursor: null,
+              truncated: false,
+            });
+        }),
+    );
+    state.subscribe(hooked, { mode: "webhook", webhook: { url: URL_A } });
+    state.receiveWebhookDelivery("sub_late", occurrence("e1"), "failed");
+    state.receiveWebhookDelivery("sub_late", occurrence("e2"));
+    answer();
+    await flush();
+    const events = state.getLog().filter((e) => e.kind === "event");
+    expect(events.map((e) => e.kind === "event" && e.serverIdentity)).toEqual([
+      "failed",
+      undefined,
+    ]);
+  });
+
   it("stops replaying held deliveries once one ends the subscription", async () => {
     let answer!: () => void;
     client.subscribeEvents.mockImplementationOnce(

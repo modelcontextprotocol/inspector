@@ -57,3 +57,23 @@ export const Decline: Story = {
     await expect(args.onSettle).toHaveBeenCalledWith("app-download-0", false);
   },
 };
+
+/** Shown right after another prompt was withdrawn: Download waits, Cancel does not. */
+export const Held: Story = {
+  args: {
+    entry: {
+      id: "app-download-1",
+      appTitle: "Weather Dashboard",
+      count: 1,
+      items: ["forecast.csv"],
+      approvalHeld: true,
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    await expect(
+      await body.findByRole("button", { name: "Download" }),
+    ).toBeDisabled();
+    await expect(body.getByRole("button", { name: "Cancel" })).toBeEnabled();
+  },
+};

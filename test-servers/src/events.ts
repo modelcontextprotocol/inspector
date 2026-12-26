@@ -2,8 +2,9 @@
  * Events extension test fixture — SEP-3415 (`io.modelcontextprotocol/events`,
  * Beta).
  *
- * Neither SDK implements Events, so this module implements the server half
- * directly against the spec (`ext-events/specification/beta/events/events.mdx`):
+ * Written before the SDK had an Events extension (an experimental one ships
+ * since 2.6.0), this module implements the server half directly against the
+ * spec (`ext-events/specification/beta/events/events.mdx`):
  * `events/list` (paginated), `events/poll`, `events/stream` (push over SSE),
  * `events/subscribe` / `events/unsubscribe` (webhook management only — no
  * outbound delivery is ever made), and `notifications/events/list_changed` on a

@@ -6,7 +6,9 @@
  * without crashing — the cheap first line of defense before the heavier prod
  * smokes (`smoke:cli` / `smoke:tui` / `smoke:web`):
  *
- *   - `--help`        → the launcher's own usage (mode flags).
+ *   - `--help`        → the launcher's own usage (mode flags), with a pointer
+ *                       to the web help.
+ *   - `--web --help`  → the web client's help, which lists CLIENT_PORT (#3275).
  *   - `--cli --help`  → dispatched to the CLI binary's help.
  *   - `--tui --help`  → dispatched to the TUI binary's help.
  *   - `--version` / `-V`, bare and after each mode flag → the root package
@@ -47,6 +49,16 @@ const checks = [
     args: ["--help"],
     marker: "Mode flags (--web, --cli, --tui)",
     label: "--help shows launcher usage",
+  },
+  {
+    args: ["--help"],
+    marker: "mcp-inspector --web --help",
+    label: "--help points at the web help (#3275)",
+  },
+  {
+    args: ["--web", "--help"],
+    marker: "CLIENT_PORT",
+    label: "--web --help lists CLIENT_PORT (#3275)",
   },
   {
     args: ["--cli", "--help"],

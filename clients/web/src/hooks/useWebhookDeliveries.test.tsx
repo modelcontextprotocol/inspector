@@ -63,8 +63,9 @@ describe("useWebhookDeliveries", () => {
       webhookId: "m1",
       receivedAt: "t",
       body: { a: 1 },
+      serverIdentity: "verified",
     });
-    expect(delivery).toHaveBeenCalledWith("sub_1", { a: 1 });
+    expect(delivery).toHaveBeenCalledWith("sub_1", { a: 1 }, "verified");
     const routed: WebhookStreamEvent = {
       type: "rejected",
       subscriptionId: "sub_1",

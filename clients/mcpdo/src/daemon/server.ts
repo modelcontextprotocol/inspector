@@ -56,6 +56,7 @@ import {
   assertSocketPathWithinLimit,
   ensureDaemonDir,
   getDaemonDir,
+  getDaemonExpiredPath,
   getDaemonLockPath,
   getDaemonSocketPath,
   getDaemonTokenPath,
@@ -212,7 +213,10 @@ export class DaemonServer {
     this.requiredToken = options.requiredToken ?? getDaemonTokenFromEnv();
     this.flushTimeoutMs =
       options.flushTimeoutMs ?? DaemonServer.FLUSH_TIMEOUT_MS;
-    this.registry = new ConnectionRegistry(options.idleMs ?? DEFAULT_IDLE_MS);
+    this.registry = new ConnectionRegistry(
+      options.idleMs ?? DEFAULT_IDLE_MS,
+      getDaemonExpiredPath(this.dir),
+    );
     this.parks = new ElicitationParkRegistry(options.elicitationTtlMs);
     this.onShutdown = options.onShutdown ?? null;
     this.registry.setIdleHandler(() => {
@@ -226,6 +230,7 @@ export class DaemonServer {
     this.acquireLock();
     try {
       await removeStaleDaemonSocket(this.socketPath);
+      this.registry.loadExpired();
 
       // Publish the IPC token (0600, inside the 0700 daemon dir) before the
       // socket exists, so a client can never connect without being able to
@@ -604,6 +609,9 @@ export class DaemonServer {
           protocolEra: client.getProtocolEra(),
           ...(auth && { auth }),
           ...(connection.pendingAuth && { pendingAuth: true }),
+          ...(connection.idleTimeoutMs !== undefined && {
+            idleTimeoutMs: connection.idleTimeoutMs,
+          }),
           // While sign-in is still in flight, surface the authorize URL so a
           // poller can relay it. Lives on the result (un-redacted), not the
           // error envelope (which would strip its query string). Absent once
@@ -728,6 +736,8 @@ export class DaemonServer {
       params.requireExplicit,
       params.interactive,
     );
+    // Held from here, so the wait in the queue counts as use (#3329).
+    const release = this.registry.hold(client);
     const previous = this.rpcQueues.get(client) ?? Promise.resolve();
     const run = previous.then(() => {
       // The caller hung up while this call sat queued behind another op —
@@ -763,7 +773,11 @@ export class DaemonServer {
         () => undefined,
       ),
     );
-    return run;
+    try {
+      return await run;
+    } finally {
+      release();
+    }
   }
 
   /**
@@ -1082,6 +1096,7 @@ export class DaemonServer {
       cancelCall: () => {
         client.cancelToolCall();
       },
+      release: this.registry.hold(client),
       info: pendingInfo(first.frame, connectionName, {
         method: params.method,
         toolName: params.toolName,
@@ -1192,7 +1207,13 @@ export class DaemonServer {
       params.interactive,
     );
     const methodArgs = stripConnectionFields(params);
-    const outcome = await this.runMethodOn(client, methodArgs);
+    const releaseOpening = this.registry.hold(client);
+    let outcome: MethodOutcome;
+    try {
+      outcome = await this.runMethodOn(client, methodArgs);
+    } finally {
+      releaseOpening();
+    }
     if (outcome.kind !== "stream") {
       throw new CliExitCodeError(
         EXIT_CODES.USAGE,
@@ -1230,9 +1251,21 @@ export class DaemonServer {
         };
         client.addEventListener("statusChange", onStatus);
         client.addEventListener("error", onError);
+        const release = this.registry.hold(client);
+        const detach = () => {
+          release();
+          client.removeEventListener("statusChange", onStatus);
+          client.removeEventListener("error", onError);
+        };
         // `end` lets a stream finish on its own (an `events/stream` the
         // server terminated), the same way a terminal connection status does.
-        const stop = outcome.start(write, end);
+        let stop: () => void;
+        try {
+          stop = outcome.start(write, end);
+        } catch (error) {
+          detach();
+          throw error;
+        }
         // Terminal status is persistent state, not just an event: a
         // disconnect completing between runMethod() and the listener
         // install above would never fire statusChange again, leaving the
@@ -1240,8 +1273,7 @@ export class DaemonServer {
         // after installing the listener closes both sides of that race.
         if (isTerminalStatus(client.getStatus())) end();
         return () => {
-          client.removeEventListener("statusChange", onStatus);
-          client.removeEventListener("error", onError);
+          detach();
           stop();
         };
       },

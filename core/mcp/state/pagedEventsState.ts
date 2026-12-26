@@ -3,7 +3,8 @@
  * `events/list` at a time via `loadPage(cursor)`. Backs paginated mode (the
  * `paginatedLists` setting) for events the way PagedToolsState does for tools:
  * auto-loads page 1 on connect when the setting is on, tracks `nextCursor` and a
- * page count, and clears on disconnect (#3028).
+ * page count, reloads page 1 when a sign-in gives the session a new grant
+ * (#3327), and clears on disconnect (#3028).
  *
  * Like the tool counterpart it does NOT follow `eventsListChanged`: cursors are
  * tied to the server's prior list, so a change mid-pagination invalidates them,
@@ -44,11 +45,11 @@ export class PagedEventsState extends TypedEventTarget<PagedEventsStateEventMap>
   // and append the same page twice. Keyed on the generation rather than a bare
   // boolean so a load stranded by a reset cannot block the next session's.
   private loadingGeneration: number | null = null;
-  // Session counter, advanced by every reset (`clear()`, a disconnect) and by
-  // `destroy()`. A load captures it and abandons its writes once it no longer
-  // matches, so a slow page cannot repopulate a cleared store or publish an
-  // error that belongs to a session that has ended — the ManagedSkillsState
-  // pattern.
+  // Session counter, advanced by every reset (`clear()`, a disconnect, a sign-in
+  // the session outlived) and by `destroy()`. A load captures it and abandons
+  // its writes once it no longer matches, so a slow page cannot repopulate a
+  // cleared store or publish an error that belongs to a session that has ended
+  // — the ManagedSkillsState pattern.
   private generation = 0;
   private error: Error | null = null;
   private client: InspectorClientProtocol | null = null;
@@ -57,11 +58,21 @@ export class PagedEventsState extends TypedEventTarget<PagedEventsStateEventMap>
   constructor(client: InspectorClientProtocol) {
     super();
     this.client = client;
-    const onConnect = (): void => {
+    const loadFirstPage = (): void => {
       if (this.client?.getServerSettings()?.paginatedLists) {
         // No caller to await the connect-time load; `loadPage` has already
         // recorded a failure via `setError`, which the panel renders.
         void this.loadPage(undefined).catch(() => {});
+      }
+    };
+    const onReauthorized = (): void => {
+      // A sign-in the session outlived may have changed what it can list, and
+      // the cursors came from the old grant (#3322, #3327). The reset drops
+      // them, and ends any load still in flight so it can neither block this
+      // one nor land on it.
+      if (this.client?.getServerSettings()?.paginatedLists) {
+        this.reset();
+        loadFirstPage();
       }
     };
     const onStatusChange = (): void => {
@@ -69,11 +80,13 @@ export class PagedEventsState extends TypedEventTarget<PagedEventsStateEventMap>
         this.reset();
       }
     };
-    this.client.addEventListener("connect", onConnect);
+    this.client.addEventListener("connect", loadFirstPage);
+    this.client.addEventListener("sessionReauthorized", onReauthorized);
     this.client.addEventListener("statusChange", onStatusChange);
     this.unsubscribe = () => {
       if (this.client) {
-        this.client.removeEventListener("connect", onConnect);
+        this.client.removeEventListener("connect", loadFirstPage);
+        this.client.removeEventListener("sessionReauthorized", onReauthorized);
         this.client.removeEventListener("statusChange", onStatusChange);
       }
       this.client = null;

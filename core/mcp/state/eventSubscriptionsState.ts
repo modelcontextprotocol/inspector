@@ -107,6 +107,7 @@ import {
   transportErrorInfo,
 } from "../../extension/events/termination.js";
 import { EVENTS_ERROR_CODES } from "../../extension/events/constants.js";
+import type { ServerIdentityStatus } from "../../extension/events/serverIdentity.js";
 import {
   generateWebhookSecret,
   isWebhookSecret,
@@ -273,6 +274,11 @@ export type EventLogEntry =
        * and a later re-list cannot rewrite an earlier verdict (#3030).
        */
       payload: "valid" | "invalid" | "unchecked";
+      /**
+       * Webhook only: the receiver's `v1a,` check against the trusted Server
+       * Card's signing keys (#3370). Informational: HMAC already passed.
+       */
+      serverIdentity?: ServerIdentityStatus;
     })
   | (EventLogEntryBase & { kind: "gap"; cursor: string | null })
   | (EventLogEntryBase & { kind: "error"; error: EventsErrorInfo })
@@ -350,7 +356,11 @@ export class EventSubscriptionsState extends TypedEventTarget<EventSubscriptions
   private readonly tearingDown = new Set<string>();
   private log: EventLogEntry[] = [];
   /** Deliveries for an id no subscription has reported yet, oldest first. */
-  private pendingWebhook: { subscriptionId: string; body: unknown }[] = [];
+  private pendingWebhook: {
+    subscriptionId: string;
+    body: unknown;
+    serverIdentity?: ServerIdentityStatus;
+  }[] = [];
   private seq = 0;
   private client: InspectorClientProtocol | null;
   private unsubscribe: (() => void) | null = null;
@@ -668,18 +678,27 @@ export class EventSubscriptionsState extends TypedEventTarget<EventSubscriptions
    * to the live webhook subscription whose subscribe returned that id; one
    * for an id no subscription has reported yet is held (a server may deliver
    * before its subscribe answer arrives) and replayed when one does. Returns
-   * whether it was routed now.
+   * whether it was routed now. `serverIdentity` is the receiver's `v1a,`
+   * check (#3370), recorded on the occurrence it carried.
    */
-  receiveWebhookDelivery(subscriptionId: string, body: unknown): boolean {
+  receiveWebhookDelivery(
+    subscriptionId: string,
+    body: unknown,
+    serverIdentity?: ServerIdentityStatus,
+  ): boolean {
     const entry = this.webhookEntryFor(subscriptionId);
     if (!entry) {
-      this.pendingWebhook.push({ subscriptionId, body });
+      this.pendingWebhook.push({
+        subscriptionId,
+        body,
+        ...(serverIdentity !== undefined && { serverIdentity }),
+      });
       if (this.pendingWebhook.length > MAX_PENDING_WEBHOOK_DELIVERIES) {
         this.pendingWebhook.shift();
       }
       return false;
     }
-    this.applyWebhookDelivery(entry, body);
+    this.applyWebhookDelivery(entry, body, serverIdentity);
     return true;
   }
 
@@ -788,9 +807,9 @@ export class EventSubscriptionsState extends TypedEventTarget<EventSubscriptions
     this.pendingWebhook = this.pendingWebhook.filter(
       (d) => d.subscriptionId !== subscriptionId,
     );
-    for (const { body } of held) {
+    for (const { body, serverIdentity } of held) {
       if (!this.isLive(entry)) return;
-      this.applyWebhookDelivery(entry, body);
+      this.applyWebhookDelivery(entry, body, serverIdentity);
     }
   }
 
@@ -799,7 +818,11 @@ export class EventSubscriptionsState extends TypedEventTarget<EventSubscriptions
    * a control envelope (`gap`, `terminated`), anything else an occurrence.
    * A body that is neither is logged as an error, not dropped.
    */
-  private applyWebhookDelivery(entry: Entry, body: unknown): void {
+  private applyWebhookDelivery(
+    entry: Entry,
+    body: unknown,
+    serverIdentity: ServerIdentityStatus | undefined,
+  ): void {
     const runner = entry.runner;
     /* v8 ignore next -- callers pass only live webhook entries */
     if (!(runner instanceof WebhookRunner)) return;
@@ -857,7 +880,7 @@ export class EventSubscriptionsState extends TypedEventTarget<EventSubscriptions
     } else {
       this.patch(entry, { lastMessageAt: new Date() });
     }
-    this.deliver(entry, [occurrence.data]);
+    this.deliver(entry, [occurrence.data], serverIdentity);
   }
 
   /** Count and log an error against a live entry. */
@@ -1023,7 +1046,11 @@ export class EventSubscriptionsState extends TypedEventTarget<EventSubscriptions
     };
   }
 
-  private deliver(entry: Entry, occurrences: EventOccurrence[]): void {
+  private deliver(
+    entry: Entry,
+    occurrences: EventOccurrence[],
+    serverIdentity?: ServerIdentityStatus,
+  ): void {
     for (const occurrence of occurrences) {
       // Re-checked per occurrence: a listener on the previous one's dispatch
       // may have ended the subscription.
@@ -1058,6 +1085,7 @@ export class EventSubscriptionsState extends TypedEventTarget<EventSubscriptions
         occurrence,
         payload: check.status,
         ...(payloadError !== undefined && { payloadError }),
+        ...(serverIdentity !== undefined && { serverIdentity }),
       });
     }
   }

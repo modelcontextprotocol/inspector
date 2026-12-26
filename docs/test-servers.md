@@ -80,6 +80,7 @@ Only `serverInfo` and `transport` are required.
 | `skills` | boolean | Advertise the Skills extension and serve the fixture skills. See [Skills](#skills-sep-2640). |
 | `skillsRequireClientExtension` | boolean | With `skills`, refuse the skills methods to a client that did not declare the extension. |
 | `events` | boolean \| object | Serve the Events extension (`io.modelcontextprotocol/events`) and register its control tools. HTTP only. See [Events (SEP-3415)](#events-sep-3415). |
+| `serverCard` | boolean \| object | Serve a Server Card at `<mcp-url>/server-card`, an AI Catalog and one broken card per hosting check. Streamable HTTP only. See [Server Cards (SEP-2127)](#server-cards-sep-2127). |
 | `appElicitation` | boolean | Advertise the MCP Apps UI extension with its nested `elicitation` setting. See [App-rendered form elicitations](#app-rendered-form-elicitations). |
 | `maxPageSize` | `{ tools?, resources?, resourceTemplates?, prompts? }` | Paginate each named list at this page size. Unset means the list is not paginated. |
 | `emptyStringCursor` | boolean | Hand out `""` as the cursor for page two of every paginated list. See [The empty-string cursor](#the-empty-string-cursor). |
@@ -329,6 +330,9 @@ as a missing capability rather than an error.
 | `skills-strict-{legacy,modern}-http.json` **(era per file)** | The same skills, served only to a client that **declared** `io.modelcontextprotocol/skills` itself (SEP-2133) | [#2373](https://github.com/modelcontextprotocol/inspector/issues/2373) |
 | `events-modern-http.json` **(modern era)** | Events extension: `events/list`, poll, push, webhook management, `list_changed`, and every failure preset | [#3027](https://github.com/modelcontextprotocol/inspector/issues/3027) |
 | `events-legacy-http.json` **(legacy era)** | A legacy server that (non-conformantly) advertises Events, to prove the client never sends `events/*` on a legacy connection | [#3027](https://github.com/modelcontextprotocol/inspector/issues/3027) |
+| `server-card-http.json` **(legacy era)** | Server Cards: a valid card, an AI Catalog (by URL, inline, second origin, missing), and every broken hosting variant | [#3371](https://github.com/modelcontextprotocol/inspector/issues/3371) |
+| `server-card-modern-http.json` **(modern era)** | The valid card for a modern server (`2026-07-28` first in `supportedProtocolVersions`) | [#3371](https://github.com/modelcontextprotocol/inspector/issues/3371) |
+| `server-card-version-mismatch-http.json` **(legacy era)** | A card whose `version` and `title` disagree with the live `serverInfo` | [#3371](https://github.com/modelcontextprotocol/inspector/issues/3371) |
 
 ## Events (SEP-3415)
 
@@ -496,7 +500,34 @@ fetch("http://localhost:6274/webhooks/events", { method: "POST", body, headers: 
 
 A `204` and a new occurrence in the log mean it verified and was routed; change
 one byte of the secret to see the `401` logged as an error on that
-subscription. A real server needs an `https` tunnel to the receiver instead:
+subscription.
+
+**Server identity (`v1a,`, [#3370](https://github.com/modelcontextprotocol/inspector/issues/3370)).**
+The Inspector checks a `v1a,` signature only against keys from a **trusted**
+Server Card: one fetched over HTTPS from the connection's own origin, on the
+remote matching the connection. No showcase config serves both Events and a
+card, and the Server Card fixture's card is plain HTTP and names the local
+listener's origin, so locally every occurrence is badged **v1a not checked**,
+and the `v1,` HMAC alone decides whether it is accepted. The card fixture
+(`server-card-http.json`, which has no Events) lists the key (`kid`
+`fixture-2026-12`) and egress ranges in **Connection Info**'s Server Card
+section, with the reason it is not trusted. The key is
+RFC 8032's first test vector, so its private seed is public; a `v1a,<sig>`
+part after the `v1,` one in the script above is signed with
+
+```js
+const { createPrivateKey, sign } = require("node:crypto");
+const seed = Buffer.from("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60", "hex");
+const der = Buffer.concat([Buffer.from("302e020100300506032b657004220420", "hex"), seed]);
+const ed = createPrivateKey({ key: der, format: "der", type: "pkcs8" });
+sign(null, Buffer.from(`${id}.${ts}.${body}`), ed).toString("base64");
+```
+
+The **v1a verified** and **v1a failed** paths need a real HTTPS server whose
+card lists that key on the connected remote; they are covered end to end in
+`clients/web/src/test/integration/mcp/remote/webhook-routes.test.ts`.
+
+A real server needs an `https` tunnel to the receiver instead:
 tunnel the UI listener's port (`ngrok http 127.0.0.1:6274`, or
 `cloudflared tunnel --url http://127.0.0.1:6274`), give the Inspector the
 tunnel's URL with `--webhook-public-address https://<tunnel host>` (or set it
@@ -504,6 +535,61 @@ in **Client Settings → Webhook receiver (Events)**), and use **Use the
 Inspector's receiver** on the subscribe form. The full steps, and what a tunnel
 exposes, are in the web client README under
 [Setting up a tunnel to the receiver](../clients/web/README.md#the-events-tab).
+
+## Server Cards (SEP-2127)
+
+`"serverCard": true` serves the `io.modelcontextprotocol/server-card` documents
+next to the MCP endpoint, ahead of OAuth (a card is public), on either era. The
+code is `test-servers/src/server-card.ts`; its first half stands in for the TS
+SDK's server-side helpers until #3374 swaps them in.
+
+The object form takes three keys, each optional:
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `variant` | `"valid"` | What the reserved location serves: any variant name below |
+| `catalog` | `true` | Serve the AI Catalog at `/.well-known/ai-catalog.json` |
+| `variants` | `true` | Also serve every variant at `/server-card-variants/<variant>/server-card` |
+
+The card's `name` is `serverInfo.name`, so that has to be reverse-DNS with one
+slash (`io.modelcontextprotocol.inspector/server-card-fixture` in the showcase
+configs); the card path answers 500 otherwise. A card always describes the
+origin it was fetched from, so `localhost:<port>` and `127.0.0.1:<port>` each
+get a card for their own remote. Every origin is plain HTTP, which is **never
+a trusted origin** for `extensionsInfo`, so no fixture card shows as trusted.
+
+### What `server-card-http.json` serves
+
+Started on port 3260 (the announced URL is the one to use):
+
+| URL path | What it shows |
+| --- | --- |
+| `/mcp/server-card` | The valid card: templated URL `…/mcp?region={region}` with `choices` `us`/`eu`, a required secret header `X-Fixture-Api-Key`, a fixed header `X-Fixture-Client: inspector`, `supportedProtocolVersions`, and an `io.modelcontextprotocol/events` `extensionsInfo` entry. Correct CORS (preflight and GET), `Cache-Control: public, max-age=3600`, a strong `ETag`, and 304 on `If-None-Match` |
+| `/.well-known/ai-catalog.json` | The catalog. Four entries, each with its own identifier: the card **by URL**, the same card **inline**, a card on a **second origin** (served from the other host, `localhost` ↔ `127.0.0.1`, describing this host's remote), and a **missing** card whose URL answers 404 |
+| `/server-card-variants/<variant>/server-card` | One variant per hosting check (below) |
+
+| Variant | Broken in this one way |
+| --- | --- |
+| `valid` | Nothing |
+| `invalid-schema` | `name` not reverse-DNS, `version` a range, no `description` |
+| `wrong-media-type` | Served as `application/json` |
+| `no-cors` | No CORS headers on the preflight or the GET |
+| `no-expose-etag` | `ETag` sent without `Access-Control-Expose-Headers: ETag` |
+| `no-etag` | No `ETag` (so no 304 either) |
+| `no-304` | `ETag` sent, `If-None-Match` ignored |
+| `wrong-cache-control` | `Cache-Control: no-store` |
+| `version-mismatch` | Card `version` `0.0.0-stale-card` and `title` disagree with `serverInfo` |
+| `cross-origin-redirect` | 302 to the valid card on the other host |
+| `second-origin` | A valid card describing the remote on the other host |
+| `not-found` | 404 ("no card offered": the hosting checks skip the rest) |
+| `method-not-allowed` | 405 ("no card offered") |
+
+To see the card view and the reconcile differences of a **connected** server,
+connect to the config whose reserved location serves what you want:
+`server-card-http.json` (no differences), `server-card-version-mismatch-http.json`
+(version and title differ) or `server-card-modern-http.json` (connect with
+**Protocol Era = Modern**). Any config without `serverCard` is a server that
+offers no card.
 
 ## Skills (SEP-2640)
 
@@ -778,7 +864,7 @@ Open the Network tab to see the mirrored `Mcp-*` headers highlighted, sentinel v
 - `invalid_header_tool` — an annotation using the header name `"Bad Header"`. The space makes it an invalid RFC 9110 token, so the whole tool definition is invalid.
 - `trigger_invalid_params` — answered with a real `-32602 Invalid params` error whose message is _not_ about a missing tool.
 
-Open the Tools tab: `get_weather`'s detail panel shows a **"Mirrored request headers (SEP-2243)"** section (`city → Mcp-Param-City`), and `invalid_header_tool` appears struck-through under an **"Excluded (SEP-2243)"** divider with the reason on hover. A conforming Streamable HTTP client MUST drop it from `tools/list`; the Inspector surfaces _why_.
+Open the Tools tab: `get_weather`'s detail panel shows a **"Mirrored request headers (SEP-2243)"** section (`city → Mcp-Param-City`), and `invalid_header_tool` appears struck-through under an **"Excluded (SEP-2243)"** divider with the reason on hover. A conforming Streamable HTTP client MUST drop it from `tools/list`; the Inspector surfaces _why_. Turn on **"Fetch Lists One Page at a Time"** in Server Settings and the list, its count and the Excluded section stay the same ([#3343](https://github.com/modelcontextprotocol/inspector/issues/3343)); only the pages loaded so far contribute to them. (This list fits in one page, so the sidebar shows no **Paginated** switch for it — [#3364](https://github.com/modelcontextprotocol/inspector/issues/3364).)
 
 Under SDK v2 a `tools/call` rejecting with `-32602` renders as a distinct error panel rather than an `isError` result — headed **"Unknown Tool"** when the message names a missing tool, or **"Invalid Parameters"** otherwise (run `trigger_invalid_params`).
 
@@ -816,7 +902,7 @@ mcp-inspector --cli http://localhost:3240/mcp --transport http \
 
 `pagination-http.json` serves 12 tools, 12 resources, and 12 prompts (presets `numbered_tools` / `numbered_resources` / `numbered_prompts`, `count: 12`) with a `maxPageSize` of 4 each, so every list paginates into three pages.
 
-Turn on **"Fetch Lists One Page at a Time"** (Server Settings — the `paginatedLists` setting, or the **Paginated** switch in a list sidebar) and the lists load page 1 only (4 items) with a **Load next page** control and an _N pages loaded_ status. Each click fetches the next 4 and appends them; Refresh resets to page 1. With the switch off (the default), the same lists auto-aggregate all three pages on connect.
+Turn on **"Fetch Lists One Page at a Time"** (Server Settings — the `paginatedLists` setting, or the **Paginated** switch in a list sidebar) and the lists load page 1 only (4 items) with a **Load next page** control and an _N pages loaded_ status. Each click fetches the next 4 and appends them; Refresh resets to page 1. With the switch off (the default), the same lists auto-aggregate all three pages on connect. The sidebar switch appears only for a list that spans more than one page, which every list here does; a single-page list shows none, since both modes would make the same request ([#3364](https://github.com/modelcontextprotocol/inspector/issues/3364)).
 
 ### The empty-string cursor
 
@@ -870,9 +956,11 @@ The **TUI** has the same gap and is worth checking against the same server (`--t
 
 The sections are not as independent as they look, which is why the select is not cosmetic: ink-form keeps one value object for the whole form, keyed by field name alone, so two branches both declaring `kind` would be **one** field and the later section's initial value would decide what the earlier one submits. Each branch's fields are therefore rendered under a prefixed name and translated back on submit, where every branch but the chosen one is dropped.
 
-The **CLI** has no form at all, but the same flattening decides how `--tool-arg` values are typed: a branch's `count: { "type": "number" }` is what turns `--tool-arg count=3` into `3` rather than `"3"`. Which branch is *inferred* rather than chosen — a discriminated union pins its discriminator with `const`, so the supplied arguments either identify one branch or they do not. When nothing identifies one, only the names every branch that declares them types the same way are coerced; a name one branch calls a number and another a boolean is passed through as the string it was typed as, rather than run through an arbitrary branch's schema.
+Both forms hand text values to the client, and the same flattening decides how those are typed: a branch's `count: { "type": "number" }` is what turns a `"3"` into `3`. Which branch is *inferred* from the values — a discriminated union pins its discriminator with `const`, so the supplied arguments either identify one branch or they do not. When nothing identifies one, only the names every branch that declares them types the same way are coerced; a name one branch calls a number and another a boolean is passed through as the string it was typed as, rather than run through an arbitrary branch's schema.
 
-All three read one helper, [`core/json/rootUnion.ts`](../core/json/rootUnion.ts), so they cannot drift on which schemas they can render.
+The **CLI** has no form at all and does not use the branches: a `--tool-arg` the root's own `properties` does not declare is JSON-parsed when it parses (`count=3` sends `3`) and sent as the text when it does not, and `--tool-args-json` is sent verbatim ([#3328](https://github.com/modelcontextprotocol/inspector/issues/3328)).
+
+Web and TUI read one helper, [`core/json/rootUnion.ts`](../core/json/rootUnion.ts), so they cannot drift on which schemas they can render.
 
 What it declines to flatten is as deliberate as what it flattens, and every case falls back to whatever the schema's own `properties` describe rather than claiming something untrue:
 

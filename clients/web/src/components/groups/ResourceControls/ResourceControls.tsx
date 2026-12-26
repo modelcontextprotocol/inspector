@@ -1,7 +1,7 @@
 /**
  * Sidebar for the Resources screen: accordion sections for resources, resource
- * templates and subscriptions, with search, pagination, list-changed and
- * load-error notices. It also shows the modern `subscriptions/listen` stream
+ * templates and subscriptions, with search, list-changed and load-error
+ * notices, and pagination at the foot of the card. It also shows the modern `subscriptions/listen` stream
  * status and spells out the stream failures a user has to act on.
  */
 
@@ -330,7 +330,6 @@ export function ResourceControls({
         />
         <ListToggle compact={!allExpanded} onToggle={handleToggleList} />
       </TightRow>
-      <ListPaginationControls {...pagination} />
       <ListLoadError
         error={loadError}
         what="resources"
@@ -464,6 +463,8 @@ export function ResourceControls({
           </Accordion.Item>
         )}
       </Accordion>
+      {/* Last, below the list, so it sits at the foot of the card. */}
+      <ListPaginationControls {...pagination} />
     </SidebarStack>
   );
 }

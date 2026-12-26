@@ -2,7 +2,8 @@
  * The daemon's registry of live MCP connections (`ConnectionRegistry`) and the
  * helpers it uses to open, name and inspect them. It also arms the idle timer
  * that shuts the daemon down once the last connection has gone, so a
- * background daemon does not outlive its use.
+ * background daemon does not outlive its use, and closes a connection whose
+ * own `--idle-timeout` ran out (see connection-expiry.ts).
  */
 
 import { InspectorClient } from "@inspector/core/mcp/index.js";
@@ -64,6 +65,9 @@ import {
   CliExitCodeError,
   EXIT_CODES,
 } from "@inspector/core/cli/error-handler.js";
+import { formatIdleTimeout } from "../connection/idle-timeout.js";
+import { ConnectionExpiry } from "./connection-expiry.js";
+import { ExpiredConnections } from "./expired-connections.js";
 import type {
   DisconnectResult,
   ConnectionAuthInfo,
@@ -93,6 +97,8 @@ type LiveConnection = {
    * completes sign-in out of band. Cleared by the first successful revive.
    */
   pendingAuth?: boolean;
+  /** See {@link ConnectParams.idleTimeoutMs}. */
+  idleTimeoutMs?: number;
 };
 
 /**
@@ -112,9 +118,71 @@ export class ConnectionRegistry {
   private idleDeadline: number | null = null;
   private onIdle: (() => void) | null = null;
   private readonly idleMs: number;
+  private readonly expiry = new ConnectionExpiry<LiveConnection>(
+    (connection) => {
+      // void: a timer cannot await; `expire` ends in `safeDisconnect`, which
+      // swallows a failed transport close.
+      void this.expire(connection);
+    },
+  );
+  private readonly expired: ExpiredConnections;
 
-  constructor(idleMs: number = DEFAULT_IDLE_MS) {
+  /** `expiredPath` is where expired connections are recorded across daemons. */
+  constructor(idleMs: number = DEFAULT_IDLE_MS, expiredPath?: string) {
     this.idleMs = idleMs;
+    this.expired = new ExpiredConnections(expiredPath);
+  }
+
+  /** Pick up the connections that expired under an earlier daemon (#3329). */
+  loadExpired(): void {
+    this.expired.load();
+    for (const { name, reopen, wasDefault } of this.expired.list()) {
+      this.reopenRecords.set(name, reopen);
+      // Still the default, as it was under the daemon that closed it: a
+      // command that names none hears of the expiry instead of "No open
+      // connections".
+      if (wasDefault === true) this.mruName = name;
+    }
+  }
+
+  /**
+   * Keep the connection `client` belongs to from idling out until the returned
+   * function is called. Keyed by the client an operation is about to use, not
+   * by the name it asked for: a replacing connect may have run ahead of it.
+   */
+  hold(client: InspectorClient): () => void {
+    const connection = this.connectionOf(client);
+    return connection ? this.expiry.hold(connection) : () => {};
+  }
+
+  /** The registered connection running on `client`, if it still is one. */
+  private connectionOf(client: InspectorClient): LiveConnection | undefined {
+    return [...this.connections.values()].find(
+      (candidate) => candidate.client === client,
+    );
+  }
+
+  /** `connection`'s idle interval ran out: close it as a disconnect would. */
+  private async expire(connection: LiveConnection): Promise<void> {
+    const { name, idleTimeoutMs } = connection;
+    await this.withNameLock(name, async () => {
+      // An operation may have started, or a disconnect or replacing connect
+      // finished, while this waited for the lock.
+      if (idleTimeoutMs === undefined || !this.expiry.isDue(connection)) return;
+      const reopen = this.reopenRecords.get(name);
+      const wasMru = this.mruName === name;
+      const closing = this.disconnectLocked(name);
+      // Not promoted to another connection, as a disconnect would: a command
+      // that names none would silently go to a different server.
+      if (wasMru) this.mruName = name;
+      this.expired.add({
+        name,
+        idleTimeoutMs,
+        ...(reopen && { reopen }),
+        ...(wasMru && { wasDefault: true }),
+      });
+      await closing;
+    });
   }
 
   /** Register a callback invoked when the idle timer fires with no connections. */
@@ -199,6 +267,9 @@ export class ConnectionRegistry {
         protocolEra: s.client.getProtocolEra(),
         ...(s.auth && { auth: s.auth }),
         ...(s.pendingAuth && { pendingAuth: true }),
+        ...(s.idleTimeoutMs !== undefined && {
+          idleTimeoutMs: s.idleTimeoutMs,
+        }),
       }))
       .sort((a, b) => b.lastAccessedAt - a.lastAccessedAt);
   }
@@ -228,6 +299,12 @@ export class ConnectionRegistry {
     return infos;
   }
 
+  /** Change the default; one that had expired stops being it for good. */
+  private setMru(name: string | null): void {
+    this.mruName = name;
+    this.expired.clearDefault();
+  }
+
   getMruName(): string | null {
     return this.mruName;
   }
@@ -244,6 +321,7 @@ export class ConnectionRegistry {
     name: string | undefined,
     requireExplicit: boolean | undefined,
   ): LiveConnection {
+    const implicit = !name;
     if (!name) {
       if (requireExplicit) {
         throw new CliExitCodeError(
@@ -262,6 +340,20 @@ export class ConnectionRegistry {
       name = this.mruName;
     }
     const connection = this.connections.get(name);
+    const expired = connection ? undefined : this.expired.get(name);
+    if (expired) {
+      throw new CliExitCodeError(
+        EXIT_CODES.USAGE,
+        `Connection '${redactUrls(name)}' expired: it was closed after ` +
+          `${formatIdleTimeout(expired.idleTimeoutMs)} without a command (--idle-timeout). ` +
+          (implicit && this.connections.size > 0
+            ? "It was the default; to use another open connection, name it with @name. "
+            : "") +
+          `Reconnecting starts a new session, so restore any server state you ` +
+          `still need. To reconnect, run:\n${this.reconnectCommand(name)}`,
+        { code: "connection_expired" },
+      );
+    }
     if (!connection) {
       throw new CliExitCodeError(
         EXIT_CODES.USAGE,
@@ -287,8 +379,9 @@ export class ConnectionRegistry {
     const connection = this.connections.get(name);
     if (!connection) return;
     connection.lastAccessedAt = Date.now();
-    this.mruName = name;
+    this.setMru(name);
     this.clearIdleTimer();
+    this.expiry.touch(connection);
   }
 
   /**
@@ -358,6 +451,19 @@ export class ConnectionRegistry {
       // A queued sibling op already revived it.
       return connection.client;
     }
+    const release = this.expiry.hold(connection);
+    try {
+      return await this.redial(connection, interactive);
+    } finally {
+      release();
+    }
+  }
+
+  /** Replace a dead client with a freshly dialed one, in place. */
+  private async redial(
+    connection: LiveConnection,
+    interactive?: boolean,
+  ): Promise<InspectorClient> {
     const dead = connection.client;
     let client: InspectorClient;
     try {
@@ -488,9 +594,7 @@ export class ConnectionRegistry {
     if (!authError || authError instanceof AccessTokenRejectedError) {
       return undefined;
     }
-    const connection = [...this.connections.values()].find(
-      (candidate) => candidate.client === client,
-    );
+    const connection = this.connectionOf(client);
     // Disconnected or replaced while the call ran: there is no name to give.
     if (!connection) return undefined;
     const { name } = connection;
@@ -631,6 +735,9 @@ export class ConnectionRegistry {
       protocolEra: connection.client.getProtocolEra(),
       ...(connection.auth && { auth: connection.auth }),
       ...(connection.pendingAuth && { pendingAuth: true }),
+      ...(connection.idleTimeoutMs !== undefined && {
+        idleTimeoutMs: connection.idleTimeoutMs,
+      }),
     };
   }
 
@@ -706,7 +813,8 @@ export class ConnectionRegistry {
         await safeDisconnect(client);
         throw connectCancelledError();
       }
-      this.connections.set(params.name, {
+      const { idleTimeoutMs } = params;
+      const connection: LiveConnection = {
         name: params.name,
         serverIdentity: params.serverIdentity,
         connectedAt: now,
@@ -716,9 +824,15 @@ export class ConnectionRegistry {
         ...(params.serverSettings && { serverSettings: params.serverSettings }),
         ...(auth && { auth }),
         ...(pendingAuth && { pendingAuth: true }),
-      });
+        ...(idleTimeoutMs !== undefined && { idleTimeoutMs }),
+      };
+      this.connections.set(params.name, connection);
+      if (idleTimeoutMs !== undefined) {
+        this.expiry.start(connection, idleTimeoutMs);
+      }
       this.reopenRecords.set(params.name, params.reopen);
-      this.mruName = params.name;
+      this.expired.delete(params.name);
+      this.setMru(params.name);
 
       return {
         name: params.name,
@@ -729,6 +843,7 @@ export class ConnectionRegistry {
         protocolEra: client.getProtocolEra(),
         ...(auth && { auth }),
         ...(pendingAuth && { pendingAuth: true }),
+        ...(idleTimeoutMs !== undefined && { idleTimeoutMs }),
       };
     } finally {
       this.pendingConnects--;
@@ -765,12 +880,13 @@ export class ConnectionRegistry {
         ? cfg.url
         : undefined;
     this.connections.delete(connectionName);
+    this.expiry.stop(connection);
     if (this.mruName === connectionName) {
       // Promote the next most-recently-accessed connection, if any.
       const remaining = [...this.connections.values()].sort(
         (a, b) => b.lastAccessedAt - a.lastAccessedAt,
       );
-      this.mruName = remaining[0]?.name ?? null;
+      this.setMru(remaining[0]?.name ?? null);
     }
     await safeDisconnect(connection.client);
     this.armIdleTimerIfEmpty();

@@ -23,6 +23,7 @@ import * as path from "node:path";
 import { InspectorClient } from "@inspector/core/mcp/inspectorClient.js";
 import type { InspectorClientEnvironment } from "@inspector/core/mcp/types.js";
 import type { OAuthStorage } from "@inspector/core/auth/storage.js";
+import { clearEmaIdpSession } from "@inspector/core/auth/ema/idpSession.js";
 import { clearAllOAuthClientState } from "@inspector/core/auth/node/index.js";
 import {
   TestServerHttp,
@@ -191,6 +192,21 @@ describe.each(emaTopologies(oauthTestStatePath))(
       expect(underEma).not.toContain(ordinary);
 
       // The ordinary grant was kept, so going back needs no new sign-in.
+      expect(await tokensPresentedBy(clientFor("ordinary"))).toEqual([
+        ordinary,
+      ]);
+    });
+
+    it("keeps the ordinary grant and drops the EMA tokens on IdP sign-out (#3315)", async () => {
+      const ordinary = await signInOrdinarily();
+      await saveIdpSession();
+      await tokensPresentedBy(clientFor("ema"));
+
+      await clearEmaIdpSession(storage, mockIdp.baseUrl);
+
+      presented = [];
+      await expect(clientFor("ema").connect()).rejects.toThrow();
+      expect(presented).toEqual([]);
       expect(await tokensPresentedBy(clientFor("ordinary"))).toEqual([
         ordinary,
       ]);

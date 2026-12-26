@@ -17,6 +17,7 @@ import path from "node:path";
 import { REDACTED_CONFIG_VALUE as REDACTED } from "@inspector/core/mcp/redactEnv.js";
 import { isSensitiveHeaderName } from "@inspector/core/mcp/sensitiveNames.js";
 import type { MCPServerConfig } from "@inspector/core/mcp/types.js";
+import { formatIdleTimeout } from "./idle-timeout.js";
 import { resolveCommandPath } from "./resolve-command.js";
 import { quoteShellArg } from "./shell-quote.js";
 
@@ -54,6 +55,7 @@ export type ConnectInvocation = {
   elicit?: string;
   ema?: boolean;
   dpop?: boolean;
+  idleTimeoutMs?: number;
 };
 
 /**
@@ -131,6 +133,9 @@ export function describeReopen(invocation: ConnectInvocation): ReopenRecord {
   option("--elicit", invocation.elicit);
   if (invocation.ema === true) args.push("--ema");
   if (invocation.dpop === true) args.push("--dpop");
+  if (invocation.idleTimeoutMs !== undefined) {
+    option("--idle-timeout", formatIdleTimeout(invocation.idleTimeoutMs));
+  }
 
   return { args, ...(command && { command }), ...(redacted && { redacted }) };
 }

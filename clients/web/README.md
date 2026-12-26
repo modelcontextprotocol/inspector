@@ -16,6 +16,7 @@ The `server/` directory holds the Node-only backend:
 - **`vite-hono-plugin.ts`** — mounts the Hono `/api/*` middleware onto the Vite dev server (so `npm run dev` has a live backend).
 - **`server.ts`** — the standalone Hono production server (serves `dist/` + `/api/*`).
 - **`run-web.ts`** / **`start-vite-dev-server.ts`** — entry points the launcher calls for prod `--web` and `--web --dev`.
+- **`web-source.ts`** — whether the browser source is on disk. An installed package ships none, so `--web --dev` refuses to start there with a one-line error.
 - **`web-server-config.ts`** — env parsing, the `GET /api/config` payload, the startup banner, the default origin allow-list.
 - **`resolve-bind-host.ts`** — the shared bind-host guard (refuses an all-interfaces `HOST` unless `DANGEROUSLY_BIND_ALL_INTERFACES`), used by both bind points (`web-server-config.ts` + `vite.config.ts`); see [Host binding & the origin allow-list](#host-binding--the-origin-allow-list).
 - **`tls.ts`** — resolves the optional `INSPECTOR_TLS_KEY_PATH` / `INSPECTOR_TLS_CERT_PATH` pair both listeners serve `https` with, failing startup on a half-set or unusable pair (see [Serving the web UI over HTTPS](../../docs/tls.md)); **`node-request-bridge.ts`** — converts a dev-server Node request into the Fetch `Request` Hono takes, including the HTTP/2 form Vite serves under TLS.
@@ -32,7 +33,7 @@ The `server/` directory holds the Node-only backend:
 
 ## One held connection per tab
 
-A browser allows only **six HTTP/1.1 connections per host**, shared by every tab of the origin, and a held-open SSE response keeps one for as long as it lives ([#3107](https://github.com/modelcontextprotocol/inspector/issues/3107)). So each tab holds exactly **one**: `GET /api/tab/stream` carries the `mcp.json` change signal, the webhook deliveries and the events of every MCP session the tab opens. A session is routed onto it with `POST /api/tab/attach` rather than opening a stream of its own. The wire format is `core/mcp/remote/tabStream.ts`, and the browser side, one per page, is `TabEventChannel` (`core/mcp/remote/tabEventChannel.ts`, created by `src/lib/tabEventChannel.ts`). The per-purpose routes (`/api/servers/events`, `/api/events/webhook/deliveries`, `/api/mcp/events`) remain for non-browser callers.
+A browser allows only **six HTTP/1.1 connections per host**, shared by every tab of the origin, and a held-open SSE response keeps one for as long as it lives ([#3107](https://github.com/modelcontextprotocol/inspector/issues/3107)). So each tab holds exactly **one**: `GET /api/tab/stream` carries the `mcp.json` change signal, the webhook deliveries and the events of every MCP session the tab opens. A session is routed onto it with `POST /api/tab/attach` rather than opening a stream of its own. The wire format is `core/mcp/remote/tabStream.ts`, and the browser side, one per page, is `TabEventChannel` (`core/mcp/remote/tabEventChannel.ts`, created by `src/lib/tabEventChannel.ts`). The per-purpose routes (`/api/servers/events`, `/api/events/webhook/deliveries`, `/api/mcp/events`) remain for non-browser callers. Every one of these streams carries an SSE comment each 15 seconds, so a reverse proxy with an idle timeout (60 seconds by default on nginx and AWS load balancers) does not close a quiet one; a proxy timeout shorter than that still has to be raised ([#3331](https://github.com/modelcontextprotocol/inspector/issues/3331)).
 
 That leaves the rest of the pool for requests, but enough tabs can still exhaust it, and the browser then **queues** further requests instead of failing them. The channel measures this: when its stream's first frame, or a `GET /api/tab/ping` after it, takes more than 5 seconds against a backend on the same machine, the tab is starved. It opens the **Active Sessions** modal with a warning that the tab cannot operate properly until another Inspector tab is closed. The warning clears once the slow request finally completes, and a tab re-checks whenever it comes back into view, since tabs opened while it was hidden can starve it.
 
@@ -103,6 +104,19 @@ Styling follows the Mantine-first rules in [`AGENTS.md`](../../AGENTS.md) — th
 **Secrets in the Network tab are masked, not destroyed** ([#3077](https://github.com/modelcontextprotocol/inspector/issues/3077)). The fetch log keeps every header and body value as sent, and the Network tab shows credential values as `••••••••` behind a **Reveal** toggle — per body, and per headers table. What counts as a credential is one list in core, `core/mcp/sensitiveNames.ts`, shared by the display mask (`src/utils/maskSecrets.ts`) and by everything that writes an entry out of memory: **Export**, the backend log line and the TUI's request view all take `redactFetchRequestEntry` copies (`core/mcp/fetchTracking.ts`). Three things are still removed at capture, because no reveal could bring them back: a URL's credential query parameters (the URL is shown in every collapsed row), a `whsec_` webhook secret, and a truncated JSON body. A value already `[REDACTED]` is never offered for reveal. Across an OAuth redirect the pre-redirect log rides in the tab's `sessionStorage` (`src/lib/fetchLogSessionStorage.ts`) and is deleted once the callback page restores it.
 
 The Tools screen's **Load test** button opens a panel that runs the shared `--load` engine (`core/cli/handlers/load-test.ts`, the one the CLI and `mcpdo` run) **in the browser, over the tab's live `InspectorClient`** — the selected tool with the form's arguments, or a pasted scenario — and shows progress and the summary as tables. It runs here rather than on the backend because the connection being inspected (transport, OAuth tokens, headers, negotiated era) lives in this tab; a backend run would be a second session needing its own copy of all of that. Two consequences, both stated in the panel: every call crosses the browser→backend hop, and the page records each call in the monitoring sidebar, so close the sidebar for figures that measure the server rather than the page. The runtime half is `src/lib/loadTest.ts`; the form-to-options and summary-to-rows logic is `src/utils/loadTest.ts`.
+
+## Tool hint counts (`#3333`)
+
+The Tools sidebar's **Hint Counts** button opens a matrix (`ToolHintMatrix`) of
+how the loaded tools declare `readOnlyHint`, `destructiveHint`,
+`idempotentHint` and `openWorldHint`: one row per hint, with **True**,
+**False** and **Omitted** counts. Omitted means the server did not send the
+hint; the spec's defaults are not applied. Clicking a nonzero count filters the
+tool list to those tools, on top of the search, and clicking it again clears
+the filter. The counts cover every loaded tool whatever the search says, and
+the matrix notes when more pages remain. Tools in the **Excluded** section are
+not counted. The counting lives in `src/utils/toolHints.ts`; it reads the
+loaded `tools/list` results and never calls a tool.
 
 ## Tool-schema portability (`#1005`)
 
@@ -207,9 +221,10 @@ The Apps screen exposes a small, stable set of `data-testid` / `data-*` attribut
 | Attribute                     | Where                | Meaning                                                                                                                                                                                                                |
 | ----------------------------- | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `data-testid="apps-form"`     | Apps content card    | The container that carries the status/error attributes below.                                                                                                                                                          |
-| `data-app-status`             | on `apps-form`       | Renderer lifecycle: `idle` (nothing running) → `loading` (bridge building / `ui/initialize` in flight) → `ready` (view fired `notifications/initialized`) → `error` (bridge factory threw/rejected). Poll for `ready`. |
+| `data-app-status`             | on `apps-form`       | Renderer lifecycle: `idle` (nothing running) → `loading` (bridge building / `ui/initialize` in flight) → `ready` (view fired `notifications/initialized`) → `error` (bridge factory threw/rejected), or `stopped` (closed for taking keyboard focus, see below). Poll for `ready`. |
 | `data-app-error`              | on `apps-form`       | The failure reason string when `data-app-status="error"` (e.g. no connected client); absent otherwise.                                                                                                                 |
 | `data-testid="apps-error"`    | error panel          | Rendered below the frame when the app fails to load (factory throw/reject); shows the reason so the failure isn't a silent blank frame.                                                                                |
+| `data-testid="app-stopped"` | notice in place of the app | Shown while `data-app-status="stopped"`; its button reopens the app with the same input and result. |
 | `data-testid="open-app"`      | Open App button      | Launches the selected app.                                                                                                                                                                                             |
 | `data-testid="apps-stage"`    | Stage-partial button | Snapshots the current form values for progressive-render testing.                                                                                                                                                      |
 | `data-testid="apps-messages"` | messages panel       | `ui/message` submissions from the running view.                                                                                                                                                                        |
@@ -224,7 +239,11 @@ App-rendered **elicitations** (#1854) render through the same `AppRenderer` but 
 
 `scripts/smoke-web-elicitation.mjs` drives both halves against the public fixture (`test-servers/configs/app-elicitation-http.json` and its `-native-` sibling).
 
-The renderer lifecycle itself is `AppRendererStatus` (`loading` | `ready` | `error`) reported via `AppRenderer`'s `onAppStatusChange`; the screen maps it to `data-app-status`. Resource-read failures (malformed/404 UI resource) are surfaced as a toast via the bridge factory's `onResourceError`; because the app never reaches `ready` in that case, a driver times out on `data-app-status` and reads the toast.
+The renderer lifecycle itself is `AppRendererStatus` (`loading` | `ready` | `error` | `stopped`) reported via `AppRenderer`'s `onAppStatusChange`; the screen maps it to `data-app-status`. Resource-read failures (malformed/404 UI resource) are surfaced as a toast via the bridge factory's `onResourceError`; because the app never reaches `ready` in that case, a driver times out on `data-app-status` and reads the toast.
+
+### Keyboard focus
+
+A script in an app's frame can take keyboard focus at any time and would then receive what the user types into the Inspector. While an app is on screen, `src/lib/appFocusGuard.ts` watches for that. Once the user has used one of the Inspector's own controls, or a dialog has opened over the app, only two things count as going back to the app: pressing <kbd>Tab</kbd>, or clicking it. The first click only makes the app usable again; the next one reaches it. <kbd>Tab</kbd> skips the app while a dialog is open, and the first <kbd>Tab</kbd> after one closed skips it too. So after a dialog, however it closed, the user clicks the app twice or tabs on to it, and an app that focuses itself at that point is closed: it should wait for the user. An app that takes focus any other way is closed, and a notice offers to reopen it. An app-rendered elicitation closed this way falls back to the native elicitation form. As such an elicitation opens, the first <kbd>Tab</kbd> skips it as well, since the user may have been typing in the Inspector when it appeared. So does any <kbd>Tab</kbd> from a control in a dialog beneath it.
 
 ## Deep-link auto-connect
 
@@ -328,6 +347,22 @@ a distinct *host*, which this listener cannot mint (the Inspector owns no DNS,
 and a second loopback address is not portable) — so it is stated rather than
 papered over. Don't run the Inspector beside a loopback service whose session
 cookie you would not hand to an app under test.
+
+**The app may replace its own page.** An ordinary app that leaves its document
+has its frame removed. An app on a dedicated origin may reload itself, or move to
+another URL on that origin, and keep running: the new page connects again and can
+make its own requests. What the old page was waiting for goes with it, so a
+download confirmation it left open is dismissed as declined. When another
+confirmation opens in its place within a second, its Download button stays
+disabled for a moment, so a click aimed at the first cannot approve the second.
+
+Rewriting the page in place (`document.open`) is noticed only once the rewritten
+page finishes loading. A confirmation stays open if the page never calls
+`document.close()`, or if it is rewritten before its first `load`; it still names
+the file that would be saved. What the rewritten page itself asks for before it
+finishes loading is dismissed with the rest. In WebKit a `#hash` change also
+counts as leaving, because that engine reports it the same way. In either case
+only an open confirmation is affected, and the app can ask again.
 
 **Every failure falls back rather than blanking the app.** No app-origin
 listener, a port that never bound, an older backend with no
@@ -533,7 +568,7 @@ The proxy sits at the **bottom** of the fetch stack rather than wrapping the tra
 OAuth discovery, protected-resource metadata, token, client registration and revocation URLs come partly from the server under test. Every Inspector client therefore sends its OAuth requests through a destination guard that refuses targets a hostile server could use to read the host's cloud credentials ([#2749](https://github.com/modelcontextprotocol/inspector/issues/2749), ported from v1's `/fetch`). The logic is `core/mcp/node/fetchGuard.ts`.
 
 - **Schemes:** `http:` and `https:` only.
-- **Refused addresses:** link-local and instance-metadata only — `169.254.0.0/16`, the metadata services at fixed addresses outside it (`100.100.100.200`, Alibaba Cloud; `192.0.0.192`, Oracle Cloud Classic), the IPv4-mapped IPv6 forms of all of those, `fe80::/10` and `fd00:ec2::254`. Loopback, private (RFC 1918) and CGNAT (`100.64.0.0/10`, which Tailscale uses) addresses stay reachable, since local, LAN and tailnet MCP and authorization servers are ordinary targets — the two out-of-range metadata addresses are refused exactly, not by their enclosing range.
+- **Refused addresses:** link-local and instance-metadata only — `169.254.0.0/16`, the metadata services at fixed addresses outside it (`100.100.100.200`, Alibaba Cloud; `192.0.0.192`, Oracle Cloud Classic), the IPv6 forms that embed any of those (IPv4-mapped, IPv4-compatible, SIIT, 6to4 and NAT64), `fe80::/10` and `fd00:ec2::254`. Loopback, private (RFC 1918) and CGNAT (`100.64.0.0/10`, which Tailscale uses) addresses stay reachable, since local, LAN and tailnet MCP and authorization servers are ordinary targets — the two out-of-range metadata addresses are refused exactly, not by their enclosing range.
 - **Redirects** are followed by the guard, which re-checks every hop, keeps only content-negotiation headers on a cross-origin hop (so neither `Authorization`/`Cookie` nor a server's custom headers follow one), and refuses one that would carry a request body to another origin. Only 301, 302, 303, 307 and 308 are followed.
 - **DNS** is checked inside the connection's own lookup, so the socket connects to exactly the addresses that were checked — a name cannot resolve differently between check and connect.
 

@@ -1172,6 +1172,31 @@ describe("server.ts supplemental coverage", () => {
       expect(await readCookieJar()).toBeUndefined();
     });
 
+    it("rejects a malformed serverCard source (#3376)", async () => {
+      const res = await postSettings({
+        ...base,
+        serverCard: { kind: "inline", catalogUrl: "https://x.test/c.json" },
+      });
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toMatch(/serverCard/);
+    });
+
+    it("persists a serverCard source without stray keys (#3376)", async () => {
+      const serverCard = {
+        kind: "url",
+        cardUrl: "https://x.test/mcp/server-card",
+      };
+      expect(
+        (await postSettings({ ...base, serverCard: { ...serverCard, x: 1 } }))
+          .status,
+      ).toBe(200);
+      const res = await fetch(`${h.baseUrl}/api/servers`);
+      const body = (await res.json()) as {
+        mcpServers: Record<string, Record<string, unknown>>;
+      };
+      expect(body.mcpServers.srv?.serverCard).toEqual(serverCard);
+    });
+
     it("rejects a negative maxFetchRequests", async () => {
       const res = await postSettings({ ...base, maxFetchRequests: -2 });
       expect((await res.json()).error).toMatch(/maxFetchRequests/);

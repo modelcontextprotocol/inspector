@@ -4,9 +4,15 @@
  * activity, and OAuth details. Split from the modal shell so the content can be
  * rendered and tested on its own; the label/value conventions it follows are
  * explained on the styled constants below.
+ *
+ * Every section is a pleat of one accordion (#3398), open on arrival, so a
+ * reader can fold away what they are not looking at. The two-column sections
+ * (capabilities, extensions) keep their server/client columns inside their
+ * pleat, and the Server Card pleat holds its own actions in a row.
  */
 
 import {
+  Accordion,
   Badge,
   Button,
   Code,
@@ -46,6 +52,11 @@ import { ContentViewer } from "../../elements/ContentViewer/ContentViewer";
 import { EraBadge } from "../../elements/EraBadge/EraBadge";
 import { isModernEra } from "../../elements/EraBadge/eraUtils";
 import { OAuthTokenField } from "./OAuthTokenField";
+import {
+  SERVER_CARD_SECTION_TITLE,
+  ServerCardSection,
+} from "../ServerCardSection/ServerCardSection";
+import type { ServerCardDocumentState } from "@inspector/core/extension/server-card/serverCardDocument.js";
 
 export interface OAuthDetails {
   protocol: "standard" | "ema";
@@ -110,6 +121,19 @@ export interface ConnectionInfoContentProps {
   listCounts?: ListCounts;
   oauth?: OAuthDetails;
   onClearOAuth?: () => void;
+  /**
+   * The connected server's Server Card state (#3368). The Server Card section
+   * renders only when this is supplied, which the caller does for
+   * `streamable-http` and `sse` connections.
+   */
+  serverCard?: ServerCardDocumentState;
+  /** Revalidates the Server Card (the section's Refresh action). */
+  onRefreshServerCard?: () => void;
+  /**
+   * Opens the hosting checks for a card URL (#3369). The section's
+   * "Run hosting checks" action renders only when this is supplied.
+   */
+  onRunHostingChecks?: (cardUrl: string) => void;
 }
 
 /** The server capabilities whose support is backed by a list result (`tools/list`, …). */
@@ -143,11 +167,12 @@ const ValueBadge = Badge.withProps({ variant: "outline", fw: 400 });
 // rather than re-typing the copy.
 export const SERVER_INFO_NOT_REPORTED_LABEL = "— (not reported by server)";
 
+// A column heading inside a two-column pleat (Capabilities, Extensions).
+// `order: 4` sits one level below the pleat titles, which the accordion wraps
+// in h3, so the outline doesn't skip a level (axe `heading-order`); `size:
+// "h5"` keeps the original small visual size.
 const SectionHeading = Title.withProps({
-  // `order: 3` (not 5) keeps the heading level one below the modal's `h2`
-  // `Modal.Title`, so the outline doesn't skip a level (axe `heading-order`);
-  // `size: "h5"` preserves the original small visual size.
-  order: 3,
+  order: 4,
   size: "h5",
   variant: "section",
 });
@@ -180,6 +205,22 @@ const ClearOAuthButton = Button.withProps({
   color: "red",
   size: "compact-xs",
 });
+
+/**
+ * Every pleat starts open: the modal is read top to bottom on arrival, and
+ * folding is the reader's choice, not a default that hides an answer.
+ */
+const OPEN_SECTIONS = [
+  "implementation",
+  "activity",
+  "discovery",
+  "server-card",
+  "capabilities",
+  "extensions",
+  "skills",
+  "instructions",
+  "oauth",
+];
 
 function formatScopes(scopes: string[]): string {
   return scopes.join(", ");
@@ -347,6 +388,9 @@ export function ConnectionInfoContent({
   listCounts,
   oauth,
   onClearOAuth,
+  serverCard,
+  onRefreshServerCard,
+  onRunHostingChecks,
 }: ConnectionInfoContentProps) {
   const { serverInfo, protocolVersion, capabilities, instructions } =
     initializeResult;
@@ -387,136 +431,178 @@ export function ConnectionInfoContent({
   );
 
   return (
-    <Stack gap="md">
-      <Stack gap="xs">
-        <SectionHeading>Server Implementation</SectionHeading>
-        <SimpleGrid cols={2}>
-          <FieldLabel>Name</FieldLabel>
-          <ValueText>{displayName}</ValueText>
+    // Accordion stays inline: a compound, `multiple`-discriminated generic, so
+    // `.withProps()` loses its JSX call signature. `order={3}` wraps each
+    // control in an h3, one level below the modal's h2 title, so the pleat
+    // titles stay headings for assistive tech and the outline skips no level.
+    <Accordion
+      multiple
+      variant="separated"
+      order={3}
+      defaultValue={OPEN_SECTIONS}
+    >
+      <Accordion.Item value="implementation">
+        <Accordion.Control>Server Implementation</Accordion.Control>
+        <Accordion.Panel>
+          <SimpleGrid cols={2}>
+            <FieldLabel>Name</FieldLabel>
+            <ValueText>{displayName}</ValueText>
 
-          <FieldLabel>Version</FieldLabel>
-          <ValueText>{displayVersion}</ValueText>
+            <FieldLabel>Version</FieldLabel>
+            <ValueText>{displayVersion}</ValueText>
 
-          <FieldLabel>Protocol</FieldLabel>
-          <ValueText>{protocolVersion || "—"}</ValueText>
+            <FieldLabel>Protocol</FieldLabel>
+            <ValueText>{protocolVersion || "—"}</ValueText>
 
-          <FieldLabel>Transport</FieldLabel>
-          <ValueBadge>{transport}</ValueBadge>
+            <FieldLabel>Transport</FieldLabel>
+            <ValueBadge>{transport}</ValueBadge>
 
-          <FieldLabel>Era</FieldLabel>
-          <EraBadge era={protocolEra} fw={400} />
+            <FieldLabel>Era</FieldLabel>
+            <EraBadge era={protocolEra} fw={400} />
 
-          <FieldLabel>Session</FieldLabel>
-          <ValueText>{formatSession(protocolEra, transport)}</ValueText>
-        </SimpleGrid>
-      </Stack>
+            <FieldLabel>Session</FieldLabel>
+            <ValueText>{formatSession(protocolEra, transport)}</ValueText>
+          </SimpleGrid>
+        </Accordion.Panel>
+      </Accordion.Item>
 
       {diagnostics && (
-        <Stack gap="xs">
-          <SectionHeading>Connection Activity</SectionHeading>
-          <SimpleGrid cols={2}>
-            <FieldLabel>Unanswered requests</FieldLabel>
-            {/* A `Stack` so several in-flight requests read as a list, the
-                way the extension sections do; one line per request. */}
-            <Stack gap={2} data-testid="connection-activity-outstanding">
-              {diagnostics.outstandingRequests.length === 0 ? (
-                <ValueText>{NO_OUTSTANDING_REQUESTS_LABEL}</ValueText>
-              ) : (
-                formatOutstandingRequests(diagnostics, now).map(
-                  (line, index) => (
-                    <ValueText key={diagnostics.outstandingRequests[index]!.id}>
-                      {line}
-                    </ValueText>
-                  ),
-                )
-              )}
-            </Stack>
+        <Accordion.Item value="activity">
+          <Accordion.Control>Connection Activity</Accordion.Control>
+          <Accordion.Panel>
+            <SimpleGrid cols={2}>
+              <FieldLabel>Unanswered requests</FieldLabel>
+              {/* A `Stack` so several in-flight requests read as a list, the
+                  way the extension sections do; one line per request. */}
+              <Stack gap={2} data-testid="connection-activity-outstanding">
+                {diagnostics.outstandingRequests.length === 0 ? (
+                  <ValueText>{NO_OUTSTANDING_REQUESTS_LABEL}</ValueText>
+                ) : (
+                  formatOutstandingRequests(diagnostics, now).map(
+                    (line, index) => (
+                      <ValueText
+                        key={diagnostics.outstandingRequests[index]!.id}
+                      >
+                        {line}
+                      </ValueText>
+                    ),
+                  )
+                )}
+              </Stack>
 
-            <FieldLabel>Last response</FieldLabel>
-            <ValueText>{formatLastResponse(diagnostics, now)}</ValueText>
+              <FieldLabel>Last response</FieldLabel>
+              <ValueText>{formatLastResponse(diagnostics, now)}</ValueText>
 
-            <FieldLabel>Notification stream</FieldLabel>
-            <ValueText>
-              {formatNotificationStream(
-                diagnostics.notificationStream,
-                transport,
-                now,
-              )}
-            </ValueText>
-          </SimpleGrid>
-        </Stack>
+              <FieldLabel>Notification stream</FieldLabel>
+              <ValueText>
+                {formatNotificationStream(
+                  diagnostics.notificationStream,
+                  transport,
+                  now,
+                )}
+              </ValueText>
+            </SimpleGrid>
+          </Accordion.Panel>
+        </Accordion.Item>
       )}
 
       {discoverResult && (
-        <Stack gap="xs">
-          <SectionHeading>Discovery</SectionHeading>
-          <SimpleGrid cols={2}>
-            <FieldLabel>Supported versions</FieldLabel>
-            <ValueText>
-              {discoverResult.supportedVersions.length > 0
-                ? discoverResult.supportedVersions.join(", ")
-                : "—"}
-            </ValueText>
-          </SimpleGrid>
-        </Stack>
+        <Accordion.Item value="discovery">
+          <Accordion.Control>Discovery</Accordion.Control>
+          <Accordion.Panel>
+            <SimpleGrid cols={2}>
+              <FieldLabel>Supported versions</FieldLabel>
+              <ValueText>
+                {discoverResult.supportedVersions.length > 0
+                  ? discoverResult.supportedVersions.join(", ")
+                  : "—"}
+              </ValueText>
+            </SimpleGrid>
+          </Accordion.Panel>
+        </Accordion.Item>
       )}
 
-      <SimpleGrid cols={2}>
-        <Stack gap="xs">
-          <SectionHeading>Server Capabilities</SectionHeading>
-          {serverCaps.map((cap) => {
-            // A count only means something beside a ✓ — an unsupported
-            // capability has no list to count.
-            const listCount = cap.supported
-              ? getListCount(listCounts, cap.capability)
-              : undefined;
-            return (
-              <CapabilityItem
-                key={cap.capability}
-                capability={cap.capability}
-                supported={cap.supported}
-                count={listCount?.count}
-                partial={listCount?.partial}
-              />
-            );
-          })}
-        </Stack>
-        <Stack gap="xs">
-          <SectionHeading>Client Capabilities</SectionHeading>
-          {clientCaps.map((cap) => (
-            <CapabilityItem
-              key={cap.capability}
-              capability={cap.capability}
-              supported={cap.supported}
+      {serverCard && (
+        <Accordion.Item value="server-card">
+          <Accordion.Control>{SERVER_CARD_SECTION_TITLE}</Accordion.Control>
+          <Accordion.Panel>
+            <ServerCardSection
+              state={serverCard}
+              onRefresh={onRefreshServerCard}
+              onRunHostingChecks={onRunHostingChecks}
             />
-          ))}
-        </Stack>
-      </SimpleGrid>
+          </Accordion.Panel>
+        </Accordion.Item>
+      )}
+
+      <Accordion.Item value="capabilities">
+        <Accordion.Control>Capabilities</Accordion.Control>
+        <Accordion.Panel>
+          <SimpleGrid cols={2}>
+            <Stack gap="xs">
+              <SectionHeading>Server Capabilities</SectionHeading>
+              {serverCaps.map((cap) => {
+                // A count only means something beside a ✓ — an unsupported
+                // capability has no list to count.
+                const listCount = cap.supported
+                  ? getListCount(listCounts, cap.capability)
+                  : undefined;
+                return (
+                  <CapabilityItem
+                    key={cap.capability}
+                    capability={cap.capability}
+                    supported={cap.supported}
+                    count={listCount?.count}
+                    partial={listCount?.partial}
+                  />
+                );
+              })}
+            </Stack>
+            <Stack gap="xs">
+              <SectionHeading>Client Capabilities</SectionHeading>
+              {clientCaps.map((cap) => (
+                <CapabilityItem
+                  key={cap.capability}
+                  capability={cap.capability}
+                  supported={cap.supported}
+                />
+              ))}
+            </Stack>
+          </SimpleGrid>
+        </Accordion.Panel>
+      </Accordion.Item>
 
       {/* Extensions (SEP-2133) shown for both eras: the server's from its
           negotiated capabilities, the Inspector's from what it advertised
           (the Advertised Extensions setting). Mirrors the server/client
           capability columns above. (#1740) */}
-      <SimpleGrid cols={2}>
-        <Stack gap="xs">
-          <SectionHeading>Server Extensions</SectionHeading>
-          {/* A plain `Text`, not the bold `ValueText`: these sections list
-              *items*, the way the capability columns above do, rather than
-              giving the value half of a label/value pair. Bolding them made
-              them read as emphasized answers to a question the section never
-              asks, and set them in a different font from the checklist rows
-              they sit directly beneath. */}
-          {formatExtensions(capabilities.extensions).map((extension) => (
-            <Text key={extension}>{extension}</Text>
-          ))}
-        </Stack>
-        <Stack gap="xs">
-          <SectionHeading>Client Advertised Extensions</SectionHeading>
-          {formatExtensions(clientCapabilities.extensions).map((extension) => (
-            <Text key={extension}>{extension}</Text>
-          ))}
-        </Stack>
-      </SimpleGrid>
+      <Accordion.Item value="extensions">
+        <Accordion.Control>Extensions</Accordion.Control>
+        <Accordion.Panel>
+          <SimpleGrid cols={2}>
+            <Stack gap="xs">
+              <SectionHeading>Server Extensions</SectionHeading>
+              {/* A plain `Text`, not the bold `ValueText`: these sections list
+                  *items*, the way the capability columns above do, rather than
+                  giving the value half of a label/value pair. Bolding them made
+                  them read as emphasized answers to a question the section never
+                  asks, and set them in a different font from the checklist rows
+                  they sit directly beneath. */}
+              {formatExtensions(capabilities.extensions).map((extension) => (
+                <Text key={extension}>{extension}</Text>
+              ))}
+            </Stack>
+            <Stack gap="xs">
+              <SectionHeading>Client Advertised Extensions</SectionHeading>
+              {formatExtensions(clientCapabilities.extensions).map(
+                (extension) => (
+                  <Text key={extension}>{extension}</Text>
+                ),
+              )}
+            </Stack>
+          </SimpleGrid>
+        </Accordion.Panel>
+      </Accordion.Item>
 
       {/* Skills (SEP-2640). The "Server Extensions" row above already names the
           identifier, so repeating it here would say nothing: what this section
@@ -527,113 +613,123 @@ export function ConnectionInfoContent({
           same ✓/✗ vocabulary as the capability columns above so it reads as the
           same kind of claim. */}
       {skillsExtension && (
-        <Stack gap="xs">
-          <SectionHeading>Skills Extension Options</SectionHeading>
-          <SubOptionRow
-            data-testid="skills-directory-read"
-            data-supported={skillsExtension.directoryRead}
-          >
-            <SubOptionMark c={skillsExtension.directoryRead ? "green" : "red"}>
-              {skillsExtension.directoryRead ? "\u2713" : "\u2717"}
-            </SubOptionMark>
-            <Text>
-              Directory read — <Code>resources/directory/read</Code>
-            </Text>
-          </SubOptionRow>
-        </Stack>
+        <Accordion.Item value="skills">
+          <Accordion.Control>Skills Extension Options</Accordion.Control>
+          <Accordion.Panel>
+            <Stack gap="xs">
+              <SubOptionRow
+                data-testid="skills-directory-read"
+                data-supported={skillsExtension.directoryRead}
+              >
+                <SubOptionMark
+                  c={skillsExtension.directoryRead ? "green" : "red"}
+                >
+                  {skillsExtension.directoryRead ? "\u2713" : "\u2717"}
+                </SubOptionMark>
+                <Text>
+                  Directory read — <Code>resources/directory/read</Code>
+                </Text>
+              </SubOptionRow>
+            </Stack>
+          </Accordion.Panel>
+        </Accordion.Item>
       )}
 
       {instructions && (
-        <Stack gap="xs">
-          <SectionHeading>Server Instructions</SectionHeading>
-          {/* Cap the instructions block so a long server prompt scrolls
-              inside the section instead of pushing the OAuth section and
-              modal chrome off-screen. */}
-          <ScrollArea.Autosize mah={280}>
-            <ContentViewer
-              block={{ type: "text", text: instructions }}
-              copyable
-            />
-          </ScrollArea.Autosize>
-        </Stack>
+        <Accordion.Item value="instructions">
+          <Accordion.Control>Server Instructions</Accordion.Control>
+          <Accordion.Panel>
+            {/* Cap the instructions block so a long server prompt scrolls
+                inside the section instead of pushing the OAuth section and
+                modal chrome off-screen. */}
+            <ScrollArea.Autosize mah={280}>
+              <ContentViewer
+                block={{ type: "text", text: instructions }}
+                copyable
+              />
+            </ScrollArea.Autosize>
+          </Accordion.Panel>
+        </Accordion.Item>
       )}
 
       {oauth && (
-        <Stack gap="xs">
-          <SectionHeading>OAuth Details</SectionHeading>
-          <Stack gap="xs">
-            <SimpleGrid cols={2}>
-              <FieldLabel>Protocol</FieldLabel>
-              <ValueText>{formatProtocol(oauth.protocol)}</ValueText>
+        <Accordion.Item value="oauth">
+          <Accordion.Control>OAuth Details</Accordion.Control>
+          <Accordion.Panel>
+            <Stack gap="xs">
+              <SimpleGrid cols={2}>
+                <FieldLabel>Protocol</FieldLabel>
+                <ValueText>{formatProtocol(oauth.protocol)}</ValueText>
 
-              <FieldLabel>Status</FieldLabel>
-              <ValueBadge color={oauth.authorized ? "green" : "gray"}>
-                {oauth.authorized ? "Authorized" : "Not authorized"}
-              </ValueBadge>
-            </SimpleGrid>
-            {oauth.clientRegistrationKind && (
-              <SimpleGrid cols={2}>
-                <FieldLabel>Client registration</FieldLabel>
-                <ValueText>
-                  {formatClientRegistrationKind(oauth.clientRegistrationKind)}
-                </ValueText>
+                <FieldLabel>Status</FieldLabel>
+                <ValueBadge color={oauth.authorized ? "green" : "gray"}>
+                  {oauth.authorized ? "Authorized" : "Not authorized"}
+                </ValueBadge>
               </SimpleGrid>
-            )}
-            {oauth.protocol === "ema" && oauth.idpSession && (
-              <SimpleGrid cols={2}>
-                <FieldLabel>IdP session</FieldLabel>
-                <ValueText>{formatIdpSession(oauth.idpSession)}</ValueText>
-              </SimpleGrid>
-            )}
-            {oauth.scopes && oauth.scopes.length > 0 && (
-              <SimpleGrid cols={2}>
-                <FieldLabel>Scopes</FieldLabel>
-                <ValueText>{formatScopes(oauth.scopes)}</ValueText>
-              </SimpleGrid>
-            )}
-            {/* The full-width fields are kept together at the end of the
-                section, directly above the token rows, which use the same
-                label-over-value layout. Interleaved with the inline two-column
-                rows they broke the scan down the label column for every row
-                after them, and Client ID — the one most likely to be long —
-                was the worst offender (#2328). */}
-            {oauth.authUrl && (
-              <FullWidthField>
-                <FieldLabel>Auth URL</FieldLabel>
-                <ValueCode>{oauth.authUrl}</ValueCode>
-              </FullWidthField>
-            )}
-            {oauth.clientId && (
-              <FullWidthField>
-                <FieldLabel>Client ID</FieldLabel>
-                <ValueCode>{oauth.clientId}</ValueCode>
-              </FullWidthField>
-            )}
-            {oauth.accessToken && (
-              <OAuthTokenField
-                label="Access Token"
-                token={oauth.accessToken}
-                onClear={onClearOAuth}
-                clearLabel={CLEAR_OAUTH_STATE_AND_DISCONNECT_LABEL}
-              />
-            )}
-            {/* Viewer only — an `id_token` the AS happened to return, decoded
-                on request. It carries no clear action: clearing OAuth state is
-                one action for the whole token set, owned by the access-token
-                row (or the standalone button below when there is none). */}
-            {oauth.idToken && (
-              <OAuthTokenField label="ID Token" token={oauth.idToken} />
-            )}
-            {!oauth.accessToken && onClearOAuth && (
-              <Flex justify="flex-end">
-                <ClearOAuthButton onClick={onClearOAuth}>
-                  {CLEAR_OAUTH_STATE_AND_DISCONNECT_LABEL}
-                </ClearOAuthButton>
-              </Flex>
-            )}
-          </Stack>
-        </Stack>
+              {oauth.clientRegistrationKind && (
+                <SimpleGrid cols={2}>
+                  <FieldLabel>Client registration</FieldLabel>
+                  <ValueText>
+                    {formatClientRegistrationKind(oauth.clientRegistrationKind)}
+                  </ValueText>
+                </SimpleGrid>
+              )}
+              {oauth.protocol === "ema" && oauth.idpSession && (
+                <SimpleGrid cols={2}>
+                  <FieldLabel>IdP session</FieldLabel>
+                  <ValueText>{formatIdpSession(oauth.idpSession)}</ValueText>
+                </SimpleGrid>
+              )}
+              {oauth.scopes && oauth.scopes.length > 0 && (
+                <SimpleGrid cols={2}>
+                  <FieldLabel>Scopes</FieldLabel>
+                  <ValueText>{formatScopes(oauth.scopes)}</ValueText>
+                </SimpleGrid>
+              )}
+              {/* The full-width fields are kept together at the end of the
+                  section, directly above the token rows, which use the same
+                  label-over-value layout. Interleaved with the inline two-column
+                  rows they broke the scan down the label column for every row
+                  after them, and Client ID — the one most likely to be long —
+                  was the worst offender (#2328). */}
+              {oauth.authUrl && (
+                <FullWidthField>
+                  <FieldLabel>Auth URL</FieldLabel>
+                  <ValueCode>{oauth.authUrl}</ValueCode>
+                </FullWidthField>
+              )}
+              {oauth.clientId && (
+                <FullWidthField>
+                  <FieldLabel>Client ID</FieldLabel>
+                  <ValueCode>{oauth.clientId}</ValueCode>
+                </FullWidthField>
+              )}
+              {oauth.accessToken && (
+                <OAuthTokenField
+                  label="Access Token"
+                  token={oauth.accessToken}
+                  onClear={onClearOAuth}
+                  clearLabel={CLEAR_OAUTH_STATE_AND_DISCONNECT_LABEL}
+                />
+              )}
+              {/* Viewer only — an `id_token` the AS happened to return, decoded
+                  on request. It carries no clear action: clearing OAuth state is
+                  one action for the whole token set, owned by the access-token
+                  row (or the standalone button below when there is none). */}
+              {oauth.idToken && (
+                <OAuthTokenField label="ID Token" token={oauth.idToken} />
+              )}
+              {!oauth.accessToken && onClearOAuth && (
+                <Flex justify="flex-end">
+                  <ClearOAuthButton onClick={onClearOAuth}>
+                    {CLEAR_OAUTH_STATE_AND_DISCONNECT_LABEL}
+                  </ClearOAuthButton>
+                </Flex>
+              )}
+            </Stack>
+          </Accordion.Panel>
+        </Accordion.Item>
       )}
-    </Stack>
+    </Accordion>
   );
 }

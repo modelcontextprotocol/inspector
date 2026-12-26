@@ -20,6 +20,13 @@ export interface ListPaginationControlsProps {
   /** Paginated mode only: fetch the next page. */
   onLoadMore: () => void;
   /**
+   * Whether the list is known to span more than one page. Until it is, the
+   * whole control is hidden: on a single-page list both modes make the same
+   * request and show the same list, so the switch would change nothing
+   * (#3364).
+   */
+  multiPage: boolean;
+  /**
    * Whether the list has finished its first load this connection. Not read by
    * this control — it rides along so the list header beside it can withhold
    * its count until there is one to show (#2607). Absent means loaded.
@@ -57,8 +64,12 @@ const StatusText = Text.withProps({
  * switch toggles between auto-aggregating every page and fetching one page at a
  * time; in paginated mode a "Load next page" button (to the right of the
  * switch) surfaces the server's `nextCursor` and a status shows how many pages
- * are loaded. Hidden entirely once the list is known to be a single page, since
- * there's nothing to paginate.
+ * are loaded. The control shows only for a list known to span more than one
+ * page (#3364): on a single page both modes look the same. That does not bring
+ * back the trap #3358 fixed — a persisted "paginated" left on with no switch —
+ * because on a single-page list the setting changes nothing, and the switch
+ * returns as soon as the list grows a second page. Within a multi-page list the
+ * button and status still drop away once every page is loaded in one go.
  */
 export function ListPaginationControls({
   paginated,
@@ -66,11 +77,14 @@ export function ListPaginationControls({
   canLoadMore,
   loadedPages,
   onLoadMore,
+  multiPage,
 }: ListPaginationControlsProps) {
-  // The list turned out to be a single page (loaded page 1, no `nextCursor`):
-  // pagination is moot, so hide the whole control rather than show a useless
-  // toggle + disabled button (#1721).
-  if (paginated && !canLoadMore && loadedPages === 1) return null;
+  if (!multiPage) return null;
+  // Every page is loaded (no `nextCursor` left) in a single page load: drop
+  // the disabled button and the status, which would only say "1 page · end"
+  // (#1721). Unreachable for a single-page list, which hides the control
+  // outright above.
+  const showPageControls = paginated && (canLoadMore || loadedPages !== 1);
 
   return (
     <Stack gap={4}>
@@ -80,13 +94,13 @@ export function ListPaginationControls({
           checked={paginated}
           onChange={(e) => onPaginatedChange(e.currentTarget.checked)}
         />
-        {paginated ? (
+        {showPageControls ? (
           <LoadMoreButton disabled={!canLoadMore} onClick={onLoadMore}>
             Load next page
           </LoadMoreButton>
         ) : null}
       </ControlsRow>
-      {paginated ? (
+      {showPageControls ? (
         <StatusText>
           {loadedPages} {loadedPages === 1 ? "page" : "pages"} loaded
           {canLoadMore ? "" : " · end"}

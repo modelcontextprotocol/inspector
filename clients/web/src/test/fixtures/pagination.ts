@@ -11,4 +11,7 @@ export const noopPagination: ListPaginationControlsProps = {
   canLoadMore: false,
   loadedPages: 0,
   onLoadMore: () => {},
+  // Shown, as every list's switch was before #3364, so the screens' own tests
+  // keep exercising it.
+  multiPage: true,
 };

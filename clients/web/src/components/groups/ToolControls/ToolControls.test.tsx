@@ -23,6 +23,8 @@ const baseProps = {
   onRefreshList: vi.fn(),
   onSelectTool: vi.fn(),
   onSearchChange: vi.fn(),
+  onHintCountsOpenChange: vi.fn(),
+  onHintFilterChange: vi.fn(),
   pagination: noopPagination,
 };
 
@@ -450,5 +452,96 @@ describe("ToolControls", () => {
   it("renders no load error by default", () => {
     renderWithMantine(<ToolControls {...baseProps} />);
     expect(screen.queryByText(/Couldn't load/)).not.toBeInTheDocument();
+  });
+
+  describe("hint counts (#3333)", () => {
+    const hintTools: Tool[] = [
+      {
+        name: "read_file",
+        inputSchema: { type: "object" },
+        annotations: { readOnlyHint: true },
+      },
+      { name: "git_status", inputSchema: { type: "object" } },
+      { name: "git_commit", inputSchema: { type: "object" } },
+      { name: "deploy", inputSchema: { type: "object" } },
+    ];
+    const omitted = { hint: "readOnlyHint", state: "omitted" } as const;
+
+    it("toggles the matrix from the Hint Counts button", async () => {
+      const onHintCountsOpenChange = vi.fn();
+      const props = { ...baseProps, onHintCountsOpenChange };
+      const { rerender } = renderWithMantine(<ToolControls {...props} />);
+      const button = screen.getByRole("button", { name: "Hint Counts" });
+      expect(button).toHaveAttribute("aria-expanded", "false");
+      expect(screen.queryByRole("table")).not.toBeInTheDocument();
+      await userEvent.click(button);
+      expect(onHintCountsOpenChange).toHaveBeenLastCalledWith(true);
+
+      rerender(<ToolControls {...props} hintCountsOpen />);
+      expect(screen.getByRole("table")).toBeInTheDocument();
+      await userEvent.click(button);
+      expect(onHintCountsOpenChange).toHaveBeenLastCalledWith(false);
+    });
+
+    it("offers no matrix when there are no tools", () => {
+      renderWithMantine(
+        <ToolControls {...baseProps} tools={[]} hintCountsOpen />,
+      );
+      expect(
+        screen.queryByRole("button", { name: "Hint Counts" }),
+      ).not.toBeInTheDocument();
+      expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    });
+
+    it("combines the filter with the search but counts every loaded tool", () => {
+      renderWithMantine(
+        <ToolControls
+          {...baseProps}
+          tools={hintTools}
+          searchText="git"
+          hintCountsOpen
+          hintFilter={omitted}
+        />,
+      );
+      expect(screen.getByText("git_status")).toBeInTheDocument();
+      expect(screen.queryByText("read_file")).not.toBeInTheDocument();
+      expect(screen.queryByText("deploy")).not.toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "readOnlyHint: omitted, 3 tools" }),
+      ).toHaveAttribute("aria-pressed", "true");
+      expect(
+        screen.getByText("Showing 2 of 4 · readOnlyHint: omitted"),
+      ).toBeInTheDocument();
+    });
+
+    it("keeps the filter indicator, and its clear button, with the matrix closed", async () => {
+      const onHintFilterChange = vi.fn();
+      renderWithMantine(
+        <ToolControls
+          {...baseProps}
+          tools={hintTools}
+          hintFilter={omitted}
+          onHintFilterChange={onHintFilterChange}
+        />,
+      );
+      await userEvent.click(
+        screen.getByRole("button", { name: "Clear hint filter" }),
+      );
+      expect(onHintFilterChange).toHaveBeenCalledWith(undefined);
+    });
+
+    it("hides excluded tools, which the matrix does not count", () => {
+      const excludedTools = [
+        {
+          tool: { name: "bad_tool", inputSchema: { type: "object" as const } },
+          reason: "invalid header",
+        },
+      ];
+      const props = { ...baseProps, tools: hintTools, excludedTools };
+      const { rerender } = renderWithMantine(<ToolControls {...props} />);
+      expect(screen.getByText("bad_tool")).toBeInTheDocument();
+      rerender(<ToolControls {...props} hintFilter={omitted} />);
+      expect(screen.queryByText("bad_tool")).not.toBeInTheDocument();
+    });
   });
 });

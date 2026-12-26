@@ -55,7 +55,11 @@
               document anyway (a navigation 1. allowed, such as to a declared
               frame domain) is reported by the host wrapper's departure
               script, and also shows as a second `load`. Any of them closes
-              the relay, removes the frame and tells the host. This half is
+              the relay, removes the frame and tells the host. A
+              dedicated-origin app can only move within its own origin and may
+              reload itself, so there the same two signals leave the frame
+              running and only tell the host that the page is gone (see
+              `reportPageGone`). This half is
               defense in depth, not the boundary: a navigated page's scripts
               can run before either signal arrives. -->
     <title>MCP-UI Proxy</title>
@@ -319,6 +323,59 @@
       // finished loading. It is consumed here and never relayed.
       const DEPARTURE_MESSAGE_KEY = "mcpInspectorSandbox";
 
+      // Dedicated-origin apps: tell the host the page is gone
+      // (SANDBOX_PAGE_GONE_MESSAGE in src/utils/sandbox-csp.ts), so a download
+      // confirmation the page left behind is dismissed. The relay stays open
+      // and the frame stays in place: the app may be reloading itself.
+      function reportPageGone() {
+        window.parent.postMessage(
+          { [DEPARTURE_MESSAGE_KEY]: "page-gone" },
+          EXPECTED_HOST_ORIGIN,
+        );
+      }
+
+      // Load the dedicated-origin document and watch it being replaced. A page
+      // can go away in three observable ways, and each reports it:
+      //   - it starts to leave (`departing`, on its `beforeunload`);
+      //   - another wrapped document starts (`arrived`), which also covers
+      //     anything the old page sent while it was leaving;
+      //   - a `load` no arrival announced: a page the host did not wrap (a
+      //     404, about:blank) or a document rewritten in place
+      //     (`document.open`, which removes the departure listeners too).
+      // An announced page's own `load` is not reported: that page may already
+      // have asked for something. Two limits, both only costing the app a
+      // request it can make again: WebKit also fires `load` for a `#hash`
+      // change, which cannot be told apart from the third case, and a
+      // rewritten document is not announced, so what it asks for before its
+      // own `load` is dropped by that `load`.
+      let pageArrived = false;
+      let loadAnnounced = false;
+      function loadSrcWatchingForNavigation(url) {
+        // Handled through a message to this window, not at once: a document
+        // that loads quickly can fire `load` before the messages it posted
+        // are delivered (seen in WebKit), and those must be seen first.
+        inner.addEventListener("load", () => {
+          window.postMessage(
+            { [DEPARTURE_MESSAGE_KEY]: "loaded" },
+            window.location.origin,
+          );
+        });
+        inner.src = url;
+      }
+
+      function onDedicatedPageSignal({ [DEPARTURE_MESSAGE_KEY]: kind, event }) {
+        if (kind === "arrived") {
+          if (pageArrived) reportPageGone();
+          pageArrived = true;
+          loadAnnounced = true;
+        } else if (kind === "departing" && event === "beforeunload") {
+          // `pagehide` is not used: it can be delivered after the next page
+          // has started.
+          loadAnnounced = false;
+          reportPageGone();
+        }
+      }
+
       const RESOURCE_READY_NOTIFICATION =
         "ui/notifications/sandbox-resource-ready";
       const PROXY_READY_NOTIFICATION = "ui/notifications/sandbox-proxy-ready";
@@ -346,6 +403,13 @@
         // Closed for good once the frame navigated away (see
         // loadSrcdocWatchingForNavigation): nothing is relayed either way.
         if (navigatedAway) return;
+        if (event.source === window) {
+          // The dedicated-origin frame's own `load` (see
+          // loadSrcWatchingForNavigation).
+          if (!loadAnnounced) reportPageGone();
+          loadAnnounced = false;
+          return;
+        }
         if (event.source === window.parent) {
           // Validate that messages from parent come from the expected host origin.
           // This prevents malicious pages from sending messages to this sandbox.
@@ -459,7 +523,7 @@
               // document's own nested frames are governed by its own header
               // (it is not srcdoc, so it does not inherit this policy).
               installFramePolicy([srcUrl.origin]);
-              inner.src = srcUrl.href;
+              loadSrcWatchingForNavigation(srcUrl.href);
             } else if (typeof html === "string") {
               // The host has already wrapped the app's HTML in a fixed shell
               // whose first <head> child is the CSP <meta>; assign it verbatim.
@@ -523,10 +587,19 @@
             );
             return;
           }
-          if (event.data && event.data[DEPARTURE_MESSAGE_KEY] === "departing") {
-            // Only the opaque srcdoc path watches for departure: a
-            // dedicated-origin app is targeted by its real origin instead.
-            if (innerOrigin === "null") {
+          if (
+            typeof event.data === "object" &&
+            event.data !== null &&
+            DEPARTURE_MESSAGE_KEY in event.data
+          ) {
+            // Never relayed, whatever the value: the host must hear `page-gone`
+            // and `closed` only from this proxy, or an app could withdraw its
+            // own download prompt and put another in its place.
+            // A dedicated-origin page may be followed by another one; a srcdoc
+            // may not, so its departure closes the frame.
+            if (innerOrigin !== "null") {
+              onDedicatedPageSignal(event.data);
+            } else if (event.data[DEPARTURE_MESSAGE_KEY] === "departing") {
               closeNavigatedFrame(
                 "navigated its frame away from the document the host loaded",
               );

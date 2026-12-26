@@ -162,6 +162,8 @@ const h = vi.hoisted(() => {
       elicit?: unknown;
       serverSettings?: { paginatedLists?: boolean; requestTimeout?: number };
     };
+    /** The Server Card store's fetch accessor, spied (#3368). */
+    getServerCardFetch?: ReturnType<typeof vi.fn>;
   }> = [];
   // What the mocked `createProxyFetch` returns. `undefined` is the real
   // behavior with no proxy env var set; a test points this at a sentinel to
@@ -303,6 +305,16 @@ const h = vi.hoisted(() => {
     );
     // Reject so the unmount cleanup's `.catch(() => {})` arrow is exercised.
     disconnect = vi.fn().mockRejectedValue(new Error("cleanup disconnect"));
+    // The Server Card store's reads (#3368). The card fetch answers 404, so a
+    // connected HTTP server shows the neutral "no card offered" state.
+    getTransportConfig = vi.fn(() => this.cfg);
+    getServerSettings = vi.fn(() => undefined);
+    getServerInfo = vi.fn(() => undefined);
+    getProtocolVersion = vi.fn(() => undefined);
+    getDiscoverResult = vi.fn(() => undefined);
+    getServerCardFetch = vi.fn(
+      () => async () => new Response(null, { status: 404 }),
+    );
   }
   return {
     ctrl,
@@ -987,6 +999,17 @@ describe("App (foundation)", () => {
     const r = await mount(oneStdio());
     await expectFrame(r, "Tools");
     expect(r.lastFrame() ?? "").not.toContain("Skills");
+  });
+
+  it("shows a connected HTTP server's Server Card in the Info tab (#3368)", async () => {
+    h.ctrl.status = "connected";
+    const r = await mount(oneHttp());
+    await expectFrame(r, "Server Card (SEP-2127)");
+    // The block's body sits below the fold of the test terminal; the load
+    // itself is the behaviour under test here (InfoTab.test covers the copy).
+    await vi.waitFor(() =>
+      expect(h.clientInstances.at(-1)?.getServerCardFetch).toHaveBeenCalled(),
+    );
   });
 
   it("shows the Skills tab, with its count, once the extension is declared", async () => {

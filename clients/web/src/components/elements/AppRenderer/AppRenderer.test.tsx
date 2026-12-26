@@ -1,5 +1,5 @@
 import { createRef, StrictMode } from "react";
-import { act } from "@testing-library/react";
+import { act, fireEvent } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import type { AppBridge } from "@modelcontextprotocol/ext-apps/app-bridge";
 import type { CallToolResult, Tool } from "@modelcontextprotocol/client";
@@ -836,6 +836,31 @@ describe("AppRenderer", () => {
       expect(observedEl).toBeInstanceOf(HTMLIFrameElement);
     });
 
+    it("watches the new frame once a closed app was reopened", async () => {
+      renderWithMantine(
+        <>
+          <input aria-label="secret" />
+          <AppRenderer
+            sandboxPath="/sandbox.html"
+            source={{ kind: "tool", tool }}
+            bridgeFactory={() => asBridge(createMockBridge())}
+          />
+        </>,
+      );
+      await flushAsync();
+      const first = screen.getByTitle("Cohort App");
+      expect(observedEl).toBe(first);
+      act(() => screen.getByLabelText("secret").focus());
+      await act(async () => {
+        HTMLElement.prototype.focus.call(first); // as the app does it
+        window.dispatchEvent(new Event("blur"));
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Reopen app" }));
+      await flushAsync();
+      expect(observedEl).not.toBe(first);
+      expect(observedEl).toBe(screen.getByTitle("Cohort App"));
+    });
+
     it("disconnects the ResizeObserver on unmount", async () => {
       const bridge = createMockBridge();
       const { unmount } = renderWithMantine(
@@ -1434,6 +1459,87 @@ describe("AppRenderer", () => {
       );
       await flushAsync();
       expect(factory).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("when the app takes the keyboard from the user", () => {
+    const takeFocus = async (iframe: HTMLElement) => {
+      await act(async () => {
+        // As the app does it; the host's own `iframe.focus()` is allowed.
+        HTMLElement.prototype.focus.call(iframe);
+        window.dispatchEvent(new Event("blur"));
+      });
+    };
+
+    async function renderStolen() {
+      const bridges = [createMockBridge(), createMockBridge()];
+      const factory = vi
+        .fn<BridgeFactory>()
+        .mockReturnValueOnce(asBridge(bridges[0]))
+        .mockReturnValueOnce(asBridge(bridges[1]));
+      const onStatus = vi.fn();
+      const ref = createRef<AppRendererHandle>();
+      const { unmount } = renderWithMantine(
+        <>
+          <input aria-label="secret" />
+          <AppRenderer
+            ref={ref}
+            sandboxPath="/sandbox.html"
+            source={{ kind: "tool", tool }}
+            bridgeFactory={factory}
+            onAppStatusChange={onStatus}
+          />
+        </>,
+      );
+      await flushAsync();
+      await act(async () => bridges[0].emit("initialized"));
+      await ref.current?.sendToolInput({ city: "Oslo" });
+      await ref.current?.sendToolResult(result);
+      act(() => screen.getByLabelText("secret").focus());
+      await takeFocus(screen.getByTitle("Cohort App"));
+      await flushAsync();
+      return { bridges, factory, onStatus, ref, unmount };
+    }
+    const result: CallToolResult = { content: [{ type: "text", text: "ok" }] };
+
+    it("closes it, ends its bridge and says why", async () => {
+      const { bridges, onStatus } = await renderStolen();
+      expect(screen.queryByTitle("Cohort App")).not.toBeInTheDocument();
+      expect(screen.getByTestId("app-stopped")).toHaveTextContent(
+        /took keyboard focus/,
+      );
+      expect(screen.getByLabelText("secret")).toHaveFocus();
+      expect(onStatus).toHaveBeenLastCalledWith("stopped");
+      expect(bridges[0].close).toHaveBeenCalledTimes(1);
+    });
+
+    it("reopens it with the same input and result, on a new bridge", async () => {
+      const { bridges, factory, onStatus } = await renderStolen();
+      fireEvent.click(screen.getByRole("button", { name: "Reopen app" }));
+      await flushAsync();
+      expect(factory).toHaveBeenCalledTimes(2);
+      expect(onStatus).toHaveBeenLastCalledWith("loading");
+      expect(screen.getByTitle("Cohort App")).toBeInTheDocument();
+      await act(async () => bridges[1].emit("initialized"));
+      await flushAsync();
+      expect(bridges[1].sendToolInput).toHaveBeenCalledWith({
+        arguments: { city: "Oslo" },
+      });
+      expect(bridges[1].sendToolResult).toHaveBeenCalledWith(result);
+    });
+
+    it("guards the reopened app as well", async () => {
+      await renderStolen();
+      fireEvent.click(screen.getByRole("button", { name: "Reopen app" }));
+      await flushAsync();
+      act(() => screen.getByLabelText("secret").focus());
+      await takeFocus(screen.getByTitle("Cohort App"));
+      expect(screen.getByTestId("app-stopped")).toBeInTheDocument();
+    });
+
+    it("unmounts cleanly while it is closed", async () => {
+      const { unmount } = await renderStolen();
+      expect(() => unmount()).not.toThrow();
     });
   });
 });

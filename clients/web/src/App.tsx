@@ -44,6 +44,16 @@ import { formatClientConfigLoadError } from "@inspector/core/client/config-parse
 import { setOAuthCallbackPath } from "./lib/oauthCallbackPath";
 import type { FetchRequestLogStateEventMap } from "@inspector/core/mcp/state/fetchRequestLogState.js";
 import { useInspectorClient } from "@inspector/core/react/useInspectorClient.js";
+import { useServerCardDocument } from "@inspector/core/react/useServerCardDocument.js";
+import {
+  SERVER_CARD_IDLE,
+  ServerCardDocument,
+  type ServerCardDocumentState,
+} from "@inspector/core/extension/server-card/serverCardDocument.js";
+import {
+  cardWebhookIdentity,
+  trustedSigningKeys,
+} from "@inspector/core/extension/events/serverIdentity.js";
 import { animationFrameScheduler } from "@inspector/core/react/notifyScheduler.js";
 import {
   ServerListReloadError,
@@ -55,6 +65,7 @@ import { useEmaIdpLoginState } from "@inspector/core/react/useEmaIdpLoginState.j
 import { useLastPersistedSettings } from "./hooks/useLastPersistedSettings";
 import { usePaginatedListsOverride } from "./hooks/usePaginatedListsOverride";
 import { useValueChange } from "./hooks/useValueChange";
+import { useServerWebhookSecret } from "./hooks/useServerWebhookSecret";
 import { useThemeToggle } from "./hooks/useThemeToggle";
 import { usePageHideRelease } from "./hooks/usePageHideRelease";
 import { useTabUiState } from "./hooks/useTabUiState";
@@ -77,6 +88,7 @@ import { useTaskToasts } from "./hooks/useTaskToasts";
 import type { ListPaginationControlsProps } from "./components/elements/ListPaginationControls/ListPaginationControls";
 import { useInitialConfig } from "@inspector/core/react/useInitialConfig.js";
 import { refreshingPersist } from "./lib/refreshingPersist";
+import { warnOnListReload } from "./lib/warnOnListReload";
 import { usePendingClientRequests } from "@inspector/core/react/usePendingClientRequests.js";
 import { InspectorView } from "./components/views/InspectorView/InspectorView";
 import type {
@@ -115,7 +127,14 @@ import {
 } from "./components/groups/ClientSettingsForm/clientSettingsValues";
 import { ServerImportConfigModal } from "./components/groups/ServerImportConfigModal/ServerImportConfigModal";
 import { ServerImportJsonModal } from "./components/groups/ServerImportJsonModal/ServerImportJsonModal";
+import { ServerImportCardModal } from "./components/groups/ServerImportCardModal/ServerImportCardModal";
 import { ConnectionInfoModal } from "./components/groups/ConnectionInfoModal/ConnectionInfoModal";
+import { ServerCardChecksModal } from "./components/groups/ServerCardChecksModal/ServerCardChecksModal";
+import {
+  compareWithConnection,
+  createWebHostingChecksStore,
+} from "./lib/serverCardChecks";
+import { useServerCardChecks } from "@inspector/core/react/useServerCardChecks.js";
 import { OutputValidationModal } from "./components/groups/OutputValidationModal/OutputValidationModal";
 import { UrlElicitationErrorModal } from "./components/groups/UrlElicitationErrorModal/UrlElicitationErrorModal";
 import { ServerRemoveConfirmModal } from "./components/groups/ServerRemoveConfirmModal/ServerRemoveConfirmModal";
@@ -167,7 +186,6 @@ import { ReAuthBannerBar } from "./components/groups/ReAuthBanner/ReAuthBannerBa
 import type { ConnectError } from "./utils/connectError";
 import { errorMessage } from "./utils/errorFormat";
 import { runWebLoadTest, type RunLoadTest } from "./lib/loadTest";
-import { generateWebhookSecret } from "@inspector/core/extension/events/webhookSecret.js";
 
 /**
  * Terminates a dispatched handler's promise by reporting the failure, for the
@@ -239,6 +257,7 @@ function App() {
   // import).
   const [importConfigOpen, setImportConfigOpen] = useState(false);
   const [importJsonOpen, setImportJsonOpen] = useState(false);
+  const [importCardOpen, setImportCardOpen] = useState(false);
   // Ids of freshly-added servers (manual or import) — their cards draw an
   // animated border (and the first scrolls into view) until clicked. A batch
   // import accumulates all of its ids here; opening an add/import modal starts a
@@ -261,15 +280,32 @@ function App() {
   const [clientSettingsSection, setClientSettingsSection] = useState<
     ClientSettingsSection | undefined
   >(undefined);
-  // The signing secret the next Events webhook subscribe sends (#3031). Held
-  // here, not in the Events tab's lifted UI state, because that state is
-  // snapshotted to sessionStorage across an OAuth redirect; generated from the
-  // CSPRNG, never typed, and regenerated only on request.
-  const [webhookSecret, setWebhookSecret] = useState(generateWebhookSecret);
   const [connectionInfoModalOpen, setConnectionInfoModalOpen] = useState(false);
   const closeConnectionInfoModal = useCallback(
     () => setConnectionInfoModalOpen(false),
     [],
+  );
+  // Server Card hosting checks (#3369). The store outlives the modal so a
+  // report survives closing it; it is opened from the Connection Info card
+  // section (#3368) and the import flow's step 1 (#3367).
+  const [hostingChecksStore] = useState(() =>
+    createWebHostingChecksStore(getAuthToken()),
+  );
+  const hostingChecksState = useServerCardChecks(hostingChecksStore);
+  const [hostingChecksOpen, setHostingChecksOpen] = useState(false);
+  const closeHostingChecks = useCallback(() => setHostingChecksOpen(false), []);
+  const rerunHostingChecks = useCallback(() => {
+    // void: the store records the outcome in its state and never rejects.
+    void hostingChecksStore.rerun();
+  }, [hostingChecksStore]);
+  // From the import flow: nothing is connected to compare with.
+  const checkImportTarget = useCallback(
+    (target: string) => {
+      setHostingChecksOpen(true);
+      // void: the store records the outcome in its state and never rejects.
+      void hostingChecksStore.run(target);
+    },
+    [hostingChecksStore],
   );
   const [removeTarget, setRemoveTarget] = useState<ServerEntry | null>(null);
   // Details for the output-schema-mismatch modal opened from the warning toast.
@@ -289,6 +325,15 @@ function App() {
   const [activeServerId, setActiveServerId] = useState<string | undefined>(
     undefined,
   );
+  // The signing secret the next Events webhook subscribe sends (#3031): one
+  // per server for the page's life, reused on a reconnect (#3370). Held here,
+  // not in the Events tab's lifted UI state, because that state is
+  // snapshotted to sessionStorage across an OAuth redirect.
+  const {
+    secret: webhookSecret,
+    regenerate: regenerateWebhookSecret,
+    rename: renameWebhookSecret,
+  } = useServerWebhookSecret(activeServerId);
 
   // Id of the server whose last connection attempt failed (#1621). Drives the
   // red border on that ServerCard. It is deliberately NOT reset by
@@ -506,7 +551,7 @@ function App() {
     protocolVersion,
     protocolEra,
     discoverResult,
-    excludedTools,
+    excludedTools: aggregateExcludedTools,
     malformedListItems,
     connectionDiagnostics,
     lastError,
@@ -563,6 +608,7 @@ function App() {
     resourceTemplatesLoadError,
     refreshResourceTemplates,
     toolsPagination,
+    excludedTools,
     promptsPagination,
     resourcesPagination,
     tasks,
@@ -586,7 +632,12 @@ function App() {
     messages,
     fetchRequests,
     stderrLogs,
-  } = useInspectorStores({ inspectorClient, connected, paginatedLists });
+  } = useInspectorStores({
+    inspectorClient,
+    connected,
+    paginatedLists,
+    aggregateExcludedTools,
+  });
 
   /**
    * Published below, once the connect path's `setupClientForServer` exists —
@@ -967,6 +1018,60 @@ function App() {
   const connectionInfoTransport: ServerType =
     activeServer?.config.type ?? "stdio";
 
+  // The connected server's Server Card (#3368): one store per client, loaded
+  // when the Connection Info modal opens (never polled) and shown only for an
+  // HTTP transport, the only kind that can publish one.
+  const serverCardDocument = useMemo(
+    () => (inspectorClient ? new ServerCardDocument(inspectorClient) : null),
+    [inspectorClient],
+  );
+  const serverCardState = useServerCardDocument(serverCardDocument);
+  const connectionInfoShowsServerCard =
+    connectionInfoTransport === "streamable-http" ||
+    connectionInfoTransport === "sse";
+  // The card's webhook server identity (#3370), for the subscribe form.
+  const webhookServerIdentity = useMemo(
+    () => cardWebhookIdentity(serverCardState),
+    [serverCardState],
+  );
+  // The settled card state a webhook registration reads its keys from.
+  // `load` settles either way (a failure lands in the store's error state),
+  // but a load another one superseded resolves while the newer one is still
+  // running, so wait for the store to leave `loading` before reading it.
+  const loadServerCardForWebhook =
+    async (): Promise<ServerCardDocumentState> => {
+      const doc = serverCardDocument;
+      if (!connectionInfoShowsServerCard || !doc) return SERVER_CARD_IDLE;
+      await doc.load();
+      if (doc.getState().status !== "loading") return doc.getState();
+      return new Promise((resolve) => {
+        const onChange = (): void => {
+          const state = doc.getState();
+          if (state.status === "loading") return;
+          doc.removeEventListener("serverCardDocumentChange", onChange);
+          resolve(state);
+        };
+        doc.addEventListener("serverCardDocumentChange", onChange);
+      });
+    };
+  const refreshServerCard = useCallback(() => {
+    // void: `load` catches its own failures into the store's error state.
+    void serverCardDocument?.load({ refresh: true });
+  }, [serverCardDocument]);
+  // From Connection Info: the card is the connected server's, so the
+  // Consistency group compares it with this connection (#3369).
+  const runConnectedHostingChecks = useCallback(
+    (cardUrl: string) => {
+      setHostingChecksOpen(true);
+      const compare = inspectorClient
+        ? compareWithConnection(inspectorClient)
+        : undefined;
+      // void: the store records the outcome in its state and never rejects.
+      void hostingChecksStore.run(cardUrl, compare);
+    },
+    [hostingChecksStore, inspectorClient],
+  );
+
   const connectionInfoCanClearOAuth =
     connectionStatus === "connected" &&
     !!inspectorClient &&
@@ -1211,6 +1316,7 @@ function App() {
     onPaginatedChange: onTogglePaginatedLists,
     canLoadMore: toolsPagination.canLoadMore,
     loadedPages: toolsPagination.loadedPages,
+    multiPage: toolsPagination.multiPage,
     loaded: toolsPagination.loaded,
     onLoadMore: onLoadMoreTools,
   };
@@ -1219,6 +1325,7 @@ function App() {
     onPaginatedChange: onTogglePaginatedLists,
     canLoadMore: promptsPagination.canLoadMore,
     loadedPages: promptsPagination.loadedPages,
+    multiPage: promptsPagination.multiPage,
     loaded: promptsPagination.loaded,
     onLoadMore: onLoadMorePrompts,
   };
@@ -1227,6 +1334,7 @@ function App() {
     onPaginatedChange: onTogglePaginatedLists,
     canLoadMore: resourcesPagination.canLoadMore,
     loadedPages: resourcesPagination.loadedPages,
+    multiPage: resourcesPagination.multiPage,
     onLoadMore: onLoadMoreResources,
   };
   const eventsPaginationControls: ListPaginationControlsProps = {
@@ -1234,6 +1342,7 @@ function App() {
     onPaginatedChange: onTogglePaginatedLists,
     canLoadMore: eventsPagination.canLoadMore,
     loadedPages: eventsPagination.loadedPages,
+    multiPage: eventsPagination.multiPage,
     loaded: eventsPagination.loaded,
     onLoadMore: onLoadMoreEvents,
   };
@@ -1347,6 +1456,9 @@ function App() {
       if (configModal?.mode === "edit" && configModal.targetId) {
         const originalId = configModal.targetId;
         const followRename = () => {
+          // The server's webhook secret follows its id (#3370), so a grant
+          // made before the rename still verifies after a reconnect.
+          renameWebhookSecret(originalId, id);
           if (originalId === activeServerId && id !== originalId) {
             setActiveServerId(id);
           }
@@ -1369,7 +1481,13 @@ function App() {
       // add or clone
       await addServerHighlighted(id, config);
     },
-    [configModal, addServerHighlighted, updateServer, activeServerId],
+    [
+      configModal,
+      addServerHighlighted,
+      updateServer,
+      activeServerId,
+      renameWebhookSecret,
+    ],
   );
 
   // Derive the existingIds list the modal uses for uniqueness validation.
@@ -1977,6 +2095,18 @@ function App() {
     setImportJsonOpen(true);
   }, []);
 
+  // The card import's "Import from registry config" link (#3398): swap one
+  // modal for the other.
+  const switchCardImportToRegistry = useCallback(() => {
+    setImportCardOpen(false);
+    setImportJsonOpen(true);
+  }, []);
+
+  const onServerImportCard = useCallback(() => {
+    setHighlightedServerIds([]);
+    setImportCardOpen(true);
+  }, []);
+
   const onServerEdit = useCallback((id: string) => {
     setConfigModal({ mode: "edit", targetId: id });
   }, []);
@@ -2029,10 +2159,12 @@ function App() {
   useEffect(() => {
     if (tabStarved) openActiveSessions();
   }, [tabStarved, openActiveSessions]);
-  const openConnectionInfo = useCallback(
-    () => setConnectionInfoModalOpen(true),
-    [],
-  );
+  const openConnectionInfo = useCallback(() => {
+    setConnectionInfoModalOpen(true);
+    // void: `load` catches its own failures into the store's error state; a
+    // cached card is reused, so reopening the modal does not re-fetch it.
+    if (connectionInfoShowsServerCard) void serverCardDocument?.load();
+  }, [connectionInfoShowsServerCard, serverCardDocument]);
   const openServerSettings = useCallback(
     (id: string) => setSettingsModalTargetId(id),
     [],
@@ -2167,6 +2299,7 @@ function App() {
     onServerAdd,
     onServerImportConfig,
     onServerImportJson,
+    onServerImportCard,
     onServerExport,
     onConnectionInfo: openConnectionInfo,
     onServerSettings: openServerSettings,
@@ -2277,15 +2410,28 @@ function App() {
   const webhookApi = { baseUrl: configBaseUrl, authToken: getAuthToken() };
   // `previousId` is the server id an earlier grant of the same subscription
   // returned, re-bound to this secret (it may have been regenerated).
+  // The registration carries the trusted Server Card's signing keys (#3370),
+  // so the receiver can check `v1a,` signatures; the card is looked up first
+  // (a cached one is reused) on an HTTP transport, the only kind with one.
   const withWebhookSecret = (
     secret: string | undefined,
     previousId: string | undefined,
     run: () => void,
   ): void | Promise<void> =>
     webhookReceiverUrl && secret
-      ? registerWebhookSecret(secret, webhookApi, previousId).then(run)
+      ? loadServerCardForWebhook()
+          .then((cardState) =>
+            registerWebhookSecret(
+              secret,
+              webhookApi,
+              previousId,
+              trustedSigningKeys(cardWebhookIdentity(cardState)),
+            ),
+          )
+          .then(run)
       : run();
   const eventsPanelProps: EventsPanelProps = {
+    webhookServerIdentity,
     eventTypes: eventsPagination.items,
     excludedEventTypes,
     eventsListChanged,
@@ -2322,7 +2468,7 @@ function App() {
     onRemoveEventSubscription: (id) => eventSubscriptionsState?.remove(id),
     onClearEventLog: () => eventSubscriptionsState?.clearLog(),
     webhookSecret,
-    onRegenerateWebhookSecret: () => setWebhookSecret(generateWebhookSecret()),
+    onRegenerateWebhookSecret: regenerateWebhookSecret,
     getWebhookSecret: (id) => eventSubscriptionsState?.getWebhookSecret(id),
     onRefreshWebhook: (id) => {
       eventSubscriptionsState?.refreshWebhook(id);
@@ -2458,9 +2604,18 @@ function App() {
           opened={importJsonOpen}
           existingIds={existingIds}
           onClose={() => setImportJsonOpen(false)}
-          onAddServer={refreshingPersist(
-            addServerHighlighted,
-            refreshInitialConfig,
+          onAddServer={warnOnListReload(
+            refreshingPersist(addServerHighlighted, refreshInitialConfig),
+          )}
+        />
+        <ServerImportCardModal
+          opened={importCardOpen}
+          existingIds={existingIds}
+          onClose={() => setImportCardOpen(false)}
+          onCheckCard={checkImportTarget}
+          onOpenRegistryImport={switchCardImportToRegistry}
+          onAddServer={warnOnListReload(
+            refreshingPersist(addServerHighlighted, refreshInitialConfig),
           )}
         />
         <ServerSettingsModal
@@ -2562,8 +2717,19 @@ function App() {
                 ? handleClearConnectionOAuth
                 : undefined
             }
+            serverCard={
+              connectionInfoShowsServerCard ? serverCardState : undefined
+            }
+            onRefreshServerCard={refreshServerCard}
+            onRunHostingChecks={runConnectedHostingChecks}
           />
         )}
+        <ServerCardChecksModal
+          opened={hostingChecksOpen}
+          state={hostingChecksState}
+          onRerun={rerunHostingChecks}
+          onClose={closeHostingChecks}
+        />
         <ServerRemoveConfirmModal
           opened={removeTarget !== null}
           target={removeTarget}

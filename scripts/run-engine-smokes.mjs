@@ -46,6 +46,7 @@ export const ENGINE_SMOKES = [
   "smoke-web-sandbox-navigation.mjs",
   "smoke-web-app.mjs",
   "smoke-web-elicitation.mjs",
+  "smoke-web-app-focus.mjs",
 ];
 
 function main() {

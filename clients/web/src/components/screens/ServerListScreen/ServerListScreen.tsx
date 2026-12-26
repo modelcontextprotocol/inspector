@@ -75,6 +75,8 @@ export interface ServerListScreenProps {
   onAddManually: () => void;
   onImportConfig: () => void;
   onImportServerJson: () => void;
+  /** Opens the Server Card import (#3367). */
+  onImportServerCard: () => void;
   /** Download the current server list as a canonical `mcp.json` file. */
   onExport: () => void;
   onToggleConnection: (id: string) => void;
@@ -229,6 +231,7 @@ export function ServerListScreen({
   onAddManually,
   onImportConfig,
   onImportServerJson,
+  onImportServerCard,
   onExport,
   onToggleConnection,
   onConnectionInfo,
@@ -339,6 +342,7 @@ export function ServerListScreen({
             onAddManually={onAddManually}
             onImportConfig={onImportConfig}
             onImportServerJson={onImportServerJson}
+            onImportServerCard={onImportServerCard}
             onExport={onExport}
           />
         </PanelHeader>

@@ -90,7 +90,7 @@ describe("parseServerJson — packages", () => {
 
     expect(make("pypi", "weather-py").baseConfig).toMatchObject({
       command: "uvx",
-      args: ["weather-py"],
+      args: ["weather-py==2.0.0"],
     });
     expect(make("oci", "docker.io/u/app:1.0.0").baseConfig).toMatchObject({
       command: "docker",
@@ -100,6 +100,72 @@ describe("parseServerJson — packages", () => {
       command: "dnx",
       args: ["Acme.Mcp@2.0.0"],
     });
+  });
+
+  describe("pypi version pinning", () => {
+    const pypiArgs = (pkg: Record<string, unknown>) => {
+      const { baseConfig } = parseServerJson(
+        JSON.stringify({
+          name: "io.github.example/weather-mcp",
+          packages: [
+            { registryType: "pypi", identifier: "weather-mcp-server", ...pkg },
+          ],
+        }),
+      ).options[0];
+      return baseConfig.type === "stdio" ? baseConfig.args : undefined;
+    };
+
+    it("pins the package between its runtime and package arguments", () => {
+      expect(
+        pypiArgs({
+          version: "0.5.0",
+          runtimeArguments: [
+            { type: "named", name: "--python", value: "3.12" },
+          ],
+          packageArguments: [{ type: "named", name: "--units", value: "si" }],
+        }),
+      ).toEqual([
+        "--python",
+        "3.12",
+        "weather-mcp-server==0.5.0",
+        "--units",
+        "si",
+      ]);
+    });
+
+    it("pins an identifier with extras", () => {
+      expect(
+        pypiArgs({ identifier: "weather[cli]", version: "1.2.0rc1" }),
+      ).toEqual(["weather[cli]==1.2.0rc1"]);
+    });
+
+    it("leaves the package bare when no version is declared", () => {
+      expect(pypiArgs({})).toEqual(["weather-mcp-server"]);
+    });
+
+    it.each([
+      {
+        form: "--from <pkg>",
+        runtimeArguments: [
+          { type: "named", name: "--from", value: "weather-tools==0.5.0" },
+        ],
+        expected: ["--from", "weather-tools==0.5.0", "weather-mcp-server"],
+      },
+      {
+        form: "--from=<pkg>",
+        runtimeArguments: [
+          { type: "positional", value: "--from=weather-tools==0.5.0" },
+        ],
+        expected: ["--from=weather-tools==0.5.0", "weather-mcp-server"],
+      },
+    ])(
+      "leaves the executable name bare after $form",
+      ({ runtimeArguments, expected }) => {
+        expect(pypiArgs({ version: "0.5.0", runtimeArguments })).toEqual(
+          expected,
+        );
+      },
+    );
   });
 
   it("resolves runtime and package arguments in order", () => {
@@ -388,6 +454,29 @@ describe("parseServerJson — remotes", () => {
     expect(parsed.options[0].identifier).toBe(
       "https://{tenant}.example.com/mcp",
     );
+  });
+
+  it("carries a remote's declaration so its headers become fields (#3367)", () => {
+    const declared = {
+      type: "streamable-http",
+      url: "https://api.example.com/{region}/mcp",
+      variables: { region: { default: "us-east-1" } },
+      headers: [{ name: "X-Api-Key", isRequired: true, isSecret: true }],
+    };
+    const parsed = parseServerJson(
+      JSON.stringify({ name: "com.example/h", remotes: [declared] }),
+    );
+    expect(parsed.options[0].remote).toEqual(declared);
+  });
+
+  it("omits the declaration for a remote outside the card remote shape", () => {
+    const parsed = parseServerJson(
+      JSON.stringify({
+        name: "com.example/odd",
+        remotes: [{ type: "websocket", url: "wss://x/ws" }],
+      }),
+    );
+    expect(parsed.options[0]).not.toHaveProperty("remote");
   });
 
   it("skips remotes without a url", () => {

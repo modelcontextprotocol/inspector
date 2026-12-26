@@ -1,10 +1,10 @@
 /**
  * Events extension wire schemas (`io.modelcontextprotocol/events`, SEP-3415).
  *
- * The SDK has no Events API, so the Inspector sends every `events/*` request
- * itself through `client.request(…, Schema)`, the way Skills did before its SDK
- * support landed. These are the schemas it decodes with. The spec text they
- * follow is the Beta `events.mdx`.
+ * The Inspector does not use the SDK's experimental Events extension (new in
+ * 2.6.0): it sends every `events/*` request itself through
+ * `client.request(…, Schema)`. These are the schemas it decodes with. The spec
+ * text they follow is the Beta `events.mdx`.
  *
  * **Permissive where a defect should be shown, strict where the client acts on
  * the value.** Every object is a `looseObject`, so a server that adds a field

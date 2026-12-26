@@ -305,7 +305,8 @@ export interface OAuthStorage {
   clearIdpSession(issuer: string): Promise<void>;
 
   /**
-   * Remove per-server OAuth state for MCP servers whose tokens were minted via EMA.
+   * Remove every EMA-minted token. A server that also holds an ordinary grant
+   * keeps it (#3315); any other EMA server's entry is removed whole.
    */
   clearEnterpriseManagedResourceServers(): Promise<void>;
 }

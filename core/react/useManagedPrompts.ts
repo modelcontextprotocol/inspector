@@ -25,6 +25,9 @@ const readListChanged = (state: ManagedPromptsState): boolean =>
 // Keyed on the `promptsChange` signal: the state flips `loaded` just before it
 // dispatches that event, so the snapshot re-reads it on the same change.
 const readLoaded = (state: ManagedPromptsState): boolean => state.isLoaded();
+// Committed alongside `loaded`, on the same change event (#3364).
+const readMultiPage = (state: ManagedPromptsState): boolean =>
+  state.isMultiPage();
 
 export interface UseManagedPromptsResult {
   /**
@@ -42,6 +45,11 @@ export interface UseManagedPromptsResult {
    * a server that has none (#2607).
    */
   loaded: boolean;
+  /**
+   * True when the list spans more than one page — the last fetch that
+   * reached the wire asked for a page by cursor (#3364).
+   */
+  multiPage: boolean;
   refresh: () => Promise<Prompt[]>;
   /** Acknowledge the list-changed indicator without fetching (#1721). */
   clearListChanged: () => void;
@@ -72,6 +80,12 @@ export function useManagedPrompts(
     readLoaded,
     false,
   );
+  const multiPage = useStoreSnapshot(
+    managedPromptsState,
+    "promptsChange",
+    readMultiPage,
+    false,
+  );
 
   const error = useListError(managedPromptsState);
 
@@ -94,5 +108,13 @@ export function useManagedPrompts(
     managedPromptsState?.clearListChanged();
   }, [managedPromptsState]);
 
-  return { prompts, error, listChanged, loaded, refresh, clearListChanged };
+  return {
+    prompts,
+    error,
+    listChanged,
+    loaded,
+    multiPage,
+    refresh,
+    clearListChanged,
+  };
 }

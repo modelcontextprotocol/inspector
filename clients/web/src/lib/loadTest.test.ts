@@ -30,6 +30,7 @@ describe("runWebLoadTest", () => {
       { toolName: "echo", toolArg: { message: "hi" } },
       options,
       {
+        formArgs: true,
         signal: controller.signal,
         progress: { everyMs: 1000, emit: onProgress },
       },

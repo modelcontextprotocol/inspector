@@ -1,5 +1,6 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { InspectorClient } from "@inspector/core/mcp/inspectorClient.js";
+import { PagedToolsState } from "@inspector/core/mcp/state/pagedToolsState.js";
 import { createTransportNode } from "@inspector/core/mcp/node/transport.js";
 import { eraToVersionNegotiation } from "@inspector/core/mcp/types.js";
 import type { ExcludedTool } from "@inspector/core/mcp/types.js";
@@ -172,6 +173,50 @@ describe("excluded tools (SEP-2243 x-mcp-header)", () => {
 
     const excluded = await connected.refreshExcludedTools();
     expect(excluded.map((x) => x.tool.name)).toEqual(["invalid_header_tool"]);
+  });
+
+  it("leaves the excluded tool out of a single page and reports it there (#3343)", async () => {
+    const started = await start({});
+    const connected = await connect(started.url, "modern");
+
+    const page = await connected.listTools();
+    expect(page.tools.map((t) => t.name)).toEqual(["echo", "get_weather"]);
+    expect(page.excluded.map((x) => x.tool.name)).toEqual([
+      "invalid_header_tool",
+    ]);
+    expect(page.excluded[0]?.reason).toContain("RFC 9110 token");
+    // The client's own set describes the aggregate, which has not run.
+    expect(connected.getExcludedTools()).toEqual([]);
+  });
+
+  it("keeps the tool in a single page on a legacy connection", async () => {
+    const started = await start(undefined);
+    const connected = await connect(started.url, "legacy");
+
+    const page = await connected.listTools();
+    expect(page.tools.map((t) => t.name)).toContain("invalid_header_tool");
+    expect(page.excluded).toEqual([]);
+  });
+
+  it("builds the paged list the aggregate shows, page by page (#3343)", async () => {
+    // Page size 1 puts the invalid tool alone on the last page, so that page
+    // adds an exclusion and no tool.
+    const started = await start({}, 1);
+    const connected = await connect(started.url, "modern");
+    const paged = new PagedToolsState(connected);
+
+    await paged.loadPage();
+    expect(paged.getExcludedTools()).toEqual([]);
+    while (paged.getPagination().nextCursor !== undefined) {
+      await paged.loadPage(paged.getPagination().nextCursor);
+    }
+
+    const { tools } = await connected.listAllTools();
+    expect(paged.getPagination().pageCount).toBe(3);
+    expect(paged.getTools()).toEqual(tools);
+    expect(paged.getExcludedTools()).toEqual(connected.getExcludedTools());
+    expect(paged.getExcludedTools()).toHaveLength(1);
+    paged.destroy();
   });
 
   it("listAllTools still returns tools if the excluded recompute throws", async () => {

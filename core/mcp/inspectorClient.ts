@@ -501,6 +501,20 @@ async function closeSubscriptionBestEffort(
   }
 }
 
+/** What {@link InspectorClient.callTool} / `callToolStream` take beyond the call itself. */
+interface ToolCallOptions {
+  /** Return a result that fails the tool's `outputSchema` instead of throwing. */
+  skipOutputValidation?: boolean;
+  /**
+   * Send `args` as given, without retyping string values by the `inputSchema`
+   * (#3328). For a caller whose arguments already carry their JSON types, where
+   * retyping replaces a value with a different, schema-valid one: `"abc"` for a
+   * nullable integer becomes `null`. Unset for the web and TUI forms, which
+   * hand field values over as text.
+   */
+  verbatimArgs?: boolean;
+}
+
 /**
  * The descriptor for a single tools/call, threaded through the retry loop and
  * each attempt. Bundled into one object so `callToolWithRetries`/`attemptToolCall`
@@ -512,7 +526,7 @@ interface ToolCallRequest {
   generalMetadata?: RequestMetadata;
   toolSpecificMetadata?: RequestMetadata;
   taskOptions?: { ttl?: number };
-  options?: { skipOutputValidation?: boolean };
+  options?: ToolCallOptions;
 }
 
 /**
@@ -909,6 +923,8 @@ export class InspectorClient extends InspectorClientEventTarget {
   private transportClientFactory: CreateTransport;
   private fetchFn?: typeof fetch;
   private effectiveAuthFetch: typeof fetch;
+  /** Server Card and AI Catalog requests; see {@link getServerCardFetch}. */
+  private readonly serverCardFetch: typeof fetch;
   /**
    * Destination-guard refusals seen on this client's fetch chains (#2846),
    * oldest first, one entry per distinct URL and reason, at most
@@ -1041,6 +1057,17 @@ export class InspectorClient extends InspectorClientEventTarget {
     const oauthBase =
       options.environment.oauthFetch &&
       withFetchRefusalReporting(options.environment.oauthFetch, reportRefusal);
+    // Server Card requests (#3368) are credential-free public metadata, so
+    // they sit on the guarded base with none of the chain's header, override
+    // or OAuth wrappers: the OAuth base (Node's destination guard) when there
+    // is one, else the transport base (the web relay, guarded server-side).
+    // Tracked under their own category so they show in the Network tab.
+    this.serverCardFetch = createFetchTracker(oauthBase || transportBase, {
+      trackRequest: (entry) =>
+        this.dispatchFetchRequest({ ...entry, category: "discovery" }),
+      updateResponseBody: (id, body) =>
+        this.dispatchFetchRequestBodyUpdate(id, body),
+    });
     // Legacy SSE negotiates its message endpoint inside the stream, so its path
     // is unknowable here and the exemption has to widen to the origin.
     // Streamable HTTP sends everything to the configured URL, so the path rule
@@ -2779,6 +2806,16 @@ export class InspectorClient extends InspectorClientEventTarget {
    * including those OAuth discovery recovered from by trying another URL.
    * A copy; listen for `fetchRefused` to hear about new ones.
    */
+  /**
+   * The fetch for this server's Server Card and AI Catalog requests (#3368):
+   * credential-free, on the destination-guarded base, reporting refusals
+   * through `fetchRefused`, and recorded in the Network tab under the
+   * `discovery` category. Pass it as `ServerCardFetchSetup.fetch`.
+   */
+  getServerCardFetch(): typeof fetch {
+    return this.serverCardFetch;
+  }
+
   getFetchRefusals(): FetchRefusal[] {
     return [...this.fetchRefusals];
   }
@@ -3592,10 +3629,30 @@ export class InspectorClient extends InspectorClientEventTarget {
 
   /**
    * Fetch a single page of tools without updating the client's internal list.
+   *
+   * The page leaves out the tools the SEP-2243 rule excludes and returns them
+   * in `excluded` with their reason, so a page reader shows the same list the
+   * aggregate does (#3343). The client's own excluded set is not touched: it
+   * describes the aggregate, and only the caller knows which pages it still
+   * holds.
    */
   async listTools(
     cursor?: string,
     metadata?: RequestMetadata,
+  ): Promise<{
+    tools: Tool[];
+    nextCursor?: string;
+    excluded: ExcludedTool[];
+  }> {
+    const page = await this.requestToolsPage(cursor, metadata);
+    const { kept, excluded } = this.partitionXMcpHeaderTools(page.tools);
+    return { tools: kept, nextCursor: page.nextCursor, excluded };
+  }
+
+  /** One strict page of `tools/list` exactly as the server sent it. */
+  private async requestToolsPage(
+    cursor: string | undefined,
+    metadata: RequestMetadata | undefined,
   ): Promise<{ tools: Tool[]; nextCursor?: string }> {
     if (!this.client) {
       throw new Error("Client is not connected");
@@ -3623,7 +3680,7 @@ export class InspectorClient extends InspectorClientEventTarget {
   /**
    * Aggregate ALL pages of `tools/list` via the SDK's high-level
    * `client.listTools()` — the cache-aware verb. Unlike the single-page
-   * {@link listTools} (raw `client.request`, for pagination debugging), this is
+   * {@link listTools} (one `client.request`, for pagination debugging), this is
    * the path the managed tool list uses on refresh: the SDK walks every page,
    * applies the SEP-2243 `x-mcp-header` exclusion, and consults/writes its
    * response cache. `cacheMode` selects the disposition (`'use'` serves a
@@ -3647,7 +3704,11 @@ export class InspectorClient extends InspectorClientEventTarget {
       // negotiated era's wire schema — see `toolItemSchemaForEra`.
       itemSchema: toolItemSchemaForEra(this.isModernEra()),
       metadata: options?.metadata,
-      finalize: (salvaged) => this.excludeInvalidXMcpHeaderTools(salvaged),
+      // The SDK filters the strict aggregate before we see it, so the salvage
+      // path reapplies the rule itself: otherwise one ordinary malformed tool
+      // anywhere in the list would trip the fallback and quietly readmit every
+      // invalid-header tool alongside it. `refreshExcludedTools` reports them.
+      finalize: (salvaged) => this.partitionXMcpHeaderTools(salvaged).kept,
       aggregate: async () => [
         ...(
           await this.client!.listTools(
@@ -3816,21 +3877,25 @@ export class InspectorClient extends InspectorClientEventTarget {
   }
 
   /**
-   * Drop the tools the SDK would have excluded from `tools/list` for invalid
-   * `x-mcp-header` annotations (SEP-2243).
-   *
-   * The strict aggregate is filtered by the SDK before we see it, so the
-   * salvage path has to reapply the same rule itself: otherwise one ordinary
-   * malformed tool anywhere in the list would trip the fallback and quietly
-   * readmit every invalid-header tool alongside it — turning a rendering fix
-   * into a spec violation. The dropped tools are still reported through
-   * `refreshExcludedTools`, which lists them with their reason.
+   * Split tools the way the SDK's own `tools/list` filter does: those kept, and
+   * those excluded for invalid `x-mcp-header` annotations (SEP-2243), each with
+   * its reason. Keeps everything on a connection that does not exclude.
    */
-  private excludeInvalidXMcpHeaderTools(tools: Tool[]): Tool[] {
-    if (!this.excludesInvalidXMcpHeaderTools()) return tools;
-    return tools.filter(
-      (tool) => scanXMcpHeaderDeclarations(tool.inputSchema).valid,
-    );
+  private partitionXMcpHeaderTools(tools: Tool[]): {
+    kept: Tool[];
+    excluded: ExcludedTool[];
+  } {
+    if (!this.excludesInvalidXMcpHeaderTools()) {
+      return { kept: tools, excluded: [] };
+    }
+    const kept: Tool[] = [];
+    const excluded: ExcludedTool[] = [];
+    for (const tool of tools) {
+      const scan = scanXMcpHeaderDeclarations(tool.inputSchema);
+      if (scan.valid) kept.push(tool);
+      else excluded.push({ tool, reason: scan.reason });
+    }
+    return { kept, excluded };
   }
 
   /**
@@ -4012,7 +4077,7 @@ export class InspectorClient extends InspectorClientEventTarget {
   ): Promise<ExcludedTool[]> {
     const excluded: ExcludedTool[] = [];
     // Gated to connections that actually exclude; otherwise this is a pure
-    // no-op (no round trip). The raw `listTools` below guards the connection.
+    // no-op (no round trip). The raw page request below guards the connection.
     if (this.excludesInvalidXMcpHeaderTools()) {
       const seenCursors = new Set<string>();
       let cursor: string | undefined;
@@ -4025,10 +4090,7 @@ export class InspectorClient extends InspectorClientEventTarget {
         if (pages >= LIST_MAX_PAGES) throw listPaginationExceeded("tools/list");
         pages += 1;
         const page = await this.listToolsForScan(cursor, metadata);
-        for (const tool of page.tools) {
-          const scan = scanXMcpHeaderDeclarations(tool.inputSchema);
-          if (!scan.valid) excluded.push({ tool, reason: scan.reason });
-        }
+        excluded.push(...this.partitionXMcpHeaderTools(page.tools).excluded);
         cursor = page.nextCursor;
         if (cursor !== undefined) {
           /* v8 ignore next -- defensive: a spec-compliant server never repeats a cursor; this guards a non-converging server from an infinite walk (mirrors the SDK's drainList guard) */
@@ -4204,7 +4266,7 @@ export class InspectorClient extends InspectorClientEventTarget {
     nextCursor?: string;
   }> {
     try {
-      return await this.listTools(cursor, metadata);
+      return await this.requestToolsPage(cursor, metadata);
     } catch (err) {
       if (!isSalvageableRejection(err)) throw err;
       // Capture before the re-fetch, for the reason `salvageList` documents:
@@ -4294,6 +4356,7 @@ export class InspectorClient extends InspectorClientEventTarget {
    * @param generalMetadata Optional general metadata
    * @param toolSpecificMetadata Optional tool-specific metadata (takes precedence over general)
    * @param taskOptions Optional task options (e.g. ttl) for task-augmented requests
+   * @param options Optional call behavior; see {@link ToolCallOptions}
    * @returns Tool call response
    */
   async callTool(
@@ -4302,7 +4365,7 @@ export class InspectorClient extends InspectorClientEventTarget {
     generalMetadata?: RequestMetadata,
     toolSpecificMetadata?: RequestMetadata,
     taskOptions?: { ttl?: number },
-    options?: { skipOutputValidation?: boolean },
+    options?: ToolCallOptions,
   ): Promise<ToolCallInvocation> {
     if (!this.client) {
       throw new Error("Client is not connected");
@@ -4467,11 +4530,14 @@ export class InspectorClient extends InspectorClientEventTarget {
    * `inputSchema` declares (the Tools form hands everything over as text).
    * Shared by the two `tools/call` entry points — {@link attemptToolCall} and
    * {@link callToolStream} — so both put the SAME arguments on the wire.
+   * `options.verbatimArgs` skips it, for arguments that are already typed JSON.
    */
   private convertStringToolArgs(
     tool: Tool,
     args: Record<string, JsonValue>,
+    options: ToolCallOptions | undefined,
   ): Record<string, JsonValue> {
+    if (options?.verbatimArgs) return args;
     const stringArgs: Record<string, string> = {};
     for (const [key, value] of Object.entries(args)) {
       if (typeof value === "string") {
@@ -4627,7 +4693,7 @@ export class InspectorClient extends InspectorClientEventTarget {
       options,
     } = request;
     if (!this.client) throw new Error("Client is not connected");
-    const convertedArgs = this.convertStringToolArgs(tool, args);
+    const convertedArgs = this.convertStringToolArgs(tool, args, options);
     const callMetadata =
       generalMetadata || toolSpecificMetadata
         ? { ...(generalMetadata || {}), ...(toolSpecificMetadata || {}) }
@@ -4980,6 +5046,7 @@ export class InspectorClient extends InspectorClientEventTarget {
    * @param generalMetadata Optional general metadata
    * @param toolSpecificMetadata Optional tool-specific metadata (takes precedence over general)
    * @param taskOptions Optional task options (e.g. ttl) for task-augmented requests
+   * @param options Optional call behavior; see {@link ToolCallOptions}
    * @returns Tool call response
    */
   async callToolStream(
@@ -4988,9 +5055,9 @@ export class InspectorClient extends InspectorClientEventTarget {
     generalMetadata?: RequestMetadata,
     toolSpecificMetadata?: RequestMetadata,
     taskOptions?: { ttl?: number },
-    options?: { skipOutputValidation?: boolean },
+    options?: ToolCallOptions,
   ): Promise<ToolCallInvocation> {
-    const convertedArgs = this.convertStringToolArgs(tool, args);
+    const convertedArgs = this.convertStringToolArgs(tool, args, options);
     const callMetadata =
       generalMetadata || toolSpecificMetadata
         ? { ...(generalMetadata || {}), ...(toolSpecificMetadata || {}) }
@@ -5767,9 +5834,9 @@ export class InspectorClient extends InspectorClientEventTarget {
    * spec attaches to all four live in one place:
    *
    * - the connection gate ({@link assertEventsAllowed});
-   * - `params.name` taken from the event type, so the `Mcp-Name` header the
-   *   transport's fetch wrapper derives from it (`createEventsMcpNameFetch`)
-   *   always names the type the `Mcp-Param-*` headers were built from;
+   * - `params.name` taken from the event type, so the `Mcp-Name` header the SDK
+   *   transport derives from it always names the type the `Mcp-Param-*` headers
+   *   were built from;
    * - the `Mcp-Param-*` headers for annotated arguments, on the per-request
    *   `headers` option the tools path uses. Only on a modern connection — the
    *   gate already guarantees that — and harmlessly ignored on stdio.

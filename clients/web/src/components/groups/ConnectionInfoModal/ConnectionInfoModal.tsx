@@ -19,6 +19,7 @@ import {
   type ListCounts,
   type OAuthDetails,
 } from "../ConnectionInfoContent/ConnectionInfoContent";
+import type { ServerCardDocumentState } from "@inspector/core/extension/server-card/serverCardDocument.js";
 
 const AppModalLg = Modal.Root.withProps({
   size: "lg",
@@ -53,6 +54,11 @@ export interface ConnectionInfoModalProps {
   listCounts?: ListCounts;
   oauth?: OAuthDetails;
   onClearOAuth?: () => void;
+  /** The connected server's Server Card state (#3368); see the content. */
+  serverCard?: ServerCardDocumentState;
+  onRefreshServerCard?: () => void;
+  /** Opens the hosting checks for a card URL (#3369). */
+  onRunHostingChecks?: (cardUrl: string) => void;
 }
 
 export function ConnectionInfoModal({
@@ -68,6 +74,9 @@ export function ConnectionInfoModal({
   listCounts,
   oauth,
   onClearOAuth,
+  serverCard,
+  onRefreshServerCard,
+  onRunHostingChecks,
 }: ConnectionInfoModalProps) {
   return (
     // Compound Modal so the header lives in `Modal.Header` (sticky by design)
@@ -98,6 +107,9 @@ export function ConnectionInfoModal({
             listCounts={listCounts}
             oauth={oauth}
             onClearOAuth={onClearOAuth}
+            serverCard={serverCard}
+            onRefreshServerCard={onRefreshServerCard}
+            onRunHostingChecks={onRunHostingChecks}
           />
         </Modal.Body>
       </Modal.Content>

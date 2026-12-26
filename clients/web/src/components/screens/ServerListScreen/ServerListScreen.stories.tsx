@@ -12,6 +12,7 @@ const meta: Meta<typeof ServerListScreen> = {
     onAddManually: fn(),
     onImportConfig: fn(),
     onImportServerJson: fn(),
+    onImportServerCard: fn(),
     onExport: fn(),
     onToggleConnection: fn(),
     onConnectionInfo: fn(),

@@ -38,7 +38,7 @@ import { snapshotHostContext } from "./hostContext";
 import { observeAppCapabilities } from "./appCapabilities";
 import { gateAppToolCalls } from "./appToolVisibility";
 import type { ServerToolLookup } from "./appToolVisibility";
-import { endAppView, watchAppView } from "./appViewLiveness";
+import { currentPageSignal, endAppView, watchAppView } from "./appViewLiveness";
 import { appSourceTitle } from "./appRenderSource";
 import type { AppRenderSource, BridgeFactory } from "./AppRenderer";
 import type { AppDownloadConfirmRequest } from "../../../lib/appDownloadConfirmController";
@@ -149,7 +149,8 @@ export interface AppBridgeFactoryDeps {
    * Asynchronous by contract: the prompt must leave the host's event loop
    * running, so the sandbox proxy's report that the view has left
    * ({@link watchAppView}) is still processed while it is open. `signal` aborts
-   * when that happens, or when the bridge is disposed, and the prompt is then
+   * when that happens, when a dedicated-origin app's page is replaced, or when
+   * the bridge is disposed, and the prompt is then
    * dismissed and resolves `false`. Omitted, every download is declined — a
    * host that cannot ask the user must not act without asking.
    */
@@ -371,10 +372,10 @@ export function createAppBridgeFactory(
     const bridge = new AppBridge(client, HOST_INFO, hostCapabilities, {
       hostContext: snapshotHostContext(iframe, HOST_AVAILABLE_DISPLAY_MODES),
     });
-    // Aborts once the view this bridge was built for is gone: the proxy closed
-    // its frame, the host disposed the bridge, or the transport closed. Host
-    // work the view asked for is bound to it (see `ondownloadfile`).
-    const viewGone = watchAppView(bridge, targetWindow);
+    // Tracks the view this bridge was built for: gone once the proxy closed its
+    // frame, the host disposed the bridge, or the transport closed. Host work
+    // is bound to the page in it that asked (see `ondownloadfile`).
+    watchAppView(bridge, targetWindow);
 
     // The double-iframe proxy posts `sandboxready` once it can receive content.
     // Read the tool's UI resource and hand its HTML (plus any sandbox/permission
@@ -490,10 +491,10 @@ export function createAppBridgeFactory(
     // declined prompt, an empty/oversized payload, or a thrown error all
     // return isError.
     //
-    // The request is bound to the view that made it. The prompt is the host's
+    // The request is bound to the page that made it. The prompt is the host's
     // own asynchronous dialog (never a blocking native one, which would stall
     // the event loop and with it the proxy's report that the view has left),
-    // and it is dismissed as declined once the view is gone. The view is
+    // and it is dismissed as declined once the page is gone. The page is
     // re-checked after approval, the last point where a departure reported
     // while the prompt was open can be seen.
     bridge.ondownloadfile = async ({ contents }) => {
@@ -509,7 +510,8 @@ export function createAppBridgeFactory(
         );
         return { isError: true };
       }
-      if (!deps.confirmDownload || viewGone.aborted) return { isError: true };
+      const pageGone = currentPageSignal(bridge);
+      if (!deps.confirmDownload || pageGone.aborted) return { isError: true };
       const items = contents.map((item) =>
         sanitizeDownloadLabel(describeDownloadItem(item, true)),
       );
@@ -519,9 +521,9 @@ export function createAppBridgeFactory(
           count: contents.length,
           items,
         },
-        viewGone,
+        pageGone,
       );
-      if (!approved || viewGone.aborted) return { isError: true };
+      if (!approved || pageGone.aborted) return { isError: true };
       let succeeded = 0;
       const skipped: string[] = [];
       for (const item of contents) {
@@ -529,7 +531,7 @@ export function createAppBridgeFactory(
         // departure between items: this only catches an abort raised by the
         // host's own code during an earlier item. A cheap guard, not a claim
         // that a departure mid-batch is observable.
-        if (viewGone.aborted) {
+        if (pageGone.aborted) {
           console.warn(
             "[mcp-app] the requesting view is gone; the rest of the download batch was not acted on",
           );

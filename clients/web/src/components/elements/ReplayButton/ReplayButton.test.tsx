@@ -16,4 +16,13 @@ describe("ReplayButton", () => {
     await user.click(screen.getByRole("button", { name: "Replay" }));
     expect(onReplay).toHaveBeenCalledTimes(1);
   });
+
+  it("takes a custom accessible name and can be disabled", () => {
+    renderWithMantine(
+      <ReplayButton onReplay={vi.fn()} ariaLabel="Re-run Run #2" disabled />,
+    );
+    expect(
+      screen.getByRole("button", { name: "Re-run Run #2" }),
+    ).toBeDisabled();
+  });
 });

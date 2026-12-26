@@ -28,7 +28,7 @@ const entry: FetchRequestEntry = {
 const baseProps = {
   entries: [entry],
   filterText: "",
-  visibleCategories: { auth: true, transport: true } as const,
+  visibleCategories: { auth: true, transport: true, discovery: true } as const,
   onClear: vi.fn(),
   onExport: vi.fn(),
   sortDirection: "newest-first" as const,
@@ -48,7 +48,7 @@ describe("NetworkStreamPanel", () => {
     renderWithMantine(
       <NetworkStreamPanel
         {...baseProps}
-        visibleCategories={{ auth: false, transport: false }}
+        visibleCategories={{ auth: false, transport: false, discovery: false }}
       />,
     );
     expect(screen.getByText("No network requests")).toBeInTheDocument();
@@ -250,7 +250,7 @@ describe("NetworkStreamPanel", () => {
         <NetworkStreamPanel
           {...baseProps}
           entries={[entry, authEntry]}
-          visibleCategories={{ auth: true, transport: false }}
+          visibleCategories={{ auth: true, transport: false, discovery: false }}
           embedded
         />,
       );
@@ -298,7 +298,11 @@ describe("NetworkStreamPanel", () => {
       renderWithMantine(
         <NetworkStreamPanel
           {...baseProps}
-          visibleCategories={{ auth: false, transport: false }}
+          visibleCategories={{
+            auth: false,
+            transport: false,
+            discovery: false,
+          }}
           embedded
         />,
       );

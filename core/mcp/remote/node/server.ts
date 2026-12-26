@@ -37,6 +37,11 @@ import {
 } from "./webhookReceiver.js";
 import { WEBHOOK_RECEIVER_PATH } from "../constants.js";
 import {
+  checkEd25519Jwk,
+  MAX_SIGNING_KEYS,
+  type Ed25519Jwk,
+} from "../../../extension/events/serverIdentity.js";
+import {
   findFetchTargetError,
   guardedFetch,
   normalizeFetchHeaders,
@@ -100,6 +105,10 @@ import {
   stripInspectorFields,
 } from "../../serverList.js";
 import { toRecord } from "../../../json/jsonUtils.js";
+import {
+  isServerCardSource,
+  normalizeServerCardSource,
+} from "../../../extension/server-card/source.js";
 import { isSkillCatalogLimit } from "../../../extension/skills/conformance.js";
 import { resolveImportSource } from "../../import/resolveSource.js";
 import { RemoteSession, type SessionEvent } from "./remote-session.js";
@@ -165,10 +174,46 @@ import { ZodError } from "zod";
 const SSE_PRIMING_COMMENT = ":\n\n";
 
 /**
+ * Written to every held-open SSE stream each {@link SSE_KEEPALIVE_MS}, so a
+ * reverse proxy does not take a quiet stream for a dead one and close it
+ * (#3331). Losing `/api/tab/stream` that way ends every MCP session attached
+ * to it, and the replacement stream does not bring them back. A comment, so
+ * no client sees an event.
+ */
+const SSE_KEEPALIVE_COMMENT = ": keepalive\n\n";
+/**
+ * The interval the HTML standard suggests for this; well inside the 60 s idle
+ * timeout that nginx and AWS load balancers default to.
+ */
+export const SSE_KEEPALIVE_MS = 15_000;
+
+/**
  * How long `mcp.json` has to stay unchanged before an edit is reported, and how
  * long after the watcher's start we check for an edit it could not see.
  */
 const WATCH_SETTLE_MS = 100;
+
+/** What the `mcp.json` watcher compares to tell an edit from no edit (#3354). */
+interface ConfigFingerprint {
+  mtimeMs: number;
+  /** `null` when the file exists but could not be read. */
+  contents: string | null;
+}
+
+/**
+ * Whether two looks at the catalog saw the same file. Contents unread on
+ * either side leave the mtime to decide, so a read failure is never taken for
+ * an edit.
+ */
+function sameFingerprint(
+  a: ConfigFingerprint,
+  b: ConfigFingerprint | null,
+): boolean {
+  if (b === null || a.mtimeMs !== b.mtimeMs) return false;
+  return (
+    a.contents === null || b.contents === null || a.contents === b.contents
+  );
+}
 
 /** How often a missing `mcp.json` is checked for, while someone is listening. */
 const MISSING_CONFIG_POLL_MS = 250;
@@ -241,6 +286,10 @@ export interface PrimableSseStream {
  * handed to the stream reach the client, and the stream is closed — so a
  * terminated session does not hold its events response open until the
  * browser happens to abort it.
+ *
+ * While held, the stream also carries a comment every
+ * {@link SSE_KEEPALIVE_MS} (#3331). The timer stops with the cleanup, so it
+ * never outlives the stream.
  */
 export async function primeAndHoldSseStream(
   stream: PrimableSseStream,
@@ -252,6 +301,11 @@ export async function primeAndHoldSseStream(
   prime: () => Promise<unknown> = () => stream.write(SSE_PRIMING_COMMENT),
 ): Promise<void> {
   let done = false;
+  const keepalive = setInterval(() => {
+    stream.write(SSE_KEEPALIVE_COMMENT).catch(() => {
+      // The peer is gone; the abort listener below stops the timer.
+    });
+  }, SSE_KEEPALIVE_MS);
   // Hono's `abort()` guards its own re-entry, but the guard belongs here
   // too: this helper's contract is exactly-once teardown, and running a
   // caller's cleanup twice would double-delete a subscriber that has
@@ -259,6 +313,7 @@ export async function primeAndHoldSseStream(
   const finish = (): boolean => {
     if (done) return false;
     done = true;
+    clearInterval(keepalive);
     cleanup();
     return true;
   };
@@ -965,6 +1020,27 @@ export function createRemoteApp(
     }
   };
 
+  /**
+   * The catalog's mtime and contents right now, or `null` when it is gone. An
+   * mtime alone cannot tell two writes apart that land in one tick of a coarse
+   * filesystem clock (Windows, #3354), so the contents decide those. The
+   * catalog is small enough to read whole. `contents` is `null` when the file
+   * is there but cannot be read, which is not a deletion.
+   */
+  const configFingerprint = (): ConfigFingerprint | null => {
+    let mtimeMs: number;
+    try {
+      mtimeMs = statSync(mcpConfigPath).mtimeMs;
+    } catch {
+      return null;
+    }
+    try {
+      return { mtimeMs, contents: readFileSync(mcpConfigPath, "utf-8") };
+    } catch {
+      return { mtimeMs, contents: null };
+    }
+  };
+
   // chokidar runs only while the catalog exists. Asked to watch a missing file
   // it watches the parent directory, which on macOS goes through FSEvents: on
   // a busy machine those events come seconds late or never, so it may not learn
@@ -1010,10 +1086,11 @@ export function createRemoteApp(
   };
 
   // chokidar attaches asynchronously, and an edit made before it has is never
-  // reported. So the mtime is read synchronously here and compared once the
-  // watcher is live: every edit after this call is seen by one or the other.
+  // reported. So the file's fingerprint is read synchronously here and compared
+  // once the watcher is live: every edit after this call is seen by one or the
+  // other.
   const startWatcher = (): void => {
-    const mtimeAtStart = configMtimeMs();
+    const fingerprintAtStart = configFingerprint();
     // `awaitWriteFinish` coalesces the multi-event sequence editors produce
     // when they save via temp-file + rename (the watched path briefly
     // disappears then reappears). The stability threshold also covers our
@@ -1039,21 +1116,27 @@ export function createRemoteApp(
     };
     watcher.on("all", onEvent);
     watcher.on("error", handleWatcherError);
-    // Looks again for as long as the mtime keeps moving, so a file still being
+    // Looks again for as long as the file keeps changing, so a file still being
     // written is not reported.
-    const reportEditDuringStart = (mtimeLastSeen: number | null): void => {
+    const reportEditDuringStart = (
+      lastSeen: ConfigFingerprint | null,
+    ): void => {
       if (mcpConfigWatcher !== watcher) return;
-      const mtime = configMtimeMs();
-      if (mtime === null) onEvent("unlink");
-      else if (mtime === mtimeAtStart) return;
-      else if (mtime === mtimeLastSeen) onEvent("change");
-      else setTimeout(() => reportEditDuringStart(mtime), WATCH_SETTLE_MS);
+      const fingerprint = configFingerprint();
+      if (fingerprint === null) onEvent("unlink");
+      else if (sameFingerprint(fingerprint, fingerprintAtStart)) return;
+      else if (sameFingerprint(fingerprint, lastSeen)) onEvent("change");
+      else
+        setTimeout(() => reportEditDuringStart(fingerprint), WATCH_SETTLE_MS);
     };
     // Not on "ready" itself: on macOS the kernel starts reporting a file only
     // once the event loop next polls, so an edit made just after "ready" can
     // still be missed.
     watcher.on("ready", () =>
-      setTimeout(() => reportEditDuringStart(mtimeAtStart), WATCH_SETTLE_MS),
+      setTimeout(
+        () => reportEditDuringStart(fingerprintAtStart),
+        WATCH_SETTLE_MS,
+      ),
     );
   };
 
@@ -2639,6 +2722,14 @@ export function createRemoteApp(
         error: "settings.cookieJar must be a boolean",
       };
     }
+    // Optional on the wire; one of the two source shapes when present (#3376).
+    if (obj.serverCard !== undefined && !isServerCardSource(obj.serverCard)) {
+      return {
+        ok: false,
+        error:
+          'settings.serverCard must be { kind: "url", cardUrl } or { kind: "inline", catalogUrl, identifier }',
+      };
+    }
     // maxFetchRequests is optional on the wire (older clients won't send it);
     // when present it must be a non-negative number (0 = unlimited), otherwise
     // it defaults below.
@@ -2839,6 +2930,11 @@ export function createRemoteApp(
       }),
       // Absent → unset (off); only an explicit true is carried (#2936).
       ...(obj.cookieJar === true && { cookieJar: true }),
+      // Validated above; rebuilt so a stray key on the source never reaches
+      // disk (#3376).
+      ...(isServerCardSource(obj.serverCard) && {
+        serverCard: normalizeServerCardSource(obj.serverCard),
+      }),
       // Absent → product default, matching the read side. The default is the
       // omit-sentinel in inspectorSettingsToStoredFields, so a client that
       // didn't send one writes no spurious maxFetchRequests to disk.
@@ -4187,14 +4283,33 @@ export function createRemoteApp(
   };
 }
 
-/** Upper bound on a `POST /api/events/webhook/*` body: a secret or a URL. */
+/** Upper bound on a `POST /api/events/webhook/*` body: a secret (with its card keys) or a URL. */
 const MAX_WEBHOOK_API_BODY_BYTES = 16 * 1024;
+
+/**
+ * The `signingKeys` of a secret registration (#3370): absent means none, and
+ * anything else must be an array of ed25519 public JWKs within the cap. The
+ * browser sends only keys it read through the trusted-card path; this checks
+ * the shape again because the route is the boundary. Undefined on a refusal.
+ */
+function signingKeysOf(value: unknown): Ed25519Jwk[] | undefined {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > MAX_SIGNING_KEYS)
+    return undefined;
+  const keys: Ed25519Jwk[] = [];
+  for (const item of value) {
+    const checked = checkEd25519Jwk(item);
+    if ("problem" in checked) return undefined;
+    keys.push(checked.key);
+  }
+  return keys;
+}
 
 /**
  * The authenticated half of the webhook receiver (#3064), under the app's
  * origin and token middleware like every other `/api/*` route:
  *
- * - `POST /api/events/webhook/secrets` `{ secret, subscriptionId? }` — accept
+ * - `POST /api/events/webhook/secrets` `{ secret, subscriptionId?, signingKeys? }` — accept
  *   deliveries signed with it. The browser calls this before each webhook
  *   subscribe, since the server's verification challenge arrives during the
  *   subscribe; `subscriptionId` is the id a previous grant of the same
@@ -4218,11 +4333,16 @@ function registerWebhookRoutes(
   });
 
   app.post("/api/events/webhook/secrets", limit, async (c) => {
-    let body: { secret?: unknown; subscriptionId?: unknown };
+    let body: {
+      secret?: unknown;
+      subscriptionId?: unknown;
+      signingKeys?: unknown;
+    };
     try {
       body = (await c.req.json()) as {
         secret?: unknown;
         subscriptionId?: unknown;
+        signingKeys?: unknown;
       };
     } catch {
       return c.json({ error: "Invalid JSON body" }, 400);
@@ -4233,9 +4353,20 @@ function registerWebhookRoutes(
     ) {
       return c.json({ error: "subscriptionId must be a string" }, 400);
     }
+    const signingKeys = signingKeysOf(body.signingKeys);
+    if (signingKeys === undefined) {
+      return c.json(
+        {
+          error: `signingKeys must be an array of at most ${MAX_SIGNING_KEYS} ed25519 public JWKs`,
+        },
+        400,
+      );
+    }
+    // Keys `signingKeysOf` passed always import, so a refusal here is the
+    // secret's.
     if (
       typeof body.secret !== "string" ||
-      !receiver.register(body.secret, body.subscriptionId)
+      !receiver.register(body.secret, body.subscriptionId, signingKeys)
     ) {
       return c.json({ error: "secret must be a whsec_ webhook secret" }, 400);
     }

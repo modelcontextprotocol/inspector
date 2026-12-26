@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import type { Resource } from "@modelcontextprotocol/client";
 import type { InspectorServerSettings } from "@inspector/core/mcp/types.js";
 import { PagedResourcesState } from "@inspector/core/mcp/state/pagedResourcesState";
@@ -269,6 +269,116 @@ describe("PagedResourcesState", () => {
       expect(await errored).toBe(boom);
       expect(spState.getError()).toBe(boom);
       spState.destroy();
+    });
+  });
+
+  // #3327: the session outlives a same-user sign-in, so no `connect` follows it
+  // and this store has to reload by itself.
+  describe("a sign-in that keeps the session (#3327)", () => {
+    function connected(settings?: InspectorServerSettings) {
+      const spClient = new FakeInspectorClient({ serverSettings: settings });
+      spClient.setStatus("connected");
+      return { spClient, spState: new PagedResourcesState(spClient) };
+    }
+
+    /** Hold the next page request open until the test settles it. */
+    function holdNextPage(spClient: FakeInspectorClient) {
+      const held: { resolve: (item: Resource) => void; reject: () => void } = {
+        resolve: () => {},
+        reject: () => {},
+      };
+      spClient.listResources.mockImplementationOnce(
+        () =>
+          new Promise((resolve, reject) => {
+            held.resolve = (item) => resolve({ resources: [item] });
+            held.reject = () => reject(new Error("old grant"));
+          }),
+      );
+      return held;
+    }
+
+    it("reloads page 1, dropping the old grant's pages and cursor", async () => {
+      const { spClient, spState } = connected(PAGINATED_SETTINGS);
+      spClient.queueResourcePages(
+        { resources: [resource("a")], nextCursor: "old-2" },
+        { resources: [resource("b")], nextCursor: "old-3" },
+        { resources: [resource("granted")], nextCursor: "new-2" },
+      );
+      await spState.loadPage();
+      await spState.loadPage("old-2");
+      const errors: (Error | null)[] = [];
+      spState.addEventListener("errorChange", (e) => errors.push(e.detail));
+
+      spClient.dispatchTypedEvent("sessionReauthorized");
+      // Cleared at once: a "Load next page" on an old cursor must not be offered.
+      expect(spState.getPagination()).toEqual({
+        nextCursor: undefined,
+        pageCount: 0,
+      });
+      await vi.waitFor(() =>
+        expect(spState.getResources()).toEqual([resource("granted")]),
+      );
+      expect(spClient.listResources).toHaveBeenLastCalledWith(
+        undefined,
+        undefined,
+      );
+      expect(spState.getPagination()).toEqual({
+        nextCursor: "new-2",
+        pageCount: 1,
+      });
+      expect(errors).toEqual([]);
+    });
+
+    it("leaves the store alone when paginated mode is off", async () => {
+      const { spClient, spState } = connected();
+      spClient.queueResourcePages({ resources: [resource("a")] });
+      await spState.loadPage();
+      spClient.dispatchTypedEvent("sessionReauthorized");
+      expect(spClient.listResources).toHaveBeenCalledTimes(1);
+      expect(spState.getResources()).toEqual([resource("a")]);
+    });
+
+    it("is neither held up nor overwritten by a page requested before it", async () => {
+      const { spClient, spState } = connected(PAGINATED_SETTINGS);
+      const held = holdNextPage(spClient);
+      const stale = spState.loadPage();
+      spClient.queueResourcePages({ resources: [resource("granted")] });
+      spClient.dispatchTypedEvent("sessionReauthorized");
+      await vi.waitFor(() =>
+        expect(spState.getResources()).toEqual([resource("granted")]),
+      );
+
+      held.resolve(resource("stale"));
+      expect(await stale).toEqual({ resources: [], nextCursor: undefined });
+      expect(spState.getResources()).toEqual([resource("granted")]);
+      expect(spState.getPagination().pageCount).toBe(1);
+    });
+
+    it("keeps an older page's failure out, and its guard release", async () => {
+      const { spClient, spState } = connected(PAGINATED_SETTINGS);
+      const old = holdNextPage(spClient);
+      const stale = spState.loadPage();
+      const current = holdNextPage(spClient);
+      spClient.dispatchTypedEvent("sessionReauthorized");
+
+      old.reject();
+      await expect(stale).rejects.toThrow("old grant");
+      expect(spState.getError()).toBeNull();
+      // The reload still holds the double-click guard.
+      await spState.loadPage();
+      expect(spClient.listResources).toHaveBeenCalledTimes(2);
+
+      current.resolve(resource("granted"));
+      await vi.waitFor(() =>
+        expect(spState.getResources()).toEqual([resource("granted")]),
+      );
+    });
+
+    it("stops listening once destroyed", () => {
+      const { spClient, spState } = connected(PAGINATED_SETTINGS);
+      spState.destroy();
+      spClient.dispatchTypedEvent("sessionReauthorized");
+      expect(spClient.listResources).not.toHaveBeenCalled();
     });
   });
 });

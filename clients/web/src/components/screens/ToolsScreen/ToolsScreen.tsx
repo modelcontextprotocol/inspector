@@ -29,6 +29,7 @@ import type { RunLoadTest } from "../../../lib/loadTest";
 import { useStackedLayout } from "../../../hooks/useStackedLayout";
 import { collectSchemaDefaults, toFormSchema } from "../../../utils/jsonUtils";
 import { effectiveRunAsTask, findToolByRowKey } from "../../../utils/toolUtils";
+import type { ToolHintFilter } from "../../../utils/toolHints";
 import {
   EMPTY_TOOL_RUN_HISTORY,
   runsForTool,
@@ -69,6 +70,10 @@ export interface ToolsUiState {
   selectedToolKey?: string;
   formValues: Record<string, unknown>;
   search: string;
+  /** Whether the sidebar's hint-count matrix is open (#3333). */
+  hintCountsOpen: boolean;
+  /** The matrix cell the tool list is filtered to, if any. */
+  hintFilter?: ToolHintFilter;
   // Screen-level "Run as task" toggle, shared across tools (not per-tool):
   // selecting a different tool keeps the current value. Persists across tab
   // navigation like the rest of the UI state, and is only honored for the
@@ -164,6 +169,15 @@ const ContentCard = Card.withProps({
   withBorder: true,
   padding: "lg",
   variant: "preview",
+});
+
+// The Call History card: the `preview` card's behavior on the Monitor
+// sidebar's panel surface, so its entries (Card `inset`, like the monitor's)
+// read the same as the Protocol messages beside it (#3362).
+const HistoryCard = Card.withProps({
+  withBorder: true,
+  padding: "lg",
+  variant: "monitorPanel",
 });
 
 // Full-height card for the empty placeholder (used with `flex={1}`) so it fills
@@ -313,13 +327,13 @@ export function ToolsScreen({
 
   const historyNode =
     selectedTool && runs.length > 0 ? (
-      <ContentCard flex={stacked ? "0 0 auto" : undefined}>
+      <HistoryCard flex={stacked ? "0 0 auto" : undefined}>
         <ToolRunHistoryPanel
           runs={runs}
           isExecuting={isExecuting}
           onRerun={(run) => handleRerun(selectedTool, run)}
         />
-      </ContentCard>
+      </HistoryCard>
     ) : null;
 
   const formNode = selectedTool ? (
@@ -368,11 +382,19 @@ export function ToolsScreen({
             malformedListItems={malformedListItems}
             selectedKey={selectedToolKey}
             searchText={search}
+            hintCountsOpen={ui.hintCountsOpen}
+            hintFilter={ui.hintFilter}
             listChanged={listChanged}
             onRefreshList={onRefreshList}
             loadError={loadError}
             pagination={pagination}
             onSearchChange={(value) => onUiChange({ ...ui, search: value })}
+            onHintCountsOpenChange={(open) =>
+              onUiChange({ ...ui, hintCountsOpen: open })
+            }
+            onHintFilterChange={(filter) =>
+              onUiChange({ ...ui, hintFilter: filter })
+            }
             onSelectTool={handleSelectTool}
           />
         </SidebarCard>

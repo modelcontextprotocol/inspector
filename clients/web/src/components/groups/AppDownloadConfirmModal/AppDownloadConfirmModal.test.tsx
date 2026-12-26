@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import userEvent from "@testing-library/user-event";
 import {
+  fireEvent,
   renderWithMantine,
   screen,
   waitFor,
@@ -84,6 +85,34 @@ describe("AppDownloadConfirmModal", () => {
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus(),
     );
+  });
+
+  it("cannot be approved while held, by pointer or keyboard, but can be declined", async () => {
+    const onSettle = vi.fn();
+    const held = { ...entry, approvalHeld: true };
+    const { rerender } = renderWithMantine(
+      <AppDownloadConfirmModal entry={held} onSettle={onSettle} />,
+    );
+    const download = screen.getByRole("button", { name: "Download" });
+    const cancel = screen.getByRole("button", { name: "Cancel" });
+    await waitFor(() => expect(cancel).toHaveFocus());
+
+    fireEvent.click(download);
+    download.focus();
+    expect(download).not.toHaveFocus();
+    await userEvent.tab();
+    expect(download).not.toHaveFocus();
+    expect(onSettle).not.toHaveBeenCalled();
+
+    cancel.focus();
+    await userEvent.keyboard("{Enter}");
+    expect(onSettle).toHaveBeenCalledExactlyOnceWith("app-download-0", false);
+
+    // Released: focus has not moved to Download by itself.
+    rerender(<AppDownloadConfirmModal entry={entry} onSettle={onSettle} />);
+    expect(cancel).toHaveFocus();
+    await userEvent.click(download);
+    expect(onSettle).toHaveBeenLastCalledWith("app-download-0", true);
   });
 
   it("closes when its entry is withdrawn without an answer", () => {

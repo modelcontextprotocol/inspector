@@ -78,6 +78,22 @@ describe("parseSSE chunk boundaries", () => {
     ]);
   });
 
+  it("yields nothing for keepalive comments, and keeps the frames around them (#3331)", async () => {
+    expect(
+      await collect([
+        ": keepalive\n\n",
+        FRAME,
+        ": keep",
+        "alive\n\n",
+        FRAME,
+        ": keepalive\n\n",
+      ]),
+    ).toEqual([
+      { event: "message", data: '{"id":1,"result":"payload"}' },
+      { event: "message", data: '{"id":1,"result":"payload"}' },
+    ]);
+  });
+
   it("flushes a final frame when the stream ends without a blank line", async () => {
     expect(await collect(['event: message\ndata: {"id":9}\n'])).toEqual([
       { event: "message", data: '{"id":9}' },

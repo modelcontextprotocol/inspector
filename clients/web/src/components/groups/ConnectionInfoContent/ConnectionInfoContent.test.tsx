@@ -17,6 +17,7 @@ import {
   ConnectionInfoContent,
   SERVER_INFO_NOT_REPORTED_LABEL,
 } from "./ConnectionInfoContent";
+import { NOT_OFFERED } from "../../../test/fixtures/serverCard";
 
 const fullResult: InitializeResult = {
   protocolVersion: "2025-03-26",
@@ -54,6 +55,67 @@ function capabilityMark(label: string): string | undefined {
 }
 
 describe("ConnectionInfoContent", () => {
+  it("renders the Server Card section only when given a card state", async () => {
+    const user = userEvent.setup();
+    const onRefresh = vi.fn();
+    const onRun = vi.fn();
+    const { unmount } = renderWithMantine(
+      <ConnectionInfoContent
+        initializeResult={fullResult}
+        clientCapabilities={fullClientCaps}
+        transport="stdio"
+      />,
+    );
+    expect(screen.queryByTestId("server-card-section")).toBeNull();
+    unmount();
+    renderWithMantine(
+      <ConnectionInfoContent
+        initializeResult={fullResult}
+        clientCapabilities={fullClientCaps}
+        transport="streamable-http"
+        serverCard={NOT_OFFERED}
+        onRefreshServerCard={onRefresh}
+        onRunHostingChecks={onRun}
+      />,
+    );
+    expect(screen.getByTestId("server-card-section")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Refresh" }));
+    await user.click(
+      screen.getByRole("button", { name: "Run hosting checks" }),
+    );
+    expect(onRefresh).toHaveBeenCalledOnce();
+    expect(onRun).toHaveBeenCalledOnce();
+  });
+
+  it("lays every section out as an open accordion pleat (#3398)", () => {
+    renderWithMantine(
+      <ConnectionInfoContent
+        initializeResult={fullResult}
+        clientCapabilities={fullClientCaps}
+        transport="stdio"
+      />,
+    );
+    const pleats = screen
+      .getAllByRole("button")
+      .filter((button) => button.hasAttribute("aria-expanded"));
+    expect(pleats.map((button) => button.textContent)).toEqual([
+      "Server Implementation",
+      "Capabilities",
+      "Extensions",
+      "Server Instructions",
+    ]);
+    for (const pleat of pleats) {
+      expect(pleat).toHaveAttribute("aria-expanded", "true");
+    }
+    // Pleat titles are h3, the column headings inside them h4.
+    expect(
+      screen.getByRole("heading", { level: 3, name: "Capabilities" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { level: 4, name: "Server Capabilities" }),
+    ).toBeInTheDocument();
+  });
+
   it("renders server implementation fields under the heading", () => {
     renderWithMantine(
       <ConnectionInfoContent

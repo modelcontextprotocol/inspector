@@ -16,7 +16,16 @@ import {
   emitCompletionIfRequested,
   isCatalogMethod,
   registerCompletionOption,
+  STANDALONE_METHODS,
 } from "./completion.js";
+import {
+  runServerCardCheck,
+  SERVER_CARD_CHECK_METHOD,
+} from "./handlers/server-card-check.js";
+import {
+  parseCardVarPair,
+  resolveServerCardConnection,
+} from "./handlers/server-card-connect.js";
 type McpResponse = Record<string, unknown>;
 import {
   awaitableError,
@@ -193,10 +202,12 @@ import type {
   OAuthTokens,
 } from "@modelcontextprotocol/client";
 import {
+  attachTextMask,
   CliExitCodeError,
   EXIT_CODES,
   UsageError,
 } from "@inspector/core/cli/error-handler.js";
+import { maskSecretValues } from "@inspector/core/extension/server-card/remoteInputs.js";
 import { MutableRedirectUrlProvider } from "@inspector/core/auth/index.js";
 import { NodeOAuthStorage } from "@inspector/core/auth/node/index.js";
 import { createCliOAuthNavigation } from "@inspector/core/cli/cli-oauth-navigation.js";
@@ -1263,7 +1274,14 @@ function boundVariadicOptions(
   return out;
 }
 
-async function parseArgs(argv?: string[]): Promise<ParseResult> {
+/**
+ * @param secretValues filled with the secret values a `--server-card` run
+ *   connects with, so the caller can mask them in its error envelope
+ */
+async function parseArgs(
+  argv: string[] | undefined,
+  secretValues: string[],
+): Promise<ParseResult> {
   const program = new Command();
   // On a parse/usage ERROR (exitCode !== 0), throw the CommanderError instead
   // of letting commander call process.exit(). The binary entry (index.ts) still
@@ -1436,6 +1454,16 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
       "--header <headers...>",
       'HTTP headers as "HeaderName: Value" pairs (for HTTP/SSE transports)',
       parseHeaderPair,
+      {},
+    )
+    .option(
+      "--server-card <url>",
+      "Connect to the server a Server Card (SEP-2127) describes: a card URL, or an MCP endpoint URL whose <url>/server-card is tried. Replaces --server-url and the target. Inputs the card's remote declares come from --header (headers it leaves for you to fill) and --card-var (everything else); a missing required one fails the run naming each. --transport picks a remote of that type when the card has several; otherwise the first is used.",
+    )
+    .option(
+      "--card-var <pair>",
+      "A Server Card input as key=value, for --server-card (repeatable). Fills a URL variable, or a variable inside a header the card fixes.",
+      parseCardVarPair,
       {},
     )
     .option(
@@ -1685,6 +1713,8 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
     transport?: "sse" | "http" | "stdio";
     serverUrl?: string;
     header?: Record<string, string>;
+    serverCard?: string;
+    cardVar?: Record<string, string>;
     appInfo?: boolean;
     advertiseApps?: boolean;
     strict?: boolean;
@@ -1988,6 +2018,10 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
   // same file the web backend writes, so tokens are shared across surfaces.
   const oauthStatePath = getStateFilePath();
 
+  // Before the short-circuits below, so none of them can silently ignore
+  // `--server-card`.
+  assertServerCardFlags(options, targetArgs);
+
   // Short-circuit modes that need no server connection.
   if (options.listStoredAuth) {
     const servers = await readOAuthServers(oauthStatePath);
@@ -2026,6 +2060,23 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
     throw new UsageError("--rename is only valid with --method servers/edit.");
   }
 
+  // Server Card hosting checks (#3369) — no MCP connection and no catalog:
+  // the positional target is the card URL, catalog URL or domain to check.
+  if (options.method === SERVER_CARD_CHECK_METHOD) {
+    // The report goes to stdout only; an accepted `--output` would be inert.
+    if (options.output !== undefined) {
+      throw new UsageError(
+        `--output has no effect with --method ${SERVER_CARD_CHECK_METHOD}; redirect stdout (with --format json for the structured report) instead.`,
+      );
+    }
+    await runServerCardCheck({
+      target: targetArgs,
+      format: options.format === "json" ? "json" : "text",
+      fetch: createGuardedFetch(),
+    });
+    return { shortCircuit: true };
+  }
+
   // Catalog add / edit / remove (#2433) — no MCP connection. Resolves its own
   // writable catalog path, since the positional target / --server-url here
   // describe the entry being written, not an ad-hoc server to connect to.
@@ -2049,6 +2100,24 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
       options.format === "json" ? "json" : "text",
     );
     return { shortCircuit: true };
+  }
+
+  // `--server-card` (#3382) stands in for `--server-url`, `--transport` and
+  // the card's headers, so it resolves before anything reads them — the
+  // ad-hoc check below, stored auth, and the connection itself.
+  if (options.serverCard !== undefined) {
+    const connection = await resolveServerCardConnection({
+      cardUrl: options.serverCard,
+      cardVars: options.cardVar ?? {},
+      headers: options.header ?? {},
+      transport: options.transport,
+      fetch: createGuardedFetch(),
+      timeoutMs: options.connectTimeout ?? DEFAULT_CONNECT_TIMEOUT_MS,
+    });
+    options.serverUrl = connection.serverUrl;
+    options.transport = connection.transport;
+    options.header = connection.headers;
+    secretValues.push(...connection.secretValues);
   }
 
   // Honour MCP_CATALOG_PATH only when no other source is named. Applying it
@@ -2345,10 +2414,65 @@ async function parseArgs(argv?: string[]): Promise<ParseResult> {
  * method-specific flag checks (#3133), so the unsupported method is what the
  * error names rather than a flag weighed against it.
  */
-function assertMethodSupported(method: string): void {
-  if (!isCatalogMethod(method) && !isOneShotMethod(method)) {
+/**
+ * `--server-card` names the server on its own, so it refuses every other way
+ * of naming one, and the methods that never connect. `--card-var` means
+ * nothing without it. Checked before any request, so a bad command line costs
+ * no card fetch.
+ */
+function assertServerCardFlags(
+  options: {
+    serverCard?: string;
+    cardVar?: Record<string, string>;
+    serverUrl?: string;
+    server?: string;
+    config?: string;
+    catalog?: string;
+    method?: string;
+    listStoredAuth?: boolean;
+    printHandoff?: boolean;
+  },
+  targetArgs: readonly string[],
+): void {
+  if (options.serverCard === undefined) {
+    if (Object.keys(options.cardVar ?? {}).length > 0) {
+      throw new UsageError("--card-var is only valid with --server-card.");
+    }
+    return;
+  }
+  const conflicts = [
+    targetArgs.length > 0 && "a server target",
+    options.serverUrl !== undefined && "--server-url",
+    options.server !== undefined && "--server",
+    options.config !== undefined && "--config",
+    options.catalog !== undefined && "--catalog",
+    options.listStoredAuth === true && "--list-stored-auth",
+    options.printHandoff === true && "--print-handoff",
+  ].filter((conflict): conflict is string => conflict !== false);
+  if (conflicts.length > 0) {
     throw new UsageError(
-      `Unsupported method: ${method}. Supported --cli methods: ${[...ONE_SHOT_METHODS, ...CATALOG_METHODS].join(", ")}.`,
+      `--server-card names the server itself; it cannot be combined with ${conflicts.join(", ")}.`,
+    );
+  }
+  const method = options.method;
+  if (
+    method !== undefined &&
+    (method === SERVER_CARD_CHECK_METHOD || method.startsWith("servers/"))
+  ) {
+    throw new UsageError(
+      `--server-card connects to the card's server; --method ${method} makes no connection.`,
+    );
+  }
+}
+
+function assertMethodSupported(method: string): void {
+  if (
+    !isCatalogMethod(method) &&
+    !isOneShotMethod(method) &&
+    method !== SERVER_CARD_CHECK_METHOD
+  ) {
+    throw new UsageError(
+      `Unsupported method: ${method}. Supported --cli methods: ${[...ONE_SHOT_METHODS, ...CATALOG_METHODS, ...STANDALONE_METHODS].join(", ")}.`,
     );
   }
 }
@@ -2556,15 +2680,26 @@ export async function runCli(argv?: string[]): Promise<void> {
   // muted for whatever else shares the process — the launcher imports
   // `runCli` as a module, and so does the in-process test runner.
   const warn = console.warn;
+  const secretValues: string[] = [];
   try {
-    await runParsedCli(argv);
+    await runParsedCli(argv, secretValues);
+  } catch (error) {
+    // A `--server-card` secret can sit in the server URL's path, which every
+    // later error may quote and query redaction cannot see (#3394).
+    if (secretValues.length > 0) {
+      attachTextMask(error, (text) => maskSecretValues(text, secretValues));
+    }
+    throw error;
   } finally {
     if (console.warn === discardWarning) console.warn = warn;
   }
 }
 
-async function runParsedCli(argv?: string[]): Promise<void> {
-  const parsed = await parseArgs(argv ?? process.argv);
+async function runParsedCli(
+  argv: string[] | undefined,
+  secretValues: string[],
+): Promise<void> {
+  const parsed = await parseArgs(argv ?? process.argv, secretValues);
   // `--list-stored-auth` / `--print-handoff` already wrote their output.
   if (parsed.shortCircuit) return;
   const {

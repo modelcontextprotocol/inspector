@@ -6,6 +6,7 @@ import type {
 } from "@modelcontextprotocol/client";
 import { renderWithMantine, screen } from "../../../test/renderWithMantine";
 import { ConnectionInfoModal } from "./ConnectionInfoModal";
+import { NOT_OFFERED } from "../../../test/fixtures/serverCard";
 
 const initializeResult: InitializeResult = {
   protocolVersion: "2025-06-18",
@@ -54,6 +55,32 @@ describe("ConnectionInfoModal", () => {
     expect(screen.getByText("2025-06-18")).toBeInTheDocument();
     expect(screen.getByText("stdio")).toBeInTheDocument();
     expect(screen.getByText("Be excellent to each other.")).toBeInTheDocument();
+  });
+
+  it("forwards the Server Card state and its actions (#3368)", async () => {
+    const user = userEvent.setup();
+    const onRefresh = vi.fn();
+    const onRun = vi.fn();
+    renderWithMantine(
+      <ConnectionInfoModal
+        opened
+        onClose={vi.fn()}
+        initializeResult={initializeResult}
+        serverInfoReported
+        clientCapabilities={clientCapabilities}
+        transport="streamable-http"
+        serverCard={NOT_OFFERED}
+        onRefreshServerCard={onRefresh}
+        onRunHostingChecks={onRun}
+      />,
+    );
+    expect(screen.getByTestId("server-card-none")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Refresh" }));
+    await user.click(
+      screen.getByRole("button", { name: "Run hosting checks" }),
+    );
+    expect(onRefresh).toHaveBeenCalledOnce();
+    expect(onRun).toHaveBeenCalledOnce();
   });
 
   it("forwards list counts to ConnectionInfoContent (#2607)", () => {

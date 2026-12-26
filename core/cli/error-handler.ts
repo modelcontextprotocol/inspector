@@ -240,7 +240,18 @@ const UNREACHABLE_PATTERN =
  * parameter values, and a pattern test run on the rewritten copy could land a
  * different exit code.
  */
-function redactEnvelope(envelope: ErrorEnvelope): ErrorEnvelope {
+function redactEnvelope(
+  envelope: ErrorEnvelope,
+  maskText: ((text: string) => string) | undefined,
+): ErrorEnvelope {
+  const redacted = redactEnvelopeQueries(envelope);
+  // Run-specific values last: masked first, a secret equal to a parameter
+  // name (`code`) would hide the name the query redaction keys on, and leave
+  // that parameter's credential in clear text.
+  return maskText === undefined ? redacted : maskEnvelope(redacted, maskText);
+}
+
+function redactEnvelopeQueries(envelope: ErrorEnvelope): ErrorEnvelope {
   return {
     ...envelope,
     message: redactUrlsInText(envelope.message),
@@ -268,6 +279,36 @@ function redactEnvelope(envelope: ErrorEnvelope): ErrorEnvelope {
 }
 
 /**
+ * The envelope fields that carry diagnostic or server text, and so a value
+ * the run sent. `code` and `method` are left alone: callers branch on the
+ * code, and a secret that happened to spell part of one would break that.
+ */
+const MASKED_FIELDS = [
+  "message",
+  "cause",
+  "url",
+  "retryAfter",
+  "oauthError",
+  "oauthErrorDescription",
+] as const;
+
+/** `envelope` with `maskText` applied to its text fields and `jsonRpcData`. */
+function maskEnvelope(
+  envelope: ErrorEnvelope,
+  maskText: (text: string) => string,
+): ErrorEnvelope {
+  const masked: ErrorEnvelope = { ...envelope };
+  for (const field of MASKED_FIELDS) {
+    const value = masked[field];
+    if (typeof value === "string") masked[field] = maskText(value);
+  }
+  if (masked.jsonRpcData !== undefined) {
+    masked.jsonRpcData = mapJsonStrings(masked.jsonRpcData, maskText);
+  }
+  return masked;
+}
+
+/**
  * Classify an arbitrary error into an exit code and envelope. Used both by the
  * binary's {@link handleError} and by callers that want to throw a
  * {@link CliExitCodeError} with the right code up front. Every URL in the
@@ -278,7 +319,30 @@ export function classifyError(
   context?: { url?: string },
 ): { exitCode: number; envelope: ErrorEnvelope } {
   const { exitCode, envelope } = classifyUnredacted(error, context);
-  return { exitCode, envelope: redactEnvelope(envelope) };
+  const maskText =
+    typeof error === "object" && error !== null
+      ? errorMasks.get(error)
+      : undefined;
+  return { exitCode, envelope: redactEnvelope(envelope, maskText) };
+}
+
+/** Masks a run attached to the errors it throws; see {@link attachTextMask}. */
+const errorMasks = new WeakMap<object, (text: string) => string>();
+
+/**
+ * Have `error`'s envelope pass every string through `maskText` before it is
+ * written. For values that only the run knows are secret and that can reach
+ * any field once connected, such as a Server Card secret placed in the server
+ * URL's path, which query redaction cannot see (#3394). A thrown primitive
+ * carries no envelope fields of its own to mask, so it is left as is.
+ */
+export function attachTextMask(
+  error: unknown,
+  maskText: (text: string) => string,
+): void {
+  if (typeof error === "object" && error !== null) {
+    errorMasks.set(error, maskText);
+  }
 }
 
 function classifyUnredacted(
