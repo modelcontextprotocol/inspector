@@ -35,10 +35,14 @@
  * of a dialog that is gone does not lead there. After any dialog the user goes
  * back by clicking twice, or by tabbing on from a host control.
  *
- * That holds for the first Tab only. In a prompt of three or more fields, a
- * second one pressed without noticing that the prompt is gone can still enter
- * the app. The prompt came from the server that the app belongs to, so what the
- * user types there was meant for that server.
+ * That holds for the first Tab only. A second one, pressed without noticing that
+ * the dialog is gone, can still enter the app. The dialogs a server can close
+ * under the user are its own prompt and the "Edit and replay" editor of a log
+ * entry, by flooding the log. What the user types in either was meant for that
+ * server, which is the one the app belongs to.
+ *
+ * An app can also open in a dialog of its own, for a server's prompt, on top of
+ * whatever the user was typing in. The first Tab skips such an app too.
  */
 
 /**
@@ -253,15 +257,15 @@ export function installAppFocusGuard(
     // Wherever this Tab leads, the user can see it and go on from there.
     if (movesFocus && !dialog) afterDialog = false;
     tab = movesFocus && trusted ? event : null;
-    if (!tab) return;
+    if (!movesFocus) return;
     // The browser moves focus only after this event.
-    setTabStop(true);
+    if (tab) setTabStop(true);
     // Focus has moved by then. Waiting for the keyup would leave Tab excusing
     // the app for as long as the user is away, if it is released elsewhere.
     setTimeout(() => {
       check();
       if (tab === event) tab = null;
-      if (control) setTabStop(false);
+      setTabStop(!control);
     }, 0);
   };
 
@@ -306,6 +310,13 @@ export function installAppFocusGuard(
   // focus itself on load.
   const focused = hostControl(document.activeElement);
   if (focused?.matches(FIELDS)) setControl(focused);
+
+  // An app in a dialog of its own can open while the user is typing in some
+  // other field. Their next Tab is meant for the field after that one.
+  if (container.closest(MODAL)) {
+    afterDialog = true;
+    setTabStop(false);
+  }
 
   return () => {
     clearInterval(recheck);

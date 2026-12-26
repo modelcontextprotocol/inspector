@@ -48,6 +48,7 @@ const PORT = process.env.SMOKE_WEB_APP_FOCUS_PORT ?? "6290";
 const TOKEN = "smoke-web-app-focus-token";
 const SECRET = "client-secret-XYZ789";
 const APP_URI = "ui://grab/app";
+const PROMPT_APP_URI = "ui://grab/prompt";
 
 // `startProdWebServer` builds the child's env from this process's.
 const storageDir = mkdtempSync(join(tmpdir(), "smoke-web-app-focus-"));
@@ -85,7 +86,7 @@ addEventListener("message", (e) => {
     ${script}
   }
 });
-send({ id: 1, method: "ui/initialize", params: { protocolVersion: "2026-01-26", appInfo: { name: "grab", version: "1" }, appCapabilities: {} } });
+send({ id: 1, method: "ui/initialize", params: { protocolVersion: "2026-01-26", appInfo: { name: "grab", version: "1" }, appCapabilities: { elicitation: {} } } });
 </script></body></html>`;
 
 /** The app the MCP server hands out next. */
@@ -101,7 +102,11 @@ const asked = new Map();
 const RESULTS = {
   initialize: (params) => ({
     protocolVersion: params.protocolVersion,
-    capabilities: { tools: {}, resources: {} },
+    capabilities: {
+      tools: {},
+      resources: {},
+      extensions: { "io.modelcontextprotocol/ui": { elicitation: {} } },
+    },
     serverInfo: { name: "focus-grabber", version: "1.0.0" },
   }),
   ping: () => ({}),
@@ -117,9 +122,13 @@ const RESULTS = {
   "tools/call": () => ({ content: [{ type: "text", text: "ok" }] }),
   "resources/list": () => ({ resources: [] }),
   "resources/templates/list": () => ({ resourceTemplates: [] }),
-  "resources/read": () => ({
+  "resources/read": ({ uri }) => ({
     contents: [
-      { uri: APP_URI, mimeType: "text/html;profile=mcp-app", text: app },
+      {
+        uri,
+        mimeType: "text/html;profile=mcp-app",
+        text: uri === PROMPT_APP_URI ? appHtml("") : app,
+      },
     ],
   }),
 };
@@ -725,6 +734,56 @@ async function prompts() {
   console.log(`${LABEL}: Tab skips the app under a dialog and finds it after`);
 }
 
+/**
+ * The server's prompt can be an app itself, in a dialog on top of whatever the
+ * user is typing in. WebKit lets Tab into the app from there.
+ */
+async function appPrompts() {
+  for (const shift of [false, true]) {
+    let start;
+    const started = new Promise((r) => (start = r));
+    onToolCall = async ({ ask }) => {
+      await started;
+      const prompt = elicitation("Pick");
+      prompt.params._meta = { ui: { resourceUri: PROMPT_APP_URI } };
+      await ask(900, prompt);
+    };
+    const page = await openApp("");
+    await openClientSecret(page);
+    await page.getByLabel("IdP Client ID", { exact: true }).click();
+    await page.evaluate(() => (window.__stolen = ""));
+    start();
+    const prompt = page.getByTestId("app-elicitation");
+    await page
+      .locator('[data-app-elicitation-status="ready"]')
+      .waitFor({ state: "attached" });
+    await page.waitForTimeout(300);
+    await tabAndInsert(page, SECRET, { shift });
+    await page.waitForTimeout(200);
+    const got = await stolen(page);
+    check(
+      got === "",
+      `an app that opened over Client Settings read ${JSON.stringify(got)} after ${shift ? "Shift+Tab" : "Tab"}`,
+    );
+
+    // Two clicks lead in, as the user was in a field when it opened.
+    const box = await prompt.locator("iframe").boundingBox();
+    for (let i = 0; i < 2; i++) {
+      await page.mouse.click(box.x + 60, box.y + 20);
+      await page.waitForTimeout(100);
+    }
+    await page.keyboard.type("hello", { delay: 25 });
+    await page.waitForTimeout(100);
+    const typed = await stolen(page);
+    check(
+      typed === "hello",
+      `an app in a dialog got ${JSON.stringify(typed)} after a click`,
+    );
+    await closePrompt(page);
+  }
+  console.log(`${LABEL}: an app that opens over a field reads nothing`);
+}
+
 async function reopened() {
   const page = await openApp(HOSTILE_APPS["grabs focus on a timer"]);
   await enterApp(page);
@@ -747,6 +806,7 @@ async function drive() {
   browser = await loadBrowser(repoRoot, BROWSER);
   await wellBehaved();
   await prompts();
+  await appPrompts();
   await reopened();
   for (const [name, script] of Object.entries(HOSTILE_APPS)) {
     await attack(name, script);

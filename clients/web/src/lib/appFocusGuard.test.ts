@@ -779,6 +779,47 @@ describe("installAppFocusGuard", () => {
     });
   });
 
+  describe("in a dialog of its own", () => {
+    beforeEach(() => {
+      uninstall();
+      const dialog = document.createElement("section");
+      dialog.setAttribute("aria-modal", "true");
+      dialog.innerHTML = "<span tabindex='-1'></span>";
+      dialog.append(container);
+      document.body.append(dialog);
+      dialog.querySelector("span")!.focus(); // where the dialog puts the user
+      uninstall = installAppFocusGuard(container, onStopped);
+    });
+
+    it("has the first Tab skip the app, and later ones find it", () => {
+      expect(skipped()).toBe(true);
+      key("keydown", "a");
+      vi.advanceTimersByTime(100);
+      expect(skipped()).toBe(true);
+      key("keydown", "Tab");
+      expect(skipped()).toBe(true); // the browser moves focus now
+      vi.advanceTimersByTime(0);
+      expect(skipped()).toBe(false);
+    });
+
+    it("does not trust that Tab from a field below the dialog", () => {
+      field.focus();
+      key("keydown", "Tab");
+      expect(skipped()).toBe(true);
+    });
+
+    it("lets the app focus itself, and the user click it", () => {
+      expect(shielded()).toBe(false);
+      frameTakesFocus();
+      vi.advanceTimersByTime(100);
+      expect(wasStopped()).toBe(false);
+    });
+  });
+
+  it("leaves an app outside a dialog in the tab order", () => {
+    expect(skipped()).toBe(false);
+  });
+
   it("does not count the button that opened the app", () => {
     uninstall();
     button.focus();
