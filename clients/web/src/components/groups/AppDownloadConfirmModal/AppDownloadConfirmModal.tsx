@@ -44,6 +44,9 @@ const CancelButton = Button.withProps({ variant: "default" });
  * lets a pending confirmation be dismissed (and declined) the moment its view
  * is gone, which the controller does by dropping the entry.
  *
+ * Download starts disabled when the controller holds the prompt, because it
+ * replaced one that was withdrawn; Cancel never is.
+ *
  * Closing the dialog any other way — Escape, the close button, a click outside
  * — declines.
  */
@@ -80,7 +83,9 @@ export function AppDownloadConfirmModal({
           <CancelButton onClick={decline} data-autofocus>
             Cancel
           </CancelButton>
-          <Button onClick={approve}>Download</Button>
+          <Button onClick={approve} disabled={entry.approvalHeld}>
+            Download
+          </Button>
         </Actions>
       </Stack>
     </ConfirmModal>

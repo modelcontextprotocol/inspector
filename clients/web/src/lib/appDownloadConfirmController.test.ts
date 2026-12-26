@@ -1,5 +1,9 @@
-import { describe, it, expect, vi } from "vitest";
-import { AppDownloadConfirmController } from "./appDownloadConfirmController";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
+import {
+  AppDownloadConfirmController,
+  SWAPPED_PROMPT_HOLD_MS,
+  SWAPPED_PROMPT_WINDOW_MS,
+} from "./appDownloadConfirmController";
 
 const request = {
   appTitle: "Weather",
@@ -88,5 +92,124 @@ describe("AppDownloadConfirmController", () => {
     // void: left pending on purpose; only the (absent) notification matters, and it never rejects.
     void controller.request(request, new AbortController().signal);
     expect(listener).not.toHaveBeenCalled();
+  });
+});
+
+describe("AppDownloadConfirmController, a prompt following a withdrawn one", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** Queue a prompt from a page of its own; `withdraw` takes that page away. */
+  function ask(controller: AppDownloadConfirmController, item: string) {
+    const page = new AbortController();
+    const answer = controller.request(
+      { ...request, items: [item] },
+      page.signal,
+    );
+    return { answer, withdraw: () => page.abort() };
+  }
+
+  /** The shown prompt, as `[item, approvalHeld]`. */
+  function shown(controller: AppDownloadConfirmController) {
+    const [entry] = controller.getEntries();
+    return entry && [entry.items[0], entry.approvalHeld === true];
+  }
+
+  it("does not hold a first prompt", () => {
+    const controller = new AppDownloadConfirmController();
+    ask(controller, "first");
+    expect(shown(controller)).toEqual(["first", false]);
+  });
+
+  it("holds it from when it is shown, then releases it", async () => {
+    const controller = new AppDownloadConfirmController();
+    const first = ask(controller, "first");
+    first.withdraw();
+    vi.advanceTimersByTime(SWAPPED_PROMPT_WINDOW_MS - 1);
+    const second = ask(controller, "second");
+    const listener = vi.fn();
+    controller.subscribe(listener);
+    const { id } = controller.getEntries()[0]!;
+
+    vi.advanceTimersByTime(SWAPPED_PROMPT_HOLD_MS - 1);
+    expect(shown(controller)).toEqual(["second", true]);
+    expect(listener).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(shown(controller)).toEqual(["second", false]);
+    expect(listener).toHaveBeenCalledTimes(1);
+
+    // The same entry, so the dialog stays mounted.
+    expect(controller.getEntries()[0]!.id).toBe(id);
+    controller.settle(id, true);
+    await expect(second.answer).resolves.toBe(true);
+  });
+
+  it("does not hold one that comes later than the window", () => {
+    const controller = new AppDownloadConfirmController();
+    ask(controller, "first").withdraw();
+    vi.advanceTimersByTime(SWAPPED_PROMPT_WINDOW_MS);
+    ask(controller, "second");
+    expect(shown(controller)).toEqual(["second", false]);
+  });
+
+  it("holds one that was already queued behind the withdrawn prompt", () => {
+    const controller = new AppDownloadConfirmController();
+    const first = ask(controller, "first");
+    ask(controller, "second");
+    vi.advanceTimersByTime(5 * SWAPPED_PROMPT_HOLD_MS);
+    first.withdraw();
+    expect(shown(controller)).toEqual(["second", true]);
+    vi.advanceTimersByTime(SWAPPED_PROMPT_HOLD_MS);
+    expect(shown(controller)).toEqual(["second", false]);
+  });
+
+  it("gives every prompt of a series of swaps a full hold of its own", () => {
+    const controller = new AppDownloadConfirmController();
+    let current = ask(controller, "p0");
+    for (let i = 1; i <= 5; i++) {
+      // Just before the previous hold would end.
+      vi.advanceTimersByTime(SWAPPED_PROMPT_HOLD_MS - 1);
+      current.withdraw();
+      current = ask(controller, `p${i}`);
+      expect(shown(controller)).toEqual([`p${i}`, true]);
+    }
+    vi.advanceTimersByTime(SWAPPED_PROMPT_HOLD_MS - 1);
+    expect(shown(controller)).toEqual(["p5", true]);
+    vi.advanceTimersByTime(1);
+    expect(shown(controller)).toEqual(["p5", false]);
+  });
+
+  it("keeps the hold while more prompts are queued behind it", () => {
+    const controller = new AppDownloadConfirmController();
+    ask(controller, "first").withdraw();
+    ask(controller, "second");
+    vi.advanceTimersByTime(SWAPPED_PROMPT_HOLD_MS - 1);
+    ask(controller, "third").withdraw();
+    expect(shown(controller)).toEqual(["second", true]);
+    vi.advanceTimersByTime(1);
+    expect(shown(controller)).toEqual(["second", false]);
+  });
+
+  it("does not hold the next prompt after an answer", () => {
+    const controller = new AppDownloadConfirmController();
+    ask(controller, "first").withdraw();
+    ask(controller, "second");
+    ask(controller, "third");
+    controller.settle(controller.getEntries()[0]!.id, false);
+    expect(shown(controller)).toEqual(["third", false]);
+  });
+
+  it("still holds the next prompt after a late answer to the withdrawn one", () => {
+    const controller = new AppDownloadConfirmController();
+    const first = ask(controller, "first");
+    const { id } = controller.getEntries()[0]!;
+    first.withdraw();
+    controller.settle(id, true);
+    ask(controller, "second");
+    expect(shown(controller)).toEqual(["second", true]);
   });
 });

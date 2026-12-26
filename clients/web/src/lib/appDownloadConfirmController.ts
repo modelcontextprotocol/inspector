@@ -6,6 +6,20 @@
  * `AppDownloadConfirmController` below.
  */
 
+/**
+ * How long a prompt that takes a withdrawn one's place cannot be approved,
+ * counted from when it is shown: long enough for a click already aimed at the
+ * earlier prompt to land harmlessly, and for the user to see the change.
+ */
+export const SWAPPED_PROMPT_HOLD_MS = 700;
+
+/**
+ * How soon after a withdrawal a prompt counts as taking the withdrawn one's
+ * place. Past this the dialog has visibly been gone, so nobody is still aiming
+ * at it.
+ */
+export const SWAPPED_PROMPT_WINDOW_MS = 1_000;
+
 /** What the user is asked to approve for one `ui/download-file` request. */
 export interface AppDownloadConfirmRequest {
   /** The requesting app's title, already sanitized for display. */
@@ -23,6 +37,11 @@ export interface AppDownloadConfirmRequest {
 export interface AppDownloadConfirmEntry extends AppDownloadConfirmRequest {
   /** Identifies the entry to {@link AppDownloadConfirmController.settle}. */
   id: string;
+  /**
+   * The prompt cannot be approved yet, because it took the place of one that
+   * was withdrawn. It can be declined. See {@link SWAPPED_PROMPT_HOLD_MS}.
+   */
+  approvalHeld?: boolean;
 }
 
 /**
@@ -33,12 +52,22 @@ export interface AppDownloadConfirmEntry extends AppDownloadConfirmRequest {
  * the view left, or its bridge was disposed — the entry is removed, which
  * dismisses its prompt, and the request resolves `false`: an approval can
  * never be given for a view that is no longer there.
+ *
+ * An app can cause that on purpose (by reloading itself) and ask again, which
+ * would put a different prompt under a click aimed at the first. So a prompt
+ * shown right after a withdrawn one is held: it cannot be approved for
+ * {@link SWAPPED_PROMPT_HOLD_MS}. Each swap starts a new hold.
  */
 export class AppDownloadConfirmController {
   private entries: AppDownloadConfirmEntry[] = [];
   private finishers = new Map<string, (approved: boolean) => void>();
   private listeners = new Set<() => void>();
   private nextId = 0;
+  /** The entry being shown: the first in the queue. */
+  private shownId: string | undefined;
+  /** When a prompt was last withdrawn, unless one was answered since. */
+  private withdrawnAt: number | undefined;
+  private holdTimer: ReturnType<typeof setTimeout> | undefined;
 
   /** Current queue. Stable identity between changes, for `useSyncExternalStore`. */
   getEntries = (): AppDownloadConfirmEntry[] => this.entries;
@@ -53,6 +82,30 @@ export class AppDownloadConfirmController {
   private emit(): void {
     for (const listener of this.listeners) listener();
   }
+
+  /** Replace the queue, holding a newly shown prompt that follows a withdrawn one. */
+  private update(entries: AppDownloadConfirmEntry[]): void {
+    const [shown, ...queued] = entries;
+    this.entries = entries;
+    if (shown?.id !== this.shownId) {
+      this.shownId = shown?.id;
+      clearTimeout(this.holdTimer);
+      if (
+        shown &&
+        this.withdrawnAt !== undefined &&
+        performance.now() - this.withdrawnAt < SWAPPED_PROMPT_WINDOW_MS
+      ) {
+        this.entries = [{ ...shown, approvalHeld: true }, ...queued];
+        this.holdTimer = setTimeout(this.releaseHold, SWAPPED_PROMPT_HOLD_MS);
+      }
+    }
+    this.emit();
+  }
+
+  /** The hold is over: let the shown prompt be approved. */
+  private releaseHold = (): void => {
+    this.update(this.entries.map((e) => ({ ...e, approvalHeld: false })));
+  };
 
   /**
    * Queue a confirmation and resolve with the user's answer, or `false` once
@@ -69,18 +122,19 @@ export class AppDownloadConfirmController {
         return;
       }
       const id = `app-download-${this.nextId++}`;
-      const onAbort = () => finish(false);
+      const onAbort = () => {
+        this.withdrawnAt = performance.now();
+        finish(false);
+      };
       const finish = (approved: boolean) => {
         signal.removeEventListener("abort", onAbort);
         this.finishers.delete(id);
-        this.entries = this.entries.filter((e) => e.id !== id);
-        this.emit();
+        this.update(this.entries.filter((e) => e.id !== id));
         resolve(approved);
       };
       signal.addEventListener("abort", onAbort, { once: true });
       this.finishers.set(id, finish);
-      this.entries = [...this.entries, { ...request, id }];
-      this.emit();
+      this.update([...this.entries, { ...request, id }]);
     });
 
   /**
@@ -88,6 +142,10 @@ export class AppDownloadConfirmController {
    * dismissed because its view left.
    */
   settle = (id: string, approved: boolean): void => {
-    this.finishers.get(id)?.(approved);
+    const finish = this.finishers.get(id);
+    if (!finish) return;
+    // The next prompt follows an answered one.
+    this.withdrawnAt = undefined;
+    finish(approved);
   };
 }

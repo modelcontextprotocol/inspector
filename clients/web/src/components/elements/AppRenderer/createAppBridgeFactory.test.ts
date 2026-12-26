@@ -91,7 +91,10 @@ import {
 } from "./createAppBridgeFactory";
 import { endAppView } from "./appViewLiveness";
 import { AppDownloadConfirmController } from "../../../lib/appDownloadConfirmController";
-import { SANDBOX_CLOSED_MESSAGE } from "../../../utils/sandbox-csp";
+import {
+  SANDBOX_CLOSED_MESSAGE,
+  SANDBOX_PAGE_GONE_MESSAGE,
+} from "../../../utils/sandbox-csp";
 import { partialMock } from "@inspector/core/__tests__/partialMock.js";
 
 const tool: Tool = {
@@ -1387,6 +1390,43 @@ describe("createAppBridgeFactory", () => {
         await flush();
         expect(createUrl).not.toHaveBeenCalled();
         expect(open).not.toHaveBeenCalled();
+      });
+
+      it("drops only what the page that left had asked for, and serves the next page", async () => {
+        const controller = useController();
+        vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:fake");
+        vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
+        const click = vi
+          .spyOn(HTMLAnchorElement.prototype, "click")
+          .mockImplementation(() => undefined);
+        const bridge = await buildBridge();
+        const first = bridge.ondownloadfile!({
+          contents: [textItem("first.txt")],
+        });
+        await flush();
+        const [old] = controller.getEntries();
+        window.dispatchEvent(
+          new MessageEvent("message", {
+            data: { ...SANDBOX_PAGE_GONE_MESSAGE },
+            source: proxyWindow,
+          }),
+        );
+        expect(controller.getEntries()).toEqual([]);
+        await expect(first).resolves.toEqual({ isError: true });
+
+        const second = bridge.ondownloadfile!({
+          contents: [textItem("second.txt")],
+        });
+        await flush();
+        const entries = controller.getEntries();
+        expect(entries.map((e) => e.items)).toEqual([["second.txt"]]);
+        // A late approval of the old prompt reaches neither page's request.
+        controller.settle(old!.id, true);
+        await flush();
+        expect(click).not.toHaveBeenCalled();
+        controller.settle(entries[0]!.id, true);
+        await expect(second).resolves.toEqual({ isError: false });
+        expect(click).toHaveBeenCalledTimes(1);
       });
 
       it("dismisses the pending prompt as declined when the bridge is disposed", async () => {
