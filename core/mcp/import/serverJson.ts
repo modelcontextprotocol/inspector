@@ -18,6 +18,10 @@
  */
 import type { MCPServerConfig, StdioServerConfig } from "../types.js";
 import { validateStoreId } from "../../storage/store-id.js";
+import {
+  ServerCardRemoteSchema,
+  type ServerCardRemote,
+} from "../../extension/server-card/sdkShim.js";
 
 /** A registry package's environment-variable declaration. */
 export interface ServerJsonEnvVar {
@@ -51,6 +55,15 @@ export interface ServerJsonOption {
   baseConfig: MCPServerConfig;
   /** Env vars declared for this option (empty for remotes). */
   envVars: ServerJsonEnvVar[];
+  /**
+   * For a remote, its declaration in the Server Card remote shape the
+   * registry shares (#3367), when it parses as one. Its `headers` and
+   * `variables` become form fields (`core/extension/server-card/remoteInputs.ts`)
+   * instead of being dropped or filled from `default` alone. Absent for a
+   * package, and for a remote too malformed to parse, which keeps the
+   * defaults-only `baseConfig`.
+   */
+  remote?: ServerCardRemote;
 }
 
 export interface ParsedServerJson {
@@ -179,11 +192,26 @@ function defaultEnv(envVars: ServerJsonEnvVar[]): Record<string, string> {
   return env;
 }
 
-/** runtime command + base args for a given registry package type, or null if unsupported. */
+/**
+ * Whether the declared runtime arguments already tell `uvx` which package to
+ * install (`--from <pkg>` or `--from=<pkg>`). `uvx` then reads its positional
+ * as the name of an executable in that package, not as a requirement, so a
+ * version there fails: "An executable named `pkg==1.0` is not provided".
+ */
+function hasUvxFrom(runtimeArgs: string[]): boolean {
+  return runtimeArgs.some((a) => a === "--from" || a.startsWith("--from="));
+}
+
+/**
+ * Runtime command + package reference for a given registry package type, or null
+ * if unsupported. The reference is pinned to the declared `version` in the
+ * runtime's own syntax. An OCI identifier already carries its tag or digest.
+ */
 function runtimeForPackage(
   registryType: string,
   identifier: string,
   version: string | undefined,
+  runtimeArgs: string[],
 ): { command: string; runtimeHint: string; ref: string } | null {
   const versioned = (sep: string) =>
     version ? `${identifier}${sep}${version}` : identifier;
@@ -191,7 +219,11 @@ function runtimeForPackage(
     case "npm":
       return { command: "npx", runtimeHint: "npx", ref: versioned("@") };
     case "pypi":
-      return { command: "uvx", runtimeHint: "uvx", ref: identifier };
+      return {
+        command: "uvx",
+        runtimeHint: "uvx",
+        ref: hasUvxFrom(runtimeArgs) ? identifier : versioned("=="),
+      };
     case "oci":
       return { command: "docker", runtimeHint: "docker", ref: identifier };
     case "nuget":
@@ -230,16 +262,21 @@ function parsePackage(raw: Record<string, unknown>): ServerJsonOption | null {
   ) {
     return null;
   }
-  const runtime = runtimeForPackage(registryType, identifier, version);
+  const runtimeArgs = resolveArguments(
+    asArray(pick(raw, "runtimeArguments", "runtime_arguments")),
+  );
+  const runtime = runtimeForPackage(
+    registryType,
+    identifier,
+    version,
+    runtimeArgs,
+  );
   if (!runtime) return null;
 
   const envVars = parseEnvVars(
     asArray(pick(raw, "environmentVariables", "environment_variables")),
   );
   if (!envVars) return null;
-  const runtimeArgs = resolveArguments(
-    asArray(pick(raw, "runtimeArguments", "runtime_arguments")),
-  );
   const packageArgs = resolveArguments(
     asArray(pick(raw, "packageArguments", "package_arguments")),
   );
@@ -317,12 +354,14 @@ function parseRemote(raw: Record<string, unknown>): ServerJsonOption | null {
   // Label remotes as "remote" (the install method); the transport variant
   // (streamable-http / sse) is carried in runtimeHint so the picker shows
   // e.g. "remote: https://… (streamable-http)".
+  const declared = ServerCardRemoteSchema.safeParse(raw);
   return {
     registryType: "remote",
     identifier: resolvedUrl,
     runtimeHint: transport,
     baseConfig,
     envVars: [],
+    ...(declared.success ? { remote: declared.data } : {}),
   };
 }
 

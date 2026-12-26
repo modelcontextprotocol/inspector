@@ -111,10 +111,12 @@ const BodyScroll = ScrollArea.withProps({
   // actually scrolling. `type="auto"` parked a permanent bar down the side of
   // every tool whose form is taller than the panel — which, now that the
   // schema-portability section opens collapsed, is the ordinary case rather
-  // than the exception. `offsetScrollbars` stays: it reserves the gutter, so
-  // the form does not shift sideways when the bar fades in.
+  // than the exception. No `offsetScrollbars` either: its reserved gutter
+  // stopped the form's fields short of the right edge the Tool Response boxes
+  // below reach (#3362). The bar overlays the fields' right edge while it is
+  // visible instead, and since it overlays rather than takes space, the form
+  // still never shifts sideways when it fades in.
   scrollbars: "y",
-  offsetScrollbars: true,
 });
 
 const BodyStack = Stack.withProps({

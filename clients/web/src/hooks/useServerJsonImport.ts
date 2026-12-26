@@ -5,7 +5,8 @@
  * `useServerJsonImport` below.
  */
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useValueChange } from "./useValueChange";
 import {
   parseServerJson,
   buildServerConfigForSelection,
@@ -15,17 +16,42 @@ import {
 } from "@inspector/core/mcp/import/index.js";
 import type {
   InspectorServerJsonDraft,
+  InspectorServerSettings,
   MCPServerConfig,
 } from "@inspector/core/mcp/types.js";
+import {
+  remoteForm,
+  resolveRemoteImport,
+  secretHeaderNames,
+  type RemoteForm,
+  type RemoteResolution,
+} from "@inspector/core/extension/server-card/remoteInputs.js";
+import { importedServerSettings } from "@inspector/core/extension/server-card/importCard.js";
 import type {
   EnvVarInfo,
   LaunchEnvEntry,
+  LaunchHeaderEntry,
   LaunchPreview,
   PackageInfo,
   ValidationResult,
 } from "../components/groups/ImportServerJsonPanel/ImportServerJsonPanel";
+import type { RemoteInputFieldsProps } from "../components/groups/RemoteInputFields/RemoteInputFields";
+import { ServerListReloadError } from "@inspector/core/react/useServers.js";
 import { errorMessage } from "../utils/errorFormat";
 import { formatCommandLine, quoteShellArg } from "../utils/commandLine";
+import { nextFreeServerId } from "../utils/serverIds";
+
+/**
+ * The id to select with: what the user typed, else the document's name made
+ * free of the existing ids (#3398). An empty override means "use the default".
+ */
+function proposedId(
+  nameOverride: string | undefined,
+  serverName: string,
+  existingIds: readonly string[],
+): string {
+  return nameOverride?.trim() || nextFreeServerId(serverName, existingIds);
+}
 
 /** Debounce (ms) before a textarea edit re-triggers parse/validation. */
 export const VALIDATE_DEBOUNCE_MS = 300;
@@ -121,9 +147,17 @@ function describeEnvEntry(
 export function describeLaunch(
   config: MCPServerConfig,
   secrets: DeclaredSecrets = new Map(),
+  headers: Readonly<Record<string, string>> = {},
+  secretHeaders: ReadonlySet<string> = new Set(),
 ): LaunchPreview {
   if (config.type === "sse" || config.type === "streamable-http") {
-    return { kind: "url", value: config.url, env: [] };
+    const described = describeHeaders(headers, secretHeaders);
+    return {
+      kind: "url",
+      value: config.url,
+      env: [],
+      ...(described.length > 0 ? { headers: described } : {}),
+    };
   }
   return {
     kind: "command",
@@ -149,6 +183,40 @@ export function runtimeControlSignature(config: MCPServerConfig): string {
   return flagged.length > 0 ? JSON.stringify(flagged) : "";
 }
 
+/**
+ * The headers a remote import sends, as the preview lists them: `Name: value`,
+ * with every header that carries a declared secret masked (#3367).
+ */
+function describeHeaders(
+  headers: Readonly<Record<string, string>>,
+  secretHeaders: ReadonlySet<string>,
+): LaunchHeaderEntry[] {
+  return Object.entries(headers).map(([name, value]) => {
+    const masked = secretHeaders.has(name);
+    return {
+      name,
+      display: `${name}: ${masked ? SECRET_MASK : value}`,
+      masked,
+    };
+  });
+}
+
+/**
+ * The form values for a remote's fields: what the user entered, else the
+ * declared default. Read as own properties, for the reason {@link ownValue}
+ * gives.
+ */
+export function remoteFormValues(
+  form: RemoteForm,
+  entered: Record<string, string>,
+): Record<string, string> {
+  const values: Record<string, string> = {};
+  for (const field of form.fields) {
+    values[field.key] = ownValue(entered, field.key) ?? field.initialValue;
+  }
+  return values;
+}
+
 function parseDraft(rawText: string): ParseState {
   if (!rawText.trim()) return { ok: null };
   try {
@@ -166,8 +234,15 @@ export interface UseServerJsonImportOptions {
   opened: boolean;
   /** Ids already in use — drives the duplicate-id warning. */
   existingIds: string[];
-  /** Persist the chosen server. Resolves once the catalog has been updated. */
-  onAddServer: (id: string, config: MCPServerConfig) => Promise<void> | void;
+  /**
+   * Persist the chosen server. Resolves once the catalog has been updated.
+   * `settings` carries a remote's resolved headers, when it sends any.
+   */
+  onAddServer: (
+    id: string,
+    config: MCPServerConfig,
+    settings?: InspectorServerSettings,
+  ) => Promise<void> | void;
 }
 
 /** View-model the dumb `ImportServerJsonPanel` renders from. */
@@ -176,6 +251,8 @@ export interface ServerJsonImportViewModel {
   validation: ValidationResult[];
   packages?: PackageInfo[];
   envVars: EnvVarInfo[];
+  /** A selected remote's URL variables and headers as fields (#3367). */
+  remoteInputs?: Omit<RemoteInputFieldsProps, "onChange">;
   /** What importing the selected option will save and run. */
   launchPreview?: LaunchPreview;
   /**
@@ -186,11 +263,15 @@ export interface ServerJsonImportViewModel {
   canAdd: boolean;
   /** Derived id from the server.json `name` (before any override). */
   defaultServerName: string;
+  /** The server id is what blocks Add Server: malformed, or already taken. */
+  nameBlocked: boolean;
   fileContentsOpen: boolean;
   fileContentsHighlight: boolean;
   setRawText: (content: string) => void;
   selectPackage: (index: number) => void;
   setEnvVar: (name: string, value: string) => void;
+  /** Set a remote input; shares the draft's override map with env vars. */
+  setRemoteInput: (key: string, value: string) => void;
   setServerName: (name: string) => void;
   setRuntimeControlAcknowledged: (acknowledged: boolean) => void;
   pickFile: (file: File | null) => Promise<void>;
@@ -212,6 +293,12 @@ export function useServerJsonImport({
   onAddServer,
 }: UseServerJsonImportOptions): ServerJsonImportViewModel {
   const [draft, setDraft] = useState<InspectorServerJsonDraft>(EMPTY_DRAFT);
+  // A remote's inputs, kept apart from the package env overrides and scoped
+  // to the selected option: another option may declare the same key without
+  // `isSecret`, and must not show a credential entered for this one.
+  const [remoteEntered, setRemoteEntered] = useState<Record<string, string>>(
+    {},
+  );
   const [submitError, setSubmitError] = useState<string | undefined>(undefined);
   // Debounced copy of the raw text that drives parsing/validation, so typing
   // doesn't re-parse on every keystroke. The textarea stays bound to live text.
@@ -235,6 +322,7 @@ export function useServerJsonImport({
     setPrevOpened(opened);
     if (opened) {
       setDraft(EMPTY_DRAFT);
+      setRemoteEntered({});
       setSubmitError(undefined);
       setDebouncedText(EMPTY_DRAFT.rawText);
       setFileContentsOpen(true);
@@ -277,7 +365,11 @@ export function useServerJsonImport({
     if (parseState.ok !== true) return undefined;
     return selectServerJsonOption(parseState.parsed, {
       selectedIndex: draft.selectedPackageIndex,
-      idOverride: draft.nameOverride,
+      idOverride: proposedId(
+        draft.nameOverride,
+        parseState.parsed.serverName,
+        existingIds,
+      ),
       existingIds,
     });
   }, [parseState, draft.selectedPackageIndex, draft.nameOverride, existingIds]);
@@ -291,8 +383,37 @@ export function useServerJsonImport({
   // edit has not been shown to the user and must not be submittable.
   const previewIsCurrent = draft.rawText === debouncedText;
 
+  // A remote's inputs live in `remoteEntered`, apart from a package's env
+  // overrides, and belong to one remote declaration.
+  const selectedRemote = selectedOption?.remote;
+  const form = useMemo(
+    () => (selectedRemote ? remoteForm(selectedRemote) : undefined),
+    [selectedRemote],
+  );
+  // Clear the typed remote values whenever the selected remote's declaration
+  // changes, not only on an explicit option pick: a paste, an edit or a picked
+  // file can swap in a document whose remote at the same index declares the
+  // same key without `isSecret`, which would show a secret typed for the old
+  // one in clear text (#3384). Keyed on the index plus the declaration's JSON,
+  // a primitive, so an edit elsewhere in the document keeps what was typed.
+  const remoteIdentity = useMemo(
+    () =>
+      selectedRemote
+        ? `${selectedIndex}:${JSON.stringify(selectedRemote)}`
+        : "",
+    [selectedIndex, selectedRemote],
+  );
+  useValueChange(remoteIdentity, clearRemoteEntered);
+  const remoteValues = form ? remoteFormValues(form, remoteEntered) : undefined;
+  const resolution: RemoteResolution | undefined =
+    selectedRemote && remoteValues
+      ? resolveRemoteImport(selectedRemote, remoteValues)
+      : undefined;
+
   const selectedConfig = selectedOption
-    ? buildServerConfigForSelection(selectedOption, draft.envOverrides)
+    ? resolution?.ok
+      ? resolution.config
+      : buildServerConfigForSelection(selectedOption, draft.envOverrides)
     : undefined;
   const signature = selectedConfig
     ? runtimeControlSignature(selectedConfig)
@@ -308,7 +429,8 @@ export function useServerJsonImport({
     selection !== undefined &&
     selection.idIsValid &&
     !selection.idIsDuplicate &&
-    (signature === "" || runtimeControlAcknowledged);
+    (signature === "" || runtimeControlAcknowledged) &&
+    (resolution === undefined || resolution.ok);
 
   const packages: PackageInfo[] | undefined = parsed?.options.map((o) => ({
     registryType: o.registryType,
@@ -350,8 +472,32 @@ export function useServerJsonImport({
   }));
 
   const launchPreview = selectedConfig
-    ? describeLaunch(selectedConfig, secrets)
+    ? describeLaunch(
+        // A remote shows its masked URL whether or not it resolves yet: the
+        // option's base URL substitutes defaults, a secret default included.
+        resolution &&
+          (selectedConfig.type === "sse" ||
+            selectedConfig.type === "streamable-http")
+          ? { ...selectedConfig, url: resolution.displayUrl }
+          : selectedConfig,
+        secrets,
+        resolution?.ok ? resolution.headers : {},
+        selectedRemote ? secretHeaderNames(selectedRemote) : new Set(),
+      )
     : undefined;
+
+  const remoteInputs =
+    form && remoteValues
+      ? {
+          fields: form.fields.map((field) => ({
+            ...field,
+            value: remoteValues[field.key] ?? "",
+          })),
+          fixedVariables: form.fixedVariables,
+          fixedHeaders: form.fixedHeaders,
+          warnings: form.warnings,
+        }
+      : undefined;
 
   const validation: ValidationResult[] = useMemo(() => {
     if (parseState.ok === null) {
@@ -372,6 +518,10 @@ export function useServerJsonImport({
         message: `${parseState.parsed.options.length} runnable option(s) found.`,
       },
     ];
+    // Anything that disables Add Server is an error, not a warning (#3398).
+    if (resolution && !resolution.ok) {
+      results.push({ type: "error", message: resolution.message });
+    }
     if (selection && !selection.idIsValid) {
       results.push({
         type: "error",
@@ -380,12 +530,12 @@ export function useServerJsonImport({
       });
     } else if (selection?.idIsDuplicate) {
       results.push({
-        type: "warning",
+        type: "error",
         message: `A server with id "${selection.serverId}" already exists.`,
       });
     }
     return results;
-  }, [parseState, selection]);
+  }, [parseState, selection, resolution]);
 
   const allValidation = submitError
     ? [...validation, { type: "error" as const, message: submitError }]
@@ -401,8 +551,13 @@ export function useServerJsonImport({
     if (!content.trim()) setFileContentsOpen(true);
   }
 
+  function clearRemoteEntered() {
+    setRemoteEntered({});
+  }
+
   function selectPackage(index: number) {
     setDraft((d) => ({ ...d, selectedPackageIndex: index }));
+    clearRemoteEntered();
   }
 
   function setEnvVar(name: string, value: string) {
@@ -410,6 +565,10 @@ export function useServerJsonImport({
       ...d,
       envOverrides: { ...d.envOverrides, [name]: value },
     }));
+  }
+
+  function setRemoteInput(key: string, value: string) {
+    setRemoteEntered((entered) => ({ ...entered, [key]: value }));
   }
 
   function setServerName(name: string) {
@@ -433,6 +592,10 @@ export function useServerJsonImport({
     }
   }
 
+  // True while a save is in flight: see useServerCardImport. A second Add
+  // Server click then could propose the next free id and save the server again.
+  const saving = useRef(false);
+
   async function submit(): Promise<boolean> {
     setSubmitError(undefined);
     // Refuse while an edit is still inside the debounce window: the preview
@@ -450,17 +613,35 @@ export function useServerJsonImport({
     }
     const sel = selectServerJsonOption(live.parsed, {
       selectedIndex: draft.selectedPackageIndex,
-      idOverride: draft.nameOverride,
+      idOverride: proposedId(
+        draft.nameOverride,
+        live.parsed.serverName,
+        existingIds,
+      ),
       existingIds,
     });
     if (!sel.idIsValid || sel.idIsDuplicate) {
       setSubmitError("Fix the validation errors before adding the server.");
       return false;
     }
-    const config = buildServerConfigForSelection(
+    let config = buildServerConfigForSelection(
       sel.selectedOption,
       draft.envOverrides,
     );
+    let settings: InspectorServerSettings | undefined;
+    const remote = sel.selectedOption.remote;
+    if (remote) {
+      const live = resolveRemoteImport(
+        remote,
+        remoteFormValues(remoteForm(remote), remoteEntered),
+      );
+      if (!live.ok) {
+        setSubmitError(live.message);
+        return false;
+      }
+      config = live.config;
+      settings = importedServerSettings(live.headers);
+    }
     // The confirmation must cover the values being saved, not merely some
     // values the user once confirmed. Add is disabled otherwise; this covers a
     // click that lands before the button re-renders.
@@ -471,12 +652,22 @@ export function useServerJsonImport({
       );
       return false;
     }
+    if (saving.current) return false;
+    saving.current = true;
     try {
-      await onAddServer(sel.serverId, config);
+      // Settings only when a remote sends headers: a package import keeps the
+      // two-argument call it has always made.
+      if (settings === undefined) await onAddServer(sel.serverId, config);
+      else await onAddServer(sel.serverId, config, settings);
       return true;
     } catch (err) {
+      // The save landed and only the list reload failed: see
+      // useServerCardImport's submit. The server is on disk, so this is an add.
+      if (err instanceof ServerListReloadError) return true;
       setSubmitError(errorMessage(err));
       return false;
+    } finally {
+      saving.current = false;
     }
   }
 
@@ -485,15 +676,22 @@ export function useServerJsonImport({
     validation: allValidation,
     packages,
     envVars,
+    remoteInputs,
     launchPreview,
     runtimeControlAcknowledged,
     canAdd,
-    defaultServerName: parsed?.serverName ?? "",
+    defaultServerName: parsed
+      ? nextFreeServerId(parsed.serverName, existingIds)
+      : "",
+    nameBlocked:
+      selection !== undefined &&
+      (!selection.idIsValid || selection.idIsDuplicate),
     fileContentsOpen,
     fileContentsHighlight,
     setRawText,
     selectPackage,
     setEnvVar,
+    setRemoteInput,
     setServerName,
     setRuntimeControlAcknowledged,
     pickFile,

@@ -41,7 +41,7 @@ export interface ClearEmaIdpSessionResult {
 
 /**
  * Clear the inspector-local EMA IdP state: the cached IdP OIDC session, the
- * leg-1 pending key, and every EMA-tagged resource-server entry. Local-only
+ * leg-1 pending key, and every EMA-minted resource token. Local-only
  * and network-free — the IdP's own browser SSO session is untouched; the
  * returned `endSessionUrl` (when the IdP advertises one) lets the caller
  * offer that step.

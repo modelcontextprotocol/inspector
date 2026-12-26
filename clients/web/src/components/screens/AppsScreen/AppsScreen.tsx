@@ -424,6 +424,12 @@ export function AppsScreen({
     if (size.height != null && size.height > 0) setAppHeight(size.height);
   }
 
+  function handleAppStatus(status: AppRendererStatus) {
+    setAppStatus(status);
+    // The notice shown instead of a stopped app must not inherit its height.
+    if (status === "stopped") setAppHeight(undefined);
+  }
+
   function handleMessage(params: Omit<AppMessage, "id">) {
     setMessages((prev) =>
       appendCapped(prev, { id: nextMessageIdRef.current++, ...params }),
@@ -675,7 +681,7 @@ export function AppsScreen({
                     source={{ kind: "tool", tool: selectedTool }}
                     bridgeFactory={bridgeFactory}
                     onError={handleAppError}
-                    onAppStatusChange={setAppStatus}
+                    onAppStatusChange={handleAppStatus}
                     onSizeChange={handleSizeChange}
                     displayMode={displayMode}
                     onRequestDisplayMode={handleRequestDisplayMode}

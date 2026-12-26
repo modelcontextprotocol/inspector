@@ -71,13 +71,13 @@ describe("ToolRunHistoryPanel", () => {
     renderWithMantine(
       <ToolRunHistoryPanel runs={runs} isExecuting={false} onRerun={vi.fn()} />,
     );
-    const compare = screen.getByRole("button", { name: "Compare" });
-    expect(compare).toBeDisabled();
+    // The Compare icon shows only once two runs are ticked (#3362).
+    expect(screen.queryByRole("button", { name: "Compare" })).toBeNull();
     await user.click(screen.getByRole("checkbox", { name: "Compare Run #3" }));
-    expect(compare).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Compare" })).toBeNull();
     await user.click(screen.getByRole("checkbox", { name: "Compare Run #1" }));
     expect(screen.getByText("Run #1 and Run #3 selected")).toBeInTheDocument();
-    await user.click(compare);
+    await user.click(screen.getByRole("button", { name: "Compare" }));
     expect(await screen.findByText("Run #1 → Run #3")).toBeInTheDocument();
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     await user.keyboard("{Escape}");
@@ -94,7 +94,7 @@ describe("ToolRunHistoryPanel", () => {
 
     // Unticking one leaves nothing to compare.
     await user.click(screen.getByRole("checkbox", { name: "Compare Run #2" }));
-    expect(compare).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Compare" })).toBeNull();
   });
 
   it("closes the comparison when a ticked run is pruned", async () => {
@@ -116,7 +116,7 @@ describe("ToolRunHistoryPanel", () => {
     await waitFor(() =>
       expect(screen.queryByTestId("tool-run-diff")).toBeNull(),
     );
-    expect(screen.getByRole("button", { name: "Compare" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Compare" })).toBeNull();
 
     // Ticking a replacement does not reopen the comparison by itself, and the
     // pruned run no longer holds a slot: #3 and #2 are both kept.

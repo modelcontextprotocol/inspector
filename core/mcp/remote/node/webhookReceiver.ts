@@ -48,10 +48,32 @@
  *
  * Secrets live for the process (a webhook grant can outlive a tab), capped at
  * {@link MAX_WEBHOOK_SECRETS} with the oldest dropped first.
+ *
+ * ## Server identity (`v1a,`, #3370)
+ *
+ * A secret may be registered with the ed25519 keys the connected server's
+ * **trusted** Server Card publishes (`core/extension/events/serverIdentity.ts`
+ * decides which keys qualify; this module never reads a card). Once a request
+ * has passed the HMAC, its `v1a,` signatures over the same
+ * `webhook-id.webhook-timestamp.<raw body>` are checked against those keys,
+ * and the delivery carries the outcome as `serverIdentity`. It never refuses a
+ * delivery: the HMAC is the authority, and endpoints that do not enforce
+ * server identity ignore `v1a,` (spec). Standard Webhooks' `v1a,` carries no
+ * key id, so every registered key is tried.
  */
 
-import { createHmac, timingSafeEqual } from "node:crypto";
+import {
+  createHmac,
+  createPublicKey,
+  timingSafeEqual,
+  verify,
+  type KeyObject,
+} from "node:crypto";
 import { Hono } from "hono";
+import type {
+  Ed25519Jwk,
+  ServerIdentityStatus,
+} from "../../../extension/events/serverIdentity.js";
 import {
   isWebhookSecret,
   WEBHOOK_SECRET_PREFIX,
@@ -83,6 +105,8 @@ export type WebhookReceiverEvent =
       receivedAt: string;
       /** The verified body, parsed: an occurrence or a control envelope. */
       body: unknown;
+      /** The `v1a,` check against the subscription's trusted card keys. */
+      serverIdentity: ServerIdentityStatus;
     }
   | {
       type: "rejected";
@@ -149,6 +173,39 @@ function verifies(key: Buffer, signed: Buffer, signatures: Buffer[]): boolean {
   );
 }
 
+/** The `v1a,` signatures in a `webhook-signature` header, decoded. */
+function v1aSignatures(header: string): Buffer[] {
+  return header
+    .split(" ")
+    .filter((part) => part.startsWith("v1a,"))
+    .map((part) => Buffer.from(part.slice(4), "base64"));
+}
+
+/**
+ * The outcome of checking `signatures` (`v1a,`) over `signed` against `keys`.
+ * HMAC has already passed; this only reports.
+ */
+function serverIdentityOf(
+  keys: readonly KeyObject[],
+  signed: Buffer,
+  signatures: Buffer[],
+): ServerIdentityStatus {
+  if (keys.length === 0) return "no-keys";
+  if (signatures.length === 0) return "absent";
+  return signatures.some((sig) =>
+    keys.some((key) => {
+      try {
+        return verify(null, signed, key, sig);
+      } catch {
+        // A malformed signature is a failed one, not a crash.
+        return false;
+      }
+    }),
+  )
+    ? "verified"
+    : "failed";
+}
+
 /** Whether `body` is the endpoint-verification envelope. */
 function challengeOf(body: unknown): string | undefined {
   if (body === null || typeof body !== "object") return undefined;
@@ -161,6 +218,8 @@ function challengeOf(body: unknown): string | undefined {
 export class WebhookReceiver {
   /** Registered secrets, oldest first, each with its decoded key. */
   private readonly secrets = new Map<string, Buffer>();
+  /** Each secret's trusted card keys (#3370); absent means none. */
+  private readonly signingKeys = new Map<string, KeyObject[]>();
   /** Subscription id → the secret its first verified request used. */
   private readonly bound = new Map<string, string>();
   private readonly seen = new Set<string>();
@@ -176,9 +235,31 @@ export class WebhookReceiver {
    * is not a `whsec_` secret (the subscribe would be refused for it anyway).
    * With `subscriptionId` — the id a previous grant of the same subscription
    * returned — that id is (re)bound to this secret.
+   *
+   * `signingKeys` are the trusted card's ed25519 keys, already checked by
+   * `checkEd25519Jwk`; each registration replaces the secret's previous set,
+   * so a card that dropped its keys stops verifying. Refused (false) when a
+   * key will not import.
    */
-  register(secret: string, subscriptionId?: string): boolean {
+  register(
+    secret: string,
+    subscriptionId?: string,
+    signingKeys: readonly Ed25519Jwk[] = [],
+  ): boolean {
     if (!isWebhookSecret(secret)) return false;
+    let keys: KeyObject[];
+    try {
+      keys = signingKeys.map((jwk) =>
+        createPublicKey({
+          key: { kty: jwk.kty, crv: jwk.crv, x: jwk.x },
+          format: "jwk",
+        }),
+      );
+    } catch {
+      return false;
+    }
+    if (keys.length > 0) this.signingKeys.set(secret, keys);
+    else this.signingKeys.delete(secret);
     // A resubscribe the browser knows the server id of: bind it now, so the
     // new secret's challenge verifies against a binding the old one held.
     if (subscriptionId !== undefined) this.bound.set(subscriptionId, secret);
@@ -188,6 +269,7 @@ export class WebhookReceiver {
       // Maps iterate in insertion order: the first key is the oldest.
       const oldest = this.secrets.keys().next().value!;
       this.secrets.delete(oldest);
+      this.signingKeys.delete(oldest);
       for (const [id, s] of this.bound) {
         if (s === oldest) this.bound.delete(id);
       }
@@ -315,6 +397,11 @@ export class WebhookReceiver {
       webhookId,
       receivedAt: new Date(this.now()).toISOString(),
       body: parsed,
+      serverIdentity: serverIdentityOf(
+        this.signingKeys.get(matched) ?? [],
+        signed,
+        v1aSignatures(signature),
+      ),
     });
     if (!forwarded) {
       this.seen.delete(seenKey);

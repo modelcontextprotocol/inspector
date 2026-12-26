@@ -36,7 +36,8 @@ Rebuild after pulling source changes (`npm run build` in `clients/mcpdo`). You u
 plain rebuild is enough for its changes to take effect on the next command.
 The **connection daemon** (`build/mcpdod.js`) is different: `ensureDaemon` (see
 `src/daemon/ensure.ts`) reuses an already-running daemon, and while it holds a
-connection it never idles out. It does compare **release** versions: a daemon
+connection it never idles out (a connection can, with
+[`--idle-timeout`](#idle-timeout)). It does compare **release** versions: a daemon
 from another release (or one too old to report a version) is refused with
 `daemon_version_mismatch` and an instruction to run `mcpdo daemon stop`, which
 is what keeps an upgrade from talking to the previous release's daemon
@@ -79,6 +80,7 @@ mcpdo servers/show test-stdio --config path/to/mcp.json
 mcpdo connect test-stdio --config path/to/mcp.json
 mcpdo connect my-http --config path/to/mcp.json --relogin   # (-r) clear and revoke stored OAuth first; login only if auth required
 mcpdo connect my-http --config path/to/mcp.json -r --oauth-debug   # trace each OAuth step to stderr
+mcpdo connect test-stdio --config path/to/mcp.json --idle-timeout 10m   # close it after 10m without a command
 mcpdo auth/list
 mcpdo auth/show https://example.com/mcp  # decoded access-token claims (issuer, audience, scopes, expiry) — never the token
 mcpdo auth/clear https://example.com/mcp  # also revokes the grant at the authorization server
@@ -111,6 +113,35 @@ bearer token, separating its connections and daemon state from other mcpdo
 daemons. It is not a security boundary against other processes running as your
 user: anything with the same UID that learns the daemon directory can read the
 token. For a hard boundary, use OS-level isolation (separate user, container).
+
+### Idle timeout
+
+A connection stays open until you disconnect it, and so does its stdio server
+process. When nothing may be left to run `mcpdo disconnect` (an agent session
+that can be interrupted, say), connect with `--idle-timeout <duration>`
+([#3329](https://github.com/modelcontextprotocol/inspector/issues/3329)): a
+whole number of seconds, minutes or hours, such as `90s`, `10m` or `2h`.
+
+- The interval starts when the connection opens and starts over when the last
+  operation on it finishes. `connections/use` and `connections/show` on it count
+  as use; `connections/list`, `daemon status` and commands on other connections
+  do not.
+- It does not run while a call is queued or running, an elicitation is waiting
+  for its answer, or a stream (`logging/tail`, `resources/subscribe`,
+  `events/stream`) is open. A connection waiting for a browser sign-in is not
+  exempt, so allow time for the sign-in.
+- On expiry only that connection closes, along with its stdio server, as
+  `mcpdo disconnect` would do it. Once no connection is left, the daemon exits
+  after its usual 60 seconds.
+- The next command on it exits `1` with code `connection_expired`, and the
+  message includes the `mcpdo connect …` that reopens it. Reconnecting starts a
+  new session, so any state the old server held has to be restored. If it was
+  the default connection, a command that names none gets the same error rather
+  than going to a different connection.
+
+The error outlives the daemon: expired connections are recorded in
+`mcpdod.expired.json` in the daemon directory (mode `0600`, no header or `-e`
+values) until the name is connected again.
 
 **Tool arguments:** `key:=value` positionals, `--tool-arg`, `--tool-args-json`
 and `--metadata` values are JSON-parsed. An integer literal past ±2^53

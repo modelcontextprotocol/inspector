@@ -1221,6 +1221,27 @@ describe("InspectorClient", () => {
       expect(resultData.result).toBe(100);
     });
 
+    it.each(["callTool", "callToolStream"] as const)(
+      "%s converts string arguments by schema unless told to send them verbatim (#3328)",
+      async (method) => {
+        const tool = await getTool(client!, "get_sum");
+        const args = { a: "2", b: "3" };
+        const converted = await client![method](tool, args);
+        expect(JSON.stringify(converted.result)).toContain('\\"result\\":5');
+
+        // The server refuses the strings, which is how we know it got them.
+        const verbatim = await client![method](
+          tool,
+          args,
+          undefined,
+          undefined,
+          undefined,
+          { verbatimArgs: true },
+        );
+        expect(verbatim.result?.isError).toBe(true);
+      },
+    );
+
     it("should call tool with boolean arguments", async () => {
       const tool = await getTool(client!, "get_annotated_message");
       const result = await client!.callTool(tool, {

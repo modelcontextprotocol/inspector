@@ -634,6 +634,7 @@ describe("ParkingElicitationChannel / ElicitationParkRegistry primitives", () =>
       outcome: new Promise<never>(() => {}),
       unwire: () => {},
       cancelCall: () => {},
+      release: () => {},
     });
     expect(registry.forClient({} as InspectorClient)).toBeUndefined();
     expect(registry.forClient(client)).toBeDefined();
@@ -664,6 +665,7 @@ describe("ParkingElicitationChannel / ElicitationParkRegistry primitives", () =>
       outcome: new Promise<never>(() => {}),
       unwire,
       cancelCall,
+      release: () => {},
     });
     registry.cancelAll();
     await expect(pending).rejects.toThrow(/going away/);
@@ -695,6 +697,7 @@ describe("ParkingElicitationChannel / ElicitationParkRegistry primitives", () =>
       outcome: new Promise<never>(() => {}),
       unwire,
       cancelCall,
+      release: () => {},
     });
     await expect(pending).rejects.toThrow(/expired/);
     expect(unwire).toHaveBeenCalled();

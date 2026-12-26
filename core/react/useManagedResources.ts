@@ -25,6 +25,9 @@ const readListChanged = (state: ManagedResourcesState): boolean =>
 // Keyed on the `resourcesChange` signal: the state flips `loaded` just before it
 // dispatches that event, so the snapshot re-reads it on the same change.
 const readLoaded = (state: ManagedResourcesState): boolean => state.isLoaded();
+// Committed alongside `loaded`, on the same change event (#3364).
+const readMultiPage = (state: ManagedResourcesState): boolean =>
+  state.isMultiPage();
 
 export interface UseManagedResourcesResult {
   /**
@@ -44,6 +47,11 @@ export interface UseManagedResourcesResult {
    * from a server that has none (#2607).
    */
   loaded: boolean;
+  /**
+   * True when the list spans more than one page — the last fetch that
+   * reached the wire asked for a page by cursor (#3364).
+   */
+  multiPage: boolean;
   refresh: () => Promise<Resource[]>;
   /** Acknowledge the list-changed indicator without fetching (#1721). */
   clearListChanged: () => void;
@@ -74,6 +82,12 @@ export function useManagedResources(
     readLoaded,
     false,
   );
+  const multiPage = useStoreSnapshot(
+    managedResourcesState,
+    "resourcesChange",
+    readMultiPage,
+    false,
+  );
 
   const error = useListError(managedResourcesState);
 
@@ -96,5 +110,13 @@ export function useManagedResources(
     managedResourcesState?.clearListChanged();
   }, [managedResourcesState]);
 
-  return { resources, error, listChanged, loaded, refresh, clearListChanged };
+  return {
+    resources,
+    error,
+    listChanged,
+    loaded,
+    multiPage,
+    refresh,
+    clearListChanged,
+  };
 }

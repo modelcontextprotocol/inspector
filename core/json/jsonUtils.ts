@@ -144,10 +144,10 @@ export function convertParameterValue(
  * `inputSchema` puts its fields on root composition branches (#2123).
  *
  * Reading only the root's `properties` finds no schema for any of them, so
- * every value would be sent as the string the user typed — `--tool-arg count=3`
- * reaching the server as `"3"`.
+ * every value would be sent as the string the user typed — a `count` field
+ * holding `3` reaching the server as `"3"`.
  *
- * The CLI has no branch picker, so which branch a call means is *inferred*:
+ * The values arrive without the branch the user picked, so it is *inferred*:
  * a discriminated union pins its discriminator with `const`, and the supplied
  * arguments either match one branch's constants or they do not.
  *
@@ -277,9 +277,9 @@ function matchesConstants(
 }
 
 /**
- * Whether the text a CLI argument carries is the value a `const` fixes.
+ * Whether the text an argument carries is the value a `const` fixes.
  *
- * A primitive constant is compared as text, which is all a command line has. A
+ * A primitive constant is compared as text, which is all a string value offers. A
  * structured one — a `const` may be an object or an array, with or without a
  * `type` — is parsed first: `String({...})` is `"[object Object]"`, which no
  * argument can equal, so the only value the schema accepts would never match.

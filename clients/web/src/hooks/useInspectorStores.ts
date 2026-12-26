@@ -14,6 +14,7 @@ import type {
   Tool,
 } from "@modelcontextprotocol/client";
 import type {
+  ExcludedTool,
   FetchRequestEntry,
   InspectorResourceSubscription,
   MessageEntry,
@@ -105,6 +106,8 @@ export interface UseInspectorStoresParams {
   connected: boolean;
   /** The active server's `paginatedLists` setting (#1721). */
   paginatedLists: boolean;
+  /** The aggregate walk's SEP-2243 exclusions, which the client reports. */
+  aggregateExcludedTools: ExcludedTool[];
 }
 
 /** The `FetchRequestLogState` options that vary per server / per connect. */
@@ -169,6 +172,8 @@ export interface UseInspectorStoresResult {
 
   // --- The display source for each list, by mode (#1721) ---
   toolsPagination: PaginatedListModel<Tool>;
+  /** Excluded for invalid `x-mcp-header`s, from whichever source is active. */
+  excludedTools: ExcludedTool[];
   promptsPagination: PaginatedListModel<Prompt>;
   resourcesPagination: PaginatedListModel<Resource>;
 
@@ -244,6 +249,7 @@ export function useInspectorStores({
   inspectorClient,
   connected,
   paginatedLists,
+  aggregateExcludedTools,
 }: UseInspectorStoresParams): UseInspectorStoresResult {
   const [stores, setStores] = useState<InspectorStores | null>(null);
   // See `sessionNonce` above. A counter rather than the store object's identity
@@ -325,6 +331,7 @@ export function useInspectorStores({
     error: toolsLoadError,
     listChanged: toolsListChanged,
     loaded: managedToolsLoaded,
+    multiPage: managedToolsMultiPage,
     refresh: refreshTools,
     clearListChanged: clearToolsListChanged,
   } = useManagedTools(inspectorClient, stores?.managedToolsState ?? null);
@@ -333,6 +340,7 @@ export function useInspectorStores({
     error: promptsLoadError,
     listChanged: promptsListChanged,
     loaded: managedPromptsLoaded,
+    multiPage: managedPromptsMultiPage,
     refresh: refreshPrompts,
     clearListChanged: clearPromptsListChanged,
   } = useManagedPrompts(inspectorClient, stores?.managedPromptsState ?? null);
@@ -341,6 +349,7 @@ export function useInspectorStores({
     error: resourcesLoadError,
     listChanged: resourcesListChanged,
     loaded: managedResourcesLoaded,
+    multiPage: managedResourcesMultiPage,
     refresh: refreshResources,
     clearListChanged: clearResourcesListChanged,
   } = useManagedResources(
@@ -359,6 +368,7 @@ export function useInspectorStores({
   // states skip their all-page walk and these drive the sidebar instead (#1721).
   const {
     tools: pagedTools,
+    excluded: pagedExcludedTools,
     nextCursor: pagedToolsCursor,
     pageCount: pagedToolsPageCount,
     error: pagedToolsLoadError,
@@ -386,12 +396,18 @@ export function useInspectorStores({
     managedRefresh: refreshTools,
     managedError: toolsLoadError,
     managedLoaded: managedToolsLoaded,
+    managedMultiPage: managedToolsMultiPage,
     pagedItems: pagedTools,
     pagedNextCursor: pagedToolsCursor,
     pagedPageCount: pagedToolsPageCount,
     pagedError: pagedToolsLoadError,
     loadPage: loadToolsPage,
   });
+  // Chosen with the list itself, so a tool is never named by one source's list
+  // and another's exclusions (#3343).
+  const excludedTools = paginatedLists
+    ? pagedExcludedTools
+    : aggregateExcludedTools;
   const promptsPagination = usePaginatedList({
     connected,
     paginated: paginatedLists,
@@ -399,6 +415,7 @@ export function useInspectorStores({
     managedRefresh: refreshPrompts,
     managedError: promptsLoadError,
     managedLoaded: managedPromptsLoaded,
+    managedMultiPage: managedPromptsMultiPage,
     pagedItems: pagedPrompts,
     pagedNextCursor: pagedPromptsCursor,
     pagedPageCount: pagedPromptsPageCount,
@@ -412,6 +429,7 @@ export function useInspectorStores({
     managedRefresh: refreshResources,
     managedError: resourcesLoadError,
     managedLoaded: managedResourcesLoaded,
+    managedMultiPage: managedResourcesMultiPage,
     pagedItems: pagedResources,
     pagedNextCursor: pagedResourcesCursor,
     pagedPageCount: pagedResourcesPageCount,
@@ -443,6 +461,7 @@ export function useInspectorStores({
     error: eventsLoadError,
     listChanged: eventsListChanged,
     loaded: managedEventsLoaded,
+    multiPage: managedEventsMultiPage,
     refresh: refreshEvents,
     clearListChanged: clearEventsListChanged,
   } = useManagedEvents(inspectorClient, stores?.managedEventsState ?? null);
@@ -461,6 +480,7 @@ export function useInspectorStores({
     managedRefresh: refreshEvents,
     managedError: eventsLoadError,
     managedLoaded: managedEventsLoaded,
+    managedMultiPage: managedEventsMultiPage,
     pagedItems: pagedEventTypes,
     pagedNextCursor: pagedEventsCursor,
     pagedPageCount: pagedEventsPageCount,
@@ -528,6 +548,7 @@ export function useInspectorStores({
     resourceTemplatesLoadError,
     refreshResourceTemplates,
     toolsPagination,
+    excludedTools,
     promptsPagination,
     resourcesPagination,
     tasks,

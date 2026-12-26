@@ -7,14 +7,15 @@
  * `dist/` always ships, so this is a no-op there. In a fresh dev checkout the
  * directory is absent and the prod path would otherwise serve a broken page
  * (`ENOENT` on `index.html`). When the build is missing we build it once, on
- * demand; if that build can't run (e.g. dev dependencies are absent, as in a
- * stripped published install) we throw an actionable error instead of letting
+ * demand; if that build can't run (e.g. dev dependencies are absent, or there is
+ * no source to build, as in a damaged published install) we throw an actionable error instead of letting
  * the server come up and serve a broken page.
  */
 
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
+import { hasWebSource } from "./web-source.js";
 
 /** Seams for testing — defaults hit the real filesystem / child process. */
 export interface EnsureWebBuildDeps {
@@ -69,6 +70,12 @@ export function ensureWebBuild(
   const status = build(webRoot, log);
 
   if (status !== 0 || !exists(indexHtml)) {
+    // Neither a manual build nor `--dev` can work without the source (#3309).
+    if (!hasWebSource(webRoot, exists)) {
+      throw new Error(
+        "Could not build the web UI automatically: this installation does not include the web source. Reinstall @modelcontextprotocol/inspector.",
+      );
+    }
     throw new Error(
       "Could not build the web UI automatically. Build it manually with `npm run build` (run from clients/web), or launch with `--dev` to use the Vite dev server.",
     );

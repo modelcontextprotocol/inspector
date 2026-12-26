@@ -70,6 +70,7 @@ const EMPTY_TOOLS_UI: ToolsUiState = {
   formValues: {},
   search: "",
   runAsTask: false,
+  hintCountsOpen: false,
 };
 
 const tool = (name: string, over: Partial<Tool> = {}): Tool => ({
@@ -120,6 +121,7 @@ function pagination<T>(
     canLoadMore: false,
     loadedPages: 1,
     loaded: true,
+    multiPage: false,
     error: null,
     onRefresh: vi.fn().mockResolvedValue(undefined),
     onLoadMore: vi.fn().mockResolvedValue(undefined),

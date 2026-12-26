@@ -23,6 +23,7 @@ import type { EventType } from "@inspector/core/extension/events/schemas.js";
 import type { EventSubscriptionMode } from "@inspector/core/mcp/state/eventSubscriptionsState.js";
 import { DeliveryModeBadge } from "../../elements/DeliveryModeBadge/DeliveryModeBadge";
 import { WebhookSecretField } from "../../elements/WebhookSecretField/WebhookSecretField";
+import { WebhookServerIdentity } from "../../elements/WebhookServerIdentity/WebhookServerIdentity";
 import { SchemaForm } from "../SchemaForm/SchemaForm";
 import {
   hasMissingRequiredFields,
@@ -39,6 +40,7 @@ import {
   subscribableModes,
   type SubscribeTuning,
 } from "../../../utils/eventsUtils";
+import type { CardWebhookIdentity } from "@inspector/core/extension/events/serverIdentity.js";
 
 export interface EventDetailPanelProps {
   eventType: EventType;
@@ -79,6 +81,12 @@ export interface EventDetailPanelProps {
    * tunnel must forward to (#3137).
    */
   webhookReceiverUrl?: string;
+  /**
+   * What the connected server's Server Card says about webhook server
+   * identity (#3370): the trusted keys the receiver checks `v1a,` against,
+   * or why an entry is not used. Shown only with the Inspector's receiver.
+   */
+  webhookServerIdentity?: CardWebhookIdentity;
   /**
    * Opens Client Settings at the webhook receiver section, where the
    * receiver's public address is set. Offered in place of the fill button
@@ -283,6 +291,7 @@ export function EventDetailPanel({
   webhookSecret,
   onRegenerateWebhookSecret,
   webhookReceiverUrl,
+  webhookServerIdentity,
   onSetWebhookReceiverAddress,
 }: EventDetailPanelProps) {
   const { name, description, delivery, inputSchema, payloadSchema } = eventType;
@@ -508,6 +517,10 @@ export function EventDetailPanel({
                       </SectionNote>
                     </Stack>
                   )}
+                  {webhookReceiverUrl !== undefined &&
+                    webhookServerIdentity !== undefined && (
+                      <WebhookServerIdentity identity={webhookServerIdentity} />
+                    )}
                   <WebhookNote>
                     {webhookReceiverUrl !== undefined
                       ? "The Inspector manages this subscription (subscribe, refresh before expiry, delivery status, unsubscribe). Deliveries to its own receiver are verified and shown in the occurrence log; the server must reach that URL over https, so run a tunnel to it and set its public address in Client Settings. "

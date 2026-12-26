@@ -1122,9 +1122,21 @@ describe("printServerBanner", () => {
 
 describe("portInUseMessage", () => {
   it("names the http URL without TLS", () => {
-    expect(portInUseMessage(baseConfig())).toBe(
+    expect(portInUseMessage(baseConfig()).split("\n")[0]).toBe(
       "MCP Inspector PORT IS IN USE at http://127.0.0.1:6274",
     );
+  });
+
+  it("tells the user to set CLIENT_PORT, with an example port (#3357)", () => {
+    expect(portInUseMessage(baseConfig()).split("\n")[1]).toBe(
+      "Set the CLIENT_PORT environment variable to a free port and try again, for example CLIENT_PORT=8080.",
+    );
+  });
+
+  it("never suggests the port that was just refused (#3357)", () => {
+    const message = portInUseMessage({ ...baseConfig(), port: 8080 });
+    expect(message).toContain("for example CLIENT_PORT=8081.");
+    expect(message).not.toContain("CLIENT_PORT=8080");
   });
 
   it("names the https URL with TLS, bracketing an IPv6 host", () => {
@@ -1133,7 +1145,7 @@ describe("portInUseMessage", () => {
       hostname: "::1",
       tls: { key: "k", cert: "c" },
     };
-    expect(portInUseMessage(cfg)).toBe(
+    expect(portInUseMessage(cfg).split("\n")[0]).toBe(
       "MCP Inspector PORT IS IN USE at https://[::1]:6274",
     );
   });

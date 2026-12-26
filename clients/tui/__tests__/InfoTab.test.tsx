@@ -13,6 +13,8 @@ import type {
 import { headersToServerSettings } from "@inspector/core/mcp/node/servers.js";
 import { InfoTab } from "../src/components/InfoTab.js";
 import { malformed } from "@inspector/core/__tests__/malformed.js";
+import { SERVER_CARD_SCHEMA_URL } from "@inspector/core/extension/server-card/constants.js";
+import type { FoundServerCard } from "@inspector/core/extension/server-card/serverCardDocument.js";
 
 // Ink processes stdin keypresses asynchronously — await this after stdin.write
 // and after rerender() before asserting.
@@ -550,5 +552,147 @@ describe("InfoTab", () => {
       await tick();
       expect(lastFrame() ?? "").not.toContain("e to edit roots");
     });
+  });
+});
+
+describe("Server Card block (#3368)", () => {
+  const httpConfig: MCPServerConfig = {
+    type: "streamable-http",
+    url: "https://weather.example.com/mcp",
+  };
+  const found: FoundServerCard = {
+    status: "found",
+    lookup: {
+      kind: "reserved",
+      url: "https://weather.example.com/mcp/server-card",
+    },
+    card: {
+      $schema: SERVER_CARD_SCHEMA_URL,
+      name: "com.example/weather",
+      title: "Weather",
+      version: "1.0.0",
+      description: "Forecasts.",
+      remotes: [
+        {
+          type: "streamable-http",
+          url: "https://weather.example.com/mcp",
+          supportedProtocolVersions: ["2025-11-25"],
+        },
+        { type: "sse", url: "https://weather.example.com/sse" },
+      ],
+    },
+    cardUrl: "https://weather.example.com/mcp/server-card",
+    provenance: {
+      kind: "fetched",
+      url: "https://weather.example.com/mcp/server-card",
+      trustedOrigin: "https://weather.example.com",
+    },
+    originPath: "same",
+    originChain: ["https://weather.example.com"],
+    fetchedAt: Date.now(),
+    reconciliation: {
+      differences: [
+        { field: "version", cardValue: "1.0.0", liveValue: "1.2.0" },
+      ],
+      notReported: [],
+    },
+    extensionsInfo: [
+      {
+        key: "io.modelcontextprotocol/events",
+        remoteUrl: "https://weather.example.com/mcp",
+        value: {},
+        trust: { trusted: true },
+      },
+      {
+        key: "com.example/other",
+        remoteUrl: "https://weather.example.com/mcp",
+        value: {},
+        trust: { trusted: false, reason: "redirected" },
+      },
+    ],
+  };
+
+  function renderCard(
+    serverCard: Parameters<typeof InfoTab>[0]["serverCard"],
+    onRefreshServerCard?: () => void,
+  ) {
+    return render(
+      <InfoTab
+        serverName="weather"
+        serverConfig={httpConfig}
+        serverState={baseState}
+        width={140}
+        height={80}
+        focused
+        serverCard={serverCard}
+        onRefreshServerCard={onRefreshServerCard}
+      />,
+    );
+  }
+
+  it("shows a found card, its trust and its differences", () => {
+    const { lastFrame } = renderCard(found);
+    const frame = lastFrame() ?? "";
+    expect(frame).toContain("Server Card (SEP-2127)");
+    expect(frame).toContain("Name: com.example/weather");
+    expect(frame).toContain("Title: Weather");
+    expect(frame).toContain("(protocol versions: 2025-11-25)");
+    expect(frame).toContain("Remote: sse https://weather.example.com/sse");
+    expect(frame).toContain("[Trusted]");
+    expect(frame).toContain("[Untrusted: Redirected from another origin]");
+    expect(frame).toContain("1 difference from the live connection");
+    expect(frame).toContain("version: card says 1.0.0; server says 1.2.0");
+  });
+
+  it("shows a match and the skipped fields", () => {
+    const { lastFrame } = renderCard({
+      ...found,
+      card: { ...found.card, title: undefined, remotes: undefined },
+      reconciliation: { differences: [], notReported: ["name"] },
+      extensionsInfo: [],
+    });
+    const frame = lastFrame() ?? "";
+    expect(frame).toContain("Card matches the live connection");
+    expect(frame).toContain("not reported by the server: name");
+    expect(frame).not.toContain("Title:");
+  });
+
+  it("shows loading, none and error states", () => {
+    const lookup = found.lookup;
+    let view = renderCard({ status: "loading", lookup });
+    expect(view.lastFrame() ?? "").toContain("Loading Server Card…");
+    view.unmount();
+    view = renderCard({ status: "idle" });
+    expect(view.lastFrame() ?? "").toContain("Loading Server Card…");
+    view.unmount();
+    view = renderCard({ status: "none", lookup, httpStatus: 404 });
+    expect(view.lastFrame() ?? "").toContain("A card is optional.");
+    view.unmount();
+    view = renderCard({ status: "error", lookup, message: "bad card" });
+    expect(view.lastFrame() ?? "").toContain("bad card");
+    expect(view.lastFrame() ?? "").toContain("Looked up at");
+  });
+
+  it("refreshes the card on 'c' and omits the block without a state", async () => {
+    const onRefresh = vi.fn();
+    const { stdin, lastFrame, unmount } = renderCard(found, onRefresh);
+    expect(lastFrame() ?? "").toContain("c to refresh card");
+    stdin.write("c");
+    await tick();
+    expect(onRefresh).toHaveBeenCalledTimes(1);
+    unmount();
+    const bare = renderCard(undefined);
+    expect(bare.lastFrame() ?? "").not.toContain("Server Card");
+  });
+
+  it("ticks the fetched age while shown", async () => {
+    vi.useFakeTimers();
+    try {
+      const { lastFrame } = renderCard({ ...found, fetchedAt: Date.now() });
+      await vi.advanceTimersByTimeAsync(3_000);
+      expect(lastFrame() ?? "").toMatch(/fetched [1-9]s ago/);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

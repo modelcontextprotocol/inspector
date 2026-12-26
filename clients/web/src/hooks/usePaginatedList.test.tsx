@@ -9,6 +9,7 @@ interface Params {
   managedRefresh: () => Promise<unknown>;
   managedError: Error | null;
   managedLoaded: boolean;
+  managedMultiPage: boolean;
   pagedItems: string[];
   pagedNextCursor?: string;
   pagedPageCount: number;
@@ -24,6 +25,7 @@ function makeParams(over: Partial<Params> = {}): Params {
     managedRefresh: vi.fn(async () => []),
     managedError: null,
     managedLoaded: true,
+    managedMultiPage: false,
     pagedItems: ["p1"],
     pagedNextCursor: undefined,
     pagedPageCount: 0,
@@ -155,6 +157,102 @@ describe("usePaginatedList", () => {
     const params = makeParams({ connected: false, managedLoaded: true });
     const { result } = renderHook(() => usePaginatedList(params));
     expect(result.current.loaded).toBe(false);
+  });
+
+  // #3364: the active store decides once loaded; the other stands in before.
+  describe("multiPage", () => {
+    it("is false for a single-page list in both stores", () => {
+      const all = renderHook(() => usePaginatedList(makeParams()));
+      expect(all.result.current.multiPage).toBe(false);
+      const paged = renderHook(() =>
+        usePaginatedList(makeParams({ paginated: true, pagedPageCount: 1 })),
+      );
+      expect(paged.result.current.multiPage).toBe(false);
+    });
+
+    it("is true once the aggregate walk ran past page one", () => {
+      const { result } = renderHook(() =>
+        usePaginatedList(makeParams({ managedMultiPage: true })),
+      );
+      expect(result.current.multiPage).toBe(true);
+    });
+
+    it("is true when the paged store holds a next cursor", () => {
+      const { result } = renderHook(() =>
+        usePaginatedList(
+          makeParams({
+            paginated: true,
+            pagedPageCount: 1,
+            pagedNextCursor: "c1",
+          }),
+        ),
+      );
+      expect(result.current.multiPage).toBe(true);
+    });
+
+    it("is true when the paged store loaded more than one page", () => {
+      const { result } = renderHook(() =>
+        usePaginatedList(makeParams({ paginated: true, pagedPageCount: 3 })),
+      );
+      expect(result.current.multiPage).toBe(true);
+    });
+
+    it("keeps the other store's evidence right after a mode switch", () => {
+      // Just switched to paginated: page 1 has not landed (0 pages), but the
+      // aggregate already proved a second page, so the switch stays put.
+      const { result } = renderHook(() =>
+        usePaginatedList(
+          makeParams({
+            paginated: true,
+            pagedPageCount: 0,
+            managedMultiPage: true,
+          }),
+        ),
+      );
+      expect(result.current.multiPage).toBe(true);
+    });
+
+    it("lets the paged store's fresh single page override the aggregate", () => {
+      // Multi-page aggregate, then paginated mode reloads a list that has
+      // shrunk to one page: the stale aggregate evidence must not keep it.
+      const { result } = renderHook(() =>
+        usePaginatedList(
+          makeParams({
+            paginated: true,
+            pagedPageCount: 1,
+            managedMultiPage: true,
+          }),
+        ),
+      );
+      expect(result.current.multiPage).toBe(false);
+    });
+
+    it("lets a loaded single-page aggregate override stale paged evidence", () => {
+      const { result } = renderHook(() =>
+        usePaginatedList(
+          makeParams({ pagedPageCount: 3, pagedNextCursor: "c3" }),
+        ),
+      );
+      expect(result.current.multiPage).toBe(false);
+    });
+
+    it("uses paged evidence in all-pages mode until the aggregate loads", () => {
+      const { result } = renderHook(() =>
+        usePaginatedList(
+          makeParams({ managedLoaded: false, pagedPageCount: 2 }),
+        ),
+      );
+      expect(result.current.multiPage).toBe(true);
+    });
+
+    it("is false while disconnected", () => {
+      const { result } = renderHook(() =>
+        usePaginatedList(
+          makeParams({ connected: false, managedMultiPage: true }),
+        ),
+      );
+      expect(result.current.multiPage).toBe(false);
+    });
   });
 
   it("onRefresh re-fetches the aggregate in all-pages mode", () => {

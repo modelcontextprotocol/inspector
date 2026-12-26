@@ -41,13 +41,13 @@ This document describes how those clients are built, wired, and tested today, an
 
 Root `package.json` (`@modelcontextprotocol/inspector` v2) publishes a **fat package**: merged runtime `dependencies`, `files` manifest listing each client's `build/` (and web `dist/`), and `prepack` → full `npm run build`. On the dev side, a `postinstall` runs `scripts/install-clients.mjs`, which cascades `npm install` into each client so one `npm install` at the repo root sets up every client; it no-ops when the package is installed as a dependency. The launcher does not declare `file:` sibling dependencies; it dynamically imports `../web/build/index.js`, `../cli/build/index.js`, or `../tui/build/index.js` relative to its own `build/` directory.
 
-**Published runtime deps — Vite:** `vite` and `@vitejs/plugin-react` are production `dependencies` (not devDependencies) because `mcp-inspector --web --dev` starts an in-process Vite dev server at runtime (`start-vite-dev-server.ts`). A `npx @modelcontextprotocol/inspector` install therefore pulls the Vite toolchain even for CLI/TUI-only users; that install footprint is intentional so `--web --dev` works without a separate dev setup.
+**Published runtime deps — Vite:** `vite` and `@vitejs/plugin-react` are production `dependencies` (not devDependencies) because `mcp-inspector --web --dev` starts an in-process Vite dev server at runtime (`start-vite-dev-server.ts`), which the web runner bundle imports at load. A `npx @modelcontextprotocol/inspector` install therefore pulls the Vite toolchain even for CLI/TUI-only users. `--web --dev` itself works only from a source checkout: the package ships no web source, so an installed launcher refuses it with a one-line error (#3309).
 
 **Typical invocations:**
 
 ```bash
 mcp-inspector                          # web (prod Hono server)
-mcp-inspector --web --dev              # web (Vite dev server)
+mcp-inspector --web --dev              # web (Vite dev server; source checkout only)
 mcp-inspector --cli --config mcp.json --server my-api --method tools/list
 mcp-inspector --tui --config mcp.json
 ```

@@ -237,6 +237,7 @@ Support for importing MCP Registry `server.json` format for testing servers befo
 | `name` | `name` (display name) |
 | `packages[n].registryType` | Determines command prefix |
 | `packages[n].identifier` | Package name in command |
+| `packages[n].version` | Version pin on the package name (`@` for npm/nuget, `==` for pypi) |
 | `packages[n].runtimeHint` | Command prefix (npx, uvx, etc.) |
 | `packages[n].transport.type` | `transportType` |
 | `packages[n].environmentVariables` | `env` object |

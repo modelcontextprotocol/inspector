@@ -1,7 +1,7 @@
 /**
  * App-wide Mantine theme for `Card`: bordered defaults plus the card variants
- * the screens use (selected, disabled, errored, highlighted, inset, preview,
- * sidebar). All of them are flat styles, so none needs an App.css class.
+ * the screens use (selected, disabled, errored, highlighted, inset,
+ * monitorPanel, preview, sidebar). All of them are flat styles, so none needs an App.css class.
  */
 
 import { Card } from "@mantine/core";
@@ -86,6 +86,19 @@ export const ThemeCard = Card.extend({
       return {
         root: {
           backgroundColor: "var(--inspector-surface-card)",
+          overflow: "hidden",
+        },
+      };
+    }
+    if (props.variant === "monitorPanel") {
+      // A `preview`-style container painted like the Monitor sidebar's
+      // Messages panel (a plain `Paper`, so `--mantine-color-body`), for a
+      // history list outside the sidebar whose `inset` entries should read the
+      // same as the monitor's (#3362). `--inspector-surface-base` is that body
+      // color under a token: white in light mode, `dark-9` in dark.
+      return {
+        root: {
+          backgroundColor: "var(--inspector-surface-base)",
           overflow: "hidden",
         },
       };

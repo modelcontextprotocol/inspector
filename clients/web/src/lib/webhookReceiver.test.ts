@@ -15,6 +15,31 @@ function fetchReturning(response: Response | Error) {
 }
 
 describe("registerWebhookSecret", () => {
+  it("sends the trusted card's signing keys, and omits an empty list (#3370)", async () => {
+    const fetchFn = fetchReturning(new Response(null, { status: 204 }));
+    const key = { kty: "OKP", crv: "Ed25519", kid: "k1", x: "x" } as const;
+    await registerWebhookSecret(
+      SECRET,
+      { baseUrl: "http://h", fetchFn },
+      "s1",
+      [key],
+    );
+    await registerWebhookSecret(
+      SECRET,
+      { baseUrl: "http://h", fetchFn },
+      "s1",
+      [],
+    );
+    expect(fetchFn.mock.calls.map(([, init]) => init?.body)).toEqual([
+      JSON.stringify({
+        secret: SECRET,
+        subscriptionId: "s1",
+        signingKeys: [{ kty: "OKP", crv: "Ed25519", x: "x" }],
+      }),
+      JSON.stringify({ secret: SECRET, subscriptionId: "s1" }),
+    ]);
+  });
+
   it("POSTs the secret with the auth header", async () => {
     const fetchFn = fetchReturning(new Response(null, { status: 204 }));
     await registerWebhookSecret(SECRET, {
@@ -124,5 +149,25 @@ describe("parseWebhookStreamEvent", () => {
     expect(
       parseWebhookStreamEvent(JSON.stringify({ type: "other" })),
     ).toBeUndefined();
+  });
+
+  it("keeps a known serverIdentity and drops an unknown one (#3370)", () => {
+    const delivery = {
+      type: "delivery",
+      subscriptionId: "sub_1",
+      webhookId: "m1",
+      receivedAt: "t",
+      body: {},
+    };
+    expect(
+      parseWebhookStreamEvent(
+        JSON.stringify({ ...delivery, serverIdentity: "verified" }),
+      ),
+    ).toEqual({ ...delivery, serverIdentity: "verified" });
+    expect(
+      parseWebhookStreamEvent(
+        JSON.stringify({ ...delivery, serverIdentity: "bogus" }),
+      ),
+    ).toEqual(delivery);
   });
 });

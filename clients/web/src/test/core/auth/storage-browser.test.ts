@@ -3,6 +3,8 @@ import {
   BrowserOAuthStorage,
   getBrowserOAuthStorage,
 } from "@inspector/core/auth/browser/storage.js";
+import { OAUTH_PERSIST_STORAGE_KEY } from "@inspector/core/auth/oauth-persist.js";
+import type { ServerOAuthState } from "@inspector/core/auth/store.js";
 import type {
   OAuthClientInformation,
   OAuthTokens,
@@ -770,7 +772,168 @@ describe("BrowserOAuthStorage", () => {
 
       await storage.clearEnterpriseManagedResourceServers();
 
-      expect(await storage.getTokens(testServerUrl, issuerA)).toBeUndefined();
+      expect(await read(true)).toBeUndefined();
+      expect(await read(false)).toMatchObject(ordinary);
+    });
+  });
+
+  // #3315: IdP sign-out removes every EMA token and no ordinary grant.
+  describe("clearEnterpriseManagedResourceServers", () => {
+    const issuer = "https://as.example.com";
+    const token = (access_token: string): OAuthTokens => ({
+      access_token,
+      token_type: "Bearer",
+    });
+    const saveEma = (value: string) =>
+      storage.saveTokens(testServerUrl, token(value), {
+        enterpriseManaged: true,
+      });
+    const saveOrdinary = (value: string) =>
+      storage.saveTokens(testServerUrl, token(value), { issuer });
+    const read = async (enterpriseManaged?: boolean) =>
+      (
+        await storage.getTokens(testServerUrl, undefined, {
+          enterpriseManaged,
+        })
+      )?.access_token;
+    const persisted = () =>
+      sessionStorage.getItem(OAUTH_PERSIST_STORAGE_KEY) ?? "";
+
+    /** Reads `entry` as state some release left in storage. */
+    const loadPersisted = (entry: ServerOAuthState) => {
+      sessionStorage.setItem(
+        OAUTH_PERSIST_STORAGE_KEY,
+        JSON.stringify({
+          servers: { [testServerUrl]: entry },
+          idpSessions: {},
+        }),
+      );
+      storage = new BrowserOAuthStorage();
+    };
+
+    it("keeps an ordinary grant that replaced the EMA tokens", async () => {
+      await saveEma("ema");
+      await saveOrdinary("ordinary");
+
+      await storage.clearEnterpriseManagedResourceServers();
+
+      expect(await read()).toBe("ordinary");
+    });
+
+    it("keeps an ordinary grant saved before the EMA tokens", async () => {
+      await saveOrdinary("ordinary");
+      await saveEma("ema");
+      await saveEma("ema-refreshed");
+
+      await storage.clearEnterpriseManagedResourceServers();
+
+      expect(await read(true)).toBeUndefined();
+      expect(await read(false)).toBe("ordinary");
+      expect(persisted()).not.toContain("ema");
+    });
+
+    it("keeps only the ordinary grant after switching back and forth", async () => {
+      await saveEma("ema-1");
+      await saveOrdinary("ordinary");
+      await saveEma("ema-2");
+
+      await storage.clearEnterpriseManagedResourceServers();
+
+      expect(await read()).toBe("ordinary");
+      expect(persisted()).not.toContain("ema-");
+    });
+
+    it("removes the whole entry when it holds no ordinary grant", async () => {
+      await saveEma("ema");
+      await storage.saveScope(testServerUrl, "read");
+
+      await storage.clearEnterpriseManagedResourceServers();
+
+      expect(persisted()).not.toContain(testServerUrl);
+    });
+
+    it("keeps a grant an earlier version saved on a server that never used EMA", async () => {
+      loadPersisted({
+        byIssuer: { [issuer]: { tokens: token("ordinary") } },
+        activeIssuer: issuer,
+      });
+      await saveEma("ema");
+
+      await storage.clearEnterpriseManagedResourceServers();
+
+      expect(await read()).toBe("ordinary");
+    });
+
+    it("keeps an ordinary sign-in made over EMA tokens an earlier version saved", async () => {
+      loadPersisted({ tokens: token("ema"), enterpriseManaged: true });
+      await saveOrdinary("ordinary");
+
+      await storage.clearEnterpriseManagedResourceServers();
+
+      expect(await read()).toBe("ordinary");
+    });
+
+    // Before #3307 an ordinary connection could read the EMA tokens, and the
+    // SDK then saved them, or a refresh of them, under the issuer. Nothing in
+    // the entry says whether its issuer-keyed tokens came about that way.
+    describe("issuer-keyed tokens on an entry an earlier version flagged", () => {
+      const flagged: ServerOAuthState = {
+        byIssuer: { [issuer]: { tokens: token("maybe-ema") } },
+        activeIssuer: issuer,
+        enterpriseManaged: true,
+      };
+
+      it("removes them", async () => {
+        loadPersisted(flagged);
+        await storage.clearEnterpriseManagedResourceServers();
+        expect(persisted()).not.toContain("ema");
+      });
+
+      it("removes them after an ordinary save, which may be a refresh of them", async () => {
+        loadPersisted(flagged);
+        await saveOrdinary("refreshed-maybe-ema");
+        await storage.clearEnterpriseManagedResourceServers();
+        expect(persisted()).not.toContain("ema");
+      });
+
+      it("removes them after another EMA mint", async () => {
+        loadPersisted(flagged);
+        await saveEma("ema-2");
+        await saveEma("ema-3");
+        await storage.clearEnterpriseManagedResourceServers();
+        expect(persisted()).not.toContain("ema");
+      });
+
+      it("removes them when an earlier version ran after this one", async () => {
+        await saveOrdinary("ordinary");
+        await saveEma("ema");
+        const entry: ServerOAuthState =
+          JSON.parse(persisted()).servers[testServerUrl];
+
+        // An earlier version turns the EMA tokens into issuer-keyed ones,
+        // keeping every field it does not know ...
+        const copied: ServerOAuthState = {
+          ...entry,
+          byIssuer: { [issuer]: { tokens: token("ema") } },
+          tokens: undefined,
+        };
+        loadPersisted(copied);
+        await storage.clearEnterpriseManagedResourceServers();
+        expect(persisted()).not.toContain("ema");
+
+        // ... and may then mint EMA tokens again.
+        loadPersisted({ ...copied, tokens: token("ema-2") });
+        await storage.clearEnterpriseManagedResourceServers();
+        expect(persisted()).not.toContain("ema");
+      });
+
+      it("trusts the slots again once their tokens were cleared", async () => {
+        loadPersisted(flagged);
+        await storage.clearTokens(testServerUrl);
+        await saveOrdinary("ordinary");
+        await storage.clearEnterpriseManagedResourceServers();
+        expect(await read()).toBe("ordinary");
+      });
     });
   });
 

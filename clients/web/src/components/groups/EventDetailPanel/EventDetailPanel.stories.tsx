@@ -89,6 +89,34 @@ export const Webhook: Story = {
     ).toBeEnabled();
   },
 };
+export const WebhookWithCardKeys: Story = {
+  args: {
+    eventType: webhookOnlyType,
+    mode: "webhook",
+    tuning: { callbackUrl: "https://t.example/webhooks/events" },
+    webhookSecret: WEBHOOK_SECRET,
+    webhookReceiverUrl: "https://t.example/webhooks/events",
+    webhookServerIdentity: {
+      kind: "trusted",
+      info: {
+        signingKeys: [
+          {
+            kty: "OKP",
+            crv: "Ed25519",
+            kid: "fixture-2026-12",
+            x: "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
+          },
+        ],
+        egressIpRanges: ["203.0.113.0/24", "2001:db8::/32"],
+        problems: [],
+      },
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText("fixture-2026-12")).toBeInTheDocument();
+  },
+};
 export const WebhookNotHttps: Story = {
   args: {
     eventType: webhookOnlyType,

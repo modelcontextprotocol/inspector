@@ -29,9 +29,23 @@ import {
 import { startViteDevServer } from "./start-vite-dev-server.js";
 import { startHonoServer } from "./server.js";
 import { ensureWebBuild } from "./ensure-web-build.js";
+import { hasWebSource } from "./web-source.js";
 import { readInspectorVersionSafe } from "../../../core/node/version.ts";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
+
+/**
+ * Appended to `--help`. Lists only the variable people look for a flag for;
+ * the full set is docs/environment-variables.md, which the last line names.
+ */
+const WEB_HELP_ENVIRONMENT = `
+Environment variables:
+  CLIENT_PORT  port the web UI listens on (default 6274)
+
+Example:
+  CLIENT_PORT=8080 mcp-inspector --web
+
+For every variable, see docs/environment-variables.md in the Inspector repository.`;
 
 function ensureStdioCwd(config: MCPServerConfig): MCPServerConfig {
   if (
@@ -96,7 +110,12 @@ export async function runWeb(argv: string[]): Promise<number> {
       "--webhook-public-address <url>",
       "public base URL (a tunnel you run) MCP servers reach the Events webhook receiver at; overrides MCP_WEBHOOK_PUBLIC_ADDRESS",
     )
-    .option("--dev", "run in development mode (Vite)")
+    .option("--dev", "run in development mode (Vite); needs a source checkout")
+    // The web UI's port is set by CLIENT_PORT, not by a flag (#3275). A
+    // `--port` option would capture a `--port` meant for the server being
+    // launched (`mcp-inspector node server.js --port 3000`), which unknown
+    // options reach today, so the variable is surfaced here instead.
+    .addHelpText("after", WEB_HELP_ENVIRONMENT)
     .parse(preArgs);
 
   const opts = program.opts() as {
@@ -116,6 +135,16 @@ export async function runWeb(argv: string[]): Promise<number> {
   const args = program.args;
   const target = [...args, ...postArgs];
   const isDev = !!opts.dev;
+  const webRoot = join(__dirname, "..");
+
+  // The published package ships no browser source for Vite to serve, and Vite
+  // reports that as a stack trace about a missing react file (#3309).
+  if (isDev && !hasWebSource(webRoot)) {
+    console.error(
+      "Error: --dev needs a source checkout of the MCP Inspector repository; the installed package does not include the web source. Run `mcp-inspector --web` without --dev.",
+    );
+    process.exit(1);
+  }
 
   // Catalog source for the web backend (spec: v2_catalog_launch_config.md):
   //  - `--catalog <path>` / MCP_CATALOG_PATH → that file is the active WRITABLE
@@ -287,7 +316,6 @@ export async function runWeb(argv: string[]): Promise<number> {
     console.error("Error:", message);
     process.exit(1);
   }
-  const webRoot = join(__dirname, "..");
   const distRoot = join(webRoot, "dist");
   if (!isDev) {
     webConfig.staticRoot = distRoot;

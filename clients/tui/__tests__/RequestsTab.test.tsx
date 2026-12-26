@@ -118,13 +118,16 @@ describe("RequestsTab", () => {
           errorRequest,
           pendingRequest,
           informationalRequest,
+          req({ id: "r9", category: "discovery", method: "GET" }),
         ]}
         width={120}
         height={30}
       />,
     );
     const frame = lastFrame() ?? "";
-    expect(frame).toContain("Network (4)");
+    expect(frame).toContain("Network (5)");
+    // A Server Card request (#3368).
+    expect(frame).toContain("DISC");
     // category labels
     expect(frame).toContain("AUTH");
     expect(frame).toContain("MCP");

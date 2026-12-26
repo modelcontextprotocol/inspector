@@ -169,9 +169,10 @@ describe.skipIf(isWindows)(
         [
           ...["connect", "demo", "--config", "servers.json", "--era", "modern"],
           ...["--elicit", "off", "--connect-timeout", "5", "--ema", "--dpop"],
+          ...["--idle-timeout", "600s"],
         ],
         "demo --config HERE/servers.json --connect-timeout 5 --era modern " +
-          "--elicit off --ema --dpop",
+          "--elicit off --ema --dpop --idle-timeout 10m",
       ],
       [
         "an ad-hoc URL",

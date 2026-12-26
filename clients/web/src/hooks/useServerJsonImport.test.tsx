@@ -1,3 +1,4 @@
+import { ServerListReloadError } from "@inspector/core/react/useServers.js";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { renderHook, act } from "@testing-library/react";
 import {
@@ -296,13 +297,23 @@ describe("useServerJsonImport", () => {
     ).toBe(true);
   });
 
-  it("warns on a duplicate id", () => {
+  it("proposes the next free id when the derived one is taken (#3398)", () => {
     const { result } = setup({ existingIds: ["weather"] });
     typeAndFlush(result, VALID_SERVER_JSON);
+    expect(result.current.defaultServerName).toBe("weather-2");
+    expect(result.current.nameBlocked).toBe(false);
+    expect(result.current.canAdd).toBe(true);
+  });
+
+  it("blocks a typed id that is already taken, as an error", () => {
+    const { result } = setup({ existingIds: ["weather"] });
+    typeAndFlush(result, VALID_SERVER_JSON);
+    act(() => result.current.setServerName("weather"));
     expect(result.current.canAdd).toBe(false);
+    expect(result.current.nameBlocked).toBe(true);
     expect(
       result.current.validation.some(
-        (v) => v.type === "warning" && v.message.includes("already exists"),
+        (v) => v.type === "error" && v.message.includes("already exists"),
       ),
     ).toBe(true);
   });
@@ -422,6 +433,7 @@ describe("useServerJsonImport", () => {
     const onAddServer = vi.fn(async () => {});
     const { result } = setup({ existingIds: ["weather"], onAddServer });
     typeAndFlush(result, VALID_SERVER_JSON);
+    act(() => result.current.setServerName("weather"));
     let ok = true;
     await act(async () => {
       ok = await result.current.submit();
@@ -487,6 +499,52 @@ describe("useServerJsonImport", () => {
       result.current.validation.some((v) => v.message.includes("save boom")),
     ).toBe(true);
   });
+  it("counts a save whose list reload failed as added (#3398)", async () => {
+    // The save landed and only the reload after it failed. Reporting it as a
+    // failure would invite a retry that saves the server a second time.
+    const onAddServer = vi.fn<UseServerJsonImportOptions["onAddServer"]>(
+      async () => {
+        throw new ServerListReloadError(
+          "The server was saved, but the server list could not be reloaded",
+        );
+      },
+    );
+    const { result } = setup({ onAddServer });
+    typeAndFlush(result, VALID_SERVER_JSON);
+    let ok = false;
+    await act(async () => {
+      ok = await result.current.submit();
+    });
+    expect(ok).toBe(true);
+    expect(result.current.validation.some((v) => v.type === "error")).toBe(
+      false,
+    );
+  });
+
+  it("ignores a second Add Server while the first save is in flight (#3398)", async () => {
+    let finish: () => void = () => {};
+    const onAddServer = vi.fn<UseServerJsonImportOptions["onAddServer"]>(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const { result } = setup({ onAddServer });
+    typeAndFlush(result, VALID_SERVER_JSON);
+    let first: Promise<boolean> = Promise.resolve(false);
+    let second = true;
+    await act(async () => {
+      first = result.current.submit();
+      second = await result.current.submit();
+    });
+    expect(second).toBe(false);
+    await act(async () => {
+      finish();
+      expect(await first).toBe(true);
+    });
+    expect(onAddServer).toHaveBeenCalledTimes(1);
+  });
+
   describe("runtime-control env vars", () => {
     // Declares a runtime-control default (marked secret, which must not hide
     // it), a registry redirect, and an ordinary secret.
@@ -743,6 +801,247 @@ describe("useServerJsonImport", () => {
       typeAndFlush(result, RUNTIME_CONTROL_JSON);
       expect(result.current.runtimeControlAcknowledged).toBe(false);
       expect(result.current.canAdd).toBe(false);
+    });
+  });
+});
+
+// A registry remote whose headers and URL variables are form fields (#3367).
+const REMOTE_SERVER_JSON = JSON.stringify({
+  name: "io.github.acme/remote",
+  remotes: [
+    {
+      type: "streamable-http",
+      url: "https://api.acme.test/{region}/mcp",
+      variables: { region: { default: "us", choices: ["us", "eu"] } },
+      headers: [
+        { name: "X-Api-Key", isRequired: true, isSecret: true },
+        { name: "X-Client", value: "inspector" },
+      ],
+    },
+  ],
+});
+
+describe("useServerJsonImport — remote inputs (#3367)", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    act(() => {
+      vi.runOnlyPendingTimers();
+    });
+    vi.useRealTimers();
+  });
+
+  it("turns a remote's variables and headers into fields and blocks Add until required ones are filled", () => {
+    const { result } = setup();
+    typeAndFlush(result, REMOTE_SERVER_JSON);
+    expect(
+      result.current.remoteInputs?.fields.map((f) => [f.key, f.value]),
+    ).toEqual([
+      ["region", "us"],
+      ["X-Api-Key", ""],
+    ]);
+    expect(result.current.remoteInputs?.fixedHeaders).toEqual([
+      { name: "X-Client", value: "inspector" },
+    ]);
+    expect(result.current.canAdd).toBe(false);
+    expect(result.current.validation).toContainEqual({
+      type: "error",
+      message: "Missing required input: X-Api-Key",
+    });
+    expect(result.current.launchPreview).toEqual({
+      kind: "url",
+      value: "https://api.acme.test/us/mcp",
+      env: [],
+    });
+  });
+
+  it("previews the resolved URL and headers, masking the secret", () => {
+    const { result } = setup();
+    typeAndFlush(result, REMOTE_SERVER_JSON);
+    act(() => result.current.setRemoteInput("X-Api-Key", "k-1"));
+    act(() => result.current.setRemoteInput("region", "eu"));
+    expect(result.current.canAdd).toBe(true);
+    expect(result.current.launchPreview).toEqual({
+      kind: "url",
+      value: "https://api.acme.test/eu/mcp",
+      env: [],
+      headers: [
+        {
+          name: "X-Api-Key",
+          display: `X-Api-Key: ${SECRET_MASK}`,
+          masked: true,
+        },
+        {
+          name: "X-Client",
+          display: "X-Client: inspector",
+          masked: false,
+        },
+      ],
+    });
+  });
+
+  it("keeps remote inputs apart from env overrides and clears them on a new selection", () => {
+    const { result } = setup();
+    typeAndFlush(result, REMOTE_SERVER_JSON);
+    act(() => result.current.setRemoteInput("X-Api-Key", "k-1"));
+    const keyValue = () =>
+      result.current.remoteInputs?.fields.find((f) => f.key === "X-Api-Key")
+        ?.value;
+    expect(keyValue()).toBe("k-1");
+    act(() => result.current.selectPackage(0));
+    expect(keyValue()).toBe("");
+  });
+
+  // #3384: the selected option also changes when the document is replaced,
+  // and a secret typed for the old remote must not reach a field or the
+  // preview of a new one that declares the same key without `isSecret`.
+  const SECRET_URL_VAR = JSON.stringify({
+    name: "io.github.acme/remote",
+    remotes: [
+      {
+        type: "streamable-http",
+        url: "https://api.acme.test/{token}/mcp",
+        variables: { token: { isRequired: true, isSecret: true } },
+      },
+    ],
+  });
+  const PLAIN_HEADER = JSON.stringify({
+    name: "io.github.acme/remote",
+    remotes: [
+      {
+        type: "streamable-http",
+        url: "https://api.acme.test/mcp",
+        headers: [{ name: "token", isRequired: true }],
+      },
+    ],
+  });
+  const tokenField = (result: {
+    current: ReturnType<typeof useServerJsonImport>;
+  }) => result.current.remoteInputs?.fields.find((f) => f.key === "token");
+
+  it("clears a typed secret when a pasted document replaces the remote", () => {
+    const { result } = setup();
+    typeAndFlush(result, SECRET_URL_VAR);
+    act(() => result.current.setRemoteInput("token", "s3cret"));
+    expect(tokenField(result)?.value).toBe("s3cret");
+    typeAndFlush(result, PLAIN_HEADER);
+    expect(tokenField(result)?.value).toBe("");
+    expect(JSON.stringify(result.current.launchPreview)).not.toContain(
+      "s3cret",
+    );
+  });
+
+  it("clears a typed secret when a picked file replaces the remote", async () => {
+    const { result } = setup();
+    typeAndFlush(result, SECRET_URL_VAR);
+    act(() => result.current.setRemoteInput("token", "s3cret"));
+    const file = new File([PLAIN_HEADER], "server.json");
+    await act(async () => {
+      await result.current.pickFile(file);
+    });
+    act(() => {
+      vi.advanceTimersByTime(VALIDATE_DEBOUNCE_MS);
+    });
+    expect(tokenField(result)?.value).toBe("");
+    expect(JSON.stringify(result.current.launchPreview)).not.toContain(
+      "s3cret",
+    );
+  });
+
+  it("keeps typed remote values across an edit that leaves the remote unchanged", () => {
+    const { result } = setup();
+    typeAndFlush(result, REMOTE_SERVER_JSON);
+    act(() => result.current.setRemoteInput("X-Api-Key", "k-1"));
+    const renamed = JSON.stringify({
+      ...JSON.parse(REMOTE_SERVER_JSON),
+      description: "An unrelated edit",
+    });
+    typeAndFlush(result, renamed);
+    expect(
+      result.current.remoteInputs?.fields.find((f) => f.key === "X-Api-Key")
+        ?.value,
+    ).toBe("k-1");
+  });
+
+  it("submits the resolved config with its headers as settings", async () => {
+    const { result, onAddServer } = setup();
+    typeAndFlush(result, REMOTE_SERVER_JSON);
+    act(() => result.current.setRemoteInput("X-Api-Key", "k-1"));
+    let ok = false;
+    await act(async () => {
+      ok = await result.current.submit();
+    });
+    expect(ok).toBe(true);
+    expect(onAddServer).toHaveBeenCalledWith(
+      "remote",
+      { type: "streamable-http", url: "https://api.acme.test/us/mcp" },
+      expect.objectContaining({
+        headers: [
+          { key: "X-Api-Key", value: "k-1" },
+          { key: "X-Client", value: "inspector" },
+        ],
+      }),
+    );
+  });
+
+  it("masks a defaulted secret URL variable while a required header is still empty (#3391)", () => {
+    const { result } = setup();
+    typeAndFlush(
+      result,
+      JSON.stringify({
+        name: "io.github.acme/secret-default",
+        remotes: [
+          {
+            type: "streamable-http",
+            url: "https://api.acme.test/mcp?key={key}",
+            variables: { key: { isSecret: true, default: "doc-secret" } },
+            headers: [{ name: "X-Tenant", isRequired: true }],
+          },
+        ],
+      }),
+    );
+    expect(result.current.canAdd).toBe(false);
+    expect(JSON.stringify(result.current.launchPreview)).not.toContain(
+      "doc-secret",
+    );
+    expect(result.current.launchPreview).toEqual({
+      kind: "url",
+      value: `https://api.acme.test/mcp?key=${SECRET_MASK}`,
+      env: [],
+    });
+  });
+
+  it("refuses to submit while a required remote input is empty", async () => {
+    const { result, onAddServer } = setup();
+    typeAndFlush(result, REMOTE_SERVER_JSON);
+    let ok = true;
+    await act(async () => {
+      ok = await result.current.submit();
+    });
+    expect(ok).toBe(false);
+    expect(onAddServer).not.toHaveBeenCalled();
+    expect(result.current.validation).toContainEqual({
+      type: "error",
+      message: "Missing required input: X-Api-Key",
+    });
+  });
+
+  it("adds a remote without headers with no settings", async () => {
+    const { result, onAddServer } = setup();
+    typeAndFlush(
+      result,
+      JSON.stringify({
+        name: "io.github.acme/plain",
+        remotes: [{ type: "sse", url: "https://acme.test/sse" }],
+      }),
+    );
+    await act(async () => {
+      await result.current.submit();
+    });
+    expect(onAddServer).toHaveBeenCalledWith("plain", {
+      type: "sse",
+      url: "https://acme.test/sse",
     });
   });
 });

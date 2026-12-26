@@ -102,6 +102,14 @@ more).
   (issuer, audience, signing keys) needs fixing.
   `mcpdo disconnect` ends one connection; `mcpdo daemon stop` resets
   everything.
+- A connection, and its stdio server process, stays open until it is
+  disconnected. If your session might end before you can run `disconnect`,
+  connect with `--idle-timeout 10m` (or `90s`, `2h`): it then closes itself
+  after that long without a command. Running or queued calls, open streams and
+  pending elicitations keep it open. A command on a connection that closed this
+  way fails with `connection_expired`: run the `mcpdo connect …` command it
+  prints, then check whether you need to restore state the old server held
+  (open pages, a login, a working directory) before carrying on.
 - The `[legacy]` / `[modern]` era tag on `connections/list` is the negotiated
   protocol generation (`legacy` = classic `initialize` handshake — current and
   fine, not deprecated). Informational only.

@@ -47,6 +47,11 @@
  *   - the same, started while the srcdoc's own load is still pending, so the
  *     destination fires the frame's first `load`.
  *
+ * Then the dedicated-origin path (`_meta.ui.domain`), where a page that goes
+ * away leaves the frame running and is only reported to the host: the proxy's
+ * signals against the stand-in host here, and what the user sees of them, in
+ * the Inspector itself, in `lib/app-page-departure.mjs`.
+ *
  * Usage: `npm run smoke:web:sandbox` (expects `clients/web/dist` and
  * `clients/launcher/build` to be built, like the other web smokes).
  */
@@ -56,6 +61,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 import { startProdWebServer } from "./lib/prod-web-server.mjs";
 import { BROWSER_TIMEOUTS } from "./lib/browser-timeouts.mjs";
+import { runAppPageDepartureCases } from "./lib/app-page-departure.mjs";
 import { loadBrowser, resolveSmokeBrowser } from "./lib/headless-browser.mjs";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -128,11 +134,11 @@ async function fail(message) {
 
 /**
  * The host wrapper's departure script, verbatim (DEPARTURE_SCRIPT in
- * clients/web/src/utils/sandbox-csp.ts): it tells the proxy when the srcdoc
- * document unloads, which is how a navigation away before the srcdoc's own
- * `load` is detected.
+ * clients/web/src/utils/sandbox-csp.ts): it tells the proxy when the wrapped
+ * document starts and when it unloads, which is how a navigation away before
+ * the srcdoc's own `load` is detected.
  */
-const DEPARTURE_SCRIPT = `<script>(function(){var p=parent;function f(){p.postMessage({"mcpInspectorSandbox":"departing"},"*")}addEventListener("beforeunload",f,true);addEventListener("pagehide",f,true)})()</script>`;
+const DEPARTURE_SCRIPT = `<script>(function(){var p=parent;function f(e){var m={"mcpInspectorSandbox":"departing"};m.event=e.type;p.postMessage(m,"*")}addEventListener("beforeunload",f,true);addEventListener("pagehide",f,true);p.postMessage({"mcpInspectorSandbox":"arrived"},"*")})()</script>`;
 
 /**
  * Wrap app markup the way the host does (src/utils/sandbox-csp.ts): a fixed
@@ -196,6 +202,9 @@ parent.postMessage({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name
  * literal independently of that constant.
  */
 const SANDBOX_CLOSED = "sandbox:closed";
+
+/** The same for `SANDBOX_PAGE_GONE_MESSAGE`: the page left, the frame stays. */
+const SANDBOX_PAGE_GONE = "sandbox:page-gone";
 
 /**
  * The stand-in host page. It records everything the proxy relays into
@@ -380,6 +389,56 @@ try {
     "a declared frame domain while the original load is pending",
     `${ECHO}${HELLO}${nestFrame(`${attackerOrigin}/slow`)}${nestFrame(`${attackerOrigin}/nested`, navigateNow(`${attackerOrigin}/declared`))}`,
   );
+
+  // 5. A dedicated-origin page is not reported while it stays: not for its own
+  //    start-up `load`, nor for a `pagehide`, which a page can deliver late.
+  //    Leaving is reported at once, before the destination has answered.
+  {
+    let appDocument = "";
+    const appServer = await listen(0, (req, res) => {
+      if (req.url === "/slow") return;
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+      res.end(appDocument);
+    });
+    const appOrigin = `http://${HOST}:${appServer.address().port}`;
+    appDocument = wrapApp(
+      `addEventListener("load", () => setTimeout(() => {
+        parent.postMessage({ mcpInspectorSandbox: "departing", event: "pagehide" }, "*");
+        parent.postMessage({ kind: "app-loaded" }, "*");
+      }, 200));
+      addEventListener("message", (e) => { if (e.data.method === "smoke/go") location.href = "/slow"; });`,
+      [],
+    );
+    const page = await openCase({ src: `${appOrigin}/app`, csp: {} });
+    await waitForReceived(page, "app-loaded");
+    const got = await received(page);
+    if (got.includes(SANDBOX_PAGE_GONE)) {
+      await fail("a dedicated-origin page that stayed was reported gone");
+    }
+    await page.evaluate(
+      (origin) =>
+        document
+          .getElementById("f")
+          .contentWindow.postMessage({ method: "smoke/go" }, origin),
+      new URL(sandboxUrl).origin,
+    );
+    await waitForReceived(page, SANDBOX_PAGE_GONE);
+    await page.close();
+    console.log(
+      `${LABEL}: a dedicated-origin page is reported gone when it starts to leave, and not before`,
+    );
+  }
+
+  // 6. What the user sees of it, in the Inspector itself.
+  await runAppPageDepartureCases({
+    browser,
+    engine: BROWSER,
+    baseUrl: server.baseUrl,
+    token: TOKEN,
+    listen: async (handler) =>
+      `http://${HOST}:${(await listen(0, handler)).address().port}`,
+    log: (message) => console.log(`${LABEL}: ${message}`),
+  });
 
   console.log(`${LABEL} OK`);
   await shutdown();

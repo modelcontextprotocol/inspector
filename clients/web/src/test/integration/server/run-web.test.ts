@@ -4,18 +4,24 @@ import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const { mockClose, startViteDevServer, startHonoServer, ensureWebBuild } =
-  vi.hoisted(() => {
-    const mockClose = vi.fn().mockResolvedValue(undefined);
-    return {
-      mockClose,
-      startViteDevServer: vi.fn().mockResolvedValue({ close: mockClose }),
-      startHonoServer: vi.fn().mockResolvedValue({ close: mockClose }),
-      // No-op by default so prod tests don't shell out to a real build; the
-      // build-on-demand contract is covered in ensure-web-build.test.ts.
-      ensureWebBuild: vi.fn(),
-    };
-  });
+const {
+  mockClose,
+  startViteDevServer,
+  startHonoServer,
+  ensureWebBuild,
+  hasWebSource,
+} = vi.hoisted(() => {
+  const mockClose = vi.fn().mockResolvedValue(undefined);
+  return {
+    mockClose,
+    hasWebSource: vi.fn(),
+    startViteDevServer: vi.fn().mockResolvedValue({ close: mockClose }),
+    startHonoServer: vi.fn().mockResolvedValue({ close: mockClose }),
+    // No-op by default so prod tests don't shell out to a real build; the
+    // build-on-demand contract is covered in ensure-web-build.test.ts.
+    ensureWebBuild: vi.fn(),
+  };
+});
 
 vi.mock("../../../../server/start-vite-dev-server.js", () => ({
   startViteDevServer,
@@ -27,6 +33,10 @@ vi.mock("../../../../server/server.js", () => ({
 
 vi.mock("../../../../server/ensure-web-build.js", () => ({
   ensureWebBuild,
+}));
+
+vi.mock("../../../../server/web-source.js", () => ({
+  hasWebSource,
 }));
 
 import * as nodeConfig from "../../../../../../core/mcp/node/config.js";
@@ -50,6 +60,7 @@ describe("runWeb", () => {
     startHonoServer.mockClear();
     ensureWebBuild.mockClear();
     ensureWebBuild.mockReset();
+    hasWebSource.mockReset().mockReturnValue(true);
     mockClose.mockClear();
     signalHandlers.clear();
     exitCode = undefined;
@@ -195,6 +206,27 @@ describe("runWeb", () => {
     expect(ensureWebBuild).not.toHaveBeenCalled();
   });
 
+  it("refuses --dev with one line when the web source is not installed", async () => {
+    hasWebSource.mockReturnValue(false);
+
+    await expect(runWeb(["node", "run-web", "--dev"])).rejects.toThrow(
+      "process.exit:1",
+    );
+
+    expect(errorLines).toHaveLength(1);
+    expect(errorLines[0]).toMatch(/^Error: --dev needs a source checkout.*$/);
+    expect(logLines).toEqual([]);
+    expect(startViteDevServer).not.toHaveBeenCalled();
+  });
+
+  it("still starts in production when the web source is not installed", async () => {
+    hasWebSource.mockReturnValue(false);
+
+    void runWeb(["node", "run-web"]);
+    await expectServerStarted(startHonoServer);
+    expect(errorLines).toEqual([]);
+  });
+
   // --- ad-hoc launch → read-only in-memory session ------------------------
 
   it("seeds an ad-hoc HTTP URL into an in-memory read-only session", async () => {
@@ -251,6 +283,41 @@ describe("runWeb", () => {
     await expectServerStarted(startHonoServer);
 
     expect(soleSeededEntry()).toMatchObject({ url: "https://example.com/mcp" });
+  });
+
+  it("lists CLIENT_PORT in --help without starting a server (#3275)", async () => {
+    // Help exits 0, which the shared spy lets fall through; throw here so the
+    // run stops where commander means it to.
+    exitSpy.mockImplementation((code?: string | number | null) => {
+      throw new Error(`process.exit:${String(code)}`);
+    });
+    const written: string[] = [];
+    vi.spyOn(process.stdout, "write").mockImplementation((chunk) => {
+      written.push(String(chunk));
+      return true;
+    });
+
+    await expect(runWeb(["node", "run-web", "--help"])).rejects.toThrow(
+      "process.exit:0",
+    );
+
+    const help = written.join("");
+    expect(help).toContain("CLIENT_PORT");
+    expect(help).toContain("default 6274");
+    expect(help).toContain("CLIENT_PORT=8080 mcp-inspector --web");
+    expect(help).not.toMatch(/^\s*--port\b/m);
+    expect(startHonoServer).not.toHaveBeenCalled();
+  });
+
+  it("forwards --port after the server command to that server (#3275)", async () => {
+    void runWeb(["node", "run-web", "node", "server.js", "--port", "3000"]);
+    await expectServerStarted(startHonoServer);
+
+    expect(soleSeededEntry()).toMatchObject({
+      type: "stdio",
+      command: "node",
+      args: ["server.js", "--port", "3000"],
+    });
   });
 
   it("fills stdio cwd when omitted", async () => {

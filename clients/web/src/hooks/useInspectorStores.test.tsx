@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { act } from "react";
 import type { InspectorClient } from "@inspector/core/mcp/index.js";
+import type { ExcludedTool } from "@inspector/core/mcp/types.js";
 import type { EventType } from "@inspector/core/extension/events/schemas.js";
 import type { ManagedEventsState } from "@inspector/core/mcp/state/managedEventsState.js";
 import type { PagedEventsState } from "@inspector/core/mcp/state/pagedEventsState.js";
@@ -121,7 +122,10 @@ vi.mock("@inspector/core/react/useManagedResources.js", () => ({
   useManagedResources: listHook("resources", [{ uri: "aggregate://r" }]),
 }));
 vi.mock("@inspector/core/react/usePagedTools.js", () => ({
-  usePagedTools: pagedHook("tools", [{ name: "paged-tool" }]),
+  usePagedTools: () => ({
+    ...pagedHook("tools", [{ name: "paged-tool" }])(),
+    excluded: [{ tool: { name: "paged-bad-tool" }, reason: "invalid" }],
+  }),
 }));
 vi.mock("@inspector/core/react/usePagedPrompts.js", () => ({
   usePagedPrompts: pagedHook("prompts", [{ name: "paged-prompt" }]),
@@ -202,6 +206,13 @@ const fetchLogOptions = {
   sessionId: "sess-1",
 };
 
+const AGGREGATE_EXCLUDED_TOOLS: ExcludedTool[] = [
+  {
+    tool: { name: "aggregate-bad-tool", inputSchema: { type: "object" } },
+    reason: "invalid",
+  },
+];
+
 function harness(
   paginatedLists = false,
   inspectorClient: InspectorClient | null = null,
@@ -213,6 +224,7 @@ function harness(
       inspectorClient,
       connected: true,
       paginatedLists: paginated,
+      aggregateExcludedTools: AGGREGATE_EXCLUDED_TOOLS,
     });
     renders += 1;
     return null;
@@ -413,6 +425,7 @@ describe("useInspectorStores", () => {
       expect(h.api().eventsPagination.items).toEqual([
         { name: "aggregate.event" },
       ]);
+      expect(h.api().excludedTools).toBe(AGGREGATE_EXCLUDED_TOOLS);
       // The aggregate walk's exclusions live on the client, absent here.
       expect(h.api().excludedEventTypes).toEqual([]);
     });
@@ -440,6 +453,9 @@ describe("useInspectorStores", () => {
       const h = harness(false);
       h.setPaginated(true);
       expect(h.api().toolsPagination.items).toEqual([{ name: "paged-tool" }]);
+      expect(h.api().excludedTools).toEqual([
+        { tool: { name: "paged-bad-tool" }, reason: "invalid" },
+      ]);
       expect(h.api().promptsPagination.items).toEqual([
         { name: "paged-prompt" },
       ]);

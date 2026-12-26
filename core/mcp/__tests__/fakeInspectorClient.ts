@@ -71,6 +71,9 @@ function drainPages<TKey extends string, TItem>(
   return items;
 }
 
+/** A tools page; `excluded` defaults to empty when a test does not set it. */
+type FakeToolPage = ListResult<"tools", Tool> & { excluded?: ExcludedTool[] };
+
 export interface FakeInspectorClientOptions {
   status?: ConnectionStatus;
   capabilities?: ServerCapabilities;
@@ -104,7 +107,7 @@ export class FakeInspectorClient
   // Each paginated method pulls from a queue of pre-canned pages. Tests push
   // pages with `queueToolPages(...)` etc. so they can assert pagination
   // accumulation without wiring a real server.
-  toolPages: Array<ListResult<"tools", Tool>> = [];
+  toolPages: FakeToolPage[] = [];
   promptPages: Array<ListResult<"prompts", Prompt>> = [];
   resourcePages: Array<ListResult<"resources", Resource>> = [];
   resourceTemplatePages: Array<
@@ -113,7 +116,10 @@ export class FakeInspectorClient
   taskPages: Array<ListResult<"tasks", Task>> = [];
   skillPages: Array<ListResult<"skills", SkillEntry>> = [];
 
-  listTools = vi.fn(async () => this.toolPages.shift() ?? { tools: [] });
+  listTools = vi.fn(async () => ({
+    excluded: [],
+    ...(this.toolPages.shift() ?? { tools: [] }),
+  }));
   listPrompts = vi.fn(async () => this.promptPages.shift() ?? { prompts: [] });
   listResources = vi.fn(
     async () => this.resourcePages.shift() ?? { resources: [] },
@@ -453,7 +459,7 @@ export class FakeInspectorClient
     this.sessionId = id;
   }
 
-  queueToolPages(...pages: Array<ListResult<"tools", Tool>>): void {
+  queueToolPages(...pages: FakeToolPage[]): void {
     this.toolPages.push(...pages);
   }
 

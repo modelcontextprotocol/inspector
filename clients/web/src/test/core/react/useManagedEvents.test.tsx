@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { ManagedEventsState } from "@inspector/core/mcp/state/managedEventsState";
 import { useManagedEvents } from "@inspector/core/react/useManagedEvents";
@@ -66,5 +66,17 @@ describe("useManagedEvents (#3030)", () => {
       await result.current.refresh().catch(() => {});
     });
     expect(result.current.error?.message).toBe("boom");
+  });
+
+  // #3364: read through on the same change event as `loaded`.
+  it("reports whether the list spans more than one page", () => {
+    vi.spyOn(state, "isMultiPage").mockReturnValue(true);
+    const { result } = renderHook(() => useManagedEvents(client, state));
+    expect(result.current.multiPage).toBe(true);
+  });
+
+  it("reports a single page when state is null", () => {
+    const { result } = renderHook(() => useManagedEvents(client, null));
+    expect(result.current.multiPage).toBe(false);
   });
 });

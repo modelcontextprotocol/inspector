@@ -12,7 +12,19 @@
  * verified delivery is routed and shown.
  */
 
+import type {
+  Ed25519Jwk,
+  ServerIdentityStatus,
+} from "@inspector/core/extension/events/serverIdentity.js";
 import { REMOTE_AUTH_HEADER } from "@inspector/core/mcp/remote/constants.js";
+
+/** Every `serverIdentity` a delivery frame may carry (#3370). */
+const SERVER_IDENTITY_STATUSES: readonly ServerIdentityStatus[] = [
+  "verified",
+  "failed",
+  "absent",
+  "no-keys",
+];
 
 export interface WebhookApiOptions {
   /** Base URL of the backend (typically `window.location.origin`). */
@@ -31,6 +43,8 @@ export type WebhookStreamEvent =
       webhookId: string;
       receivedAt: string;
       body: unknown;
+      /** The receiver's `v1a,` check (#3370); absent from an older backend. */
+      serverIdentity?: ServerIdentityStatus;
     }
   | {
       type: "rejected";
@@ -74,15 +88,27 @@ async function errorOf(res: Response): Promise<string> {
  * that would fail its challenge. `subscriptionId` is the id an earlier grant
  * of the same subscription returned: the server keeps it across a resubscribe,
  * so the receiver re-binds it to this (possibly regenerated) secret.
+ * `signingKeys` are the trusted Server Card's ed25519 keys (#3370), which the
+ * receiver checks `v1a,` signatures against; only `trustedSigningKeys` should
+ * produce them.
  */
 export async function registerWebhookSecret(
   secret: string,
   opts: WebhookApiOptions,
   subscriptionId?: string,
+  signingKeys: readonly Ed25519Jwk[] = [],
 ): Promise<void> {
   const res = await request(opts, "/api/events/webhook/secrets", {
     method: "POST",
-    body: { secret, ...(subscriptionId !== undefined && { subscriptionId }) },
+    body: {
+      secret,
+      ...(subscriptionId !== undefined && { subscriptionId }),
+      // Only what verification uses: a `kid` is unbounded card text, and
+      // the receiver tries every key anyway (`v1a,` names none).
+      ...(signingKeys.length > 0 && {
+        signingKeys: signingKeys.map(({ kty, crv, x }) => ({ kty, crv, x })),
+      }),
+    },
   });
   if (!res.ok) {
     throw new Error(
@@ -122,7 +148,12 @@ export function parseWebhookStreamEvent(
   try {
     const event = JSON.parse(data) as Partial<WebhookStreamEvent>;
     if (event.type === "delivery" && typeof event.subscriptionId === "string") {
-      return event as WebhookStreamEvent;
+      // An identity value this build does not know is dropped, not shown as
+      // a badge it has no label for.
+      const { serverIdentity, ...rest } = event;
+      return SERVER_IDENTITY_STATUSES.some((s) => s === serverIdentity)
+        ? (event as WebhookStreamEvent)
+        : (rest as WebhookStreamEvent);
     }
     if (event.type === "rejected" && typeof event.status === "number") {
       return event as WebhookStreamEvent;

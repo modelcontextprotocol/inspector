@@ -7,7 +7,7 @@ const meta: Meta<typeof NetworkControls> = {
   component: NetworkControls,
   args: {
     filterText: "",
-    visibleCategories: { auth: true, transport: true },
+    visibleCategories: { auth: true, transport: true, discovery: true },
     onFilterChange: fn(),
     onToggleCategory: fn(),
     onToggleAllCategories: fn(),
@@ -21,12 +21,12 @@ export const AllVisible: Story = {};
 
 export const NoneVisible: Story = {
   args: {
-    visibleCategories: { auth: false, transport: false },
+    visibleCategories: { auth: false, transport: false, discovery: false },
   },
 };
 
 export const OnlyAuth: Story = {
   args: {
-    visibleCategories: { auth: true, transport: false },
+    visibleCategories: { auth: true, transport: false, discovery: false },
   },
 };

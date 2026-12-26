@@ -297,7 +297,7 @@ Install-level IdP credentials are edited in **Client Settings**, separate from p
 - **Sign out (implemented):** **Sign out** button when a cached IdP session exists (signed in or expired). Calls `clearEmaIdpSession(storage, issuer)` in **`core/auth/ema/idpSession.ts`** — a single core entry point; clients do **not** pass a server catalog. It:
   1. Clears `idpSessions[issuer]`
   2. Clears leg-1 in-flight state at `servers["ema-idp:{issuer}"]`
-  3. Calls `OAuthStorage.clearEnterpriseManagedResourceServers()` — scans the shared OAuth blob and removes `servers[url]` entries where `enterpriseManaged === true` (set when EMA legs 2–3 saved tokens via `saveTokens(url, tokens, { enterpriseManaged: true })` in `emaFlow.ts` / `EmaTransportOAuthProvider`). Standard OAuth entries in the same blob are **not** cleared. Untagged legacy EMA tokens (saved before tagging landed) are not removed until the next EMA connect re-saves with the tag.
+  3. Calls `OAuthStorage.clearEnterpriseManagedResourceServers()` — scans the shared OAuth blob and removes `servers[url]` entries where `enterpriseManaged === true` (set when EMA legs 2–3 saved tokens via `saveTokens(url, tokens, { enterpriseManaged: true })` in `emaFlow.ts` / `EmaTransportOAuthProvider`). Standard OAuth entries in the same blob are **not** cleared, and a server that also holds an ordinary OAuth grant keeps it (see **Changing a server's EMA setting** below). Untagged legacy EMA tokens (saved before tagging landed) are not removed until the next EMA connect re-saves with the tag.
      The next connect to a cleared EMA server has no cached access token, so a **401** triggers leg 1 (IdP login) via `authenticate()`.
 - **Web OAuth store singleton:** web uses `getWebRemoteOAuthStorage()` (`clients/web/src/lib/remoteOAuthStorage.ts`) — memoized `RemoteOAuthStorage` backed by `/api/storage/oauth` — so Client Settings sign-out, EMA IdP session, connect, and per-server clear all mutate the same in-memory `OAuthStorageBase` view as the active `InspectorClient`.
 
@@ -385,6 +385,8 @@ TUI/CLI still use their existing confirm prompts (Auth tab **A**/**C**, CLI **y/
 **EMA resource token tagging + sign-out:** per-server `oauth.enterpriseManaged` in `mcp.json` is **config** (routing); the OAuth store does not read the catalog on sign-out. Instead, when EMA legs 2–3 persist a resource access token, the store tags that entry (`ServerOAuthState.enterpriseManaged: true` via `SaveTokensOptions`). Sign-out uses that tag to find and clear EMA resource state inside the same `OAuthStorage` blob without the client enumerating MCP servers. This avoids clearing standard OAuth servers and avoids clearing EMA catalog entries that were never connected.
 
 **Changing a server's EMA setting:** the tag also keeps the two grants apart. A server signed in to with ordinary OAuth and later switched to EMA holds both, and each connection reads only its own kind (`getTokens(serverUrl, issuer, { enterpriseManaged })`, #3307). An EMA connection never presents the ordinary token, and turning EMA off goes back to the ordinary grant if there is one, or asks for sign-in.
+
+IdP sign-out removes the EMA tokens and keeps the ordinary grant (#3315). The exception is an entry that held both an EMA tag and issuer-keyed tokens when an earlier version saved it. Before #3307 the SDK could copy an EMA token into the issuer-keyed slot, and the entry does not record whether it did, so sign-out removes that entry whole. The next ordinary sign-in after that is kept.
 
 ## Inspector mapping
 

@@ -3,8 +3,8 @@
  * and the two error channels a page reports on (#2086).
  *
  * The engine-sensitive smokes (`smoke:web:browser`, `smoke:web:sandbox`,
- * `smoke:web:app`, `smoke:web:elicit`) and `pack:verify` go through here, so the engine is a parameter in exactly
- * one place and the diagnostics split is stated once rather than hand-rolled
+ * `smoke:web:app`, `smoke:web:elicit`, `smoke:web:focus`) and `pack:verify` go
+ * through here, so the engine is a parameter in exactly one place and the diagnostics split is stated once rather than hand-rolled
  * in every smoke.
  *
  * Every browser-driven check in this repo used to be Chromium-only. That is

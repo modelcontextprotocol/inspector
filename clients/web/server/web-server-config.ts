@@ -324,11 +324,25 @@ export function printServerBanner(
 }
 
 /**
+ * The port suggested in the port-in-use hint, and the one used in its place
+ * when the suggestion is itself the port that was refused.
+ */
+const SUGGESTED_PORT = 8080;
+const SUGGESTED_PORT_FALLBACK = 8081;
+
+/**
  * The fatal message when the UI listener's port is taken, in the same scheme
- * the banner would have printed so the two never name different URLs.
+ * the banner would have printed so the two never name different URLs. The
+ * second line names CLIENT_PORT, since this is the moment it is needed
+ * (#3357); its example is never the port that was just refused.
  */
 export function portInUseMessage(config: WebServerConfig): string {
-  return `MCP Inspector PORT IS IN USE at ${webScheme(config.tls)}://${formatHostForUrl(config.hostname)}:${config.port}`;
+  const example =
+    config.port === SUGGESTED_PORT ? SUGGESTED_PORT_FALLBACK : SUGGESTED_PORT;
+  return [
+    `MCP Inspector PORT IS IN USE at ${webScheme(config.tls)}://${formatHostForUrl(config.hostname)}:${config.port}`,
+    `Set the CLIENT_PORT environment variable to a free port and try again, for example CLIENT_PORT=${example}.`,
+  ].join("\n");
 }
 
 /**

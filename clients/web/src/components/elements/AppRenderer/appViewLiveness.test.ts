@@ -1,6 +1,9 @@
 import { describe, it, expect, vi } from "vitest";
-import { endAppView, watchAppView } from "./appViewLiveness";
-import { SANDBOX_CLOSED_MESSAGE } from "../../../utils/sandbox-csp";
+import { currentPageSignal, endAppView, watchAppView } from "./appViewLiveness";
+import {
+  SANDBOX_CLOSED_MESSAGE,
+  SANDBOX_PAGE_GONE_MESSAGE,
+} from "../../../utils/sandbox-csp";
 
 /** Deliver a `message` event to the host window as if `source` posted it. */
 function postFrom(source: object, data: unknown): void {
@@ -68,5 +71,57 @@ describe("appViewLiveness", () => {
     const signal = watchAppView(bridge, {} as Window);
     bridge.onclose?.();
     expect(signal.aborted).toBe(true);
+  });
+
+  describe("the current page", () => {
+    it("aborts a page reported gone, leaving the view and the next page live", () => {
+      const proxy = {};
+      const bridge = {};
+      const view = watchAppView(bridge, proxy as Window);
+      const first = currentPageSignal(bridge);
+      expect(first.aborted).toBe(false);
+      postFrom(proxy, { ...SANDBOX_PAGE_GONE_MESSAGE });
+      const second = currentPageSignal(bridge);
+      expect(first.aborted).toBe(true);
+      expect(second.aborted).toBe(false);
+      expect(view.aborted).toBe(false);
+      // Every later page is tracked too.
+      postFrom(proxy, { ...SANDBOX_PAGE_GONE_MESSAGE });
+      expect(second.aborted).toBe(true);
+    });
+
+    it("has already moved on when the gone page's listeners run", () => {
+      const proxy = {};
+      const bridge = {};
+      watchAppView(bridge, proxy as Window);
+      let next: AbortSignal | undefined;
+      currentPageSignal(bridge).addEventListener("abort", () => {
+        next = currentPageSignal(bridge);
+      });
+      postFrom(proxy, { ...SANDBOX_PAGE_GONE_MESSAGE });
+      expect(next?.aborted).toBe(false);
+    });
+
+    it("ignores a page-gone report from another frame", () => {
+      const bridge = {};
+      watchAppView(bridge, {} as Window);
+      postFrom({}, { ...SANDBOX_PAGE_GONE_MESSAGE });
+      expect(currentPageSignal(bridge).aborted).toBe(false);
+    });
+
+    it("aborts for good with the view", () => {
+      const proxy = {};
+      const bridge = {};
+      watchAppView(bridge, proxy as Window);
+      const page = currentPageSignal(bridge);
+      endAppView(bridge);
+      expect(page.aborted).toBe(true);
+      postFrom(proxy, { ...SANDBOX_PAGE_GONE_MESSAGE });
+      expect(currentPageSignal(bridge).aborted).toBe(true);
+    });
+
+    it("reads as gone for a bridge that was never watched", () => {
+      expect(currentPageSignal({}).aborted).toBe(true);
+    });
   });
 });

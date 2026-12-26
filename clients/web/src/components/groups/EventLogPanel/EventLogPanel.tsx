@@ -15,6 +15,7 @@ import {
   Title,
   Tooltip,
 } from "@mantine/core";
+import type { ServerIdentityStatus } from "@inspector/core/extension/events/serverIdentity.js";
 import type {
   EventLogEntry,
   EventSubscription,
@@ -199,6 +200,53 @@ function ValidationFlag({ entry }: { entry: EventLogEntry }) {
   }
 }
 
+/** Each `v1a,` outcome's badge: colour and label, with what it means. */
+const SERVER_IDENTITY_BADGES: Record<
+  ServerIdentityStatus,
+  { color: string; label: string; tooltip: string }
+> = {
+  verified: {
+    color: "green",
+    label: "v1a verified",
+    tooltip:
+      "An ed25519 v1a, signature verified against a key from the trusted Server Card.",
+  },
+  failed: {
+    color: "red",
+    label: "v1a failed",
+    tooltip:
+      "v1a, signatures were present and none verified against the trusted Server Card's keys. The v1, HMAC passed, so the delivery was accepted.",
+  },
+  absent: {
+    color: "yellow",
+    label: "v1a absent",
+    tooltip:
+      "The trusted Server Card publishes signing keys, but this delivery carried no v1a, signature.",
+  },
+  "no-keys": {
+    color: "gray",
+    label: "v1a not checked",
+    tooltip:
+      "No trusted Server Card signing keys for this subscription, so v1a, was not checked.",
+  },
+};
+
+/**
+ * A webhook occurrence's server-identity check (#3370), as the receiver
+ * recorded it. Informational: the v1, HMAC had already passed.
+ */
+function ServerIdentityFlag({ entry }: { entry: EventLogEntry }) {
+  if (entry.kind !== "event" || entry.serverIdentity === undefined) return null;
+  const badge = SERVER_IDENTITY_BADGES[entry.serverIdentity];
+  return (
+    <PayloadErrorTooltip label={badge.tooltip}>
+      <ValidationBadge color={badge.color} data-testid="server-identity-badge">
+        {badge.label}
+      </ValidationBadge>
+    </PayloadErrorTooltip>
+  );
+}
+
 /**
  * The Events occurrence stream (SEP-3415, #3030), newest first: each
  * occurrence with its `data` as inert JSON and a payload-schema validation
@@ -249,6 +297,7 @@ export function EventLogPanel({
                         · {entry.at.toLocaleTimeString()}
                       </EntryMeta>
                       <ValidationFlag entry={entry} />
+                      <ServerIdentityFlag entry={entry} />
                     </EntryHeader>
                     <EntryBody entry={entry} subscription={subscription} />
                   </EntryStack>

@@ -40,6 +40,10 @@ import {
 import { toRecord } from "../json/jsonUtils.js";
 import type { JsonValue } from "../json/jsonUtils.js";
 import { isSerializableJson } from "../json/jsonUtils.js";
+import {
+  isServerCardSource,
+  normalizeServerCardSource,
+} from "../extension/server-card/source.js";
 
 // The full set of valid `type` discriminator values, used to reject anything
 // else read off disk so unknown strings can't propagate to narrowing sites.
@@ -198,6 +202,7 @@ type StoredInspectorFields = Pick<
   | "paginatedLists"
   | "suppressNotificationStream"
   | "cookieJar"
+  | "serverCard"
   | "advertisedExtensions"
   | "maxFetchRequests"
   | "skillCatalogMaxSkills"
@@ -651,6 +656,7 @@ export function storedFieldsToInspectorSettings(
     stored.paginatedLists !== undefined ||
     stored.suppressNotificationStream !== undefined ||
     stored.cookieJar !== undefined ||
+    stored.serverCard !== undefined ||
     stored.advertisedExtensions !== undefined ||
     stored.maxFetchRequests !== undefined ||
     stored.skillCatalogMaxSkills !== undefined ||
@@ -710,6 +716,11 @@ export function storedFieldsToInspectorSettings(
   // Same shape: only an explicit `true` enables the cookie jar (#2936).
   if (stored.cookieJar === true) {
     settings.cookieJar = true;
+  }
+  // A hand-edited source that is not one of the two shapes is dropped rather
+  // than carried into a card fetch (#3376).
+  if (isServerCardSource(stored.serverCard)) {
+    settings.serverCard = normalizeServerCardSource(stored.serverCard);
   }
   // Absent on disk reads back as the default era; the write side then omits the
   // default so a byte-stable round-trip never injects `protocolEra` into files
@@ -884,6 +895,10 @@ export function inspectorSettingsToStoredFields(
   if (settings.cookieJar) {
     out.cookieJar = true;
   }
+  // Persist only when the server was imported from a card (#3376).
+  if (settings.serverCard !== undefined) {
+    out.serverCard = normalizeServerCardSource(settings.serverCard);
+  }
 
   // Persist only when the user has toggled at least one extension override;
   // an empty map reads back as unset (above), keeping the diff minimal for the
@@ -1046,6 +1061,7 @@ const INSPECTOR_FIELD_KEY_MAP = {
   paginatedLists: true,
   suppressNotificationStream: true,
   cookieJar: true,
+  serverCard: true,
   advertisedExtensions: true,
   maxFetchRequests: true,
   skillCatalogMaxSkills: true,

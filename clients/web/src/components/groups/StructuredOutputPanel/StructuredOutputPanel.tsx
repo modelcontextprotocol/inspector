@@ -42,7 +42,7 @@ const HeaderRow = Group.withProps({
 });
 
 // h3 (size h5) for the same reason as the "Resource Links" heading: the panel's
-// "Results" title is h2, so a sub-box heading is h3 and the heading order never
+// "Tool Response" title is h2, so a sub-box heading is h3 and the heading order never
 // skips a level (axe `heading-order`).
 const StructuredHeader = Title.withProps({
   order: 3,
@@ -51,12 +51,14 @@ const StructuredHeader = Title.withProps({
 
 // Caps the payload so a large structured result scrolls within the box instead
 // of pushing the content blocks out of view. `Autosize` sizes to the content up
-// to `mah`, so a small object still takes only what it needs.
+// to `mah`, so a small object still takes only what it needs. No
+// `offsetScrollbars`: its reserved gutter stopped the JSON short of the right
+// edge the "Result" box's content reaches (#3362); on a payload taller than
+// the cap the bar overlays the JSON's right edge instead.
 const StructuredScroll = ScrollArea.Autosize.withProps({
   mah: 400,
   type: "auto",
   scrollbars: "y",
-  offsetScrollbars: true,
 });
 
 /**

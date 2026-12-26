@@ -401,7 +401,7 @@ describe("AppsScreen", () => {
     // its sizechange listener once the bridge resolves.
     await user.click(screen.getByText("Ops Dashboard"));
     const iframe = screen.getByTitle("Ops Dashboard");
-    const frame = iframe.parentElement as HTMLElement;
+    const frame = iframe.parentElement?.parentElement as HTMLElement;
     // Until the view reports a size, the frame flex-grows to fill the card.
     expect(frame.style.flexGrow).toBe("1");
 
@@ -422,8 +422,8 @@ describe("AppsScreen", () => {
     const { factory, emit } = createEventBridgeFactory();
     renderWithMantine(<ControlledAppsScreen bridgeFactory={factory} />);
     await user.click(screen.getByText("Ops Dashboard"));
-    const frame = screen.getByTitle("Ops Dashboard")
-      .parentElement as HTMLElement;
+    const frame = screen.getByTitle("Ops Dashboard").parentElement
+      ?.parentElement as HTMLElement;
     await act(async () => {
       await Promise.resolve();
       await Promise.resolve();
@@ -438,8 +438,8 @@ describe("AppsScreen", () => {
     const { factory, emit } = createEventBridgeFactory();
     renderWithMantine(<ControlledAppsScreen bridgeFactory={factory} />);
     await user.click(screen.getByText("Ops Dashboard"));
-    const frame = screen.getByTitle("Ops Dashboard")
-      .parentElement as HTMLElement;
+    const frame = screen.getByTitle("Ops Dashboard").parentElement
+      ?.parentElement as HTMLElement;
     await act(async () => {
       await Promise.resolve();
       await Promise.resolve();
@@ -796,6 +796,29 @@ describe("AppsScreen", () => {
       expect(onError).toHaveBeenCalledWith(
         expect.objectContaining({ message: "connect refused" }),
       );
+    });
+
+    it("reports an app closed for taking focus, and drops its height", async () => {
+      const user = userEvent.setup();
+      const { factory, emit } = createEventBridgeFactory();
+      renderWithMantine(<ControlledAppsScreen bridgeFactory={factory} />);
+      await user.click(screen.getByText("Ops Dashboard"));
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      await act(async () => emit("initialized"));
+      await act(async () => emit("sizechange", { height: 432 }));
+      const iframe = screen.getByTitle("Ops Dashboard");
+      const frame = iframe.parentElement?.parentElement as HTMLElement;
+      expect(frame.style.flexGrow).toBe("0");
+      await user.click(screen.getByPlaceholderText("Search apps..."));
+      await act(async () => {
+        HTMLElement.prototype.focus.call(iframe); // as the app does it
+        window.dispatchEvent(new Event("blur"));
+      });
+      expect(getStatus()).toBe("stopped");
+      expect(frame.style.flexGrow).toBe("1");
     });
 
     it("resets to idle and clears the error panel when the running app is closed", async () => {

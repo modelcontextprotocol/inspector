@@ -5,7 +5,15 @@
  * `ElicitationModal` and `AppElicitationHost` below.
  */
 
-import { Alert, CloseButton, Group, Modal, Stack, Text } from "@mantine/core";
+import {
+  FocusTrap,
+  Alert,
+  CloseButton,
+  Group,
+  Modal,
+  Stack,
+  Text,
+} from "@mantine/core";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ElicitResult } from "@modelcontextprotocol/client";
 import type { AppElicitationEntry } from "../../../lib/appElicitationController";
@@ -238,6 +246,14 @@ function AppElicitationFrame({
         fail(new Error("MCP App failed to render"));
         return;
       }
+      if (next === "stopped") {
+        fail(
+          new Error(
+            "MCP App was closed for taking the keyboard outside its window",
+          ),
+        );
+        return;
+      }
       if (next !== "ready" || sentRef.current) return;
       sentRef.current = true;
       const handle = rendererRef.current;
@@ -289,6 +305,10 @@ function AppElicitationFrame({
       >
         <Modal.Body>
           <Stack gap="xs">
+            {/* Left to itself the focus trap picks the close button, which the
+                app focus guard has to read as the user working in the dialog,
+                and would then hold the app back. */}
+            <FocusTrap.InitialFocus />
             <TitleRow>
               <TitleText>{entry.params.message}</TitleText>
               <CloseButton

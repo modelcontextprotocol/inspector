@@ -34,6 +34,7 @@ export function ServerListControls({
   onAddManually,
   onImportConfig,
   onImportServerJson,
+  onImportServerCard,
   onExport,
   writable = true,
 }: ServerListControlsProps) {
@@ -47,6 +48,7 @@ export function ServerListControls({
           onAddManually={onAddManually}
           onImportConfig={onImportConfig}
           onImportServerJson={onImportServerJson}
+          onImportServerCard={onImportServerCard}
         />
       )}
       {serverCount > 0 && (

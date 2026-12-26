@@ -81,6 +81,11 @@ export type ConnectParams = {
    * the freshly stored credentials — no second `connect` required.
    */
   pendingOnAuthRequired?: boolean;
+  /**
+   * `--idle-timeout`: close this connection once it has gone this long with
+   * no operation running or queued on it. Absent means never.
+   */
+  idleTimeoutMs?: number;
 };
 
 export type DisconnectResult = {
@@ -375,6 +380,8 @@ export type ConnectionInfo = {
    * user and proceed to its next command.
    */
   pendingAuthSignedIn?: boolean;
+  /** {@link ConnectParams.idleTimeoutMs}, when the connection has one. */
+  idleTimeoutMs?: number;
 };
 
 /**
