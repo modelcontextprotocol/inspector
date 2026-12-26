@@ -19,6 +19,11 @@
  * and only makes the app usable again; the next one reaches the app. Where the
  * pointer merely rests is no evidence: it may have been left over the app.
  *
+ * Tab skips the frame as well, unless it is pressed in the control the user
+ * last used. Noticing it afterwards would be too late: what is typed right
+ * behind it reaches the app first. An app that takes focus by itself can only
+ * be noticed afterwards, so that limit remains there.
+ *
  * An app may focus itself as it opens, and keeps focus until the user turns to
  * a host control.
  *
@@ -26,8 +31,9 @@
  * an app that takes focus back can keep the dialog from ever receiving it. The
  * dialog closing is no evidence that the user went back to the app: the server
  * behind the app can cancel its own prompt while the user is typing in it. So
- * where the host would then return focus to the frame, the box around the frame
- * gets it instead. From there one Tab, or two clicks, lead back into the app.
+ * the host cannot return focus to the frame, and a Tab meant for the next field
+ * of a dialog that is gone does not lead there. After any dialog the user goes
+ * back by clicking twice, or by tabbing on from a host control.
  */
 
 /**
@@ -55,9 +61,9 @@ const MODAL = "[aria-modal=true]";
 const DIALOG_SETTLE_MS = 50;
 
 /**
- * Guard the app frame rendered anywhere inside `container`, which must be
- * focusable from script (`tabIndex={-1}`). `onStopped` runs after a frame was
- * removed for taking focus. Returns a function that removes the guard.
+ * Guard the app frame rendered anywhere inside `container`. `onStopped` runs
+ * after a frame was removed for taking focus. Returns a function that removes
+ * the guard.
  */
 export function installAppFocusGuard(
   container: HTMLElement,
@@ -78,11 +84,18 @@ export function installAppFocusGuard(
 
   const appFrame = () => container.querySelector("iframe");
 
-  /** The frame ignores the pointer for as long as there is a control. */
+  /** Whether Tab stops at the app, or skips it and everything inside. */
+  const setTabStop = (stop: boolean) => {
+    if (stop) appFrame()?.removeAttribute("tabindex");
+    else appFrame()?.setAttribute("tabindex", "-1");
+  };
+
+  /** Pointer and Tab pass the frame by for as long as there is a control. */
   const setControl = (next: HTMLElement | null) => {
     control = next;
     const frame = appFrame();
     if (frame) frame.style.pointerEvents = next ? "none" : "";
+    setTabStop(!next);
   };
 
   /** The top modal over the app, if any; one opened earlier is below it. */
@@ -217,27 +230,22 @@ export function installAppFocusGuard(
   const onKeyDown = (event: KeyboardEvent) => {
     const typedIn = hostControl(event.target);
     if (typedIn) setControl(typedIn);
-    // With a modifier, Tab switches browser tabs or windows instead.
+    // With a modifier, Tab mostly switches browser tabs or windows instead.
     const movesFocus =
       event.key === "Tab" && !event.ctrlKey && !event.altKey && !event.metaKey;
-    // Not past a dialog into the app. In practice the dialog is fading out,
-    // having returned focus to the box; the next Tab after that leads in.
-    if (
-      movesFocus &&
-      event.target instanceof Node &&
-      container.contains(event.target) &&
-      coveringDialog()
-    ) {
-      event.preventDefault();
-      return;
-    }
-    tab = movesFocus && !expelled ? event : null;
-    if (!movesFocus) return;
+    // The user tabs from the control they last used. If its dialog closed under
+    // them, or is about to, they mean its next field and not the app.
+    const trusted = !expelled && control?.isConnected && !coveringDialog();
+    tab = movesFocus && trusted ? event : null;
+    if (!tab) return;
+    // The browser moves focus only after this event.
+    setTabStop(true);
     // Focus has moved by then. Waiting for the keyup would leave Tab excusing
     // the app for as long as the user is away, if it is released elsewhere.
     setTimeout(() => {
       check();
       if (tab === event) tab = null;
+      if (control) setTabStop(false);
     }, 0);
   };
 
@@ -265,14 +273,14 @@ export function installAppFocusGuard(
   window.addEventListener("blur", checkNow);
 
   // Only host code can call this on the frame; an app cannot reach it. A
-  // closing dialog does, to return focus to where it was.
+  // closing dialog does, to return focus to where it was: not to an app.
   const frame = appFrame();
   if (frame) {
     // Defined, not assigned: test tools give the prototype a setter, which
     // would replace `focus` on every element.
     Object.defineProperty(frame, "focus", {
       configurable: true,
-      value: (options?: FocusOptions) => container.focus(options),
+      value: () => {},
     });
   }
 

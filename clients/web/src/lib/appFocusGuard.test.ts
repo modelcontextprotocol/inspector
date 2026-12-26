@@ -43,6 +43,9 @@ const click = (element: HTMLElement) => {
 
 const shielded = () => frame.style.pointerEvents === "none";
 
+/** Whether Tab passes the frame by, with everything inside. */
+const skipped = () => frame.getAttribute("tabindex") === "-1";
+
 const wasStopped = () => !frame.isConnected;
 
 beforeEach(() => {
@@ -60,7 +63,7 @@ beforeEach(() => {
     <input id="field" type="password" />
     <button id="button">Open</button>
     <div id="panel" tabindex="0"></div>
-    <div id="container" tabindex="-1"><iframe></iframe></div>`;
+    <div id="container"><iframe></iframe></div>`;
   container = document.getElementById("container")!;
   frame = container.querySelector("iframe")!;
   field = document.getElementById("field") as HTMLInputElement;
@@ -113,6 +116,34 @@ describe("installAppFocusGuard", () => {
     field.focus();
     key("keydown", "Tab");
     frameTakesFocus();
+    expect(wasStopped()).toBe(false);
+  });
+
+  it("has Tab skip the app, except from the control the user is in", () => {
+    expect(skipped()).toBe(false);
+    click(field);
+    expect(skipped()).toBe(true);
+    key("keydown", "a");
+    expect(skipped()).toBe(true);
+    key("keydown", "Tab");
+    expect(skipped()).toBe(false); // the browser moves focus now
+    button.focus(); // not into the app
+    expect(skipped()).toBe(true);
+  });
+
+  it("has Tab skip the app again after one that moved no focus", () => {
+    click(field);
+    key("keydown", "Tab");
+    vi.advanceTimersByTime(0);
+    expect(skipped()).toBe(true);
+  });
+
+  it("leaves the app in the tab order once the user is in it", () => {
+    click(field);
+    key("keydown", "Tab");
+    frameTakesFocus();
+    vi.advanceTimersByTime(100);
+    expect(skipped()).toBe(false);
     expect(wasStopped()).toBe(false);
   });
 
@@ -601,13 +632,12 @@ describe("installAppFocusGuard", () => {
       return dialog;
     };
 
-    it("returns focus to the box around the app, not into it", () => {
+    it("does not return the user to the app when the host closes the dialog", () => {
       const dialog = closeDialog();
-      expect(document.activeElement).toBe(container);
-      vi.advanceTimersByTime(200);
+      expect(active()).toBe(dialog.querySelector("input"));
       dialog.remove();
       vi.advanceTimersByTime(50);
-      expect(document.activeElement).toBe(container);
+      expect(active()).toBe(document.body);
       expect(shielded()).toBe(true);
       expect(wasStopped()).toBe(false);
     });
@@ -628,76 +658,38 @@ describe("installAppFocusGuard", () => {
       expect(active().id).toBe("second");
     });
 
-    it("lets the user Tab from the box into the app", () => {
-      closeDialog().remove();
-      key("keydown", "Tab");
-      frameTakesFocus();
-      vi.advanceTimersByTime(50);
-      expect(wasStopped()).toBe(false);
-      expect(shielded()).toBe(false);
-    });
-
-    it.each([[false], [true]])(
-      "holds Tab back while the dialog is fading out (shift: %s)",
-      (shiftKey) => {
-        const dialog = closeDialog();
-        const tab = () => {
-          const event = new KeyboardEvent("keydown", {
-            key: "Tab",
-            bubbles: true,
-            cancelable: true,
-            shiftKey,
-          });
-          document.activeElement!.dispatchEvent(event);
-          return event;
-        };
-        expect(tab().defaultPrevented).toBe(true);
-        expect(shielded()).toBe(true);
-        dialog.remove();
-        expect(tab().defaultPrevented).toBe(false);
-        frameTakesFocus();
-        expect(wasStopped()).toBe(false);
-      },
-    );
-
-    it("does not trust a Tab it held back", () => {
+    it("does not trust a Tab while the dialog is fading out", () => {
       closeDialog();
       key("keydown", "Tab");
+      expect(skipped()).toBe(true);
       frameTakesFocus();
       expect(wasStopped()).toBe(true);
     });
 
-    it("leaves Tab within an open dialog alone, and other keys on the box", () => {
-      const dialog = closeDialog();
-      const press = (target: Element, name: string, init = {}) => {
-        const event = new KeyboardEvent("keydown", {
-          key: name,
-          bubbles: true,
-          cancelable: true,
-          ...init,
-        });
-        target.dispatchEvent(event);
-        return event.defaultPrevented;
-      };
-      expect(press(dialog.querySelector("input")!, "Tab")).toBe(false);
-      expect(press(container, "Enter")).toBe(false);
-      expect(press(container, "Tab", { ctrlKey: true })).toBe(false);
+    it("does not trust a Tab once the dialog closed under the user", () => {
+      closeDialog().remove();
+      key("keydown", "Tab");
+      expect(skipped()).toBe(true);
+      frameTakesFocus();
+      expect(wasStopped()).toBe(true);
     });
 
-    it("trusts that Tab even after the guard took focus out of the app", () => {
-      button.addEventListener("mousedown", (e) => e.preventDefault());
-      button.dispatchEvent(
-        new MouseEvent("mousedown", {
-          bubbles: true,
-          cancelable: true,
-          button: 2,
-        }),
-      );
-      vi.advanceTimersByTime(0);
-      frame.focus();
+    it("does not trust a Tab from a control below an open dialog", () => {
+      click(field);
+      openDialog("<button>OK</button>");
+      key("keydown", "Tab");
+      expect(skipped()).toBe(true);
+      frameTakesFocus();
+      expect(wasStopped()).toBe(true);
+    });
+
+    it("trusts a Tab from the next control the user reaches", () => {
+      closeDialog().remove();
+      field.focus();
       key("keydown", "Tab");
       frameTakesFocus();
       expect(wasStopped()).toBe(false);
+      expect(shielded()).toBe(false);
     });
 
     it("changes how the frame is focused, and no other element", () => {
@@ -718,7 +710,7 @@ describe("installAppFocusGuard", () => {
         click(field);
         expect(document.activeElement).toBe(field);
         frame.focus();
-        expect(document.activeElement).toBe(container);
+        expect(document.activeElement).toBe(field);
       } finally {
         Object.defineProperty(HTMLElement.prototype, "focus", native);
       }

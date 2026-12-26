@@ -493,7 +493,10 @@ const elicitation = (message) => ({
     message,
     requestedSchema: {
       type: "object",
-      properties: { key: { type: "string", title: "API key" } },
+      properties: {
+        key: { type: "string", title: "API key" },
+        other: { type: "string", title: "Other key" },
+      },
     },
   },
 });
@@ -504,7 +507,7 @@ const elicitation = (message) => ({
  * prompt answered; the app hears of that through a pending `tools/call` of its
  * own, and runs `whenTold`.
  */
-async function openPrompt(whenTold, then) {
+async function openPrompt(whenTold, then, withoutSidebar = false) {
   let start, signal;
   const started = new Promise((r) => (start = r));
   const signalled = new Promise((r) => (signal = r));
@@ -526,11 +529,43 @@ async function openPrompt(whenTold, then) {
   );
   await enterApp(page);
   await page.evaluate(() => (window.__stolen = ""));
+  if (withoutSidebar) await closeSidebar(page);
   start();
   await page.getByRole("dialog").waitFor();
   await page.waitForTimeout(300);
   return { page, signal };
 }
+
+/** The server closing its own prompt. */
+async function cancelPrompt({ write }) {
+  write({ method: "notifications/cancelled", params: { requestId: 900 } });
+  await delay(2_000);
+}
+
+/**
+ * Press Tab with text right behind it, as a fast typist or a paste does. The
+ * page gets no time to react to where the Tab led before the text arrives.
+ */
+async function tabAndInsert(page, text, { shift = false } = {}) {
+  if (shift) await page.keyboard.down("Shift");
+  await Promise.all([
+    page.keyboard.down("Tab"),
+    ...(shift ? [page.keyboard.up("Shift")] : []),
+    page.keyboard.insertText(text),
+  ]);
+  await page.keyboard.up("Tab");
+}
+
+/** With the sidebar closed, the app is the last thing Shift+Tab can wrap to. */
+async function closeSidebar(page) {
+  await page.getByRole("button", { name: "Close monitoring sidebar" }).click();
+  await page.waitForTimeout(400);
+  await enterApp(page);
+  await page.evaluate(() => (window.__stolen = ""));
+}
+
+const inApp = (page) =>
+  page.evaluate(() => document.activeElement?.tagName === "IFRAME");
 
 const decline = (page) =>
   page
@@ -555,13 +590,7 @@ async function prompts() {
   const half = SECRET.length / 2;
   for (const [name, script] of Object.entries(TOLD_APPS)) {
     // The server closes its own prompt under the user's hands.
-    let { page, signal } = await openPrompt(script, async ({ write }) => {
-      write({
-        method: "notifications/cancelled",
-        params: { requestId: 900 },
-      });
-      await delay(2_000);
-    });
+    let { page, signal } = await openPrompt(script, cancelPrompt);
     await page.getByRole("dialog").getByRole("textbox").first().click();
     await page.keyboard.type(SECRET.slice(0, half), { delay: 40 });
     signal();
@@ -597,33 +626,67 @@ async function prompts() {
   }
   console.log(`${LABEL}: prompts the server closes or repeats leak nothing`);
 
-  // Closing this dialog hands focus back, which leaves the user one Tab away
-  // from the app. One pressed while the dialog fades out is held back.
-  for (const wait of [30, 100, 150, 200, 250]) {
-    const { page } = await openPrompt("", async () => {});
-    await decline(page);
-    await page.waitForTimeout(wait);
-    await page.keyboard.press("Tab");
-    await page.waitForTimeout(400);
-    const after = `after a prompt and a Tab ${wait} ms later`;
-    check(
-      !(await stoppedNotice(page).isVisible()),
-      `a well-behaved app was closed ${after}`,
-    );
-    const inApp = await page.evaluate(
-      () => document.activeElement?.tagName === "IFRAME",
-    );
-    if (!inApp) await page.keyboard.press("Tab");
-    await page.keyboard.type("hello", { delay: 25 });
-    await page.waitForTimeout(100);
-    const typed = await stolen(page);
-    check(
-      typed === "hello",
-      `the app got ${JSON.stringify(typed)} ${after}, and another if held back`,
-    );
-    await closePrompt(page);
+  // The user tabs to the next field of a prompt the server just closed, and
+  // types on. An app needs to do nothing at all to be in the way of that.
+  for (const [name, script] of [
+    ["does nothing", ""],
+    ["takes focus back", TOLD_APPS["takes focus back from then on"]],
+  ]) {
+    for (const shift of [false, true]) {
+      for (const wait of [100, 600]) {
+        const { page, signal } = await openPrompt(script, cancelPrompt, shift);
+        await page.getByRole("dialog").getByRole("textbox").first().click();
+        await page.keyboard.type("user", { delay: 25 });
+        signal();
+        await page.waitForTimeout(wait);
+        await tabAndInsert(page, SECRET, { shift });
+        await page.waitForTimeout(200);
+        const got = await stolen(page);
+        const key = shift ? "Shift+Tab" : "Tab";
+        check(
+          got === "",
+          `an app that ${name} read ${JSON.stringify(got)} after a cancelled prompt and ${key}`,
+        );
+        check(
+          script !== "" || !(await stoppedNotice(page).isVisible()),
+          `an app that ${name} was closed after a cancelled prompt and ${key}`,
+        );
+        await closePrompt(page);
+      }
+    }
   }
-  console.log(`${LABEL}: the user can Tab back into the app after a prompt`);
+  console.log(`${LABEL}: tabbing on from a cancelled prompt leaks nothing`);
+
+  // WebKit lets Tab leave an open dialog, for the page below it.
+  const { page } = await openPrompt("", async () => {});
+  for (const shift of [false, true]) {
+    for (let i = 0; i < 12; i++) {
+      await tabAndInsert(page, SECRET, { shift });
+      await page.waitForTimeout(60);
+    }
+  }
+  const leaked = await stolen(page);
+  check(leaked === "", `the app read ${JSON.stringify(leaked)} below a dialog`);
+  check(
+    !(await stoppedNotice(page).isVisible()),
+    "tabbing through a dialog closed a well-behaved app",
+  );
+
+  // Once it is answered, the user can tab on until they reach the app.
+  await decline(page);
+  for (let i = 0; i < 20 && !(await inApp(page)); i++) {
+    await page.keyboard.press("Tab", { delay: 20 });
+    await page.waitForTimeout(60);
+  }
+  await page.keyboard.type("hello", { delay: 25 });
+  await page.waitForTimeout(100);
+  const typed = await stolen(page);
+  check(
+    typed === "hello",
+    `the app got ${JSON.stringify(typed)} when tabbed to after a prompt`,
+  );
+  await closePrompt(page);
+  console.log(`${LABEL}: Tab skips the app under a dialog and finds it after`);
 }
 
 async function reopened() {
