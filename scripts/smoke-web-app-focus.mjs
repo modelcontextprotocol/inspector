@@ -233,6 +233,8 @@ const listButton = (page) =>
  */
 const selectedLabel = (page) =>
   page.locator("label").filter({ hasText: /^Protocol$/ });
+const closeButton = (page) =>
+  page.getByRole("button", { name: "Close", exact: true });
 const moreActions = (page) =>
   page.getByRole("button", { name: "More actions" });
 
@@ -467,7 +469,7 @@ async function wellBehaved() {
   await typesInApp("dismissed a dialog");
 
   // Tab is a legitimate way in.
-  await page.getByRole("button", { name: "Close", exact: true }).focus();
+  await closeButton(page).focus();
   await page.keyboard.press("Tab", { delay: 60 });
   await stillOpen("tabbed into it");
   await typesInApp("tabbed into it");
@@ -507,7 +509,11 @@ const elicitation = (message) => ({
  * prompt answered; the app hears of that through a pending `tools/call` of its
  * own, and runs `whenTold`.
  */
-async function openPrompt(whenTold, then, withoutSidebar = false) {
+async function openPrompt(
+  whenTold,
+  then,
+  { withoutSidebar = false, from } = {},
+) {
   let start, signal;
   const started = new Promise((r) => (start = r));
   const signalled = new Promise((r) => (signal = r));
@@ -530,6 +536,7 @@ async function openPrompt(whenTold, then, withoutSidebar = false) {
   await enterApp(page);
   await page.evaluate(() => (window.__stolen = ""));
   if (withoutSidebar) await closeSidebar(page);
+  if (from) await from(page).focus();
   start();
   await page.getByRole("dialog").waitFor();
   await page.waitForTimeout(300);
@@ -634,7 +641,9 @@ async function prompts() {
   ]) {
     for (const shift of [false, true]) {
       for (const wait of [100, 600]) {
-        const { page, signal } = await openPrompt(script, cancelPrompt, shift);
+        const { page, signal } = await openPrompt(script, cancelPrompt, {
+          withoutSidebar: shift,
+        });
         await page.getByRole("dialog").getByRole("textbox").first().click();
         await page.keyboard.type("user", { delay: 25 });
         signal();
@@ -653,6 +662,33 @@ async function prompts() {
         );
         await closePrompt(page);
       }
+    }
+  }
+  // The same when the prompt found the user in a host control, to which the
+  // dialog returns focus. The app comes right after the first of these; after
+  // the second in WebKit, where Tab passes buttons by.
+  for (const [where, from] of [
+    ["the Close button", closeButton],
+    ["the search field", searchField],
+  ]) {
+    for (const wait of [100, 600]) {
+      const { page, signal } = await openPrompt("", cancelPrompt, { from });
+      await page.getByRole("dialog").getByRole("textbox").first().click();
+      await page.keyboard.type("user", { delay: 25 });
+      signal();
+      await page.waitForTimeout(wait);
+      await tabAndInsert(page, SECRET);
+      await page.waitForTimeout(200);
+      const got = await stolen(page);
+      check(
+        got === "",
+        `the app read ${JSON.stringify(got)} after a cancelled prompt that returned focus to ${where}`,
+      );
+      check(
+        !(await stoppedNotice(page).isVisible()),
+        `a well-behaved app was closed after a prompt that returned focus to ${where}`,
+      );
+      await closePrompt(page);
     }
   }
   console.log(`${LABEL}: tabbing on from a cancelled prompt leaks nothing`);

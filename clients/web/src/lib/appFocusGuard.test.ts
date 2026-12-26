@@ -138,6 +138,13 @@ describe("installAppFocusGuard", () => {
     expect(skipped()).toBe(true);
   });
 
+  it("has Tab skip the app once the control the user was in is gone", () => {
+    click(button);
+    button.remove();
+    key("keydown", "Tab");
+    expect(skipped()).toBe(true);
+  });
+
   it("leaves the app in the tab order once the user is in it", () => {
     click(field);
     key("keydown", "Tab");
@@ -685,11 +692,50 @@ describe("installAppFocusGuard", () => {
 
     it("trusts a Tab from the next control the user reaches", () => {
       closeDialog().remove();
+      key("keydown", "Tab");
+      vi.advanceTimersByTime(0);
       field.focus();
       key("keydown", "Tab");
       frameTakesFocus();
       expect(wasStopped()).toBe(false);
       expect(shielded()).toBe(false);
+    });
+
+    /** The user was in `field`, and the dialog returns focus there. */
+    const returnToField = () => {
+      closeDialog().remove();
+      field.focus();
+    };
+
+    it("does not trust a Tab from where the dialog returned focus", () => {
+      returnToField();
+      key("keydown", "x"); // typing on does not make it their choice
+      key("keydown", "Tab");
+      expect(skipped()).toBe(true);
+      frameTakesFocus();
+      expect(wasStopped()).toBe(true);
+    });
+
+    it("does not count a Tab within the dialog as leaving it", () => {
+      const dialog = openDialog("<input>");
+      dialog.querySelector("input")!.focus();
+      key("keydown", "Tab");
+      dialog.remove(); // before the guard looked for a dialog by itself
+      field.focus();
+      key("keydown", "Tab");
+      expect(skipped()).toBe(true);
+    });
+
+    it.each([
+      ["a host control", () => press(field)],
+      ["the app", () => press(container)],
+    ])("trusts Tab again once the user pressed %s", (_n, pressIt) => {
+      returnToField();
+      pressIt();
+      vi.advanceTimersByTime(0);
+      button.focus();
+      key("keydown", "Tab");
+      expect(skipped()).toBe(false);
     });
 
     it("changes how the frame is focused, and no other element", () => {

@@ -34,6 +34,11 @@
  * the host cannot return focus to the frame, and a Tab meant for the next field
  * of a dialog that is gone does not lead there. After any dialog the user goes
  * back by clicking twice, or by tabbing on from a host control.
+ *
+ * That holds for the first Tab only. In a prompt of three or more fields, a
+ * second one pressed without noticing that the prompt is gone can still enter
+ * the app. The prompt came from the server that the app belongs to, so what the
+ * user types there was meant for that server.
  */
 
 /**
@@ -81,6 +86,11 @@ export function installAppFocusGuard(
    * focused, so the next Tab may be the app's doing rather than the user's.
    */
   let expelled = false;
+  /**
+   * A dialog was open since the user last chose a control themselves. Focus
+   * that the host then returns to an earlier control is not their choice.
+   */
+  let afterDialog = false;
 
   const appFrame = () => container.querySelector("iframe");
 
@@ -202,10 +212,12 @@ export function installAppFocusGuard(
     if ("pointerType" in event && event.pointerType !== "mouse") return;
     if (event.target instanceof Node && container.contains(event.target)) {
       setControl(null);
+      afterDialog = false;
       return;
     }
     const pressed = hostControl(event.target);
     if (!pressed || pressed.matches(":disabled")) return;
+    afterDialog = false;
     // Focusing a control by hand is right only for a press that would have done
     // so: a tab cancels a right-click, and a label would lose its selection.
     const direct =
@@ -233,9 +245,13 @@ export function installAppFocusGuard(
     // With a modifier, Tab mostly switches browser tabs or windows instead.
     const movesFocus =
       event.key === "Tab" && !event.ctrlKey && !event.altKey && !event.metaKey;
-    // The user tabs from the control they last used. If its dialog closed under
+    // The user tabs from the control they last used. If a dialog closed under
     // them, or is about to, they mean its next field and not the app.
-    const trusted = !expelled && control?.isConnected && !coveringDialog();
+    const dialog = coveringDialog();
+    if (dialog) afterDialog = true;
+    const trusted = !expelled && !afterDialog && control?.isConnected;
+    // Wherever this Tab leads, the user can see it and go on from there.
+    if (movesFocus && !dialog) afterDialog = false;
     tab = movesFocus && trusted ? event : null;
     if (!tab) return;
     // The browser moves focus only after this event.
@@ -250,8 +266,9 @@ export function installAppFocusGuard(
   };
 
   const recheck = setInterval(() => {
+    const dialog = coveringDialog();
+    if (dialog) afterDialog = true;
     if (!control) {
-      const dialog = coveringDialog();
       if (dialog) turnTo(firstIn(dialog), DIALOG_SETTLE_MS);
       return;
     }
