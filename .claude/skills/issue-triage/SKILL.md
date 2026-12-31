@@ -210,7 +210,7 @@ count means the board contradicts a rule, not that the rule needs revisiting.
 | GHSA draft missing Status/Priority | An exempted advisory draft still carries both | Set them — `/security-advisory` |
 | `Incoming` **with** a milestone (#28) | Incoming ⇔ no milestone | Approval was never recorded: move to **Todo**, or clear the milestone |
 | Past Incoming **without** a milestone (#28) | Everything past Incoming ⇔ milestoned | Claims an approval nobody made: milestone it, or move back to Incoming |
-| Wrong board for label | `v2` → #28; #11 holds only historical `v1` cards | Move the card to #28 |
+| Wrong board for label | `v2` → #28; #11 holds only historical `v1` cards | A `v2` card on #11: move it to #28. An open `v1` issue on #28: re-triage it — relabel it `v2` if v2 is affected, otherwise [close it](#a-report-that-affects-only-v1) and delete the card |
 | Not exactly one version label | Every issue carries **exactly one** of `v1`/`v2` | Apply the missing one, or remove the extra |
 | Not exactly one type label | Every issue carries **exactly one** of the five types | Classify it, or remove the extra |
 | No Priority (#28) | Every board item is prioritized | Score it with the rubric |
