@@ -9,6 +9,7 @@ import type { InspectorClient } from "../../mcp/index.js";
 import type { RequestMetadata } from "../../mcp/types.js";
 import { ManagedToolsState } from "../../mcp/state/index.js";
 import { CliExitCodeError, EXIT_CODES, UsageError } from "../exit-codes.js";
+import { assertConnected } from "./assert-connected.js";
 import type { MethodArgs } from "./method-types.js";
 import {
   typedToolArgs,
@@ -2439,6 +2440,7 @@ async function findTools(
   let listed: Tool[];
   try {
     toolsState.setMetadata(args.metadata);
+    assertConnected(inspectorClient, "tools/list");
     await toolsState.refresh();
     listed = toolsState.getTools();
   } finally {

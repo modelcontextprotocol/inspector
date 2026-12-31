@@ -17,6 +17,7 @@ import {
 } from "../../mcp/state/index.js";
 import { SKILLS_EXTENSION_KEY } from "../../extension/skills/schemas.js";
 import { CliExitCodeError, EXIT_CODES, UsageError } from "../error-handler.js";
+import { assertConnected } from "./assert-connected.js";
 import { collectAppInfo } from "./collect-app-info.js";
 import {
   CLI_SKILL_BUDGET_HINT,
@@ -172,25 +173,30 @@ export async function runMethod(
     if (args.method === "tools/list" || args.method === "tools/call") {
       managedToolsState = new ManagedToolsState(inspectorClient);
       managedToolsState.setMetadata(args.metadata);
+      assertConnected(inspectorClient, "tools/list");
       await managedToolsState.refresh();
     }
 
     if (args.method === "resources/list") {
       managedResourcesState = new ManagedResourcesState(inspectorClient);
       managedResourcesState.setMetadata(args.metadata);
+      assertConnected(inspectorClient, "resources/list");
       await managedResourcesState.refresh();
     } else if (args.method === "resources/templates/list") {
       managedResourceTemplatesState = new ManagedResourceTemplatesState(
         inspectorClient,
       );
       managedResourceTemplatesState.setMetadata(args.metadata);
+      assertConnected(inspectorClient, "resources/templates/list");
       await managedResourceTemplatesState.refresh();
     } else if (args.method === "prompts/list") {
       managedPromptsState = new ManagedPromptsState(inspectorClient);
       managedPromptsState.setMetadata(args.metadata);
+      assertConnected(inspectorClient, "prompts/list");
       await managedPromptsState.refresh();
     } else if (args.method === "tasks/list") {
       managedTasksState = new ManagedRequestorTasksState(inspectorClient);
+      assertConnected(inspectorClient, "tasks/list");
       await managedTasksState.refresh();
     }
 
@@ -543,6 +549,7 @@ export async function runMethod(
       // serve skills at all" are different answers a script has to tell apart.
       assertSkillsSupported(inspectorClient, args.method);
       managedSkillsState = new ManagedSkillsState(inspectorClient);
+      assertConnected(inspectorClient, "skills/list");
       const skills = await managedSkillsState.refresh(args.metadata);
       if (args.verify) {
         const reports = await verifySkills(
