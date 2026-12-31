@@ -65,9 +65,8 @@ and implementation.
 [**New issue**](https://github.com/modelcontextprotocol/inspector/issues/new/choose)
 offers a **Bug report** and a **Feature request** form. Blank issues are
 disabled, so pick one of the two. The bug form requires the facts triage needs
-first — which client, which version line, which transport; the feature form
-asks for the client and the problem you are trying to solve, and targets v2
-only.
+first — which client, which Inspector version, which transport; the feature form
+asks for the client and the problem you are trying to solve. Both target v2.
 (GitHub serves the chooser from the repository's **default branch**, so what
 you see when filing is whatever has reached `main`; a form added on `v2/main`
 appears at the next milestone merge.) The same chooser links out to the private
@@ -76,27 +75,18 @@ repositories for reports that aren't about the Inspector itself.
 
 ### Which version and label?
 
-The Inspector is maintained across two versions, each with its own base branch
-and version label. File your issue against the version your report or request
-targets:
+**v2 is the only supported version.** Work happens on `v2/main`, the develop
+branch, which is merged into `main` at milestone releases; `main` is what
+publishes the `latest` npm tag. Nothing targets `main` directly.
 
-| Version | Base branch | Label | npm tag      |
-| ------- | ----------- | ----- | ------------ |
-| v1      | `v1/main`   | `v1`  | `v1-latest`  |
-| v2      | `v2/main`   | `v2`  | `latest`     |
+**v1 reached end of life on January 1, 2027.** It gets no fixes of any kind,
+including security fixes, so an issue that affects v1 alone is closed with a
+pointer to the [migration guide](./docs/v1-to-v2-migration.md). If the problem
+also happens in v2, report it against v2.
 
-- **v1** (`v1/main`) is the legacy Inspector — it takes **security fixes
-  only**, and is published straight from that branch to the `v1-latest` npm
-  tag (`npx @modelcontextprotocol/inspector@v1-latest`).
-- **v2** (`v2/main`) is where all current work happens — when in doubt, target
-  v2. `v2/main` is the develop branch; it is merged into `main` at milestone
-  releases, and `main` is what publishes the `latest` npm tag. Nothing targets
-  `main` directly.
-
-**Label by version.** Every issue (and the PRs maintainers open for it) must
-carry the label matching the target branch — `v1` for `v1/main` and `v2` for
-`v2/main`. This mirrors the "Label by version" convention documented in
-[`AGENTS.md`](./AGENTS.md).
+**Label by version.** Every issue (and the PRs maintainers open for it) carries
+the `v2` label. The `v1` label only marks historical v1 work. This mirrors the
+"Label by version" convention documented in [`AGENTS.md`](./AGENTS.md).
 
 ## If you've already fixed it locally
 

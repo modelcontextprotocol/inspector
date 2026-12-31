@@ -1,7 +1,7 @@
 # Issue chooser configuration.
 #
 # Blank issues are disabled so every report lands in a form. The bug form
-# requires the facts triage needs first (client, version line, transport); the
+# requires the facts triage needs first (client, version, transport); the
 # feature form requires the client and a problem statement, and is v2-only.
 #
 # Security reports are deliberately a *contact link* rather than a template:
@@ -10,15 +10,13 @@
 # go straight to the private advisory form. See SECURITY.md.
 blank_issues_enabled: false
 contact_links:
-  - name: 🔒 Security vulnerability (v1 or v2) — report privately
+  - name: 🔒 Security vulnerability — report privately
     url: https://github.com/modelcontextprotocol/inspector/security/advisories/new
     about: >
       Never report a vulnerability in a public issue. Private vulnerability
       reporting is enabled on this repository — this link opens the advisory
-      form, which is the fastest route to a maintainer. v1 is deprecated and
-      takes security fixes only until its end of life on January 1, 2027, so
-      until then this is the channel for a v1 security issue. After that date,
-      a report affecting v1 alone is out of scope.
+      form, which is the fastest route to a maintainer. v1 reached end of life
+      on January 1, 2027, so a report affecting v1 alone is out of scope.
 
   - name: 📜 Security policy (supported versions, what to include)
     url: https://github.com/modelcontextprotocol/inspector/blob/main/SECURITY.md
