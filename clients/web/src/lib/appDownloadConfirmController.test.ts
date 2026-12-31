@@ -183,6 +183,34 @@ describe("AppDownloadConfirmController, a prompt following a withdrawn one", () 
     expect(shown(controller)).toEqual(["p5", false]);
   });
 
+  it("does not count the time the page was frozen", async () => {
+    // Real timers: fake ones fire every step that came due while time moved,
+    // which is what a frozen thread does not do.
+    vi.useRealTimers();
+    const freeze = () => {
+      const until = performance.now() + SWAPPED_PROMPT_HOLD_MS + 1;
+      while (performance.now() < until);
+    };
+    /** Let timers that came due run, as they would before a queued click. */
+    const thaw = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+    const controller = new AppDownloadConfirmController();
+    ask(controller, "first").withdraw();
+    const second = ask(controller, "second");
+    freeze();
+    await thaw();
+    expect(shown(controller)).toEqual(["second", true]);
+
+    // A swap made during a freeze is held no less.
+    freeze();
+    second.withdraw();
+    const third = ask(controller, "third");
+    freeze();
+    await thaw();
+    expect(shown(controller)).toEqual(["third", true]);
+    third.withdraw();
+  });
+
   it("keeps the hold while more prompts are queued behind it", () => {
     const controller = new AppDownloadConfirmController();
     ask(controller, "first").withdraw();
