@@ -1528,7 +1528,7 @@ async function parseArgs(
     )
     .option(
       "--max-response-size <mb>",
-      MAX_RESPONSE_SIZE_DESCRIPTION,
+      `${MAX_RESPONSE_SIZE_DESCRIPTION} On servers/add and servers/edit, writes it to the entry.`,
       parseMaxResponseSize,
     )
     .option(
@@ -2103,6 +2103,7 @@ async function parseArgs(
       env: options.e,
       headers: options.header as Record<string, string> | undefined,
       protocolEra: options.protocolEra,
+      maxResponseSizeMb: options.maxResponseSize,
       dpop: options.dpop === true,
     });
     await writeFormattedResult(
