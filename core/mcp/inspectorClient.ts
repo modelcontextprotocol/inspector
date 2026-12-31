@@ -94,6 +94,7 @@ import {
   ackedEventsListChanged,
   type EventsSubscriptionFilter,
 } from "./subscriptionAck.js";
+import { isNotificationStreamRefusal } from "./notificationStreamRefusal.js";
 import {
   subscriptionListenRefusal,
   subscriptionListenRefusalMessage,
@@ -1601,9 +1602,14 @@ export class InspectorClient extends InspectorClientEventTarget {
       // status from that rejection. Flipping the client to "error" here made
       // that status unreachable on the Node transport. The classifier matches
       // only the code the SDK throws from its POST path, so a failure with no
-      // other surface (an SSE GET stream, a dropped connection, a 5xx) and
-      // every other auth failure still land below.
+      // other surface (a dropped stream or connection, a 5xx) and every other
+      // auth failure still land below.
       if (subscriptionListenRefusal(error) !== undefined) return;
+      // Nor is a refused standalone GET (#3422): the server offers no
+      // notification stream, and requests still work over POST. "error" here
+      // made the connect-time lists read as empty without being sent. The
+      // refusal stays visible in the request log.
+      if (isNotificationStreamRefusal(error)) return;
       // So is a step-up challenge (#3259): the token is live and covers the
       // rest of the session, and the request's own rejection carries the
       // challenge into `withDirectAuthRecovery`. "error" here cleared every
