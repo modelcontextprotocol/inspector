@@ -55,9 +55,10 @@
 # servers repo's #5055 checks stacks too). A positive filter rather than a
 # list of exclusions, so the scope is the v2 line by construction: `main`
 # (milestone PRs carry GitHub's squash-merge commits and reach back before the
-# check existed) and the whole v1 line, `v1/main` and its stacks alike (no copy
-# of the script), are out of it without being named. A stacked PR's base must
-# be a branch cut after #2603, since the script is read from it. `edited` re-runs the PR job when a PR is retargeted,
+# check existed) and the end-of-life v1 line (no copy of the script) are out of
+# it without being named. A stacked PR's base must be a branch cut after #2603,
+# since the script is read from it. `edited` re-runs the PR job when a PR is
+# retargeted,
 # since the checked range changes with the base even when the head does not.
 #
 # Before either job, `npm run local:gate` runs the same script over

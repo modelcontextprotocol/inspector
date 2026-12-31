@@ -6,22 +6,23 @@ disable-model-invocation: false
 
 # Creating an issue
 
-An issue **you** create is not "created" until every step below that applies to
-its version is done. A label is a repo tag, the milestone is a release bucket,
-and the board is a separate org project — `--label v2` does **not** add a board
-card, and adding a card does **not** set a Status or a Priority.
+An issue **you** create is not "created" until every step below is done. A label
+is a repo tag, the milestone is a release bucket, and the board is a separate org
+project — `--label v2` does **not** add a board card, and adding a card does
+**not** set a Status or a Priority.
 
-| # | Step | v2 | v1 |
-| --- | --- | --- | --- |
-| 1 | **Version label** — exactly one of `v1` / `v2` | ✅ | ✅ |
-| 2 | **Type label** — exactly one of `bug` / `enhancement` / `documentation` / `chore` / `question` | ✅ | ✅ |
-| 3 | **Milestone** | ✅ | ❌ — every milestone is a v2 release bucket, so there is none to take |
-| 4 | **A card on the board for that version** — `v2` → #28, `v1` → #11 | ✅ | ✅ |
-| 5 | **Status** on that card | ✅ | ✅ |
-| 6 | **Priority** on that card | ✅ | ❌ — board #11 has no such field |
+| # | Step |
+| --- | --- |
+| 1 | **Version label** — `v2` |
+| 2 | **Type label** — exactly one of `bug` / `enhancement` / `documentation` / `chore` / `question` |
+| 3 | **Milestone** |
+| 4 | **A card on board #28** |
+| 5 | **Status** on that card |
+| 6 | **Priority** on that card |
 
-The two ❌ rows are not oversights to fix later: the field does not exist for
-that line, and `AGENTS.md` states both exceptions (Copilot).
+**Never file work for v1.** It reached end of life on 2027-01-01 and gets no fixes
+of any kind. If a v1 problem also affects v2, file it as a v2 issue; if it does
+not, there is nothing to file.
 
 Set the labels and milestone at **create time**, never by backfilling: an
 unlabeled issue belongs to no version line and appears in no version-filtered
@@ -48,10 +49,7 @@ gh issue list --repo modelcontextprotocol/inspector --state all --limit 1000 \
 
 ## 1. Pick the labels
 
-**Version.** `v2` is the default for anything new. `v1` is reserved for the
-narrow case of patching the deprecated line (security fixes only). If the target
-version isn't obvious, it's `v2` — only ask when the issue is specifically a fix
-*for released v1 behavior* and it's unclear whether v2 still has the bug.
+**Version.** Always `v2`. The `v1` label marks historical v1 work only.
 
 **Type.** Independent of the version label; every issue needs both.
 
@@ -82,10 +80,6 @@ work ships*, not by size. If a new issue plainly can't make the current
 milestone, say so and put it in the next one rather than leaving it blank.
 Sub-issues normally inherit their parent's milestone.
 
-⚠️ **Every milestone is a v2 release bucket.** There is no v1 bucket, so a `v1`
-issue cannot satisfy the milestone rule — don't drop it in a v2.x one. Leave it
-unmilestoned and say so.
-
 ## 3. Create it
 
 ```sh
@@ -109,9 +103,6 @@ there: an option ID is regenerated whenever its field's option list is edited,
 so a second copy here would go stale silently and break issue creation even
 after `board-ops` was fixed.
 
-For a **v1** issue, the same recipe against board #11 — no Priority, that board
-has no such field.
-
 The priority rubric is in `/issue-triage`.
 
 ## Note on issues that arrive from elsewhere
@@ -122,16 +113,11 @@ arrival rather than a defect to fix the moment it lands: it comes into the
 system through `/issue-triage` instead, and starts in **Incoming**, because
 nobody has approved it.
 
-Its **labels are partly set already**, which the triage pass has to account for:
-blank issues are disabled, so it came through a form in
-[`.github/ISSUE_TEMPLATE/`](../../../.github/ISSUE_TEMPLATE) (Copilot).
+Its **labels are already set**: blank issues are disabled, so it came through a
+form in [`.github/ISSUE_TEMPLATE/`](../../../.github/ISSUE_TEMPLATE) (Copilot).
+The **Bug report** form applies `bug` and `v2`, the **Feature request** form
+`enhancement` and `v2`. Check that the type label fits. A bug report whose
+**Inspector version** is 1.x is a v1 report; `/issue-triage` says how to close it.
 
-| Form | Applies | Still missing |
-| --- | --- | --- |
-| Bug report | `bug` | the version label — the form carries a version-line **dropdown** a maintainer reads at triage, because a `labels:` list is static and GitHub cannot map an answer to a label |
-| Feature request | `enhancement`, `v2` | nothing — v1 takes security fixes only and cannot receive a feature, so `v2` is correct by construction |
-
-So a bug report needs its version label applied from the dropdown answer, and a
-feature request usually needs no label work at all. ⚠️ GitHub serves the chooser
-from the **default branch**, so a form edited on `v2/main` does not take effect
-until the next milestone merge.
+⚠️ GitHub serves the chooser from the **default branch**, so a form edited on
+`v2/main` does not take effect until the next milestone merge.
