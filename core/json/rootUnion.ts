@@ -24,6 +24,9 @@
  * alone rather than guessed at (see {@link resolveRootUnion}).
  */
 
+import { exceedsMaxDepth } from "./jsonDepth.js";
+import { MAX_DEPTH } from "./localRefs.js";
+
 /**
  * The keywords this module reads. Both clients' own schema types are
  * structurally assignable to this — the shape is the minimum needed to
@@ -256,16 +259,24 @@ const ANNOTATION_KEYWORDS = new Set([
  * `{ b: 2, a: 1 }` are the same value — a plain `JSON.stringify` comparison
  * would call them different and, for a discriminator, would report two
  * alternatives as mutually exclusive when both accept the same input.
+ *
+ * `null` for a value nested past {@link MAX_DEPTH}. The whole value is refused
+ * rather than rendered up to the bound, so a comparison that was cut short can
+ * never read as a match.
  */
-function canonicalJson(value: unknown): string {
+function canonicalJson(value: unknown): string | null {
+  return exceedsMaxDepth(value) ? null : renderCanonical(value);
+}
+
+function renderCanonical(value: unknown): string {
   if (Array.isArray(value)) {
-    return `[${value.map(canonicalJson).join(",")}]`;
+    return `[${value.map(renderCanonical).join(",")}]`;
   }
   if (typeof value === "object" && value !== null) {
     const entries = Object.entries(value as Record<string, unknown>)
       .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
       .map(
-        ([key, member]) => `${JSON.stringify(key)}:${canonicalJson(member)}`,
+        ([key, member]) => `${JSON.stringify(key)}:${renderCanonical(member)}`,
       );
     return `{${entries.join(",")}}`;
   }
@@ -278,13 +289,18 @@ function canonicalJson(value: unknown): string {
  * Exported because a caller comparing a *supplied* value against a schema's
  * `const` has to reach the same answer this module does; two implementations
  * would disagree the moment one of them met an object.
+ *
+ * Two distinct values that are both nested past {@link MAX_DEPTH} are not
+ * compared, and are reported as different.
  */
 export function sameJsonValue(a: unknown, b: unknown): boolean {
   return sameValue(a, b);
 }
 
 function sameValue(a: unknown, b: unknown): boolean {
-  return a === b || canonicalJson(a) === canonicalJson(b);
+  if (a === b) return true;
+  const left = canonicalJson(a);
+  return left !== null && left === canonicalJson(b);
 }
 
 /**
@@ -425,6 +441,19 @@ function isFlattenable(member: unknown): boolean {
   );
 }
 
+/**
+ * Whether some property is pinned to a constant nested too deeply to compare.
+ *
+ * Which branch a call is making is read off its constants, so a union holding
+ * one that cannot be compared has no reliable answer: it is declined as a whole
+ * rather than letting another branch win by elimination.
+ */
+function pinsIncomparable(schema: RootUnionSchema): boolean {
+  return Object.values(propertiesOf(schema)).some((property) =>
+    exceedsMaxDepth((toBranch(property) as { const?: unknown } | null)?.const),
+  );
+}
+
 /** Whether any property declaration of `branch` conflicts with the base's. */
 function conflictsWithBase(
   base: RootUnionSchema,
@@ -472,6 +501,8 @@ function hasDiscriminator(
       return property?.const;
     });
     if (constants.some((value) => value === undefined)) return false;
+    // Every constant here is within the comparison bound: `resolveRootUnion`
+    // has already declined a union holding one that is not.
     const seen = new Set(constants.map(canonicalJson));
     return seen.size === constants.length;
   });
@@ -527,8 +558,12 @@ function addsForbiddenNames(
  */
 export function declaresAnyFields(
   schema: RootUnionSchema | undefined,
+  depth = 0,
 ): boolean {
   if (schema === undefined) return false;
+  // Composition nested past the bound is unknown rather than empty, so it
+  // counts, like the `$ref` below.
+  if (depth > MAX_DEPTH) return true;
   if (Object.keys(propertiesOf(schema)).length > 0) return true;
   // A schema may require a name it never declares — `{ required: ["token"] }`
   // is a legal object schema, and the tool plainly takes an argument. Counting
@@ -546,7 +581,7 @@ export function declaresAnyFields(
   ];
   return members.some((member) => {
     const branch = toBranch(member);
-    return branch !== null && declaresAnyFields(branch);
+    return branch !== null && declaresAnyFields(branch, depth + 1);
   });
 }
 
@@ -712,6 +747,8 @@ export function resolveRootUnion<T extends RootUnionSchema>(
       (branch) =>
         branch === null ||
         !isOfferable(branch, mergeBranch(base, branch)) ||
+        // On the merge, since a constant the root pins is every branch's too.
+        pinsIncomparable(mergeBranch(base, branch)) ||
         // The same faithfulness test the `allOf` fold applies: a member
         // carrying a constraint the merge does not copy — a nested `allOf`, a
         // `not`, a `$ref` — would have it erased along with the union keyword,

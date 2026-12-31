@@ -8,6 +8,7 @@ import {
   X_MCP_HEADER_KEY,
 } from "@inspector/core/json/xMcpHeader.js";
 import type { Tool } from "@modelcontextprotocol/client";
+import { OVERFLOW_DEPTH } from "../fixtures/nestedJson";
 
 function tool(inputSchema: Tool["inputSchema"]): Tool {
   return { name: "t", inputSchema };
@@ -265,6 +266,40 @@ describe("scanXMcpHeaderDeclarations", () => {
       not: null,
     });
     expect(scan.valid).toBe(true);
+  });
+
+  it("finds an annotation however deeply it nests", () => {
+    const wrap = (levels: number, step: (inner: unknown) => unknown) => {
+      let schema: unknown = { type: "string", "x-mcp-header": "Deep" };
+      for (let i = 0; i < levels; i++) schema = step(schema);
+      return schema;
+    };
+    const reachable = scanXMcpHeaderDeclarations(
+      wrap(OVERFLOW_DEPTH, (inner) => ({ properties: { a: inner } })),
+    );
+    expect(reachable.valid).toBe(true);
+    if (!reachable.valid) return;
+    expect(reachable.declarations).toHaveLength(1);
+    expect(reachable.declarations[0]?.path).toHaveLength(OVERFLOW_DEPTH);
+
+    const unreachable = scanXMcpHeaderDeclarations(
+      wrap(OVERFLOW_DEPTH, (inner) => ({ items: inner })),
+    );
+    expect(unreachable.valid).toBe(false);
+  });
+
+  it("reports the first fault in declaration order", () => {
+    const scan = scanXMcpHeaderDeclarations({
+      properties: {
+        outer: { properties: { first: { "x-mcp-header": "" } } },
+        second: { "x-mcp-header": "" },
+      },
+      items: { "x-mcp-header": "Off" },
+    });
+    expect(scan).toEqual({
+      valid: false,
+      reason: "outer.first: x-mcp-header MUST be a non-empty string",
+    });
   });
 });
 

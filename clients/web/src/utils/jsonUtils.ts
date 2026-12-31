@@ -9,7 +9,7 @@ import {
   admitsNull,
   normalizeNullableUnion,
 } from "@inspector/core/json/nullableUnion.js";
-import { inlineLocalRefs } from "@inspector/core/json/localRefs.js";
+import { inlineLocalRefs, MAX_DEPTH } from "@inspector/core/json/localRefs.js";
 import {
   branchAcceptsValues,
   declaresAnyFields,
@@ -137,10 +137,16 @@ export function getDataType(value: JsonValue): DataType {
  * submission. Seeding form state with this keeps default-only fields in the
  * submitted result (parity with v1). Recurses into nested object schemas and
  * omits fields that have no default.
+ *
+ * `depth` is how many object fields `schema` is already nested in. Past
+ * {@link MAX_DEPTH} the recursion stops, at the level where `SchemaForm` shows
+ * the field as JSON instead of as a nested form, so no default is left out of
+ * the arguments while being displayed. The two functions below stop there too.
  */
 export function collectSchemaDefaults(
   schema: InspectorFormSchema,
   knownValues: Record<string, unknown> = {},
+  depth = 0,
 ): Record<string, unknown> {
   // Seed from the shape the form actually renders: root `allOf` merged in, and
   // for a root union the branch the picker will open on (#2123). Seeding every
@@ -199,6 +205,7 @@ export function collectSchemaDefaults(
     } else if (fieldSchema.default !== undefined) {
       seed(fieldName, fieldSchema.default);
     } else if (
+      depth < MAX_DEPTH &&
       fieldSchema.type === "object" &&
       // Not `fieldSchema.properties`: a nested object can keep its fields on a
       // composition branch too, and `SchemaForm` renders that branch — so
@@ -206,7 +213,7 @@ export function collectSchemaDefaults(
       // never submitted, and the server would reject the call (#2123).
       declaresAnyFields(fieldSchema)
     ) {
-      const nested = collectSchemaDefaults(fieldSchema);
+      const nested = collectSchemaDefaults(fieldSchema, {}, depth + 1);
       if (Object.keys(nested).length > 0) {
         seed(fieldName, nested);
       }
@@ -232,6 +239,7 @@ export function collectSchemaDefaults(
 export function seedSchemaValues(
   schema: InspectorFormSchema,
   suppliedValues: Record<string, unknown>,
+  depth = 0,
 ): Record<string, unknown> {
   const { base, branches } = resolveRootUnion(schema);
   const selected = selectBranchIndex(branches, suppliedValues) ?? 0;
@@ -239,11 +247,12 @@ export function seedSchemaValues(
   const properties = effective.properties ?? {};
 
   const merged: Record<string, unknown> = {
-    ...collectSchemaDefaults(effective, suppliedValues),
+    ...collectSchemaDefaults(effective, suppliedValues, depth),
   };
   for (const [name, value] of Object.entries(suppliedValues)) {
     const fieldSchema = normalizeNullableUnion(properties[name] ?? {});
     const mergedValue =
+      depth < MAX_DEPTH &&
       isRecord(value) &&
       fieldSchema.type === "object" &&
       declaresAnyFields(fieldSchema)
@@ -252,6 +261,7 @@ export function seedSchemaValues(
             // The nested defaults are re-derived by the recursion, so only the
             // supplied half is passed down.
             value,
+            depth + 1,
           )
         : value;
     Object.defineProperty(merged, name, {
@@ -280,6 +290,7 @@ export function seedSchemaValues(
 export function applySchemaConstants(
   schema: InspectorFormSchema,
   values: Record<string, unknown>,
+  depth = 0,
 ): Record<string, unknown> {
   const { base, branches } = resolveRootUnion(schema);
   const selected = selectBranchIndex(branches, values) ?? 0;
@@ -306,6 +317,7 @@ export function applySchemaConstants(
     // past the pinned `kind` the nested form is displaying.
     const nested = values[name];
     if (
+      depth < MAX_DEPTH &&
       typeof nested === "object" &&
       nested !== null &&
       !Array.isArray(nested)
@@ -313,6 +325,7 @@ export function applySchemaConstants(
       const corrected = applySchemaConstants(
         fieldSchema,
         nested as Record<string, unknown>,
+        depth + 1,
       );
       if (corrected !== nested) corrections.push([name, corrected]);
     }

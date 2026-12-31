@@ -109,6 +109,28 @@ function isRecord(node: unknown): node is Record<string, unknown> {
 }
 
 /**
+ * One position still to visit. Its path is linked to its parent's rather than
+ * copied, since copying it at every level grows quadratically with depth.
+ */
+interface ScanPosition {
+  node: unknown;
+  key: string;
+  parent: ScanPosition | null;
+  reachable: boolean;
+}
+
+/** The path of keys from the root to a position. */
+function pathTo(position: ScanPosition): string[] {
+  const path: string[] = [];
+  let at = position;
+  while (at.parent !== null) {
+    path.push(at.key);
+    at = at.parent;
+  }
+  return path.reverse();
+}
+
+/**
  * Scan a tool's `inputSchema` for `x-mcp-header` declarations and validate every
  * constraint the spec places on them. Returns the collected declarations
  * (possibly empty) on success, or the first violated constraint's reason — the
@@ -123,6 +145,10 @@ function isRecord(node: unknown): node is Record<string, unknown> {
  * the tool definition invalid". `$ref` is never followed: a property reachable
  * only through a `$ref` is therefore correctly treated as non-statically-
  * reachable (its annotation, if any, lives in the unreachable `$defs` body).
+ *
+ * An explicit stack, not recursion: a server chooses how deeply a schema nests,
+ * and this runs while the tool is being rendered. Stopping at a bound instead
+ * could miss an annotation, and with it a header the call has to carry.
  */
 export function scanXMcpHeaderDeclarations(
   inputSchema: unknown,
@@ -135,15 +161,18 @@ export function scanXMcpHeaderDeclarations(
   // matches; the declarations it also returns serve only that server check.
   let numberFault: string | undefined;
 
-  const visit = (
-    node: unknown,
-    path: string[],
-    reachable: boolean,
-  ): string | undefined => {
+  const pending: ScanPosition[] = [
+    { node: inputSchema, key: "", parent: null, reachable: true },
+  ];
+
+  /** Check one position, or queue its children; returns the fault found. */
+  const visit = (position: ScanPosition): string | undefined => {
+    const { node, reachable } = position;
     if (!isRecord(node)) return undefined;
     const schema = node;
 
     if (X_MCP_HEADER_KEY in schema) {
+      const path = pathTo(position);
       if (!reachable || path.length === 0) {
         return `${pathName(path)}: x-mcp-header is only permitted on properties statically reachable via a chain of 'properties' keys (not under items, additionalProperties, oneOf/anyOf/allOf/not, if/then/else, or $ref)`;
       }
@@ -169,11 +198,11 @@ export function scanXMcpHeaderDeclarations(
       declarations.push({ path, headerName: raw, type });
     }
 
+    const children: ScanPosition[] = [];
     const properties = schema.properties;
     if (isRecord(properties)) {
       for (const [key, child] of Object.entries(properties)) {
-        const fault = visit(child, [...path, key], reachable);
-        if (fault !== undefined) return fault;
+        children.push({ node: child, key, parent: position, reachable });
       }
     }
 
@@ -186,15 +215,25 @@ export function scanXMcpHeaderDeclarations(
           ? Object.values(sub)
           : [sub];
       for (const branch of branches) {
-        const fault = visit(branch, [...path, `<${k}>`], false);
-        if (fault !== undefined) return fault;
+        children.push({
+          node: branch,
+          key: `<${k}>`,
+          parent: position,
+          reachable: false,
+        });
       }
     }
 
+    // Reversed, so that popping visits them in the order they were declared.
+    for (const child of children.reverse()) pending.push(child);
     return undefined;
   };
 
-  const fault = visit(inputSchema, [], true) ?? numberFault;
+  let fault: string | undefined;
+  while (fault === undefined && pending.length > 0) {
+    fault = visit(pending.pop()!);
+  }
+  fault ??= numberFault;
   return fault === undefined
     ? { valid: true, declarations }
     : { valid: false, reason: numberFault ?? fault };

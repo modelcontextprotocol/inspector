@@ -64,6 +64,8 @@ import {
   isStringEnum,
   normalizeNullableUnion,
 } from "@inspector/core/json/nullableUnion.js";
+import { exceedsMaxDepth } from "@inspector/core/json/jsonDepth.js";
+import { MAX_DEPTH } from "@inspector/core/json/localRefs.js";
 import {
   resolveRootUnion,
   selectBranchIndex,
@@ -757,8 +759,13 @@ function fitRowKeys(state: RowKeys, length: number): RowKeys {
 function seedItem(
   itemSchema: InspectorFormSchema,
   item: Record<string, unknown>,
+  depth: number,
 ): Record<string, unknown> {
-  return applySchemaConstants(itemSchema, seedSchemaValues(itemSchema, item));
+  return applySchemaConstants(
+    itemSchema,
+    seedSchemaValues(itemSchema, item, depth),
+    depth,
+  );
 }
 
 interface ObjectArrayFieldProps {
@@ -775,6 +782,8 @@ interface ObjectArrayFieldProps {
   maxItems?: number;
   /** Prefix for each row's nested form `resetKey`. */
   resetKey?: string;
+  /** The nesting level of each row's form; see `SchemaFormProps.depth`. */
+  depth: number;
   onChange: (value: Record<string, unknown>[]) => void;
   onValidityChange: DraftValidityReporter;
 }
@@ -811,13 +820,14 @@ function ObjectArrayField({
   minItems,
   maxItems,
   resetKey,
+  depth,
   onChange,
   onValidityChange,
 }: ObjectArrayFieldProps) {
   const items = Array.isArray(value)
     ? (value as Record<string, unknown>[])
     : [];
-  const seededItems = items.map((item) => seedItem(itemSchema, item));
+  const seededItems = items.map((item) => seedItem(itemSchema, item, depth));
   // Compared as JSON: `applySchemaConstants` returns a fresh object whenever
   // the schema pins a field, even when the value already matches.
   const seededJson = compactJsonValue(seededItems);
@@ -875,7 +885,7 @@ function ObjectArrayField({
 
   function addItem() {
     setRowKeys((previous) => fitRowKeys(previous, items.length + 1));
-    onChange([...seededItems, seedItem(itemSchema, {})]);
+    onChange([...seededItems, seedItem(itemSchema, {}, depth)]);
   }
 
   function removeItem(index: number) {
@@ -936,6 +946,7 @@ function ObjectArrayField({
                   }
                   // The outer switch already edits the whole array as JSON.
                   allowRawJson={false}
+                  depth={depth}
                 />
               </Stack>
             </ItemCard>
@@ -1193,6 +1204,13 @@ export interface SchemaFormProps {
    * conversion against too.
    */
   enforceToolArgumentTypes?: boolean;
+  /**
+   * How many forms this one is nested in. Set by the form itself for a nested
+   * object or an array row; a caller leaves it out. A server chooses how deeply
+   * a schema nests, so at {@link MAX_DEPTH} a field is shown as JSON rather
+   * than as one more form.
+   */
+  depth?: number;
 }
 
 function getDefaultValue(fieldSchema: InspectorFormSchema): unknown {
@@ -1221,6 +1239,7 @@ export function SchemaForm({
   onValidityChange,
   allowRawJson = true,
   enforceToolArgumentTypes = false,
+  depth = 0,
 }: SchemaFormProps) {
   // Composition at the root of the schema, flattened before anything is
   // rendered (#2123). `allOf` is folded into `base`; a top-level `oneOf`/`anyOf`
@@ -1386,23 +1405,29 @@ export function SchemaForm({
   // The fixed values themselves, as a stable key: callers rebuild the schema
   // object every render, so its identity says nothing, while this changes
   // exactly when what has to be seeded changes.
-  const seedKey = recordKey(collectSchemaDefaults(effectiveSchema));
+  const seedKey = recordKey(collectSchemaDefaults(effectiveSchema, {}, depth));
 
-  const latestSeed = useRef({ schema: effectiveSchema, values, onChange });
+  const latestSeed = useRef({
+    schema: effectiveSchema,
+    values,
+    onChange,
+    depth,
+  });
   // Written in an effect, not during render — the same shape the validity
   // reporter below uses, and what `react-hooks/refs` requires.
   useEffect(() => {
-    latestSeed.current = { schema: effectiveSchema, values, onChange };
+    latestSeed.current = { schema: effectiveSchema, values, onChange, depth };
   });
   useEffect(() => {
     const {
       schema: current,
       values: held,
       onChange: report,
+      depth: level,
     } = latestSeed.current;
-    const missing = Object.entries(collectSchemaDefaults(current)).filter(
-      ([name]) => !Object.hasOwn(held, name),
-    );
+    const missing = Object.entries(
+      collectSchemaDefaults(current, {}, level),
+    ).filter(([name]) => !Object.hasOwn(held, name));
     // Constants are re-applied as well as seeded: an in-place schema change can
     // move a `const` the user cannot edit — the read-only field then displays
     // the new value while `values` still holds the old one, which is what would
@@ -1411,6 +1436,7 @@ export function SchemaForm({
     const next = applySchemaConstants(
       current,
       missing.length > 0 ? { ...held, ...Object.fromEntries(missing) } : held,
+      level,
     );
     const changed = Object.keys(next).some(
       (name) =>
@@ -1523,7 +1549,34 @@ export function SchemaForm({
         )
         .map(([name]) => [name, values[name]]),
     );
-    onChange({ ...collectSchemaDefaults(nextBranch.schema), ...carried });
+    onChange({
+      ...collectSchemaDefaults(nextBranch.schema, {}, depth),
+      ...carried,
+    });
+  }
+
+  /** The JSON editor, for a field no other widget can represent. */
+  function renderJsonField(
+    fieldName: string,
+    fieldSchema: InspectorFormSchema,
+  ) {
+    return (
+      <SchemaJsonField
+        // Holds local draft state, so — like the number field — it has to be
+        // remounted when `resetKey` says the form moved to another entity.
+        key={draftKey === undefined ? fieldName : `${draftKey}:${fieldName}`}
+        fieldName={fieldName}
+        label={fieldSchema.title ?? fieldName}
+        description={fieldSchema.description}
+        withAsterisk={requiredFields.includes(fieldName)}
+        disabled={disabled}
+        // Raw and default kept apart, not pre-resolved (#2026).
+        value={values[fieldName]}
+        defaultValue={getDefaultValue(fieldSchema)}
+        onChange={(val) => handleFieldChange(fieldName, val)}
+        onValidityChange={reportFieldValidity}
+      />
+    );
   }
 
   function renderField(fieldName: string, rawSchema: InspectorFormSchema) {
@@ -1596,6 +1649,18 @@ export function SchemaForm({
           value={constText}
         />
       );
+    }
+
+    // The widgets below that take one value or a list of strings convert
+    // whatever they hold to text, which recurses into a nested array. A
+    // malformed default can be one, so past the bound it gets the JSON editor.
+    // A list of objects is left to the rows, whose own forms are bounded.
+    if (
+      fieldSchema.type !== "object" &&
+      !isObjectList(rawValue) &&
+      exceedsMaxDepth(rawValue)
+    ) {
+      return renderJsonField(fieldName, fieldSchema);
     }
 
     // string with enum
@@ -1874,6 +1939,7 @@ export function SchemaForm({
         ? normalizeNullableUnion(fieldSchema.items)
         : undefined;
     if (
+      depth < MAX_DEPTH &&
       itemSchema?.type === "object" &&
       itemSchema.properties &&
       isObjectList(rawValue)
@@ -1893,6 +1959,7 @@ export function SchemaForm({
           minItems={fieldSchema.minItems}
           maxItems={fieldSchema.maxItems}
           resetKey={draftKey}
+          depth={depth + 1}
           onChange={(val) => handleFieldChange(fieldName, val)}
           onValidityChange={reportFieldValidity}
         />
@@ -1900,7 +1967,11 @@ export function SchemaForm({
     }
 
     // nested object
-    if (fieldSchema.type === "object" && fieldSchema.properties) {
+    if (
+      depth < MAX_DEPTH &&
+      fieldSchema.type === "object" &&
+      fieldSchema.properties
+    ) {
       return (
         <Stack key={fieldName} gap="sm">
           <FieldLabel>{label}</FieldLabel>
@@ -1927,6 +1998,7 @@ export function SchemaForm({
               // The outer switch already edits this object as part of the whole
               // payload; a second one here would nest a JSON editor inside it.
               allowRawJson={false}
+              depth={depth + 1}
             />
           </IndentedStack>
         </Stack>
@@ -1934,23 +2006,7 @@ export function SchemaForm({
     }
 
     // fallback: JsonInput for complex schemas
-    return (
-      <SchemaJsonField
-        // Holds local draft state, so — like the number field — it has to be
-        // remounted when `resetKey` says the form moved to another entity.
-        key={draftKey === undefined ? fieldName : `${draftKey}:${fieldName}`}
-        fieldName={fieldName}
-        label={label}
-        description={description}
-        withAsterisk={isRequired}
-        disabled={disabled}
-        // Raw and default kept apart, not pre-resolved (#2026).
-        value={values[fieldName]}
-        defaultValue={getDefaultValue(fieldSchema)}
-        onChange={(val) => handleFieldChange(fieldName, val)}
-        onValidityChange={reportFieldValidity}
-      />
-    );
+    return renderJsonField(fieldName, fieldSchema);
   }
 
   return (

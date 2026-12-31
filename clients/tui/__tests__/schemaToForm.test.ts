@@ -1036,6 +1036,30 @@ describe("schemaToForm", () => {
       expect(missingRequiredFields(schema, { message: "hi" })).toEqual([]);
     });
   });
+
+  it("falls back to the base fields when a union's constants nest too deeply", () => {
+    const branch = (own: string) => {
+      let constant: unknown = own;
+      for (let i = 0; i < 50_000; i++) constant = { a: constant };
+      return {
+        type: "object",
+        properties: { k: { const: constant }, [own]: { type: "string" } },
+        required: ["k"],
+      };
+    };
+    const form = schemaToForm(
+      {
+        type: "object",
+        properties: { note: { type: "string" } },
+        oneOf: [branch("x"), branch("y")],
+      },
+      "deep",
+    );
+    expect(form.sections).toHaveLength(1);
+    expect(form.sections[0]?.fields.map((field) => field.name)).toEqual([
+      "note",
+    ]);
+  });
 });
 
 describe("multi-select decoding (#2904)", () => {

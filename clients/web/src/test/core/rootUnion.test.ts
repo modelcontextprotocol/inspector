@@ -2,8 +2,11 @@ import { describe, it, expect } from "vitest";
 import {
   declaresAnyFields,
   resolveRootUnion,
+  sameJsonValue,
   selectBranchIndex,
 } from "@inspector/core/json/rootUnion.js";
+import { MAX_DEPTH } from "@inspector/core/json/localRefs.js";
+import { nestedObject, OVERFLOW_DEPTH } from "../fixtures/nestedJson";
 
 const EMAIL = {
   type: "object",
@@ -1237,5 +1240,98 @@ describe("resolveRootUnion", () => {
       // …and both branches named at once is no answer either.
       expect(selectBranchIndex(shared, { a: "x", b: "y" })).toBeNull();
     });
+  });
+});
+
+describe("constants and composition nested past the bound", () => {
+  /** `{"a":…{"a":leaf}…}` with `depth` objects. */
+  const nestedLeaf = (depth: number, leaf: string) => {
+    let value: Record<string, unknown> = { a: leaf };
+    for (let i = 1; i < depth; i++) value = { a: value };
+    return value;
+  };
+  const pinned = (constant: unknown, own: string) => ({
+    type: "object",
+    properties: { k: { const: constant }, [own]: { type: "string" } },
+    required: ["k"],
+  });
+  const union = (keyword: "oneOf" | "anyOf", depth: number) => ({
+    type: "object",
+    properties: { note: { type: "string" } },
+    [keyword]: [
+      pinned(nestedLeaf(depth, "x"), "x"),
+      pinned(nestedLeaf(depth, "y"), "y"),
+    ],
+  });
+
+  it("still resolves and selects at the bound", () => {
+    const { branches } = resolveRootUnion(union("oneOf", MAX_DEPTH));
+    expect(branches).toHaveLength(2);
+    // A fresh copy, so the match is by value.
+    expect(selectBranchIndex(branches, { k: nestedLeaf(MAX_DEPTH, "y") })).toBe(
+      1,
+    );
+    // A supplied value deeper than the constant is a definite mismatch.
+    expect(
+      selectBranchIndex(branches, { k: nestedLeaf(MAX_DEPTH + 1, "y") }),
+    ).toBeNull();
+  });
+
+  it.each([
+    ["oneOf", MAX_DEPTH + 1],
+    ["anyOf", MAX_DEPTH + 1],
+    ["oneOf", OVERFLOW_DEPTH],
+    ["anyOf", OVERFLOW_DEPTH],
+  ] as const)("declines a %s pinning constants %i deep", (keyword, depth) => {
+    const { base, branches } = resolveRootUnion(union(keyword, depth));
+    expect(branches).toEqual([]);
+    expect(base.properties).toEqual({ note: { type: "string" } });
+  });
+
+  it("declines the union when only one branch, or only the root, is too deep", () => {
+    const deep = nestedObject(MAX_DEPTH + 1);
+    const kind = (value: string, extra = {}) => ({
+      type: "object",
+      properties: { kind: { const: value }, ...extra },
+      required: ["kind"],
+    });
+    expect(
+      resolveRootUnion({
+        type: "object",
+        oneOf: [kind("a"), kind("b", { k: { const: deep } })],
+      }).branches,
+    ).toEqual([]);
+    expect(
+      resolveRootUnion({
+        type: "object",
+        properties: { k: { const: deep } },
+        oneOf: [kind("a"), kind("b")],
+      }).branches,
+    ).toEqual([]);
+  });
+
+  it("leaves an allOf unflattened when its declarations cannot be compared", () => {
+    const schema = {
+      type: "object",
+      properties: { k: { const: nestedObject(OVERFLOW_DEPTH) } },
+      allOf: [pinned(nestedObject(OVERFLOW_DEPTH), "x")],
+    };
+    expect(resolveRootUnion(schema)).toEqual({ base: schema, branches: [] });
+  });
+
+  it("never reports two values it did not compare as the same", () => {
+    const deep = nestedObject(MAX_DEPTH + 1);
+    expect(sameJsonValue(deep, nestedObject(MAX_DEPTH + 1))).toBe(false);
+    expect(sameJsonValue(deep, deep)).toBe(true);
+  });
+
+  it("counts composition too deep to read as declaring fields", () => {
+    const nestedAnyOf = (depth: number) => {
+      let schema: Record<string, unknown> = { type: "object" };
+      for (let i = 0; i < depth; i++) schema = { anyOf: [schema] };
+      return schema;
+    };
+    expect(declaresAnyFields(nestedAnyOf(MAX_DEPTH))).toBe(false);
+    expect(declaresAnyFields(nestedAnyOf(OVERFLOW_DEPTH))).toBe(true);
   });
 });

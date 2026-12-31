@@ -9,7 +9,11 @@ import {
   screen,
   waitFor,
 } from "../../../test/renderWithMantine";
-import { getAceTextByLabel, setAceTextByLabel } from "../../../test/aceEditor";
+import {
+  getAceText,
+  getAceTextByLabel,
+  setAceTextByLabel,
+} from "../../../test/aceEditor";
 import { SchemaForm } from "./SchemaForm";
 import {
   nestedObject,
@@ -21,7 +25,12 @@ import {
   JSON_TOO_DEEP_NOTICE,
   MAX_JSON_FORMAT_DEPTH,
 } from "../../../utils/jsonFormat";
-import { collectSchemaDefaults } from "../../../utils/jsonUtils";
+import {
+  applySchemaConstants,
+  collectSchemaDefaults,
+  seedSchemaValues,
+} from "../../../utils/jsonUtils";
+import { MAX_DEPTH } from "@inspector/core/json/localRefs.js";
 
 describe("SchemaForm", () => {
   it("renders a string TextInput and propagates onChange", async () => {
@@ -4414,6 +4423,101 @@ describe("SchemaForm enum pickers filter as you type", () => {
         />,
       );
       expect(screen.getByLabelText(/^kind/)).toHaveValue("email");
+    });
+
+    it("renders a union whose constants are too deep to compare", () => {
+      const branch = (own: string) => ({
+        type: "object",
+        properties: {
+          k: { const: { own, deep: nestedObject(OVERFLOW_DEPTH) } },
+          [own]: { type: "string" },
+        },
+        required: ["k"],
+      });
+      const schema =
+        toFormSchema({
+          type: "object",
+          properties: { note: { type: "string" } },
+          oneOf: [branch("x"), branch("y")],
+        }) ?? {};
+      expect(collectSchemaDefaults(schema)).toEqual({});
+      renderWithMantine(
+        <SchemaForm schema={schema} values={{}} onChange={vi.fn()} />,
+      );
+      expect(screen.getByLabelText("note")).toBeInTheDocument();
+      expect(screen.queryByLabelText("Variant")).toBeNull();
+    });
+
+    /** `levels` nested object fields named `a`, the innermost holding `leaf`. */
+    const nestedFields = (levels: number) => {
+      let schema: Record<string, unknown> = {
+        type: "object",
+        properties: { leaf: { type: "string", default: "seeded" } },
+      };
+      for (let i = 0; i < levels; i++) {
+        schema = { type: "object", properties: { a: schema } };
+      }
+      return toFormSchema(schema) ?? {};
+    };
+    const nestedLeafValue = (levels: number) => {
+      let value: Record<string, unknown> = { leaf: "seeded" };
+      for (let i = 0; i < levels; i++) value = { a: value };
+      return value;
+    };
+
+    it("nests forms up to the bound, seeding every level", () => {
+      const schema = nestedFields(MAX_DEPTH);
+      const seeded = collectSchemaDefaults(schema);
+      expect(seeded).toEqual(nestedLeafValue(MAX_DEPTH));
+      renderWithMantine(
+        <SchemaForm schema={schema} values={seeded} onChange={vi.fn()} />,
+      );
+      expect(screen.getByLabelText("leaf")).toHaveValue("seeded");
+    });
+
+    it("shows a field past the bound as JSON, and seeds nothing below it", () => {
+      const schema = nestedFields(OVERFLOW_DEPTH);
+      expect(collectSchemaDefaults(schema)).toEqual({});
+      const onChange = vi.fn();
+      renderWithMantine(
+        <SchemaForm schema={schema} values={{}} onChange={onChange} />,
+      );
+      expect(getAceText()).toBe("");
+      expect(screen.queryByLabelText("leaf")).toBeNull();
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it("keeps supplied values past the bound as they are", () => {
+      const schema = nestedFields(OVERFLOW_DEPTH);
+      const supplied = nestedObject(OVERFLOW_DEPTH);
+      const innermost = (value: unknown) => {
+        let at = value as Record<string, unknown>;
+        for (let i = 0; i <= MAX_DEPTH; i++) {
+          at = at.a as Record<string, unknown>;
+        }
+        return at;
+      };
+      expect(innermost(seedSchemaValues(schema, supplied))).toBe(
+        innermost(supplied),
+      );
+      expect(applySchemaConstants(schema, supplied)).toBe(supplied);
+    });
+
+    it("gives a string field holding a deeply nested default the JSON editor", () => {
+      let deep: unknown[] = [];
+      for (let i = 0; i < OVERFLOW_DEPTH; i++) deep = [deep];
+      const schema = toFormSchema({
+        type: "object",
+        properties: { text: { type: "string", default: deep } },
+      });
+      renderWithMantine(
+        <SchemaForm
+          schema={schema ?? {}}
+          values={{ text: deep }}
+          onChange={vi.fn()}
+        />,
+      );
+      expect(screen.getByText(/too deeply/)).toBeInTheDocument();
     });
 
     it("still seeds an array row whose default cannot be serialized", async () => {
