@@ -6,6 +6,10 @@
 import { Fragment, useMemo, useState } from "react";
 import { Button, Code, Flex, Stack, Text } from "@mantine/core";
 import { decodeJwtPayload, isJwtFormat } from "@inspector/core/auth/ema/jwt.js";
+import {
+  formatJsonValue,
+  JSON_TOO_DEEP_NOTICE,
+} from "../../../utils/jsonFormat";
 import { CopyButton } from "../../elements/CopyButton/CopyButton";
 
 /**
@@ -97,10 +101,11 @@ export function OAuthTokenField({
 
   const decodedText = useMemo(() => {
     if (!jwtDecoded) return undefined;
-    return JSON.stringify(
-      { header: jwtDecoded.header, payload: jwtDecoded.payload },
-      null,
-      2,
+    return (
+      formatJsonValue({
+        header: jwtDecoded.header,
+        payload: jwtDecoded.payload,
+      }) ?? JSON_TOO_DEEP_NOTICE
     );
   }, [jwtDecoded]);
 

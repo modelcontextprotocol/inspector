@@ -43,6 +43,8 @@ import {
   webhookOnlyType,
 } from "../test/fixtures/events";
 import { eventSubscriptionKey } from "@inspector/core/extension/events/canonicalJson.js";
+import { nestedObject, unserializableValue } from "../test/fixtures/nestedJson";
+import { JSON_TOO_DEEP_NOTICE, MAX_JSON_FORMAT_DEPTH } from "./jsonFormat";
 
 describe("subscribable modes (#3031)", () => {
   it("offers all three modes", () => {
@@ -487,6 +489,12 @@ describe("formatting", () => {
     expect(formatSubscriptionArguments({})).toBe("no arguments");
     expect(formatSubscriptionArguments({ a: 1 })).toBe('{"a":1}');
     expect(formatPayload({ a: 1 })).toBe('{\n  "a": 1\n}');
+  });
+
+  it("bounds how a deep payload is indented", () => {
+    const deep = nestedObject(MAX_JSON_FORMAT_DEPTH + 1);
+    expect(formatPayload(deep)).toBe(JSON.stringify(deep));
+    expect(formatPayload(unserializableValue())).toBe(JSON_TOO_DEEP_NOTICE);
   });
 
   it("describes an error with its spec name when it has one", () => {

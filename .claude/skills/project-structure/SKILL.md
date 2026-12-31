@@ -136,6 +136,7 @@ already shared:
 | TUI list selection, filtering, copy keys | `clients/tui/src/hooks/{useSelectableList,useListFilter,useCopyKeys}.ts` |
 | A web screen's outer layout | `clients/web/src/components/screens/screenLayout.ts` |
 | A web toast's `autoClose` duration | the tiers in `clients/web/src/utils/toasts/toastDurations.ts` |
+| Pretty-print an already-parsed JSON value a server controls | `clients/web/src/components/elements/JsonValueViewer/`, or `formatJsonValue` in `clients/web/src/utils/jsonFormat.ts` for a string |
 
 When you write a helper that a second consumer could plausibly want, add it
 here.

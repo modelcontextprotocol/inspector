@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from "vitest";
 import userEvent from "@testing-library/user-event";
 import type { MessageEntry } from "@inspector/core/mcp/types.js";
 import { renderWithMantine, screen } from "../../../test/renderWithMantine";
+import { unserializableValue } from "../../../test/fixtures/nestedJson";
 import { ProtocolListPanel } from "./ProtocolListPanel";
 
 const sampleEntries: MessageEntry[] = [
@@ -737,5 +738,23 @@ describe("ProtocolListPanel", () => {
       ).toBeDisabled();
       expect(screen.getByRole("menuitem", { name: "Export" })).toBeEnabled();
     });
+  });
+
+  it("searches past an entry that cannot be serialized", () => {
+    const [first, second] = sampleEntries;
+    const broken: MessageEntry = {
+      ...first,
+      response: { jsonrpc: "2.0", id: 1, result: unserializableValue() },
+    };
+    renderWithMantine(
+      <ProtocolListPanel
+        {...baseProps}
+        entries={[broken, second]}
+        searchText="send_message"
+      />,
+    );
+    // Still found by its request; only the response is left out.
+    expect(screen.getByText("send_message")).toBeInTheDocument();
+    expect(screen.queryByText("resources/read")).not.toBeInTheDocument();
   });
 });

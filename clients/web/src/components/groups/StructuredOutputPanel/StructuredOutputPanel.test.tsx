@@ -3,6 +3,11 @@ import userEvent from "@testing-library/user-event";
 import { renderWithMantine, screen } from "../../../test/renderWithMantine";
 import { getAceText } from "../../../test/aceEditor";
 import { StructuredOutputPanel } from "./StructuredOutputPanel";
+import {
+  nestedObject,
+  OVERFLOW_DEPTH,
+} from "../../../test/fixtures/nestedJson";
+import { MAX_JSON_FORMAT_DEPTH } from "../../../utils/jsonFormat";
 
 // The real CodeHighlight dynamic-imports the Prism runtime and each grammar
 // (its own behavior is covered in CodeHighlight.test.tsx). Stub it so these
@@ -98,5 +103,29 @@ describe("automation contract (#2148)", () => {
       <StructuredOutputPanel structuredContent={structuredContent} />,
     );
     expect(screen.getByTestId("structured-output")).toBeInTheDocument();
+  });
+
+  it("shows ordinary content exactly as JSON.stringify indents it", () => {
+    renderWithMantine(
+      <StructuredOutputPanel structuredContent={structuredContent} />,
+    );
+    expect(getAceText()).toBe(JSON.stringify(structuredContent, null, 2));
+  });
+
+  it("shows content past the depth bound compact", () => {
+    const deep = nestedObject(MAX_JSON_FORMAT_DEPTH + 1);
+    renderWithMantine(<StructuredOutputPanel structuredContent={deep} />);
+    expect(getAceText()).toBe(JSON.stringify(deep));
+  });
+
+  it("renders content too deep to indent without throwing", () => {
+    renderWithMantine(
+      <StructuredOutputPanel
+        structuredContent={nestedObject(OVERFLOW_DEPTH)}
+      />,
+    );
+    expect(
+      screen.getByRole("heading", { name: "Structured Output" }),
+    ).toBeInTheDocument();
   });
 });

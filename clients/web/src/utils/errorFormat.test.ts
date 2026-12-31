@@ -5,6 +5,8 @@ import {
   formatErrorDetails,
   namedErrorCode,
 } from "./errorFormat";
+import { nestedObject, unserializableValue } from "../test/fixtures/nestedJson";
+import { MAX_JSON_FORMAT_DEPTH } from "./jsonFormat";
 
 describe("errorMessage", () => {
   it("returns an Error's message", () => {
@@ -94,6 +96,18 @@ describe("formatErrorDetails", () => {
       message: "bad params",
       data: { field: "uri" },
     });
+  });
+
+  it("prints deep data compact, and only the message when it cannot be serialized", () => {
+    const failure = (data: unknown) =>
+      Object.assign(new Error("bad params"), { code: -32602, data });
+    const data = nestedObject(MAX_JSON_FORMAT_DEPTH + 1);
+    expect(formatErrorDetails(failure(data))).toBe(
+      JSON.stringify({ code: -32602, message: "bad params", data }),
+    );
+    expect(formatErrorDetails(failure(unserializableValue()))).toBe(
+      "bad params",
+    );
   });
 
   it("adds the spec name of a SEP-3415 code (#3028)", () => {

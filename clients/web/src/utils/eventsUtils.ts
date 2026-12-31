@@ -27,6 +27,7 @@ import type {
   EventType,
 } from "@inspector/core/extension/events/schemas.js";
 import { knownDeliveryModes } from "@inspector/core/extension/events/schemas.js";
+import { formatJsonValue, JSON_TOO_DEEP_NOTICE } from "./jsonFormat";
 import { eventSubscriptionKey } from "@inspector/core/extension/events/canonicalJson.js";
 import type {
   EventLogEntry,
@@ -412,10 +413,11 @@ export function formatSubscriptionArguments(
 
 /**
  * The occurrence payload as inert, indented JSON text. Payloads are untrusted
- * (spec, Security), so the log never renders them as anything but text.
+ * (spec, Security), so the log never renders them as anything but text, and
+ * the indentation is bounded (see {@link formatJsonValue}).
  */
 export function formatPayload(data: Record<string, unknown>): string {
-  return JSON.stringify(data, null, 2);
+  return formatJsonValue(data) ?? JSON_TOO_DEEP_NOTICE;
 }
 
 /** The log entries to show: every subscription's, or one's. */

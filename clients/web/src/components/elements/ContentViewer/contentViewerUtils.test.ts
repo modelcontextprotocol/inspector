@@ -6,10 +6,6 @@ import {
   formatXml,
   getMimeKind,
   isOneLinePair,
-  measureJsonReformat,
-  MAX_JSON_FORMAT_DEPTH,
-  MAX_JSON_FORMAT_GROWTH_ALLOWANCE,
-  MAX_JSON_FORMAT_GROWTH_FACTOR,
   MAX_XML_FORMAT_LENGTH,
   MAX_XML_INDENT_DEPTH,
   isSafeHref,
@@ -21,6 +17,12 @@ import {
   tryDecodeBase64ToUtf8,
   wrapHtmlWithCsp,
 } from "./contentViewerUtils";
+import {
+  measureJsonReformat,
+  MAX_JSON_FORMAT_DEPTH,
+  MAX_JSON_FORMAT_GROWTH_ALLOWANCE,
+  MAX_JSON_FORMAT_GROWTH_FACTOR,
+} from "../../../utils/jsonFormat";
 
 const toBase64 = (text: string): string =>
   Buffer.from(text, "utf-8").toString("base64");
@@ -307,32 +309,6 @@ describe("isOneLinePair", () => {
     const name = "a-".repeat(100_000) + "a";
     expect(isOneLinePair(`<${name}>x</${name}>`)).toBe(true);
   });
-});
-
-describe("measureJsonReformat", () => {
-  it("reports the deepest array and object nesting", () => {
-    expect(measureJsonReformat('{"a":[{"b":[]}]}').maxDepth).toBe(4);
-    expect(measureJsonReformat("42").maxDepth).toBe(0);
-  });
-
-  it("ignores punctuation inside strings, including after escaped quotes", () => {
-    expect(measureJsonReformat('["[[{,:", "\\"[[{,:", "\\\\"]')).toEqual(
-      measureJsonReformat('["", "", ""]'),
-    );
-  });
-
-  it.each([
-    '{"a":1,"b":[1,2,{"c":"d"}],"e":{"f":[[]],"g":{}}}',
-    "[" + '{"id":1,"tags":["x","y"],"meta":{"k":null}},'.repeat(50) + "0]",
-    "[".repeat(40) + "0,1,2" + "]".repeat(40),
-  ])(
-    "never under-predicts the structural characters reindenting adds (%#)",
-    (text) => {
-      const added =
-        JSON.stringify(JSON.parse(text), null, 2).length - text.length;
-      expect(measureJsonReformat(text).growth).toBeGreaterThanOrEqual(added);
-    },
-  );
 });
 
 describe("formatJson size bounds", () => {

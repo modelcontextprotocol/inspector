@@ -51,6 +51,7 @@ import {
 } from "@inspector/core/extension/skills/conformance.js";
 import { CodeHighlight } from "../../elements/CodeHighlight/CodeHighlight";
 import { ContentViewer } from "../../elements/ContentViewer/ContentViewer";
+import { JsonValueViewer } from "../../elements/JsonValueViewer/JsonValueViewer";
 import { ListToggle } from "../../elements/ListToggle/ListToggle";
 import { useValueChange } from "../../../hooks/useValueChange";
 import { splitSkillFile } from "@inspector/core/extension/skills/skillFile.js";
@@ -2005,11 +2006,8 @@ export function SkillsScreen({
                                 : "The entry this server returns for this URI differs from the one it listed. `skills/get` is a fresh snapshot, so this is expected if the skill changed since the list was fetched — and a server inconsistency if it did not."}
                           </Text>
                           {fetchedVerdict !== "matches" && (
-                            <ContentViewer
-                              block={{
-                                type: "text",
-                                text: JSON.stringify(fetched.entry, null, 2),
-                              }}
+                            <JsonValueViewer
+                              value={fetched.entry}
                               mimeType="application/json"
                               jsonLabel="Fetched skill entry"
                               copyable

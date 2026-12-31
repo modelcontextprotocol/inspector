@@ -75,6 +75,12 @@ const TooLargeAlert = Alert.withProps({
   title: "Too large to compare",
 });
 
+const TooDeepAlert = Alert.withProps({
+  color: "yellow",
+  variant: "light",
+  title: "Nested too deeply to compare",
+});
+
 const DIFF_VARIANT: Record<DiffLine["kind"], string> = {
   added: "diffAdded",
   removed: "diffRemoved",
@@ -94,14 +100,14 @@ const DIFF_PREFIX: Record<DiffLine["kind"], string> = {
  * rather than diffed, since it differs on every run.
  */
 export function ToolRunDiff({ before, after }: ToolRunDiffProps) {
-  const lines = useMemo(
-    () =>
-      diffLines(
-        canonicalJson(toolRunEnvelope(before)),
-        canonicalJson(toolRunEnvelope(after)),
-      ),
-    [before, after],
-  );
+  const { lines, tooDeep } = useMemo(() => {
+    const beforeText = canonicalJson(toolRunEnvelope(before));
+    const afterText = canonicalJson(toolRunEnvelope(after));
+    if (beforeText === null || afterText === null) {
+      return { lines: null, tooDeep: true };
+    }
+    return { lines: diffLines(beforeText, afterText), tooDeep: false };
+  }, [before, after]);
   const changed = lines?.some((line) => line.kind !== "same") ?? false;
   const folded = useMemo(() => foldDiff(lines ?? []), [lines]);
 
@@ -116,7 +122,11 @@ export function ToolRunDiff({ before, after }: ToolRunDiffProps) {
           {formatDuration(after.durationMs)}
         </DiffDurations>
       </DiffHeaderRow>
-      {lines === null ? (
+      {tooDeep ? (
+        <TooDeepAlert>
+          At least one of these runs is nested too deeply to compare here.
+        </TooDeepAlert>
+      ) : lines === null ? (
         <TooLargeAlert>
           These two runs differ over too many lines to compare here.
         </TooLargeAlert>

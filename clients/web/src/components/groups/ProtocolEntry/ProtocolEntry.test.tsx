@@ -3,6 +3,8 @@ import userEvent from "@testing-library/user-event";
 import type { MessageEntry } from "@inspector/core/mcp/types.js";
 import { renderWithMantine, screen } from "../../../test/renderWithMantine";
 import { getAceText, setAceText } from "../../../test/aceEditor";
+import { unserializableValue } from "../../../test/fixtures/nestedJson";
+import { JSON_TOO_DEEP_NOTICE } from "../../../utils/jsonFormat";
 import { ProtocolEntry } from "./ProtocolEntry";
 
 const successEntry: MessageEntry = {
@@ -996,5 +998,19 @@ describe("ProtocolEntry — client-rejected response", () => {
     expect(
       screen.queryByText("Rejected by the Inspector"),
     ).not.toBeInTheDocument();
+  });
+
+  it("shows a notice for a response that cannot be serialized", () => {
+    renderWithMantine(
+      <ProtocolEntry
+        {...baseProps}
+        entry={{
+          ...successEntry,
+          response: { jsonrpc: "2.0", id: 1, result: unserializableValue() },
+        }}
+        isListExpanded
+      />,
+    );
+    expect(screen.getByText(JSON_TOO_DEEP_NOTICE)).toBeInTheDocument();
   });
 });

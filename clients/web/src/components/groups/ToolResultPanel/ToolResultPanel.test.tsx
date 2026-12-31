@@ -9,6 +9,8 @@ import {
 import { getAceEditor, getAceText } from "../../../test/aceEditor";
 import { ToolResultPanel } from "./ToolResultPanel";
 import { resultHasResourceLinks } from "./toolResultUtils";
+import { nestedObject } from "../../../test/fixtures/nestedJson";
+import { MAX_JSON_FORMAT_DEPTH } from "../../../utils/jsonFormat";
 
 const okResult: CallToolResult = {
   content: [{ type: "text", text: "ok" }],
@@ -370,5 +372,16 @@ describe("ToolResultPanel", () => {
         }),
       ).toBe(false);
     });
+  });
+
+  it("shows arguments past the depth bound compact", async () => {
+    const args = nestedObject(MAX_JSON_FORMAT_DEPTH + 1);
+    renderWithMantine(
+      <ToolResultPanel result={okResult} args={args} onClear={() => {}} />,
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "Expand arguments" }),
+    );
+    expect(getAceText()).toBe(JSON.stringify(args));
   });
 });

@@ -19,6 +19,7 @@ import {
   isSensitiveFieldName,
   isSensitiveHeaderName,
 } from "@inspector/core/mcp/sensitiveNames.js";
+import { formatJsonValue } from "./jsonFormat";
 
 // Which names are secrets is decided once, in core (#3023): the same list the
 // fetch log's sink redaction uses, so what the Network tab masks and what an
@@ -27,6 +28,12 @@ import {
 // What a masked value is replaced with. A fixed-width dotted string keeps the
 // shape recognizable as "a value was here" without hinting at its length.
 export const MASK_PLACEHOLDER = "••••••••";
+
+// Shown in place of a JSON body nested too deeply to walk. Such a body was not
+// checked for secrets, so it is reported as having them: it stays hidden until
+// the user reveals it, rather than being shown raw as though it were clean.
+export const UNMASKABLE_BODY_NOTICE =
+  "This body is nested too deeply to check for secrets.";
 
 // Whether a value under a sensitive key should be masked. A non-empty string
 // is, unless it is already `[REDACTED]`: that value was removed before it
@@ -88,10 +95,14 @@ export interface MaskResult {
    * (pretty-printed for JSON, otherwise the original shape with values
    * substituted). With no secrets it is the body itself — except a JSON body
    * that names a sensitive key, which is shown parsed, so a duplicate key's
-   * hidden value cannot ride along in the raw text.
+   * hidden value cannot ride along in the raw text. A body nested too deeply to
+   * check is replaced by {@link UNMASKABLE_BODY_NOTICE}.
    */
   masked: string;
-  /** True when at least one sensitive value was masked. */
+  /**
+   * True when at least one sensitive value was masked, or the body could not be
+   * checked: either way `masked` hides something the user may reveal.
+   */
   hasSecrets: boolean;
 }
 
@@ -102,17 +113,21 @@ function maskJsonBody(body: string): MaskResult {
   } catch {
     return { masked: body, hasSecrets: false };
   }
-  const { node, masked } = maskNode(parsed);
-  const normalized = JSON.stringify(node, null, 2);
-  if (masked) return { masked: normalized, hasSecrets: true };
-  // Nothing to mask — but if a sensitive key is named at all, show the parsed
-  // form rather than the raw text. `JSON.parse` keeps the *last* of duplicate
-  // keys, so `{"access_token":"s","access_token":""}` parses to an empty,
-  // unmaskable value while the raw text still holds `s` (#3077).
-  return {
-    masked: namesSensitiveKey(parsed) ? normalized : body,
-    hasSecrets: false,
-  };
+  try {
+    const { node, masked } = maskNode(parsed);
+    // Nothing to mask — but if a sensitive key is named at all, show the parsed
+    // form rather than the raw text. `JSON.parse` keeps the *last* of duplicate
+    // keys, so `{"access_token":"s","access_token":""}` parses to an empty,
+    // unmaskable value while the raw text still holds `s` (#3077).
+    if (!masked && !namesSensitiveKey(parsed)) {
+      return { masked: body, hasSecrets: false };
+    }
+    const normalized = formatJsonValue(node);
+    if (normalized !== null) return { masked: normalized, hasSecrets: masked };
+  } catch {
+    // The walks above recurse, so a deep enough body overflows the stack.
+  }
+  return { masked: UNMASKABLE_BODY_NOTICE, hasSecrets: true };
 }
 
 // Whether any object in a parsed JSON value has a sensitive key.

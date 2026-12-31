@@ -3,6 +3,7 @@
  * comment on `EventLogPanel` below.
  */
 
+import { useMemo } from "react";
 import {
   Badge,
   Button,
@@ -135,6 +136,12 @@ const KIND_COLORS: Record<EventLogEntry["kind"], string> = {
   terminated: "red",
 };
 
+// Memoized: the log re-renders on every new entry, and a payload never changes.
+function OccurrencePayload({ data }: { data: Record<string, unknown> }) {
+  const text = useMemo(() => formatPayload(data), [data]);
+  return <PayloadBlock>{text}</PayloadBlock>;
+}
+
 function EntryBody({
   entry,
   subscription,
@@ -151,7 +158,7 @@ function EntryBody({
             {entry.occurrence.cursor != null &&
               ` · cursor ${entry.occurrence.cursor}`}
           </EntryMeta>
-          <PayloadBlock>{formatPayload(entry.occurrence.data)}</PayloadBlock>
+          <OccurrencePayload data={entry.occurrence.data} />
         </>
       );
     case "gap":
