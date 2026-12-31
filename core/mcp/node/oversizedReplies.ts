@@ -19,6 +19,7 @@ import type {
   JSONRPCMessage,
   RequestId,
   StreamableHTTPClientTransportOptions,
+  Transport,
 } from "@modelcontextprotocol/client";
 import { oversizedReply } from "../responseSize.js";
 import { createOversizedEventReplyFetch } from "./responseSizeCap.js";
@@ -27,10 +28,14 @@ import { createOversizedEventReplyFetch } from "./responseSizeCap.js";
 export class UnansweredRequests {
   private readonly ids = new Set<RequestId>();
 
-  /** Run `send`, which sends `message`, and record what that changes. */
+  /**
+   * Run `send`, which sends `message`, and record what that changes. Aborting
+   * `signal` gives up on the requests in it.
+   */
   async sending(
     message: JSONRPCMessage | JSONRPCMessage[],
     send: () => Promise<void>,
+    signal?: AbortSignal,
   ): Promise<void> {
     const added: RequestId[] = [];
     for (const one of Array.isArray(message) ? message : [message]) {
@@ -43,10 +48,14 @@ export class UnansweredRequests {
       }
     }
     for (const id of added) this.ids.add(id);
+    const forget = () => {
+      for (const id of added) this.ids.delete(id);
+    };
+    signal?.addEventListener("abort", forget, { once: true });
     try {
       await send();
     } catch (err) {
-      for (const id of added) this.ids.delete(id);
+      forget();
       throw err;
     }
   }
@@ -71,6 +80,45 @@ export class UnansweredRequests {
   }
 }
 
+type MessageHandler = NonNullable<Transport["onmessage"]>;
+
+/**
+ * Pass every message `transport` delivers through `intercept` first, whichever
+ * handler it goes to; `undefined` drops the message.
+ *
+ * Wrapping the handler once, in `start()`, does not last: the SDK's era probe
+ * starts the transport under a handler of its own and then puts the earlier one
+ * back. So `onmessage` becomes an accessor that wraps each handler as it is
+ * assigned. It has to be defined on the instance, where the SDK's class puts
+ * the plain property. Reading it gives the wrapper, because the transport
+ * delivers through the same property, and a wrapper that was read is put back
+ * as it is. `intercept` may see a message twice, when a new handler calls the
+ * one it replaced.
+ */
+export function interceptMessages(
+  transport: Transport,
+  intercept: (message: JSONRPCMessage) => JSONRPCMessage | undefined,
+): void {
+  const wrappers = new WeakSet<MessageHandler>();
+  let current: MessageHandler | undefined;
+  Object.defineProperty(transport, "onmessage", {
+    configurable: true,
+    enumerable: true,
+    get: () => current,
+    set: (handler: MessageHandler | undefined) => {
+      if (!handler || wrappers.has(handler)) {
+        current = handler;
+        return;
+      }
+      current = (message, extra) => {
+        const passed = intercept(message);
+        if (passed) handler(passed, extra);
+      };
+      wrappers.add(current);
+    },
+  });
+}
+
 /** See the module comment. `fetch` is required: the limit is applied in it. */
 export class OversizedReplyStreamableHTTPClientTransport extends StreamableHTTPClientTransport {
   private readonly unanswered = new UnansweredRequests();
@@ -92,31 +140,28 @@ export class OversizedReplyStreamableHTTPClientTransport extends StreamableHTTPC
         return placeholder;
       }),
     });
+    interceptMessages(this, (message) => {
+      const id = "id" in message ? message.id : undefined;
+      const cut = id !== undefined ? this.placeholders.get(id) : undefined;
+      if (id === undefined || !cut) {
+        this.unanswered.received(message);
+        return message;
+      }
+      this.placeholders.delete(id);
+      return this.unanswered.take(cut.id)
+        ? oversizedReply(cut.id, cut.limitBytes)
+        : undefined;
+    });
   }
 
   override send(
     message: JSONRPCMessage | JSONRPCMessage[],
     options?: Parameters<StreamableHTTPClientTransport["send"]>[1],
   ): Promise<void> {
-    return this.unanswered.sending(message, () => super.send(message, options));
-  }
-
-  override async start(): Promise<void> {
-    // Callers set `onmessage` before `start()`, as the SDK requires.
-    const deliver = this.onmessage;
-    this.onmessage = (message) => {
-      const id = "id" in message ? message.id : undefined;
-      const cut = id !== undefined ? this.placeholders.get(id) : undefined;
-      if (id === undefined || !cut) {
-        this.unanswered.received(message);
-        deliver?.(message);
-        return;
-      }
-      this.placeholders.delete(id);
-      if (this.unanswered.take(cut.id)) {
-        deliver?.(oversizedReply(cut.id, cut.limitBytes));
-      }
-    };
-    await super.start();
+    return this.unanswered.sending(
+      message,
+      () => super.send(message, options),
+      options?.requestSignal,
+    );
   }
 }

@@ -28,7 +28,7 @@ import type {
 } from "@modelcontextprotocol/client";
 import { AuthChallengeError } from "../../auth/challenge.js";
 import { oversizedReply } from "../responseSize.js";
-import { UnansweredRequests } from "./oversizedReplies.js";
+import { interceptMessages, UnansweredRequests } from "./oversizedReplies.js";
 import { interceptOversizedEvent } from "./responseSizeCap.js";
 
 /**
@@ -88,6 +88,10 @@ export class ChallengeAwareSSEClientTransport extends SSEClientTransport {
         },
       },
     });
+    interceptMessages(this, (message) => {
+      this.unanswered.received(message);
+      return message;
+    });
   }
 
   override send(message: JSONRPCMessage): Promise<void> {
@@ -106,12 +110,6 @@ export class ChallengeAwareSSEClientTransport extends SSEClientTransport {
   }
 
   override async start(): Promise<void> {
-    // Callers set `onmessage` before `start()`, as the SDK requires.
-    const deliver = this.onmessage;
-    this.onmessage = (message) => {
-      this.unanswered.received(message);
-      deliver?.(message);
-    };
     try {
       await super.start();
     } catch (err) {

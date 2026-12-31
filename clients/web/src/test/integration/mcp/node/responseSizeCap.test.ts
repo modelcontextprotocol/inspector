@@ -16,7 +16,9 @@ import { createServer as createTcpServer, type AddressInfo } from "node:net";
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
 import { gzipSync } from "node:zlib";
+import { getRequestListener } from "@hono/node-server";
 import type { JSONRPCMessage } from "@modelcontextprotocol/client";
+import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import {
   MAX_ERROR_BODY_BYTES,
   createResponseSizeCapFetch,
@@ -27,6 +29,7 @@ import {
   oversizedReply,
   oversizedReplyError,
 } from "@inspector/core/mcp/responseSize.js";
+import { UnansweredRequests } from "@inspector/core/mcp/node/oversizedReplies.js";
 import { SseLineTooLongError } from "@inspector/core/mcp/node/sseLineCap.js";
 import { createRemoteTransport } from "@inspector/core/mcp/remote/createRemoteTransport.js";
 import { createRemoteApp } from "@inspector/core/mcp/remote/node/server.js";
@@ -34,7 +37,10 @@ import { createTransportNode } from "@inspector/core/mcp/node/transport.js";
 import { InspectorClient } from "@inspector/core/mcp/inspectorClient.js";
 import { MessageLogState } from "@inspector/core/mcp/state/messageLogState.js";
 import { AuthChallengeError } from "@inspector/core/auth/challenge.js";
-import type { InspectorServerSettings } from "@inspector/core/mcp/types.js";
+import {
+  eraToVersionNegotiation,
+  type InspectorServerSettings,
+} from "@inspector/core/mcp/types.js";
 import { EMPTY_SETTINGS } from "../../../../utils/serverSettingsDefaults";
 
 const MIB = 1024 * 1024;
@@ -820,6 +826,171 @@ describe("createTransportNode", () => {
       }
     },
   );
+
+  // Negotiating an era has the SDK start the transport under a handler of its
+  // own before the real one is set.
+  describe("when an era is negotiated", () => {
+    const BIG = "a".repeat(2 * MIB);
+
+    /** A server that knows only the legacy era, on either HTTP transport. */
+    function serveLegacy() {
+      const results: Record<string, unknown> = {
+        initialize: {
+          protocolVersion: "2025-06-18",
+          capabilities: { tools: {}, resources: {} },
+          serverInfo: { name: "x", version: "1" },
+        },
+        "tools/list": {
+          tools: [{ name: "big", inputSchema: { type: "object" } }],
+        },
+        "tools/call": { content: [{ type: "text", text: BIG }] },
+        "resources/read": { contents: [{ uri: "x://big", text: BIG }] },
+      };
+      let stream: ServerResponse | undefined;
+      server.on("request", (req: IncomingMessage, res: ServerResponse) => {
+        let body = "";
+        req.on("data", (chunk) => (body += chunk));
+        req.on("end", () => {
+          const sse = req.url !== "/mcp";
+          if (req.method === "GET" && sse) {
+            stream = res;
+            res.writeHead(200, { "content-type": "text/event-stream" });
+            res.write("event: endpoint\ndata: /messages\n\n");
+            return;
+          }
+          const { id, method } = JSON.parse(body || "{}") as {
+            id?: number;
+            method?: string;
+          };
+          if (method === undefined) {
+            res.writeHead(405).end();
+            return;
+          }
+          if (id === undefined) {
+            res.writeHead(202).end();
+            return;
+          }
+          const event = `data: ${JSON.stringify({
+            jsonrpc: "2.0",
+            id,
+            ...(results[method]
+              ? { result: results[method] }
+              : { error: { code: -32601, message: "Method not found" } }),
+          })}\n\n`;
+          if (sse) {
+            res.writeHead(202).end();
+            stream!.write(event);
+          } else {
+            res.writeHead(200, { "content-type": "text/event-stream" });
+            res.end(event);
+          }
+        });
+      });
+    }
+
+    /** The SDK's own server, which answers in the modern era. */
+    function serveModern() {
+      const handler = createMcpHandler(
+        () => {
+          const mcp = new McpServer({ name: "x", version: "1" });
+          mcp.registerTool("big", {}, () => ({
+            content: [{ type: "text", text: BIG }],
+          }));
+          mcp.registerResource("big", "x://big", {}, () => ({
+            contents: [{ uri: "x://big", text: BIG }],
+          }));
+          return mcp;
+        },
+        { responseMode: "sse" },
+      );
+      server.on(
+        "request",
+        getRequestListener((req) => handler.fetch(req)),
+      );
+    }
+
+    it.each([
+      ["auto", "legacy", "streamable-http", serveLegacy],
+      ["auto", "legacy", "sse", serveLegacy],
+      ["auto", "modern", "streamable-http", serveModern],
+      ["modern", "modern", "streamable-http", serveModern],
+    ] as const)(
+      "fails the call with the limit in era %s, negotiated as %s, on %s",
+      async (configured, negotiated, type, serveEra) => {
+        server.removeAllListeners("request");
+        serveEra();
+        const client = new InspectorClient(
+          { type, url: type === "sse" ? url.replace("/mcp", "/sse") : url },
+          {
+            environment: { transport: createTransportNode },
+            serverSettings: settings({ maxResponseSizeMb: 1 }),
+            versionNegotiation: eraToVersionNegotiation(configured),
+          },
+        );
+        // Read off the events: the log is emptied when the stream is lost.
+        const methods = new Map<unknown, string>();
+        const failed: unknown[] = [];
+        const errorReplies: unknown[] = [];
+        client.addEventListener("message", ({ detail: { message } }) => {
+          if ("method" in message && "id" in message) {
+            methods.set(message.id, message.method);
+          } else if ("error" in message && message.error.code === -32603) {
+            errorReplies.push(message);
+          }
+        });
+        client.addEventListener("requestFailed", ({ detail }) =>
+          failed.push(methods.get(detail.id)),
+        );
+        await client.connect();
+        try {
+          expect(client.getProtocolEra()).toBe(negotiated);
+          const { tools } = await client.listTools();
+          const err = await failure(client.callTool(tools[0]!, {}));
+          expect(err).toBeInstanceOf(ResponseTooLargeError);
+          // Only the call failed, and the server is not said to have answered.
+          expect(failed).toEqual(["tools/call"]);
+          expect(errorReplies).toEqual([]);
+          // Over legacy SSE the stream is gone with the event.
+          if (type === "sse") return;
+          // In the modern era the call above bypasses the SDK; this does not.
+          expect(await failure(client.readResource("x://big"))).toBeInstanceOf(
+            ResponseTooLargeError,
+          );
+          expect((await client.listTools()).tools).toHaveLength(1);
+          expect(client.getStatus()).toBe("connected");
+        } finally {
+          await client.disconnect();
+        }
+      },
+    );
+  });
+
+  it("intercepts whichever handler is set, once, and drops nothing it was not told to", async () => {
+    json(reply(0));
+    const { transport, messages } = await open();
+    const probed: unknown[] = [];
+    const saved = transport.onmessage;
+    transport.onmessage = (message) => probed.push(message);
+    await transport.send(REQUEST);
+    expect([probed.length, messages.length]).toEqual([1, 0]);
+    transport.onmessage = undefined;
+    expect(transport.onmessage).toBeUndefined();
+    await transport.send(REQUEST);
+    transport.onmessage = saved;
+    // Put back as it was, not wrapped again.
+    expect(transport.onmessage).toBe(saved);
+    await transport.send(REQUEST);
+    expect([probed.length, messages.length]).toEqual([1, 1]);
+  });
+
+  it("stops waiting for a request when its signal is aborted", async () => {
+    const unanswered = new UnansweredRequests();
+    const abort = new AbortController();
+    await unanswered.sending(REQUEST, async () => {}, abort.signal);
+    await unanswered.sending({ ...REQUEST, id: 2 }, async () => {});
+    abort.abort();
+    expect(unanswered.takeAll()).toEqual([2]);
+  });
 
   describe("legacy SSE", () => {
     let stream: ServerResponse | undefined;
