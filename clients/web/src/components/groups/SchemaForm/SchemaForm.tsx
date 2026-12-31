@@ -389,7 +389,7 @@ function describeJsonDraftProblem(text: string): string | null {
   }
   const serializable = checkSerializableDraft(parsed);
   if (serializable === "too-deep") {
-    return "Nested too deeply to check — this field will be omitted";
+    return "Nested too deeply to check — this cannot be submitted";
   }
   if (serializable === "unsendable") {
     return "Numbers must be finite — this field will be omitted";

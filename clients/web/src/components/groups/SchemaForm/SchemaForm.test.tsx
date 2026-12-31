@@ -4307,6 +4307,11 @@ describe("SchemaForm enum pickers filter as you type", () => {
       const form = renderHarness(value);
       expect(form.values().payload).toBe(value);
       expect(form.invalid()).toBe(true);
+      expect(
+        screen.getByText(
+          "Nested too deeply to check — this cannot be submitted",
+        ),
+      ).toBeInTheDocument();
     });
 
     it("applies the same rules to the raw arguments editor", async () => {
