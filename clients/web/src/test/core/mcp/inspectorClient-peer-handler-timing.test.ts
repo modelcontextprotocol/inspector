@@ -1271,6 +1271,24 @@ describe("InspectorClient peer-handler timing (#1797)", () => {
       },
     );
 
+    // #3422: the server offers no notification stream; POST still works.
+    it.each([400, 404, 500])(
+      "keeps the connection up for a stream GET refused with HTTP %i",
+      async (status) => {
+        const { client, transport, errors } = await connectedClient();
+        transport.onerror?.(
+          new SdkHttpError(
+            SdkErrorCode.ClientHttpFailedToOpenStream,
+            "Failed to open SSE stream",
+            { status },
+          ),
+        );
+        expect(client.getStatus()).toBe("connected");
+        expect(errors).toEqual([]);
+        await client.disconnect();
+      },
+    );
+
     it("keeps the connection up for a step-up challenge on a request (#3259)", async () => {
       const { client, transport, errors } = await connectedClient();
       transport.onerror?.(challenge("POST"));
@@ -1297,6 +1315,20 @@ describe("InspectorClient peer-handler timing (#1797)", () => {
         challenge("POST", "insufficient_scope", 401),
       ],
       ["a non-HTTP transport error", new Error("stream broke")],
+      // #3422: what the SDK reports for a stream GET when no auth provider is
+      // configured.
+      [
+        "a 401 on the GET stream",
+        new SdkHttpError(
+          SdkErrorCode.ClientHttpFailedToOpenStream,
+          "Failed to open SSE stream: Unauthorized",
+          { status: 401 },
+        ),
+      ],
+      [
+        "a lost stream that could not be reopened",
+        new Error("Failed to reconnect SSE stream: Failed to open SSE stream"),
+      ],
     ])("still errors the connection for %s", async (_label, error) => {
       const { client, transport, errors } = await connectedClient();
       transport.onerror?.(error);
