@@ -9,9 +9,19 @@
 /**
  * How long a prompt that takes a withdrawn one's place cannot be approved,
  * counted from when it is shown: long enough for a click already aimed at the
- * earlier prompt to land harmlessly, and for the user to see the change.
+ * earlier prompt to land harmlessly, and for the user to see the change. Only
+ * time in which the page was responsive counts: see
+ * {@link SWAPPED_PROMPT_HOLD_STEP_MS}.
  */
 export const SWAPPED_PROMPT_HOLD_MS = 700;
+
+/**
+ * The hold is counted in timer steps of this length, each started when the one
+ * before it fires. An app that shares a thread with the Inspector can freeze
+ * it, and a single timer would come due during the freeze, ahead of the clicks
+ * made meanwhile. A freeze uses up one step at most, however long it lasts.
+ */
+const SWAPPED_PROMPT_HOLD_STEP_MS = 50;
 
 /**
  * How soon after a withdrawal a prompt counts as taking the withdrawn one's
@@ -56,7 +66,7 @@ export interface AppDownloadConfirmEntry extends AppDownloadConfirmRequest {
  * An app can cause that on purpose (by reloading itself) and ask again, which
  * would put a different prompt under a click aimed at the first. So a prompt
  * shown right after a withdrawn one is held: it cannot be approved for
- * {@link SWAPPED_PROMPT_HOLD_MS}. Each swap starts a new hold.
+ * {@link SWAPPED_PROMPT_HOLD_MS} of responsive time. Each swap starts a new hold.
  */
 export class AppDownloadConfirmController {
   private entries: AppDownloadConfirmEntry[] = [];
@@ -96,16 +106,23 @@ export class AppDownloadConfirmController {
         performance.now() - this.withdrawnAt < SWAPPED_PROMPT_WINDOW_MS
       ) {
         this.entries = [{ ...shown, approvalHeld: true }, ...queued];
-        this.holdTimer = setTimeout(this.releaseHold, SWAPPED_PROMPT_HOLD_MS);
+        this.continueHold(SWAPPED_PROMPT_HOLD_MS);
       }
     }
     this.emit();
   }
 
-  /** The hold is over: let the shown prompt be approved. */
-  private releaseHold = (): void => {
-    this.update(this.entries.map((e) => ({ ...e, approvalHeld: false })));
-  };
+  /** Hold the shown prompt for `remaining` ms more, then let it be approved. */
+  private continueHold(remaining: number): void {
+    if (remaining <= 0) {
+      this.update(this.entries.map((e) => ({ ...e, approvalHeld: false })));
+      return;
+    }
+    this.holdTimer = setTimeout(
+      () => this.continueHold(remaining - SWAPPED_PROMPT_HOLD_STEP_MS),
+      Math.min(remaining, SWAPPED_PROMPT_HOLD_STEP_MS),
+    );
+  }
 
   /**
    * Queue a confirmation and resolve with the user's answer, or `false` once
