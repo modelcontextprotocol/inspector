@@ -1,4 +1,4 @@
-import type { ComponentProps } from "react";
+import { useState, type ComponentProps } from "react";
 import { describe, it, expect, vi } from "vitest";
 import userEvent from "@testing-library/user-event";
 import { within } from "@testing-library/react";
@@ -874,33 +874,78 @@ describe("ServerSettingsForm", () => {
       ).not.toBeInTheDocument();
     });
 
-    it("emits a typed number, and keeps the current limit when cleared", async () => {
-      const user = userEvent.setup();
-      const onMaxResponseSizeChange = vi.fn();
-      renderField({
-        onMaxResponseSizeChange,
-        settings: { ...emptySettings, maxResponseSizeMb: 10 },
-      });
-      const field = screen.getByLabelText("Max Response Size");
-      await user.type(field, "0");
-      expect(onMaxResponseSizeChange).toHaveBeenLastCalledWith(100);
+    /** A parent that stores what the field emits, as the modal does. */
+    function StoringForm({
+      initial,
+      onStore,
+    }: {
+      initial: number;
+      onStore: (mb: number) => void;
+    }) {
+      const [mb, setMb] = useState(initial);
+      return (
+        <ServerSettingsForm
+          {...baseHandlers}
+          settings={{ ...emptySettings, maxResponseSizeMb: mb }}
+          expandedSections={["options"]}
+          onMaxResponseSizeChange={(next) => {
+            onStore(next);
+            setMb(next);
+          }}
+        />
+      );
+    }
+
+    function setup(initial: number) {
+      const onStore = vi.fn();
+      renderWithMantine(<StoringForm initial={initial} onStore={onStore} />);
+      return {
+        user: userEvent.setup(),
+        onStore,
+        field: screen.getByLabelText("Max Response Size"),
+      };
+    }
+
+    it("stores each number as it is typed", async () => {
+      const { user, field, onStore } = setup(16);
       await user.clear(field);
-      expect(onMaxResponseSizeChange).toHaveBeenLastCalledWith(10);
+      await user.type(field, "100");
+      expect(field).toHaveValue("100 MB");
+      expect(onStore.mock.calls).toEqual([[1], [10], [100]]);
     });
 
-    it("clamps a typed value outside the range", async () => {
-      const user = userEvent.setup();
-      const onMaxResponseSizeChange = vi.fn();
-      renderField({
-        onMaxResponseSizeChange,
-        settings: { ...emptySettings, maxResponseSizeMb: 100 },
-      });
-      const field = screen.getByLabelText("Max Response Size");
-      await user.type(field, "0");
-      expect(onMaxResponseSizeChange).toHaveBeenLastCalledWith(256);
+    it.each([
+      [16, "999", "169 MB", 169],
+      [256, "9", "256 MB", 256],
+      [100, "0", "100 MB", 100],
+    ])(
+      "from %d, typing %s shows and stores the same number",
+      async (initial, typed, shown, stored) => {
+        const { user, field, onStore } = setup(initial);
+        await user.type(field, typed);
+        expect(field).toHaveValue(shown);
+        await user.tab();
+        expect(field).toHaveValue(shown);
+        expect(onStore.mock.lastCall?.[0] ?? initial).toBe(stored);
+      },
+    );
+
+    it.each(["500", "0"])("refuses a pasted %s", async (pasted) => {
+      const { user, field, onStore } = setup(16);
+      await user.tripleClick(field);
+      await user.paste(pasted);
+      await user.tab();
+      expect(field).toHaveValue("16 MB");
+      expect(onStore).not.toHaveBeenCalled();
+    });
+
+    it("shows the stored number again when left empty", async () => {
+      const { user, field, onStore } = setup(64);
       await user.clear(field);
-      await user.type(field, "0");
-      expect(onMaxResponseSizeChange).toHaveBeenLastCalledWith(1);
+      expect(field).toHaveValue("");
+      await user.tab();
+      expect(field).toHaveValue("64 MB");
+      expect(onStore).not.toHaveBeenCalled();
     });
   });
 

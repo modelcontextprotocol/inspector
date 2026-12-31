@@ -12,17 +12,20 @@ import {
   type Server,
   type ServerResponse,
 } from "node:http";
-import type { AddressInfo } from "node:net";
+import { createServer as createTcpServer, type AddressInfo } from "node:net";
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 import { gzipSync } from "node:zlib";
 import type { JSONRPCMessage } from "@modelcontextprotocol/client";
 import {
   MAX_ERROR_BODY_BYTES,
-  ResponseTooLargeError,
   createResponseSizeCapFetch,
   limitWholeBody,
 } from "@inspector/core/mcp/node/responseSizeCap.js";
+import { ResponseTooLargeError } from "@inspector/core/mcp/responseSize.js";
 import { SseLineTooLongError } from "@inspector/core/mcp/node/sseLineCap.js";
 import { createTransportNode } from "@inspector/core/mcp/node/transport.js";
+import { InspectorClient } from "@inspector/core/mcp/inspectorClient.js";
 import { AuthChallengeError } from "@inspector/core/auth/challenge.js";
 import type { InspectorServerSettings } from "@inspector/core/mcp/types.js";
 import { EMPTY_SETTINGS } from "../../../../utils/serverSettingsDefaults";
@@ -177,6 +180,39 @@ describe("a successful body that is read whole", () => {
   });
 });
 
+describe("what the Response constructor refuses", () => {
+  const POST = { method: "POST", body: "{}" };
+
+  it.each([
+    ["999 Denied", 999, "Denied"],
+    ["500 Erreur \u2014 \u65e5\u672c", 500, undefined],
+    ["200 \u65e5\u672c", 200, undefined],
+  ])("still delivers a status line of %s", async (line, status, reason) => {
+    const server = createTcpServer((socket) => {
+      socket.on("error", () => {});
+      socket.once("data", () =>
+        socket.end(
+          `HTTP/1.1 ${line}\r\nContent-Length: 4\r\nConnection: close\r\n\r\noops`,
+        ),
+      );
+    });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    try {
+      const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
+      const bare = await fetch(url, POST);
+      await bare.text();
+      const res = await createResponseSizeCapFetch(fetch)(url, POST);
+      expect(res.status).toBe(status);
+      expect(res.statusText).toBe(reason ?? bare.statusText);
+      expect(res.ok).toBe(status === 200);
+      expect(res.url).toBe(url);
+      expect(await res.text()).toBe("oops");
+    } finally {
+      await new Promise((r) => server.close(r));
+    }
+  });
+});
+
 describe("Content-Length", () => {
   const declaring = (length: string, encoding?: string) => {
     const src = source(["tiny"]);
@@ -310,8 +346,38 @@ describe("event streams", () => {
     expect(await viaRequest.text()).toBe(EVENTS);
   });
 
+  it("limits each event of a legacy SSE stream, by eventsource's own test", async () => {
+    const legacy = { maxBytes: 16, postRepliesStream: false };
+    const get = { headers: { accept: "text/event-stream" } };
+    const accepted = await capped(
+      sse(EVENTS, 200, "text/event-stream; charset=utf-8"),
+      get,
+      legacy,
+    );
+    expect(await accepted.text()).toBe(EVENTS);
+    for (const refused of [
+      sse(EVENTS, 201),
+      sse(EVENTS, 200, "Text/Event-Stream"),
+      sse(EVENTS, 200, "application/x-ndjson"),
+      new Response(encoder.encode(EVENTS)),
+    ]) {
+      const res = await capped(refused, get, legacy);
+      await expect(res.text()).rejects.toBeInstanceOf(ResponseTooLargeError);
+    }
+  });
+
   // The SDK reads each of these to the end instead of parsing it.
   it.each([
+    ...[
+      "; charset=utf-8, text/event-stream",
+      ";a,b",
+      ", text/event-stream",
+    ].map((rest) => [
+      `a type with a comma (${rest})`,
+      sse(EVENTS, 200, `text/event-stream${rest}`),
+      POST_REQUEST,
+      {},
+    ]),
     ["a 202", sse(EVENTS, 202), POST_REQUEST, {}],
     [
       "the answer to a notification",
@@ -399,20 +465,48 @@ describe("createTransportNode", () => {
     extra: Partial<InspectorServerSettings>,
   ): InspectorServerSettings => ({ ...EMPTY_SETTINGS, ...extra });
 
-  async function open(
+  function create(
+    config: Parameters<typeof createTransportNode>[0],
     extra: Partial<InspectorServerSettings> = {},
     options: Parameters<typeof createTransportNode>[1] = {},
   ) {
-    const { transport } = createTransportNode(
-      { type: "streamable-http", url },
-      { settings: settings(extra), ...options },
-    );
+    const { transport } = createTransportNode(config, {
+      settings: settings(extra),
+      ...options,
+    });
     const messages: unknown[] = [];
     const errors: Error[] = [];
     transport.onmessage = (message) => messages.push(message);
     transport.onerror = (error) => errors.push(error);
-    await transport.start();
     return { transport, messages, errors };
+  }
+
+  async function open(
+    extra: Partial<InspectorServerSettings> = {},
+    options: Parameters<typeof createTransportNode>[1] = {},
+  ) {
+    const opened = create({ type: "streamable-http", url }, extra, options);
+    await opened.transport.start();
+    return opened;
+  }
+
+  /** Small events without end, or until `mb` have gone out. */
+  function flood(res: ServerResponse, mb = Infinity) {
+    const chunk = "data: x\n\n".repeat(8192);
+    const state = { sent: 0, closed: false };
+    res.on("close", () => (state.closed = true));
+    const write = () => {
+      while (!state.closed && state.sent < mb * MIB) {
+        state.sent += chunk.length;
+        if (!res.write(chunk)) {
+          res.once("drain", write);
+          return;
+        }
+      }
+      res.end();
+    };
+    write();
+    return state;
   }
 
   const json = (body: string | Buffer, headers = {}) => {
@@ -448,15 +542,91 @@ describe("createTransportNode", () => {
       res.writeHead(200, { "content-type": "text/event-stream" });
       res.end(`data: ${reply(2)}\n\n`);
     };
-    const low = await open({ maxResponseSizeMb: 1 });
-    await low.transport.send(REQUEST);
-    await vi.waitFor(() =>
-      expect(low.errors.map(String).join()).toContain(`${MIB}-byte`),
+    const bodies: string[] = [];
+    const low = await open(
+      { maxResponseSizeMb: 1 },
+      { onFetchResponseBody: (_id, body) => bodies.push(body) },
     );
-    expect(low.messages).toEqual([]);
+    await low.transport.send(REQUEST);
+    // The request is answered with the error; the connection is not failed,
+    // and the log records nothing the server did not send.
+    await vi.waitFor(() => expect(low.messages).toHaveLength(1));
+    expect(low.messages[0]).toMatchObject({
+      id: 1,
+      error: { message: expect.stringContaining(`${MIB}-byte`) },
+    });
+    expect(low.errors).toEqual([]);
+    expect(bodies.join()).not.toContain("over-limit");
     const high = await open({ maxResponseSizeMb: 3 });
     await high.transport.send(REQUEST);
     await vi.waitFor(() => expect(high.messages).toHaveLength(1));
+  });
+
+  it("does not ask again for a resumable reply that was over the limit", async () => {
+    let requests = 0;
+    handler = (_req, res) => {
+      requests++;
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.write("id: 1\nretry: 1\ndata:\n\n");
+      res.end(`id: 2\ndata: ${reply(2)}\n\n`);
+    };
+    const { transport, messages, errors } = await open({
+      maxResponseSizeMb: 1,
+    });
+    await transport.send(REQUEST);
+    await vi.waitFor(() => expect(messages).toHaveLength(1));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(requests).toBe(1);
+    expect(errors).toEqual([]);
+  });
+
+  it("reports an over-limit event in the reply to a batch as a stream error", async () => {
+    handler = (_req, res) => {
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.end(`data: ${reply(2)}\n\n`);
+    };
+    const { transport, messages, errors } = await open({
+      maxResponseSizeMb: 1,
+    });
+    const batch = [REQUEST, { ...REQUEST, id: 2 }];
+    await (
+      transport as unknown as { send(m: typeof batch): Promise<void> }
+    ).send(batch);
+    await vi.waitFor(() => expect(errors).toHaveLength(1));
+    expect(String(errors[0])).toContain(`${MIB}-byte`);
+    expect(messages).toEqual([]);
+  });
+
+  it("limits a reply whose type the SDK rejects for its comma", async () => {
+    let sent = { sent: 0, closed: false };
+    handler = (_req, res) => {
+      res.writeHead(200, [
+        ...["content-type", "text/event-stream; charset=utf-8"],
+        ...["content-type", "text/event-stream"],
+      ]);
+      sent = flood(res);
+    };
+    const { transport } = await open({ maxResponseSizeMb: 1 });
+    await expect(transport.send(REQUEST)).rejects.toThrow(
+      "Unexpected content type",
+    );
+    await vi.waitFor(() => expect(sent.closed).toBe(true));
+  });
+
+  it("keeps a body that is not read straight away through a garbage collection", async () => {
+    setFlagsFromString("--expose_gc");
+    const gc = runInNewContext("gc") as () => void;
+    handler = (_req, res) => {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.write("a");
+      setTimeout(() => res.end("b"), 20);
+    };
+    const res = await createResponseSizeCapFetch(fetch)(url, POST_REQUEST);
+    for (let i = 0; i < 5; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      gc();
+    }
+    expect(await res.text()).toBe("ab");
   });
 
   it("falls back to the default for an unusable stored limit", async () => {
@@ -524,5 +694,249 @@ describe("createTransportNode", () => {
     await transport.send(REQUEST);
     await transport.send(REQUEST);
     expect(cookies).toEqual([undefined, "a=1; b=2"]);
+  });
+
+  it.each(["application/json", "text/event-stream"])(
+    "fails only the call, not the connection, for an over-limit %s reply",
+    async (type) => {
+      const methods: string[] = [];
+      server.removeAllListeners("request");
+      server.on("request", (req: IncomingMessage, res: ServerResponse) => {
+        let body = "";
+        req.on("data", (chunk) => (body += chunk));
+        req.on("end", () => {
+          if (req.method !== "POST") {
+            res.writeHead(405).end();
+            return;
+          }
+          const { id, method } = JSON.parse(body) as {
+            id?: number;
+            method: string;
+          };
+          methods.push(method);
+          if (id === undefined) {
+            res.writeHead(202).end();
+            return;
+          }
+          const results: Record<string, unknown> = {
+            initialize: {
+              protocolVersion: "2025-06-18",
+              capabilities: { tools: {} },
+              serverInfo: { name: "x", version: "1" },
+            },
+            "tools/list": {
+              tools: [{ name: "big", inputSchema: { type: "object" } }],
+            },
+            "tools/call": {
+              content: [{ type: "text", text: "a".repeat(2 * MIB) }],
+            },
+          };
+          const text = JSON.stringify({
+            jsonrpc: "2.0",
+            id,
+            result: results[method] ?? {},
+          });
+          res.writeHead(200, { "content-type": type });
+          res.end(type === "application/json" ? text : `data: ${text}\n\n`);
+        });
+      });
+      const client = new InspectorClient(
+        { type: "streamable-http", url },
+        {
+          environment: { transport: createTransportNode },
+          serverSettings: settings({ maxResponseSizeMb: 1 }),
+        },
+      );
+      await client.connect();
+      try {
+        const { tools } = await client.listTools();
+        await expect(client.callTool(tools[0]!, {})).rejects.toThrow(
+          "--max-response-size",
+        );
+        expect(client.getStatus()).toBe("connected");
+        expect((await client.listTools()).tools).toHaveLength(1);
+        expect(methods.filter((m) => m === "initialize")).toHaveLength(1);
+      } finally {
+        await client.disconnect();
+      }
+    },
+  );
+
+  describe("legacy SSE", () => {
+    let stream: ServerResponse | undefined;
+    let onPost: (res: ServerResponse) => void;
+
+    beforeEach(() => {
+      stream = undefined;
+      onPost = (res) => res.writeHead(202).end();
+      handler = (req, res) => {
+        if (req.method === "POST") {
+          onPost(res);
+          return;
+        }
+        stream = res;
+        res.writeHead(200, { "content-type": "text/event-stream" });
+        res.write("event: endpoint\ndata: /messages\n\n");
+      };
+    });
+
+    const connect = async (
+      extra: Partial<InspectorServerSettings> = {},
+      eventSourceInit?: { fetch: typeof fetch },
+    ) => {
+      const opened = create(
+        { type: "sse", url, ...(eventSourceInit && { eventSourceInit }) },
+        extra,
+      );
+      await opened.transport.start();
+      return opened;
+    };
+
+    it.each([
+      ["its default fetch", undefined],
+      ["a caller's own fetch", { fetch }],
+    ])(
+      "fails what is unanswered when an event is over the limit, on %s",
+      async (_name, eventSourceInit) => {
+        const { transport, messages, errors } = await connect(
+          { maxResponseSizeMb: 1 },
+          eventSourceInit,
+        );
+        await transport.send(REQUEST);
+        await transport.send({ ...REQUEST, id: 2 });
+        await transport.send({ jsonrpc: "2.0", method: "notifications/x" });
+        stream!.write(`data: ${reply(0)}\n\n`);
+        await vi.waitFor(() => expect(messages).toHaveLength(1));
+        stream!.write(`data: ${reply(2).replace('"id":1', '"id":2')}\n\n`);
+        await vi.waitFor(() => expect(messages).toHaveLength(2));
+        // Request 1 had its reply, so only 2 is failed.
+        expect(messages[1]).toMatchObject({
+          id: 2,
+          error: { message: expect.stringContaining(`${MIB}-byte`) },
+        });
+        await vi.waitFor(() =>
+          expect(errors.map(String).join()).toContain(`${MIB}-byte`),
+        );
+        await transport.close();
+      },
+    );
+
+    it("does not fail a request whose own POST already failed", async () => {
+      const { transport, messages, errors } = await connect({
+        maxResponseSizeMb: 1,
+      });
+      onPost = (res) => res.writeHead(500).end();
+      await expect(transport.send(REQUEST)).rejects.toThrow("HTTP 500");
+      await expect(
+        transport.send({ jsonrpc: "2.0", method: "notifications/x" }),
+      ).rejects.toThrow("HTTP 500");
+      stream!.write(`data: ${"a".repeat(2 * MIB)}`);
+      await vi.waitFor(() => expect(errors).toHaveLength(3));
+      expect(messages).toEqual([]);
+      await transport.close();
+    });
+
+    it("limits the whole answer to a message POST, however it is labelled", async () => {
+      let sent = { sent: 0, closed: false };
+      onPost = (res) => {
+        res.writeHead(200, { "content-type": "text/event-stream" });
+        sent = flood(res);
+      };
+      const { transport } = await connect({ maxResponseSizeMb: 1 });
+      // The SDK reads it to the end and discards it: only the limit ends it.
+      await transport.send(REQUEST);
+      await vi.waitFor(() => expect(sent.closed).toBe(true));
+      await transport.close();
+    });
+
+    it.each([
+      ["a wrong type", 200, "application/x-ndjson"],
+      ["a wrong status", 201, "text/event-stream"],
+    ])(
+      "stops a stream refused for %s that the Network log is copying",
+      async (_name, status, type) => {
+        let sent = { sent: 0, closed: false };
+        handler = (_req, res) => {
+          res.writeHead(status, { "content-type": type });
+          sent = flood(res);
+        };
+        const { transport } = create(
+          { type: "sse", url },
+          { maxResponseSizeMb: 1 },
+          { onFetchRequest: () => {}, onFetchStreamUpdate: () => {} },
+        );
+        await expect(transport.start()).rejects.toThrow("SSE error");
+        // Before any close(): the limit alone ends it.
+        await vi.waitFor(() => expect(sent.closed).toBe(true));
+      },
+    );
+
+    it("releases a refused stream on close, before it reaches the limit", async () => {
+      let closed = false;
+      handler = (_req, res) => {
+        res.on("close", () => (closed = true));
+        res.writeHead(200, { "content-type": "application/x-ndjson" });
+        res.write("{}\n");
+      };
+      const { transport } = create(
+        { type: "sse", url },
+        {},
+        { onFetchRequest: () => {}, onFetchStreamUpdate: () => {} },
+      );
+      await expect(transport.start()).rejects.toThrow("SSE error");
+      expect(closed).toBe(false);
+      await transport.close();
+      await vi.waitFor(() => expect(closed).toBe(true));
+    });
+
+    it("lets an error body reach the Network log after close, then releases it", async () => {
+      let finish = () => {};
+      handler = (_req, res) => {
+        res.writeHead(500, { "content-type": "text/plain" });
+        res.write("the ");
+        finish = () => res.end("reason");
+      };
+      const bodies: string[] = [];
+      const { transport } = create(
+        { type: "sse", url },
+        {},
+        {
+          onFetchRequest: () => {},
+          onFetchResponseBody: (_id, body) => bodies.push(body),
+        },
+      );
+      await expect(transport.start()).rejects.toThrow("SSE error");
+      await transport.close();
+      finish();
+      await vi.waitFor(() => expect(bodies).toEqual(["the reason"]));
+    });
+
+    it("releases an error body that never ends after a grace period", async () => {
+      let closed = false;
+      handler = (_req, res) => {
+        res.on("close", () => (closed = true));
+        res.writeHead(500, { "content-type": "text/plain" });
+        res.write("the ");
+      };
+      const { transport } = create(
+        { type: "sse", url },
+        {},
+        { onFetchRequest: () => {}, onFetchResponseBody: () => {} },
+      );
+      await expect(transport.start()).rejects.toThrow("SSE error");
+      vi.useFakeTimers({ toFake: ["setTimeout"] });
+      try {
+        await transport.close();
+        vi.advanceTimersByTime(2_000);
+      } finally {
+        vi.useRealTimers();
+      }
+      await vi.waitFor(() => expect(closed).toBe(true));
+    });
+
+    it("closes before it was started", async () => {
+      const { transport } = create({ type: "sse", url });
+      await expect(transport.close()).resolves.toBeUndefined();
+    });
   });
 });

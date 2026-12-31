@@ -329,7 +329,7 @@ describe("createTransportNode applies the SSE line cap", () => {
     await transport.close();
   });
 
-  it("errors a Streamable HTTP POST reply stream on terminated lines with no blank line, naming the event-size limit", async () => {
+  it("answers the request of a Streamable HTTP POST reply stream on terminated lines with no blank line, naming the event-size limit", async () => {
     const MIB_LINE = new Uint8Array(1024 * 1024).fill(0x61);
     MIB_LINE.set(encoder.encode("data: "), 0);
     MIB_LINE[MIB_LINE.length - 1] = 0x0a;
@@ -341,17 +341,24 @@ describe("createTransportNode applies the SSE line cap", () => {
       { fetchFn },
     );
     const errors = errorsOf(transport);
+    const messages: unknown[] = [];
+    transport.onmessage = (message) => messages.push(message);
     await transport.start();
     await transport.send(REQUEST);
-    await vi.waitFor(() =>
-      expect(errors.map((e) => e.message).join("\n")).toContain(
-        `${DEFAULT_LIMIT_BYTES}-byte event-size limit`,
-      ),
-    );
+    await vi.waitFor(() => expect(messages).toHaveLength(1));
+    expect(messages[0]).toMatchObject({
+      id: REQUEST.id,
+      error: {
+        message: expect.stringContaining(
+          `${DEFAULT_LIMIT_BYTES}-byte event-size limit`,
+        ),
+      },
+    });
+    expect(errors).toEqual([]);
     await transport.close();
   });
 
-  it("errors a Streamable HTTP POST reply stream with the named limit", async () => {
+  it("answers the request of a Streamable HTTP POST reply stream with the named limit", async () => {
     const fetchFn = vi.fn<typeof fetch>(async () =>
       sseResponse(["data: ", OVERSIZED]),
     );
@@ -360,13 +367,20 @@ describe("createTransportNode applies the SSE line cap", () => {
       { fetchFn },
     );
     const errors = errorsOf(transport);
+    const messages: unknown[] = [];
+    transport.onmessage = (message) => messages.push(message);
     await transport.start();
     await transport.send(REQUEST);
-    await vi.waitFor(() =>
-      expect(errors.map((e) => e.message).join("\n")).toContain(
-        `${DEFAULT_LIMIT_BYTES}-byte line-length limit`,
-      ),
-    );
+    await vi.waitFor(() => expect(messages).toHaveLength(1));
+    expect(messages[0]).toMatchObject({
+      id: REQUEST.id,
+      error: {
+        message: expect.stringContaining(
+          `${DEFAULT_LIMIT_BYTES}-byte line-length limit`,
+        ),
+      },
+    });
+    expect(errors).toEqual([]);
     await transport.close();
   });
 

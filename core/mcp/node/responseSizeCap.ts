@@ -11,7 +11,8 @@
  *
  * - **A body the SDK parses as an event stream** may run for as long as the
  *   connection does, so its total is not limited; each line and each event is
- *   (`sseLineCap.ts`).
+ *   (`sseLineCap.ts`). {@link createOversizedEventReplyFetch} turns that
+ *   failure into the pending request's.
  * - **Any other successful body** is read whole. Past the limit the read fails
  *   with {@link ResponseTooLargeError}: a cut-off JSON reply is not a smaller
  *   valid one.
@@ -23,19 +24,23 @@
  * Which of the first two applies is decided by what the SDK will do, not by
  * the `Content-Type` alone ({@link isParsedAsEventStream}). It also reads some
  * event-stream-labelled bodies to the end only to discard them — a 202, the
- * answer to a notification — and those need the total limit.
+ * answer to a notification — and refuses others unread, which the Network
+ * log's copy then goes on collecting. So the total limit is the rule, and a
+ * response escapes it only when it is certain to be parsed event by event.
  *
  * In every case `fetch()` itself resolves with the server's status and headers
  * intact, and only reading the body can fail. A body nobody reads is never
  * started.
  */
 
+import { isRecord } from "../../json/isRecord.js";
 import {
   BYTES_PER_MB,
   DEFAULT_MAX_RESPONSE_SIZE_MB,
   RAISE_MAX_RESPONSE_SIZE_REMEDY,
+  ResponseTooLargeError,
 } from "../responseSize.js";
-import { createSseLineCapStream } from "./sseLineCap.js";
+import { createSseLineCapStream, SseLineTooLongError } from "./sseLineCap.js";
 
 /**
  * The most of an error body that is kept: 4 MB. It ends up in an error message
@@ -43,40 +48,31 @@ import { createSseLineCapStream } from "./sseLineCap.js";
  */
 export const MAX_ERROR_BODY_BYTES = 4 * BYTES_PER_MB;
 
-/** The error reading an over-limit body fails with. */
-export class ResponseTooLargeError extends Error {
-  readonly limitBytes: number;
-
-  constructor(limitBytes: number, remedy: string) {
-    super(
-      `The server's response is larger than the ` +
-        `${limitBytes / BYTES_PER_MB} MB limit, so it was not read to the ` +
-        `end. ${remedy}`,
-    );
-    // Not "AbortError", which callers treat as a deliberate cancellation.
-    this.name = "ResponseTooLargeError";
-    this.limitBytes = limitBytes;
-  }
-}
-
 type FetchInput = Parameters<typeof fetch>[0];
 type FetchInit = Parameters<typeof fetch>[1];
 
-/** Rebuild `response` around `body`, keeping what the constructor cannot set. */
+/**
+ * Rebuild `response` around `body`, keeping what the constructor cannot set.
+ *
+ * It also refuses some values a server can send and `fetch` delivers: a status
+ * of 600 or more, and a reason phrase with a character beyond Latin-1. Those
+ * are put back afterwards like the rest, so the user still sees them.
+ */
 function withBody(
   response: Response,
   body: ReadableStream<Uint8Array>,
 ): Response {
-  const out = new Response(body, {
-    status: response.status,
-    statusText: response.statusText,
-    headers: response.headers,
-  });
-  for (const [key, value] of [
-    ["url", response.url],
-    ["redirected", response.redirected],
-    ["type", response.type],
-  ] as const) {
+  const { status, statusText, headers, ok, url, redirected, type } = response;
+  let out: Response;
+  let lost: Record<string, unknown> = {};
+  try {
+    out = new Response(body, { status, statusText, headers });
+  } catch {
+    out = new Response(body, { headers });
+    lost = { status, statusText, ok };
+  }
+  const kept = { url, redirected, type, ...lost };
+  for (const [key, value] of Object.entries(kept)) {
     Object.defineProperty(out, key, {
       value,
       configurable: true,
@@ -91,14 +87,14 @@ function withBody(
  * upstream body is cancelled and `atLimit` is handed the part that still fits;
  * it has to end the stream one way or the other.
  *
- * The upstream reader is taken on the first read rather than up front, and
- * `response` stays referenced from here. Node's `fetch` releases the connection
- * of a response that is garbage-collected unread, but only while nothing has
- * locked its body.
+ * The upstream reader is taken on the first read rather than up front: Node's
+ * `fetch` releases the connection of a response that is garbage-collected
+ * unread, but only while nothing has locked its body. For the same reason the
+ * body is reached through `response`, which keeps it alive for as long as the
+ * returned one is; holding the body alone would let it be emptied unread.
  */
 function limitBody(
   response: Response,
-  source: ReadableStream<Uint8Array>,
   maxBytes: number,
   atLimit: (
     controller: ReadableStreamDefaultController<Uint8Array>,
@@ -107,7 +103,7 @@ function limitBody(
 ): Response {
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
   let bytes = 0;
-  const upstream = () => (reader ??= source.getReader());
+  const upstream = () => (reader ??= response.body!.getReader());
   // Started, never awaited: `cancel()` adopts the source's own promise, which
   // may never settle, and nobody ending this body should have to wait on it.
   const release = (reason?: unknown) => {
@@ -176,7 +172,7 @@ export function limitWholeBody(
   if (!body) return response;
   if (!response.ok) {
     const errorLimit = Math.min(maxBytes, MAX_ERROR_BODY_BYTES);
-    return limitBody(response, body, errorLimit, (controller, rest) => {
+    return limitBody(response, errorLimit, (controller, rest) => {
       controller.enqueue(rest);
       controller.enqueue(
         new TextEncoder().encode(
@@ -201,41 +197,43 @@ export function limitWholeBody(
       ),
     );
   }
-  return limitBody(response, body, maxBytes, (controller) =>
+  return limitBody(response, maxBytes, (controller) =>
     controller.error(tooLarge),
   );
 }
 
-/** Whether `body` is a JSON-RPC message, or a batch, that awaits a reply. */
-function carriesJsonRpcRequest(body: unknown): boolean {
-  if (typeof body !== "string") return false;
+/** The ids of the JSON-RPC requests in `body`, a message or a batch of them. */
+function jsonRpcRequestIds(body: unknown): unknown[] {
+  if (typeof body !== "string") return [];
   let parsed: unknown;
   try {
     parsed = JSON.parse(body);
   } catch {
-    return false;
+    return [];
   }
-  return (Array.isArray(parsed) ? parsed : [parsed]).some(
+  return (Array.isArray(parsed) ? parsed : [parsed]).flatMap(
     (message: unknown) =>
-      typeof message === "object" &&
-      message !== null &&
-      "method" in message &&
-      "id" in message,
+      isRecord(message) && "method" in message && "id" in message
+        ? [message.id]
+        : [],
   );
 }
 
 /**
- * Whether the SDK will hand this successful response to its event-stream
- * parser, which holds one event at a time, rather than read it whole:
+ * Whether the SDK is certain to hand this successful response to its
+ * event-stream parser, which holds one event at a time. Each case repeats the
+ * test the reader itself applies:
  *
- * - a `GET` that asked for `text/event-stream`, whatever the reply's
- *   `Content-Type`: Streamable HTTP parses its standalone stream without
- *   checking it, and legacy SSE refuses any other type unread; and
- * - over Streamable HTTP, a `POST` carrying a request, answered with that type
- *   and not with a 202.
+ * - a legacy SSE `GET`: `eventsource` parses only a 200 whose `Content-Type`
+ *   starts with `text/event-stream`, compared as sent;
+ * - a Streamable HTTP `GET` that asked for `text/event-stream`: its standalone
+ *   stream is parsed without looking at the reply's type; and
+ * - a Streamable HTTP `POST` carrying a request, answered with that type and
+ *   not with a 202. A comma, which two `Content-Type` headers become, can make
+ *   the SDK reject a header that starts well, so any comma counts as a no.
  *
- * Any other body is read whole however it is labelled. A wrong `false` ends a
- * stream early; a wrong `true` would leave a whole-body read unlimited.
+ * Any other body is read whole, or left unread, however it is labelled. A
+ * wrong `false` ends a stream early; a wrong `true` would leave it unlimited.
  */
 function isParsedAsEventStream(
   response: Response,
@@ -245,24 +243,23 @@ function isParsedAsEventStream(
 ): boolean {
   const request = input instanceof Request ? input : undefined;
   const method = (init?.method ?? request?.method ?? "GET").toUpperCase();
+  const contentType = response.headers.get("content-type") ?? "";
   if (method === "GET") {
-    const headers = new Headers(init?.headers ?? request?.headers);
+    const accept = new Headers(init?.headers ?? request?.headers).get("accept");
+    if (!accept?.toLowerCase().includes("text/event-stream")) return false;
     return (
-      headers.get("accept")?.toLowerCase().includes("text/event-stream") ===
-      true
+      postRepliesStream ||
+      (response.status === 200 && contentType.startsWith("text/event-stream"))
     );
   }
-  const mediaType = response.headers
-    .get("content-type")
-    ?.split(";", 1)[0]
-    ?.trim()
-    .toLowerCase();
   return (
     postRepliesStream &&
     method === "POST" &&
     response.status !== 202 &&
-    mediaType === "text/event-stream" &&
-    carriesJsonRpcRequest(init?.body)
+    !contentType.includes(",") &&
+    contentType.split(";", 1)[0]!.trim().toLowerCase() ===
+      "text/event-stream" &&
+    jsonRpcRequestIds(init?.body).length > 0
   );
 }
 
@@ -298,5 +295,93 @@ export function createResponseSizeCapFetch(
       );
     }
     return limitWholeBody(response, maxBytes, RAISE_MAX_RESPONSE_SIZE_REMEDY);
+  };
+}
+
+/**
+ * The JSON-RPC error that settles request `id` when the event carrying its
+ * reply was over the limit. Internal error is the nearest standard code; the
+ * message is what tells the user what happened.
+ */
+export function oversizedReplyFor<Id>(id: Id, error: SseLineTooLongError) {
+  return {
+    jsonrpc: "2.0" as const,
+    id,
+    error: { code: -32603, message: error.message },
+  };
+}
+
+/**
+ * `response` with `onOversized` deciding how its body ends when an event in it
+ * was over the limit. It must close the stream or error it.
+ */
+export function interceptOversizedEvent(
+  response: Response,
+  onOversized: (
+    error: SseLineTooLongError,
+    controller: ReadableStreamDefaultController<Uint8Array>,
+  ) => void,
+): Response {
+  if (!response.body) return response;
+  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+  const upstream = () => (reader ??= response.body!.getReader());
+  return withBody(
+    response,
+    new ReadableStream<Uint8Array>(
+      {
+        async pull(controller) {
+          try {
+            const next = await upstream().read();
+            if (next.done) controller.close();
+            else controller.enqueue(next.value);
+          } catch (error) {
+            if (!(error instanceof SseLineTooLongError)) throw error;
+            onOversized(error, controller);
+          }
+        },
+        cancel(reason) {
+          // void: the callee owns its failure, through the `catch`; not
+          // awaited because a cancel may never settle.
+          void upstream()
+            .cancel(reason)
+            .catch(() => {});
+        },
+      },
+      { highWaterMark: 0 },
+    ),
+  );
+}
+
+/**
+ * Wrap a Streamable HTTP transport's fetch so that a request whose event-stream
+ * reply was cut off at the limit fails with that error.
+ *
+ * The SDK reports a failed reply stream through `onerror` alone. Nothing
+ * settles the request, which then waits out its timeout, and a stream the
+ * server gave event ids to is requested again, over-limit event included. So
+ * instead of failing, the stream ends with an error reply to the request.
+ *
+ * It goes above the network tracker, so the log never shows this event as
+ * something the server sent. A `POST` with several requests is left alone:
+ * which of them were already answered is not known here.
+ */
+export function createOversizedEventReplyFetch(
+  inner: typeof fetch,
+): typeof fetch {
+  return async (input, init) => {
+    const response = await inner(input, init);
+    const ids = jsonRpcRequestIds(init?.body);
+    if (!response.ok || ids.length !== 1) return response;
+    return interceptOversizedEvent(response, (error, controller) => {
+      const reply = JSON.stringify(oversizedReplyFor(ids[0], error));
+      // The parser may be holding part of the over-limit event, whether or not
+      // it broke off in mid-line. A colon ends a partial line without making a
+      // whole one blank, which would dispatch the event as a message; ending it
+      // under a name of its own makes the SDK skip it.
+      controller.enqueue(
+        new TextEncoder().encode(`:\nevent: over-limit\n\ndata: ${reply}\n\n`),
+      );
+      controller.close();
+    });
   };
 }

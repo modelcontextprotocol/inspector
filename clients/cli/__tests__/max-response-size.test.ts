@@ -70,8 +70,12 @@ describe("--max-response-size", () => {
                   },
                 ],
               };
-        res.writeHead(200, { "content-type": "application/json" });
-        res.end(JSON.stringify({ jsonrpc: "2.0", id: message.id, result }));
+        const text = JSON.stringify({ jsonrpc: "2.0", id: message.id, result });
+        const asEvent = req.url === "/events";
+        res.writeHead(200, {
+          "content-type": asEvent ? "text/event-stream" : "application/json",
+        });
+        res.end(asEvent ? `data: ${text}\n\n` : text);
       });
     });
     await new Promise<void>((resolve) =>
@@ -113,6 +117,17 @@ describe("--max-response-size", () => {
     expectCliFailure(result);
     expect(result.stderr).toContain("1 MB limit");
     expect(result.stderr).toContain("--max-response-size <mb>");
+  });
+
+  it("names the limit for a reply sent as an event too, without a timeout", async () => {
+    const events = url.replace("/mcp", "/events");
+    expectCliSuccess(await list(events, "--transport", "http"));
+    const result = await list(
+      ...[events, "--transport", "http", "--max-response-size", "1"],
+    );
+    expectCliFailure(result);
+    expect(result.stderr).toContain("--max-response-size <mb>");
+    expect(result.stderr).not.toContain("timed out");
   });
 
   it("honours the stored limit and overrides it in either direction", async () => {

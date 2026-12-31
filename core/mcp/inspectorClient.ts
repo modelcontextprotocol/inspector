@@ -95,6 +95,7 @@ import {
   type EventsSubscriptionFilter,
 } from "./subscriptionAck.js";
 import { isNotificationStreamRefusal } from "./notificationStreamRefusal.js";
+import { ResponseTooLargeError } from "./responseSize.js";
 import {
   subscriptionListenRefusal,
   subscriptionListenRefusalMessage,
@@ -1616,6 +1617,9 @@ export class InspectorClient extends InspectorClientEventTarget {
       // managed list while the user was still deciding, and a declined step-up
       // left a working connection marked broken.
       if (isRequestStepUpChallenge(error)) return;
+      // Nor is a reply over the size limit: only its body was refused, and the
+      // request's rejection says so. "error" here made mcpdo open a new session.
+      if (error instanceof ResponseTooLargeError) return;
       const fail = (): void => {
         this.status = "error";
         this.dispatchTypedEvent("statusChange", this.status);

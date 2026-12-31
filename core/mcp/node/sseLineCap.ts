@@ -20,10 +20,11 @@
  * exceeds the limit, errors the stream with
  * {@link SseLineTooLongError} (its `kind` and message say which bound was
  * crossed) instead of delivering any more. The parser then holds at most about
- * one cap's worth of a line or an event. The error reaches the transport as a
- * stream failure, so it surfaces through the transport's `onerror` (and
- * rejects `start()` when it happens before the connection is up) naming the
- * limit, rather than as a hang or a crash.
+ * one cap's worth of a line or an event. The error rejects `start()` when it
+ * happens before the connection is up. After that, the requests waiting on the
+ * stream fail with it (see `createOversizedEventReplyFetch` and
+ * `challengeAwareSseTransport.ts`), and where it does not come with a request
+ * to answer it surfaces through the transport's `onerror`.
  *
  * `responseSizeCap.ts` decides which responses get this and which get a limit on
  * the whole body, and passes both the same per-server limit, so a result too

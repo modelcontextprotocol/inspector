@@ -1,9 +1,9 @@
 /**
  * The per-server limit on how much of one server response the Inspector will
  * buffer (`maxResponseSizeMb`): its default, its range, the check every entry
- * path applies, and the sentence that tells a user how to raise it. Isomorphic,
- * so the web form, the web backend, the config loader and the command-line
- * flags cannot disagree. The enforcement is `core/mcp/node/responseSizeCap.ts`.
+ * path applies, the error an over-limit reply fails with, and the sentence that
+ * tells a user how to raise it. Isomorphic, so the web form, the web backend,
+ * the config loader and the command-line flags cannot disagree. The enforcement is `core/mcp/node/responseSizeCap.ts`.
  */
 
 import type { InspectorServerSettings } from "./types.js";
@@ -45,6 +45,22 @@ export const RAISE_MAX_RESPONSE_SIZE_REMEDY =
   `the web client's Server Settings, pass --max-response-size <mb> on the ` +
   `command line, or set maxResponseSizeMb on the server's catalog or config ` +
   `entry (at most ${MAX_RESPONSE_SIZE_MB_CEILING}), then reconnect.`;
+
+/** The error reading an over-limit body fails with. */
+export class ResponseTooLargeError extends Error {
+  readonly limitBytes: number;
+
+  constructor(limitBytes: number, remedy: string) {
+    super(
+      `The server's response is larger than the ` +
+        `${limitBytes / BYTES_PER_MB} MB limit, so it was not read to the ` +
+        `end. ${remedy}`,
+    );
+    // Not "AbortError", which callers treat as a deliberate cancellation.
+    this.name = "ResponseTooLargeError";
+    this.limitBytes = limitBytes;
+  }
+}
 
 /** Whether `value` is a usable `maxResponseSizeMb`. */
 export function isMaxResponseSizeMb(value: unknown): value is number {

@@ -25,8 +25,9 @@ import {
 import { ClearButton } from "../../elements/ClearButton/ClearButton";
 import { JsonObjectInput } from "../../elements/JsonObjectInput/JsonObjectInput";
 import { CopyButton } from "../../elements/CopyButton/CopyButton";
+import { useValueChange } from "../../../hooks/useValueChange";
 import { redirectUrlProvider } from "../../../lib/authToken";
-import type { ChangeEvent } from "react";
+import { useState, type ChangeEvent } from "react";
 import type { ProtocolEra } from "@modelcontextprotocol/client";
 import type {
   InspectorServerSettings,
@@ -232,12 +233,16 @@ const LogSizeInput = NumberInput.withProps({
   step: 100,
 });
 
-// Whole MB only, and no `0`: the limit cannot be turned off.
+// Whole MB only, and no `0`: the limit cannot be turned off. `strict` refuses
+// the keystroke that would leave the range, so the field never shows a number
+// that was not stored.
 const ResponseSizeInput = NumberInput.withProps({
   min: 1,
   max: MAX_RESPONSE_SIZE_MB_CEILING,
+  clampBehavior: "strict",
   allowDecimal: false,
   allowNegative: false,
+  allowLeadingZeros: false,
   suffix: " MB",
 });
 
@@ -325,6 +330,36 @@ const ClearStoredOAuthHint = Text.withProps({
   flex: 1,
   miw: "12rem",
 });
+
+/**
+ * The Max Response Size field. It may be empty while a new number is being
+ * typed; that is never stored, and leaving it empty brings the stored one back.
+ */
+function MaxResponseSizeField({
+  value,
+  onChange,
+}: {
+  value: number;
+  onChange: (mb: number) => void;
+}) {
+  const [draft, setDraft] = useState<number | string>(value);
+  useValueChange(value, setDraft);
+
+  function handleChange(next: number | string) {
+    setDraft(next);
+    if (typeof next === "number") onChange(next);
+  }
+
+  return (
+    <ResponseSizeInput
+      label="Max Response Size"
+      description={`Largest single response to accept from this server: a JSON reply, or one event of a stream. A larger one fails with an error instead of using up the Inspector's memory. Defaults to ${DEFAULT_MAX_RESPONSE_SIZE_MB} MB; at most ${MAX_RESPONSE_SIZE_MB_CEILING}. Takes effect on the next connect.`}
+      value={draft}
+      onChange={handleChange}
+      onBlur={() => setDraft(value)}
+    />
+  );
+}
 
 function KeyValueRows({
   items,
@@ -624,17 +659,6 @@ export function ServerSettingsForm({
   };
   const maxResponseSizeMb =
     settings.maxResponseSizeMb ?? DEFAULT_MAX_RESPONSE_SIZE_MB;
-  const handleMaxResponseSizeChange = (value: number | string) => {
-    // Mantine emits "" on a clear, which leaves the current limit standing. It
-    // also emits a typed value outside the range before any blur, so clamp here:
-    // the field would otherwise go on showing a number that was never stored.
-    const parsed = typeof value === "number" ? value : parseInt(value, 10);
-    onMaxResponseSizeChange(
-      Number.isNaN(parsed)
-        ? maxResponseSizeMb
-        : Math.min(MAX_RESPONSE_SIZE_MB_CEILING, Math.max(1, parsed)),
-    );
-  };
   // Absent settings render as the defaults `verifySkills` will actually apply.
   const skillCatalogBudget = resolveSkillCatalogBudget(settings);
   const handleSkillCatalogLimitChange =
@@ -887,11 +911,9 @@ export function ServerSettingsForm({
               onChange={handleMaxFetchRequestsChange}
             />
             {isHttp ? (
-              <ResponseSizeInput
-                label="Max Response Size"
-                description={`Largest single response to accept from this server: a JSON reply, or one event of a stream. A larger one fails with an error instead of using up the Inspector's memory. Defaults to ${DEFAULT_MAX_RESPONSE_SIZE_MB} MB; at most ${MAX_RESPONSE_SIZE_MB_CEILING}. Takes effect on the next connect.`}
+              <MaxResponseSizeField
                 value={maxResponseSizeMb}
-                onChange={handleMaxResponseSizeChange}
+                onChange={onMaxResponseSizeChange}
               />
             ) : null}
             {isStdio ? (

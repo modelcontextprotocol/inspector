@@ -37,7 +37,10 @@ import { skipsIssuerMetadataValidation } from "../../auth/ema/resourceContext.js
 import { createNotificationHeadersFetch } from "./notificationHeadersFetch.js";
 import { createSuppressNotificationStreamFetch } from "./suppressNotificationStreamFetch.js";
 import { createCookieJarWrapper } from "./cookieJarFetch.js";
-import { createResponseSizeCapFetch } from "./responseSizeCap.js";
+import {
+  createOversizedEventReplyFetch,
+  createResponseSizeCapFetch,
+} from "./responseSizeCap.js";
 import { createOriginScopedHeadersFetch } from "./originScopedHeadersFetch.js";
 
 /**
@@ -280,7 +283,7 @@ export function createTransportNode(
     // disjoint requests (notification POSTs vs. the endpoint's SSE GET), so
     // their relative order is free.
     const stampedFetch = createNotificationHeadersFetch(
-      fetchWithOptionalAuthIntercept,
+      createOversizedEventReplyFetch(fetchWithOptionalAuthIntercept),
     );
     const httpFetch =
       settings?.suppressNotificationStream === true
