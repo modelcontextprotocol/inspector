@@ -4796,11 +4796,59 @@ describe("SchemaForm notes on what the fields leave out", () => {
     expect(screen.queryByText(DECLINED)).toBeNull();
   });
 
+  const nestAnyOf = (levels: number, inner: unknown) => {
+    let member = inner;
+    for (let i = 0; i < levels; i++) member = { anyOf: [member] };
+    return member;
+  };
+
+  it.each<[string, unknown]>([
+    ["declares another argument", { allOf: [{ properties: { x: {} } }] }],
+    ["requires another argument", { oneOf: [{ required: ["x"] }] }],
+    ["has an unresolved reference", { allOf: [{ $ref: "other.json" }] }],
+    ["nests past the bound", nestAnyOf(MAX_DEPTH + 1, { required: ["u"] })],
+  ])("points to the JSON editor when a nested member %s", (_kind, member) => {
+    renderWithMantine(
+      <SchemaForm
+        schema={withUnion({ anyOf: [member, { required: ["u"] }] })}
+        values={{}}
+        onChange={vi.fn()}
+      />,
+    );
+    expect(screen.getByText(DECLINED)).toBeInTheDocument();
+  });
+
   it.each<[string, Record<string, unknown>]>([
     ["there is no union", {}],
     [
       "the union only narrows the fields shown",
       { anyOf: [{ required: ["u"] }, { properties: { u: { minLength: 1 } } }] },
+    ],
+    [
+      "a nested member only requires a field shown",
+      { anyOf: [{ allOf: [{ required: ["u"] }] }, { required: ["u"] }] },
+    ],
+    [
+      "a nested union only narrows the fields shown",
+      {
+        anyOf: [
+          { anyOf: [{ required: ["u"] }, { required: ["u"] }] },
+          { properties: { u: { const: "z" } } },
+        ],
+      },
+    ],
+    [
+      "a member forbids an argument",
+      {
+        anyOf: [
+          { required: ["u"], properties: { zz: false } },
+          { required: ["u"] },
+        ],
+      },
+    ],
+    [
+      "composition at the bound adds nothing",
+      { anyOf: [nestAnyOf(MAX_DEPTH, { required: ["u"] })] },
     ],
   ])("says nothing when %s", (_kind, rest) => {
     renderWithMantine(

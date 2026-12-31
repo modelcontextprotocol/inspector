@@ -356,20 +356,35 @@ function indexOfMember(members: unknown[], value: unknown): number {
  * Whether a member of a declined union takes an argument the root's own fields
  * do not show. One that only narrows those fields (`anyOf` over which of them
  * is required, say) leaves nothing out of the form.
+ *
+ * Nested composition is read the same way. What cannot be read, an unresolved
+ * `$ref` or composition nested past the bound, is unknown rather than empty, so
+ * it counts. A property whose schema is `false` is one the member forbids.
  */
 function addsFields(
   member: unknown,
   shown: NonNullable<InspectorFormSchema["properties"]>,
+  depth = 0,
 ): boolean {
+  if (depth > MAX_DEPTH) return true;
+  const schema = withReadableKeywords(member);
+  if ("$ref" in schema) return true;
   const {
     properties = {},
     required = [],
-    ...rest
-  } = withReadableKeywords(member);
+    allOf = [],
+    anyOf = [],
+    oneOf = [],
+  } = schema;
+  // Entries read as unknown: a boolean schema is legal here but not in the type.
+  const declared = Object.entries<unknown>(properties)
+    .filter(([, property]) => property !== false)
+    .map(([name]) => name);
   return (
-    [...Object.keys(properties), ...required].some(
-      (name) => !Object.hasOwn(shown, name),
-    ) || declaresAnyFields(rest)
+    [...declared, ...required].some((name) => !Object.hasOwn(shown, name)) ||
+    [...allOf, ...anyOf, ...oneOf].some((nested) =>
+      addsFields(nested, shown, depth + 1),
+    )
   );
 }
 
