@@ -9,7 +9,8 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { parseMaxResponseSize } from "@inspector/core/cli/handlers/max-response-size.js";
-import { UsageError } from "@inspector/core/cli/exit-codes.js";
+import { EXIT_CODES, UsageError } from "@inspector/core/cli/exit-codes.js";
+import { oversizedReply } from "@inspector/core/mcp/responseSize.js";
 import { runCli } from "./helpers/cli-runner.js";
 import { expectCliFailure, expectCliSuccess } from "./helpers/assertions.js";
 
@@ -54,6 +55,13 @@ describe("--max-response-size", () => {
           res.writeHead(202).end();
           return;
         }
+        if (req.url === "/look-alike" && message.method === "tools/list") {
+          // What the Inspector would report, but sent by the server.
+          const error = oversizedReply(message.id, 1024 * 1024);
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end(JSON.stringify(error));
+          return;
+        }
         const result =
           message.method === "initialize"
             ? {
@@ -93,6 +101,26 @@ describe("--max-response-size", () => {
   const list = (...args: string[]) =>
     runCli([...args, "--method", "tools/list", "--format", "json"]);
 
+  const envelopeOf = (result: { stderr: string }) =>
+    (
+      JSON.parse(result.stderr.trim().split("\n").at(-1)!) as {
+        error: Record<string, unknown>;
+      }
+    ).error;
+
+  /** The Inspector's limit, not an answer from the server. */
+  function expectOverLimit(result: {
+    exitCode: number | null;
+    stderr: string;
+  }) {
+    expect(result.exitCode).toBe(1);
+    const envelope = envelopeOf(result);
+    expect(envelope.code).toBe("error");
+    expect(envelope).not.toHaveProperty("jsonRpcCode");
+    expect(envelope.message).toContain("1 MB limit");
+    expect(envelope.message).toContain("--max-response-size <mb>");
+  }
+
   /** A config file whose one server stores `maxResponseSizeMb`. */
   function configWith(maxResponseSizeMb: number): string {
     const file = path.join(dir, `limit-${maxResponseSizeMb}.json`);
@@ -114,9 +142,7 @@ describe("--max-response-size", () => {
       "--max-response-size",
       "1",
     );
-    expectCliFailure(result);
-    expect(result.stderr).toContain("1 MB limit");
-    expect(result.stderr).toContain("--max-response-size <mb>");
+    expectOverLimit(result);
   });
 
   it("names the limit for a reply sent as an event too, without a timeout", async () => {
@@ -125,9 +151,18 @@ describe("--max-response-size", () => {
     const result = await list(
       ...[events, "--transport", "http", "--max-response-size", "1"],
     );
-    expectCliFailure(result);
-    expect(result.stderr).toContain("--max-response-size <mb>");
-    expect(result.stderr).not.toContain("timed out");
+    expectOverLimit(result);
+  });
+
+  it("reports a server's look-alike error as the server's", async () => {
+    const result = await list(
+      ...[url.replace("/mcp", "/look-alike"), "--transport", "http"],
+    );
+    expect(result.exitCode).toBe(EXIT_CODES.TOOL_ERROR);
+    expect(envelopeOf(result)).toMatchObject({
+      code: "server_error",
+      jsonRpcCode: -32603,
+    });
   });
 
   it("honours the stored limit and overrides it in either direction", async () => {

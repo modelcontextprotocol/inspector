@@ -1,9 +1,13 @@
 /** `maxResponseSizeMb`'s range check and resolution (`core/mcp/responseSize.ts`). */
 import { describe, it, expect } from "vitest";
+import { ProtocolError } from "@modelcontextprotocol/client";
 import {
   DEFAULT_MAX_RESPONSE_SIZE_MB,
   MAX_RESPONSE_SIZE_MB_CEILING,
+  ResponseTooLargeError,
   isMaxResponseSizeMb,
+  oversizedReply,
+  oversizedReplyError,
   resolveMaxResponseBytes,
 } from "@inspector/core/mcp/responseSize.js";
 
@@ -43,4 +47,27 @@ describe("resolveMaxResponseBytes", () => {
     (maxResponseSizeMb) =>
       expect(resolveMaxResponseBytes({ maxResponseSizeMb })).toBe(16 * MIB),
   );
+});
+
+describe("oversizedReplyError", () => {
+  const reply = oversizedReply(7, MIB);
+
+  it("recognizes the reply and the SDK's rejection made from it", () => {
+    const { code, message, data } = reply.error;
+    const rejection = ProtocolError.fromError(code, message, data);
+    for (const value of [reply, rejection]) {
+      const error = oversizedReplyError(value);
+      expect(error).toBeInstanceOf(ResponseTooLargeError);
+      expect(error).toMatchObject({ limitBytes: MIB, message });
+    }
+  });
+
+  it.each([
+    ["a reply with the same content", JSON.parse(JSON.stringify(reply))],
+    ["an error with no data", new ProtocolError(-32603, "x")],
+    ["a result", { jsonrpc: "2.0", id: 7, result: {} }],
+    ["no object at all", "x"],
+  ])("does not recognize %s", (_name, value) => {
+    expect(oversizedReplyError(value)).toBeUndefined();
+  });
 });

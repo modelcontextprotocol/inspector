@@ -24,15 +24,12 @@
 import { SSEClientTransport, SseError } from "@modelcontextprotocol/client";
 import type {
   JSONRPCMessage,
-  RequestId,
   SSEClientTransportOptions,
 } from "@modelcontextprotocol/client";
 import { AuthChallengeError } from "../../auth/challenge.js";
-import {
-  interceptOversizedEvent,
-  oversizedReplyFor,
-} from "./responseSizeCap.js";
-import type { SseLineTooLongError } from "./sseLineCap.js";
+import { oversizedReply } from "../responseSize.js";
+import { UnansweredRequests } from "./oversizedReplies.js";
+import { interceptOversizedEvent } from "./responseSizeCap.js";
 
 /**
  * How long `close()` lets the body of an error status go on arriving. The
@@ -55,8 +52,7 @@ export class ChallengeAwareSSEClientTransport extends SSEClientTransport {
   private streamChallenge: AuthChallengeError | undefined;
   /** The latest stream request, for `close()` to release. */
   private stream: { abort: AbortController; refused: boolean } | undefined;
-  /** Requests sent and not yet answered. */
-  private readonly unanswered = new Set<RequestId>();
+  private readonly unanswered = new UnansweredRequests();
 
   constructor(url: URL, options: ChallengeAwareSseTransportOptions) {
     const streamFetch: typeof fetch = options.eventSourceInit.fetch;
@@ -79,7 +75,10 @@ export class ChallengeAwareSSEClientTransport extends SSEClientTransport {
             });
             stream.refused = !response.ok;
             return interceptOversizedEvent(response, (error, controller) => {
-              this.failUnanswered(error);
+              // Every reply still to come was lost with the stream.
+              for (const id of this.unanswered.takeAll()) {
+                this.onmessage?.(oversizedReply(id, error.limitBytes));
+              }
               controller.error(error);
             });
           } catch (err) {
@@ -91,15 +90,8 @@ export class ChallengeAwareSSEClientTransport extends SSEClientTransport {
     });
   }
 
-  override async send(message: JSONRPCMessage): Promise<void> {
-    const id = "method" in message && "id" in message ? message.id : undefined;
-    if (id !== undefined) this.unanswered.add(id);
-    try {
-      await super.send(message);
-    } catch (err) {
-      if (id !== undefined) this.unanswered.delete(id);
-      throw err;
-    }
+  override send(message: JSONRPCMessage): Promise<void> {
+    return this.unanswered.sending(message, () => super.send(message));
   }
 
   override async close(): Promise<void> {
@@ -113,20 +105,11 @@ export class ChallengeAwareSSEClientTransport extends SSEClientTransport {
     }
   }
 
-  /** Answer every outstanding request with the error that ended the stream. */
-  private failUnanswered(error: SseLineTooLongError): void {
-    const ids = [...this.unanswered];
-    this.unanswered.clear();
-    for (const id of ids) this.onmessage?.(oversizedReplyFor(id, error));
-  }
-
   override async start(): Promise<void> {
     // Callers set `onmessage` before `start()`, as the SDK requires.
     const deliver = this.onmessage;
     this.onmessage = (message) => {
-      if (!("method" in message) && message.id !== undefined) {
-        this.unanswered.delete(message.id);
-      }
+      this.unanswered.received(message);
       deliver?.(message);
     };
     try {

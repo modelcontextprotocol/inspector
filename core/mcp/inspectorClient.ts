@@ -95,7 +95,7 @@ import {
   type EventsSubscriptionFilter,
 } from "./subscriptionAck.js";
 import { isNotificationStreamRefusal } from "./notificationStreamRefusal.js";
-import { ResponseTooLargeError } from "./responseSize.js";
+import { oversizedReplyError, ResponseTooLargeError } from "./responseSize.js";
 import {
   subscriptionListenRefusal,
   subscriptionListenRefusalMessage,
@@ -1363,9 +1363,12 @@ export class InspectorClient extends InspectorClientEventTarget {
    * funnel above and the raw-wire channel that bypasses it (modern-era tool
    * calls and task operations), so a caller sees the same error whichever
    * path its request took: a timeout with the connection's state (#2318), a
-   * `429` named as rate limiting (#2442), anything else untouched.
+   * `429` named as rate limiting (#2442), our own reply for one over the size
+   * limit as that error, anything else untouched.
    */
   private annotateRequestError(err: unknown, method: string): unknown {
+    const overLimit = oversizedReplyError(err);
+    if (overLimit) return overLimit;
     return annotateRateLimit(
       annotateRequestTimeout(err, method, this.getConnectionDiagnostics()),
       method,
@@ -1405,6 +1408,18 @@ export class InspectorClient extends InspectorClientEventTarget {
   }
 
   private createMessageTrackingCallbacks(): MessageTrackingCallbacks {
+    const failRequest = (id: RequestId, error: unknown): void => {
+      if (this.outstandingRequests.delete(id)) {
+        this.dispatchConnectionDiagnosticsChange();
+      }
+      // The request's log entry is resolved too: no response frame is
+      // coming for it, so without this it reads "Pending" forever — even
+      // when the server answered with a definitive HTTP refusal (#2721).
+      this.dispatchTypedEvent("requestFailed", {
+        id,
+        reason: describeSendFailure(error),
+      });
+    };
     return {
       trackRequest: (message: JSONRPCRequest, origin: MessageOrigin) => {
         if (origin === "client") {
@@ -1441,16 +1456,7 @@ export class InspectorClient extends InspectorClientEventTarget {
         // knows which request it failed, so it is where that request's own
         // `Retry-After` goes onto it (#2442).
         attachRetryAfter(error, this.rateLimits.take(message.id));
-        if (this.outstandingRequests.delete(message.id)) {
-          this.dispatchConnectionDiagnosticsChange();
-        }
-        // The request's log entry is resolved too: no response frame is
-        // coming for it, so without this it reads "Pending" forever — even
-        // when the server answered with a definitive HTTP refusal (#2721).
-        this.dispatchTypedEvent("requestFailed", {
-          id: message.id,
-          reason: describeSendFailure(error),
-        });
+        failRequest(message.id, error);
       },
       trackResponse: (
         message: JSONRPCResultResponse | JSONRPCErrorResponse,
@@ -1462,6 +1468,14 @@ export class InspectorClient extends InspectorClientEventTarget {
         // it optional for an error frame the server couldn't attribute — such a
         // frame answers no specific request, so it is skipped.
         const responseId = message.id;
+        // Our own stand-in for a reply over the size limit: the server sent no
+        // such response, so the log records a request that failed, as it does
+        // for an over-limit JSON reply.
+        const overLimit = oversizedReplyError(message);
+        if (overLimit && responseId !== undefined) {
+          failRequest(responseId, overLimit);
+          return;
+        }
         if (origin === "server" && responseId !== undefined) {
           const method = this.outstandingRequests.get(responseId)?.method;
           this.outstandingRequests.delete(responseId);

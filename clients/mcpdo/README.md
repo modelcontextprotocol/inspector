@@ -291,6 +291,9 @@ mcpdo connect https://example.com/mcp --elicit url
 mcpdo accepts at most 16 MB in a single response from an HTTP server: one JSON
 reply, or one event of a stream. A larger one fails with an error naming the
 limit, so that one server cannot exhaust the daemon every connection shares.
+The exception is a result delivered on a resumed stream (or in answer to a
+`POST` carrying several requests): the connection reports the limit, and the
+call can stay pending until its timeout.
 `--max-response-size <mb>` on `connect` changes it for that connection, as a
 whole number from 1 to 256, and overrides the entry's
 [`maxResponseSizeMb`](../../docs/mcp-server-configuration.md#inspector-specific-per-server-fields):

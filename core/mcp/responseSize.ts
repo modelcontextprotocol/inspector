@@ -6,6 +6,11 @@
  * the config loader and the command-line flags cannot disagree. The enforcement is `core/mcp/node/responseSizeCap.ts`.
  */
 
+import type {
+  JSONRPCErrorResponse,
+  RequestId,
+} from "@modelcontextprotocol/client";
+import { isRecord } from "../json/isRecord.js";
 import type { InspectorServerSettings } from "./types.js";
 
 /** One MB, as the setting counts it: 1024 * 1024 bytes. */
@@ -60,6 +65,50 @@ export class ResponseTooLargeError extends Error {
     this.name = "ResponseTooLargeError";
     this.limitBytes = limitBytes;
   }
+}
+
+/** The error behind each {@link oversizedReply}, by its `error.data` object. */
+const oversizedReplyErrors = new WeakMap<object, ResponseTooLargeError>();
+
+/**
+ * A JSON-RPC error reply, made by the Inspector, that settles request `id`
+ * when the server's own reply was over the limit.
+ *
+ * It is told apart from an error the server sent by the identity of its `data`
+ * object, which the SDK carries over onto the error it rejects the request
+ * with. A server can send the same content but not the same object. Identity
+ * does not survive serialization, so the web backend says which replies are its
+ * own in a field beside the message, and the browser makes the reply anew.
+ */
+export function oversizedReply(
+  id: RequestId,
+  limitBytes: number,
+): JSONRPCErrorResponse {
+  const error = new ResponseTooLargeError(
+    limitBytes,
+    RAISE_MAX_RESPONSE_SIZE_REMEDY,
+  );
+  const data = { limitBytes };
+  oversizedReplyErrors.set(data, error);
+  return {
+    jsonrpc: "2.0",
+    id,
+    // Internal error is the nearest standard code.
+    error: { code: -32603, message: error.message, data },
+  };
+}
+
+/**
+ * The size-limit error that `value` stands for, when it is an
+ * {@link oversizedReply} or the SDK's rejection made from one.
+ */
+export function oversizedReplyError(
+  value: unknown,
+): ResponseTooLargeError | undefined {
+  const error = isRecord(value) && "error" in value ? value.error : value;
+  return isRecord(error) && isRecord(error.data)
+    ? oversizedReplyErrors.get(error.data)
+    : undefined;
 }
 
 /** Whether `value` is a usable `maxResponseSizeMb`. */

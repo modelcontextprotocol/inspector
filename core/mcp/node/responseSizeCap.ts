@@ -33,6 +33,7 @@
  * started.
  */
 
+import type { RequestId } from "@modelcontextprotocol/client";
 import { isRecord } from "../../json/isRecord.js";
 import {
   BYTES_PER_MB,
@@ -203,7 +204,7 @@ export function limitWholeBody(
 }
 
 /** The ids of the JSON-RPC requests in `body`, a message or a batch of them. */
-function jsonRpcRequestIds(body: unknown): unknown[] {
+function jsonRpcRequestIds(body: unknown): RequestId[] {
   if (typeof body !== "string") return [];
   let parsed: unknown;
   try {
@@ -213,7 +214,9 @@ function jsonRpcRequestIds(body: unknown): unknown[] {
   }
   return (Array.isArray(parsed) ? parsed : [parsed]).flatMap(
     (message: unknown) =>
-      isRecord(message) && "method" in message && "id" in message
+      isRecord(message) &&
+      "method" in message &&
+      (typeof message.id === "string" || typeof message.id === "number")
         ? [message.id]
         : [],
   );
@@ -299,19 +302,6 @@ export function createResponseSizeCapFetch(
 }
 
 /**
- * The JSON-RPC error that settles request `id` when the event carrying its
- * reply was over the limit. Internal error is the nearest standard code; the
- * message is what tells the user what happened.
- */
-export function oversizedReplyFor<Id>(id: Id, error: SseLineTooLongError) {
-  return {
-    jsonrpc: "2.0" as const,
-    id,
-    error: { code: -32603, message: error.message },
-  };
-}
-
-/**
  * `response` with `onOversized` deciding how its body ends when an event in it
  * was over the limit. It must close the stream or error it.
  */
@@ -359,21 +349,28 @@ export function interceptOversizedEvent(
  * The SDK reports a failed reply stream through `onerror` alone. Nothing
  * settles the request, which then waits out its timeout, and a stream the
  * server gave event ids to is requested again, over-limit event included. So
- * instead of failing, the stream ends with an error reply to the request.
+ * instead of failing, the stream ends with a placeholder reply, under the id
+ * that `placeholderFor` returns for the request. The transport replaces it
+ * with the error (`oversizedReplies.ts`).
  *
  * It goes above the network tracker, so the log never shows this event as
  * something the server sent. A `POST` with several requests is left alone:
- * which of them were already answered is not known here.
+ * which of them this reply was for is not known here.
  */
 export function createOversizedEventReplyFetch(
   inner: typeof fetch,
+  placeholderFor: (id: RequestId, limitBytes: number) => RequestId,
 ): typeof fetch {
   return async (input, init) => {
     const response = await inner(input, init);
-    const ids = jsonRpcRequestIds(init?.body);
-    if (!response.ok || ids.length !== 1) return response;
+    const [id, ...others] = jsonRpcRequestIds(init?.body);
+    if (!response.ok || id === undefined || others.length > 0) return response;
     return interceptOversizedEvent(response, (error, controller) => {
-      const reply = JSON.stringify(oversizedReplyFor(ids[0], error));
+      const reply = JSON.stringify({
+        jsonrpc: "2.0",
+        id: placeholderFor(id, error.limitBytes),
+        error: { code: -32603, message: error.name },
+      });
       // The parser may be holding part of the over-limit event, whether or not
       // it broke off in mid-line. A colon ends a partial line without making a
       // whole one blank, which would dispatch the event as a message; ending it

@@ -349,9 +349,7 @@ describe("createTransportNode applies the SSE line cap", () => {
     expect(messages[0]).toMatchObject({
       id: REQUEST.id,
       error: {
-        message: expect.stringContaining(
-          `${DEFAULT_LIMIT_BYTES}-byte event-size limit`,
-        ),
+        message: expect.stringContaining("16 MB limit"),
       },
     });
     expect(errors).toEqual([]);
@@ -375,9 +373,7 @@ describe("createTransportNode applies the SSE line cap", () => {
     expect(messages[0]).toMatchObject({
       id: REQUEST.id,
       error: {
-        message: expect.stringContaining(
-          `${DEFAULT_LIMIT_BYTES}-byte line-length limit`,
-        ),
+        message: expect.stringContaining("16 MB limit"),
       },
     });
     expect(errors).toEqual([]);

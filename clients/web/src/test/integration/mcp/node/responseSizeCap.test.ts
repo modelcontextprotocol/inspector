@@ -22,10 +22,17 @@ import {
   createResponseSizeCapFetch,
   limitWholeBody,
 } from "@inspector/core/mcp/node/responseSizeCap.js";
-import { ResponseTooLargeError } from "@inspector/core/mcp/responseSize.js";
+import {
+  ResponseTooLargeError,
+  oversizedReply,
+  oversizedReplyError,
+} from "@inspector/core/mcp/responseSize.js";
 import { SseLineTooLongError } from "@inspector/core/mcp/node/sseLineCap.js";
+import { createRemoteTransport } from "@inspector/core/mcp/remote/createRemoteTransport.js";
+import { createRemoteApp } from "@inspector/core/mcp/remote/node/server.js";
 import { createTransportNode } from "@inspector/core/mcp/node/transport.js";
 import { InspectorClient } from "@inspector/core/mcp/inspectorClient.js";
+import { MessageLogState } from "@inspector/core/mcp/state/messageLogState.js";
 import { AuthChallengeError } from "@inspector/core/auth/challenge.js";
 import type { InspectorServerSettings } from "@inspector/core/mcp/types.js";
 import { EMPTY_SETTINGS } from "../../../../utils/serverSettingsDefaults";
@@ -553,13 +560,33 @@ describe("createTransportNode", () => {
     await vi.waitFor(() => expect(low.messages).toHaveLength(1));
     expect(low.messages[0]).toMatchObject({
       id: 1,
-      error: { message: expect.stringContaining(`${MIB}-byte`) },
+      error: { message: expect.stringContaining("1 MB limit") },
     });
+    expect(oversizedReplyError(low.messages[0])).toBeInstanceOf(
+      ResponseTooLargeError,
+    );
     expect(low.errors).toEqual([]);
     expect(bodies.join()).not.toContain("over-limit");
     const high = await open({ maxResponseSizeMb: 3 });
     await high.transport.send(REQUEST);
     await vi.waitFor(() => expect(high.messages).toHaveLength(1));
+  });
+
+  it("sends no second reply for a request that already has one", async () => {
+    let ended = false;
+    handler = (_req, res) => {
+      res.on("close", () => (ended = true));
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.end(`data: ${reply(0)}\n\ndata: ${reply(2)}\n\n`);
+    };
+    const { transport, messages, errors } = await open({
+      maxResponseSizeMb: 1,
+    });
+    await transport.send(REQUEST);
+    await vi.waitFor(() => expect(ended).toBe(true));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(messages).toEqual([JSON.parse(reply(0))]);
+    expect(errors).toEqual([]);
   });
 
   it("does not ask again for a resumable reply that was over the limit", async () => {
@@ -696,9 +723,25 @@ describe("createTransportNode", () => {
     expect(cookies).toEqual([undefined, "a=1; b=2"]);
   });
 
-  it.each(["application/json", "text/event-stream"])(
-    "fails only the call, not the connection, for an over-limit %s reply",
-    async (type) => {
+  // The last case is a server that sends exactly what the Inspector would.
+  it.each([
+    ["an over-limit JSON reply", "application/json", false, false],
+    ["an over-limit event", "text/event-stream", false, false],
+    ["a server's look-alike error", "text/event-stream", true, false],
+    ["an over-limit event, in the browser", "text/event-stream", false, true],
+    ["a look-alike error, in the browser", "text/event-stream", true, true],
+  ])(
+    "fails only the call, not the connection, for %s",
+    async (_name, type, lookAlike, inBrowser) => {
+      const { app, authToken } = createRemoteApp({
+        initialConfig: { defaultEnvironment: {} },
+      });
+      const browserTransport = createRemoteTransport({
+        baseUrl: "http://backend",
+        authToken,
+        // The backend's own handler, without a socket in between.
+        fetchFn: async (input, init) => app.fetch(new Request(input, init)),
+      });
       const methods: string[] = [];
       server.removeAllListeners("request");
       server.on("request", (req: IncomingMessage, res: ServerResponse) => {
@@ -731,11 +774,11 @@ describe("createTransportNode", () => {
               content: [{ type: "text", text: "a".repeat(2 * MIB) }],
             },
           };
-          const text = JSON.stringify({
-            jsonrpc: "2.0",
-            id,
-            result: results[method] ?? {},
-          });
+          const text = JSON.stringify(
+            lookAlike && method === "tools/call"
+              ? oversizedReply(id, MIB)
+              : { jsonrpc: "2.0", id, result: results[method] ?? {} },
+          );
           res.writeHead(200, { "content-type": type });
           res.end(type === "application/json" ? text : `data: ${text}\n\n`);
         });
@@ -743,16 +786,32 @@ describe("createTransportNode", () => {
       const client = new InspectorClient(
         { type: "streamable-http", url },
         {
-          environment: { transport: createTransportNode },
+          environment: {
+            transport: inBrowser ? browserTransport : createTransportNode,
+          },
           serverSettings: settings({ maxResponseSizeMb: 1 }),
         },
       );
+      const log = new MessageLogState(client);
       await client.connect();
       try {
         const { tools } = await client.listTools();
-        await expect(client.callTool(tools[0]!, {})).rejects.toThrow(
-          "--max-response-size",
+        const err = await failure(client.callTool(tools[0]!, {}));
+        expect(String(err)).toContain("--max-response-size");
+        expect(err instanceof ResponseTooLargeError).toBe(!lookAlike);
+        // The log shows a response only when the server sent one.
+        const entry = log
+          .getMessages()
+          .find(
+            (m) => "method" in m.message && m.message.method === "tools/call",
+          );
+        expect(entry?.response !== undefined).toBe(lookAlike);
+        expect(entry?.clientError).toEqual(
+          lookAlike ? undefined : expect.stringContaining("1 MB limit"),
         );
+        expect(
+          log.getMessages().filter((m) => m.direction === "response"),
+        ).toEqual([]);
         expect(client.getStatus()).toBe("connected");
         expect((await client.listTools()).tools).toHaveLength(1);
         expect(methods.filter((m) => m === "initialize")).toHaveLength(1);
@@ -812,14 +871,31 @@ describe("createTransportNode", () => {
         // Request 1 had its reply, so only 2 is failed.
         expect(messages[1]).toMatchObject({
           id: 2,
-          error: { message: expect.stringContaining(`${MIB}-byte`) },
+          error: { message: expect.stringContaining("1 MB limit") },
         });
+        expect(oversizedReplyError(messages[1])).toBeDefined();
         await vi.waitFor(() =>
           expect(errors.map(String).join()).toContain(`${MIB}-byte`),
         );
         await transport.close();
       },
     );
+
+    it("does not fail a request that was cancelled", async () => {
+      const { transport, messages, errors } = await connect({
+        maxResponseSizeMb: 1,
+      });
+      await transport.send(REQUEST);
+      await transport.send({
+        jsonrpc: "2.0",
+        method: "notifications/cancelled",
+        params: { requestId: 1 },
+      });
+      stream!.write(`data: ${"a".repeat(2 * MIB)}`);
+      await vi.waitFor(() => expect(errors).toHaveLength(1));
+      expect(messages).toEqual([]);
+      await transport.close();
+    });
 
     it("does not fail a request whose own POST already failed", async () => {
       const { transport, messages, errors } = await connect({
