@@ -57,6 +57,10 @@ import {
   withConnectTimeout,
 } from "@inspector/core/cli/handlers/connect-timeout.js";
 import {
+  MAX_RESPONSE_SIZE_DESCRIPTION,
+  parseMaxResponseSize,
+} from "@inspector/core/cli/handlers/max-response-size.js";
+import {
   listServerEntries,
   showServerEntry,
 } from "@inspector/core/cli/handlers/servers-list.js";
@@ -1523,6 +1527,11 @@ async function parseArgs(
       },
     )
     .option(
+      "--max-response-size <mb>",
+      MAX_RESPONSE_SIZE_DESCRIPTION,
+      parseMaxResponseSize,
+    )
+    .option(
       "--protocol-era <era>",
       "Protocol era to negotiate: legacy, auto, or modern. Overrides the file-level protocolEra for --catalog/--config runs; ad-hoc --server-url / target runs otherwise default to legacy.",
       parseProtocolEra,
@@ -1722,6 +1731,7 @@ async function parseArgs(
     requireDigests?: boolean;
     cursor?: string;
     connectTimeout?: number;
+    maxResponseSize?: number;
     protocolEra?: ServerProtocolEra;
     skillCatalogMaxSkills?: number;
     skillCatalogMaxBytes?: number;
@@ -2151,6 +2161,9 @@ async function parseArgs(
     // web sets in Server Settings, read by `verifySkills` (#2420).
     skillCatalogMaxSkills: options.skillCatalogMaxSkills,
     skillCatalogMaxBytes: options.skillCatalogMaxBytes,
+    // `--max-response-size` overrides the file's `maxResponseSizeMb` the same
+    // way.
+    maxResponseSizeMb: options.maxResponseSize,
     // `--dpop` turns on `oauth.dpop` the same way, so an ad-hoc `--server-url`
     // run can opt in without an mcp.json entry (#3193).
     dpop: options.dpop === true,

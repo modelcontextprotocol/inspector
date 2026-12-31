@@ -286,6 +286,19 @@ mcpdo connect my-server --config path/to/mcp.json --elicit off
 mcpdo connect https://example.com/mcp --elicit url
 ```
 
+### Response size limit (`connect --max-response-size`)
+
+mcpdo accepts at most 16 MB in a single response from an HTTP server: one JSON
+reply, or one event of a stream. A larger one fails with an error naming the
+limit, so that one server cannot exhaust the daemon every connection shares.
+`--max-response-size <mb>` on `connect` changes it for that connection, as a
+whole number from 1 to 256, and overrides the entry's
+[`maxResponseSizeMb`](../../docs/mcp-server-configuration.md#inspector-specific-per-server-fields):
+
+```bash
+mcpdo connect my-server --config path/to/mcp.json --max-response-size 64
+```
+
 ### DPoP (`connect --dpop`)
 
 `--dpop` ([#3193](https://github.com/modelcontextprotocol/inspector/issues/3193))

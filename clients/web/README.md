@@ -563,6 +563,10 @@ The web backend connects to remote MCP servers through the shared Node fetch (`c
 
 The proxy sits at the **bottom** of the fetch stack rather than wrapping the transport's fetch, and both undici halves must come from the same copy — see [HTTP proxy support](../cli/README.md#http-proxy-support) in the CLI README for why ([#2067](https://github.com/modelcontextprotocol/inspector/issues/2067)).
 
+## Response size limit
+
+One response from a server over HTTP may be at most 16 MB: one JSON reply, or one event of a stream, counted after decompression. A larger one fails with an error naming the limit instead of using up the memory of the backend every session shares. **Server Settings → Options → Max Response Size** changes it per server (1 to 256 MB, from the next connect); it is stored as [`maxResponseSizeMb`](../../docs/mcp-server-configuration.md#inspector-specific-per-server-fields). An error response is cut at 4 MB and keeps its status. OAuth responses have a fixed 4 MB limit. The logic is `core/mcp/node/responseSizeCap.ts`.
+
 ## Outbound fetch destination guard
 
 OAuth discovery, protected-resource metadata, token, client registration and revocation URLs come partly from the server under test. Every Inspector client therefore sends its OAuth requests through a destination guard that refuses targets a hostile server could use to read the host's cloud credentials ([#2749](https://github.com/modelcontextprotocol/inspector/issues/2749), ported from v1's `/fetch`). The logic is `core/mcp/node/fetchGuard.ts`.

@@ -1,3 +1,4 @@
+import type { ComponentProps } from "react";
 import { describe, it, expect, vi } from "vitest";
 import userEvent from "@testing-library/user-event";
 import { within } from "@testing-library/react";
@@ -73,6 +74,7 @@ const baseHandlers = {
   onCookieJarChange: vi.fn(),
   onAdvertisedExtensionChange: vi.fn(),
   onMaxFetchRequestsChange: vi.fn(),
+  onMaxResponseSizeChange: vi.fn(),
   onSkillCatalogLimitChange: vi.fn(),
   onProtocolEraChange: vi.fn(),
   onModernLogLevelChange: vi.fn(),
@@ -836,6 +838,69 @@ describe("ServerSettingsForm", () => {
         "skillCatalogMaxBytes",
         4096,
       );
+    });
+  });
+
+  describe("Max Response Size", () => {
+    const renderField = (
+      props: Partial<ComponentProps<typeof ServerSettingsForm>> = {},
+    ) =>
+      renderWithMantine(
+        <ServerSettingsForm
+          {...baseHandlers}
+          settings={emptySettings}
+          expandedSections={["options"]}
+          {...props}
+        />,
+      );
+
+    it.each(["streamable-http", "sse"] as const)(
+      "shows the default for a %s server that set none",
+      (serverType) => {
+        renderField({ serverType });
+        expect(screen.getByLabelText("Max Response Size")).toHaveValue("16 MB");
+      },
+    );
+
+    it("shows the configured limit", () => {
+      renderField({ settings: { ...emptySettings, maxResponseSizeMb: 64 } });
+      expect(screen.getByLabelText("Max Response Size")).toHaveValue("64 MB");
+    });
+
+    it("is hidden for a stdio server", () => {
+      renderField({ serverType: "stdio", isStdio: true });
+      expect(
+        screen.queryByLabelText("Max Response Size"),
+      ).not.toBeInTheDocument();
+    });
+
+    it("emits a typed number, and keeps the current limit when cleared", async () => {
+      const user = userEvent.setup();
+      const onMaxResponseSizeChange = vi.fn();
+      renderField({
+        onMaxResponseSizeChange,
+        settings: { ...emptySettings, maxResponseSizeMb: 10 },
+      });
+      const field = screen.getByLabelText("Max Response Size");
+      await user.type(field, "0");
+      expect(onMaxResponseSizeChange).toHaveBeenLastCalledWith(100);
+      await user.clear(field);
+      expect(onMaxResponseSizeChange).toHaveBeenLastCalledWith(10);
+    });
+
+    it("clamps a typed value outside the range", async () => {
+      const user = userEvent.setup();
+      const onMaxResponseSizeChange = vi.fn();
+      renderField({
+        onMaxResponseSizeChange,
+        settings: { ...emptySettings, maxResponseSizeMb: 100 },
+      });
+      const field = screen.getByLabelText("Max Response Size");
+      await user.type(field, "0");
+      expect(onMaxResponseSizeChange).toHaveBeenLastCalledWith(256);
+      await user.clear(field);
+      await user.type(field, "0");
+      expect(onMaxResponseSizeChange).toHaveBeenLastCalledWith(1);
     });
   });
 

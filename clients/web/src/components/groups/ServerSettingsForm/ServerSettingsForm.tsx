@@ -41,6 +41,10 @@ import {
   DEFAULT_PROTOCOL_ERA,
   MODERN_LOG_LEVELS,
 } from "@inspector/core/mcp/types.js";
+import {
+  DEFAULT_MAX_RESPONSE_SIZE_MB,
+  MAX_RESPONSE_SIZE_MB_CEILING,
+} from "@inspector/core/mcp/responseSize.js";
 import { isOAuthCapableServerType } from "@inspector/core/mcp/config.js";
 import {
   RESERVED_AUTHORIZATION_PARAMS,
@@ -141,6 +145,8 @@ export interface ServerSettingsFormProps {
    */
   rendersApps?: boolean;
   onMaxFetchRequestsChange: (value: number) => void;
+  /** Change the most of one HTTP response accepted from this server, in MB. */
+  onMaxResponseSizeChange: (value: number) => void;
   /**
    * Set one skills verification budget limit. Only ever called with a positive
    * integer: a cleared or invalid entry re-emits the current value (#2294).
@@ -224,6 +230,15 @@ const RedirectUriInput = TextInput.withProps({
 const LogSizeInput = NumberInput.withProps({
   min: 0,
   step: 100,
+});
+
+// Whole MB only, and no `0`: the limit cannot be turned off.
+const ResponseSizeInput = NumberInput.withProps({
+  min: 1,
+  max: MAX_RESPONSE_SIZE_MB_CEILING,
+  allowDecimal: false,
+  allowNegative: false,
+  suffix: " MB",
 });
 
 const TimeoutInput = NumberInput.withProps({
@@ -530,6 +545,7 @@ export function ServerSettingsForm({
   onAdvertisedExtensionChange,
   rendersApps = true,
   onMaxFetchRequestsChange,
+  onMaxResponseSizeChange,
   onSkillCatalogLimitChange,
   onProtocolEraChange,
   onModernLogLevelChange,
@@ -585,9 +601,9 @@ export function ServerSettingsForm({
   // no-op there (#2317). `auto` keeps it, since it may resolve to legacy.
   const showSuppressNotificationStream =
     serverType === "streamable-http" && configuredEra !== "modern";
-  // Cookies only exist on the HTTP transports; stdio has no use for a jar.
-  const showCookieJar =
-    serverType === "streamable-http" || serverType === "sse";
+  // Cookies and HTTP responses only exist on the HTTP transports; stdio has no
+  // use for a jar or a response limit.
+  const isHttp = serverType === "streamable-http" || serverType === "sse";
   const showModernLogLevel =
     configuredEra === "modern" ||
     (configuredEra === "auto" && negotiatedEra !== "legacy");
@@ -604,6 +620,19 @@ export function ServerSettingsForm({
     const parsed = parseInt(value, 10);
     onMaxFetchRequestsChange(
       Number.isNaN(parsed) ? settings.maxFetchRequests : parsed,
+    );
+  };
+  const maxResponseSizeMb =
+    settings.maxResponseSizeMb ?? DEFAULT_MAX_RESPONSE_SIZE_MB;
+  const handleMaxResponseSizeChange = (value: number | string) => {
+    // Mantine emits "" on a clear, which leaves the current limit standing. It
+    // also emits a typed value outside the range before any blur, so clamp here:
+    // the field would otherwise go on showing a number that was never stored.
+    const parsed = typeof value === "number" ? value : parseInt(value, 10);
+    onMaxResponseSizeChange(
+      Number.isNaN(parsed)
+        ? maxResponseSizeMb
+        : Math.min(MAX_RESPONSE_SIZE_MB_CEILING, Math.max(1, parsed)),
     );
   };
   // Absent settings render as the defaults `verifySkills` will actually apply.
@@ -843,7 +872,7 @@ export function ServerSettingsForm({
                 }
               />
             ) : null}
-            {showCookieJar ? (
+            {isHttp ? (
               <Checkbox
                 label="Enable HTTP Cookie Jar (sticky sessions)"
                 description="When checked, cookies the server sets are stored for this connection and sent back on later requests to the same origin. Use it for a server running as several replicas behind a load balancer that routes by cookie affinity, where requests after initialize otherwise land on a replica without the session and fail with 404 Session not found. Cookies are kept in memory for one connection only, never saved, and never sent to another origin. Takes effect on the next connect."
@@ -857,6 +886,14 @@ export function ServerSettingsForm({
               value={settings.maxFetchRequests}
               onChange={handleMaxFetchRequestsChange}
             />
+            {isHttp ? (
+              <ResponseSizeInput
+                label="Max Response Size"
+                description={`Largest single response to accept from this server: a JSON reply, or one event of a stream. A larger one fails with an error instead of using up the Inspector's memory. Defaults to ${DEFAULT_MAX_RESPONSE_SIZE_MB} MB; at most ${MAX_RESPONSE_SIZE_MB_CEILING}. Takes effect on the next connect.`}
+                value={maxResponseSizeMb}
+                onChange={handleMaxResponseSizeChange}
+              />
+            ) : null}
             {isStdio ? (
               <ClearableTextInput
                 label="Working Directory"

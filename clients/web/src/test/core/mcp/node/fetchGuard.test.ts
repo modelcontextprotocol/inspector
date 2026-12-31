@@ -761,6 +761,22 @@ describe("guardedFetch behind a proxy (best-effort hostname check)", () => {
 });
 
 describe("createGuardedFetch", () => {
+  it("fails a success over 4 MB with an error that offers no way to raise it", async () => {
+    const chunks = vi.fn((controller: ReadableStreamDefaultController) =>
+      controller.enqueue(new Uint8Array(1024 * 1024)),
+    );
+    const endless = new Response(new ReadableStream({ pull: chunks }));
+    const res = await createGuardedFetch({ hopFetch: scripted(endless) })(
+      "http://as.example/m",
+    );
+    const reader = res.body!.getReader();
+    const readAll = async () => {
+      while (!(await reader.read()).done);
+    };
+    await expect(readAll()).rejects.toThrow(/4 MB limit.*cannot be changed/);
+    expect(chunks.mock.calls.length).toBeLessThan(8);
+  });
+
   it("passes a string URL, method, headers and string body through", async () => {
     const hopFetch = scripted(new Response("ok"));
     const guarded = createGuardedFetch({ hopFetch });

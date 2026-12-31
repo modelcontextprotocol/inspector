@@ -624,6 +624,57 @@ describe("serverEntriesToMcpConfig", () => {
     expect(round).toEqual(original);
   });
 
+  it("round-trips maxResponseSizeMb", () => {
+    const original: MCPConfig = {
+      mcpServers: {
+        big: {
+          type: "streamable-http",
+          url: "https://x.test/mcp",
+          maxResponseSizeMb: 64,
+        },
+      },
+    };
+    const entries = mcpConfigToServerEntries(original);
+    expect(entries[0]?.settings?.maxResponseSizeMb).toBe(64);
+    expect(serverEntriesToMcpConfig(entries)).toEqual(original);
+  });
+
+  it.each([0, 1.5, 257, "64"])(
+    "drops an unusable stored maxResponseSizeMb (%j) on read",
+    (value) => {
+      const [entry] = mcpConfigToServerEntries({
+        mcpServers: {
+          big: {
+            type: "streamable-http",
+            url: "https://x.test/mcp",
+            maxResponseSizeMb: value as number,
+          },
+        },
+      });
+      expect(entry?.settings).toBeDefined();
+      expect(entry?.settings).not.toHaveProperty("maxResponseSizeMb");
+    },
+  );
+
+  it.each([16, 0])("writes no maxResponseSizeMb for %j", (value) => {
+    const [entry] = mcpConfigToServerEntries({
+      mcpServers: {
+        big: {
+          type: "streamable-http",
+          url: "https://x.test/mcp",
+          maxResponseSizeMb: 64,
+        },
+      },
+    });
+    const round = serverEntriesToMcpConfig([
+      {
+        ...entry!,
+        settings: { ...entry!.settings!, maxResponseSizeMb: value },
+      },
+    ]);
+    expect(round.mcpServers.big).not.toHaveProperty("maxResponseSizeMb");
+  });
+
   it("drops an unusable skills catalog limit on read and omits the default on write", () => {
     const [entry] = mcpConfigToServerEntries({
       mcpServers: {

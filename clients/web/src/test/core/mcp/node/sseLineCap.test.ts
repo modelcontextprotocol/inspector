@@ -1,24 +1,28 @@
 /**
- * The SSE line cap (`core/mcp/node/sseLineCapFetch.ts`).
+ * The SSE line cap (`core/mcp/node/sseLineCap.ts`).
  *
  * A hostile server can stream `data: ` followed by an endless run of bytes
  * with no line terminator; the SDK's SSE parser buffers that line without
  * limit until the process runs out of memory. These cases reproduce the
- * attack in miniature (a small injected cap) at three levels: the transform
- * itself, the fetch wrapper's choice of which responses to cap, and the real
- * SDK transports reached through `createTransportNode` with the shipped cap —
+ * attack in miniature (a small injected cap) at two levels: the transform
+ * itself, and the real SDK transports reached through `createTransportNode` with the shipped cap —
  * which is what proves the wiring covers the legacy SSE `GET`, the Streamable
  * HTTP POST reply stream and the Streamable HTTP standalone `GET`.
  */
 import { describe, it, expect, vi } from "vitest";
 import type { JSONRPCRequest } from "@modelcontextprotocol/client";
 import {
-  SSE_MAX_LINE_BYTES,
   SseLineTooLongError,
-  createSseLineCapFetch,
   createSseLineCapStream,
-} from "@inspector/core/mcp/node/sseLineCapFetch.js";
+} from "@inspector/core/mcp/node/sseLineCap.js";
+import {
+  BYTES_PER_MB,
+  DEFAULT_MAX_RESPONSE_SIZE_MB,
+} from "@inspector/core/mcp/responseSize.js";
 import { createTransportNode } from "@inspector/core/mcp/node/transport.js";
+
+/** What a server with no configured limit gets. */
+const DEFAULT_LIMIT_BYTES = DEFAULT_MAX_RESPONSE_SIZE_MB * BYTES_PER_MB;
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -240,105 +244,12 @@ describe("createSseLineCapStream", () => {
 
   it("defaults to the shipped cap", async () => {
     const { text, error } = await drain(
-      source(["data: x\n\n"]).stream.pipeThrough(createSseLineCapStream()),
+      source(["data: x\n\n"]).stream.pipeThrough(
+        createSseLineCapStream(DEFAULT_LIMIT_BYTES),
+      ),
     );
     expect(error).toBeUndefined();
     expect(text).toBe("data: x\n\n");
-    expect(SSE_MAX_LINE_BYTES).toBe(16 * 1024 * 1024);
-  });
-});
-
-describe("createSseLineCapFetch", () => {
-  const URL_ = "https://mcp.example.com/mcp";
-
-  function upstream(body: BodyInit | null, init: ResponseInit) {
-    const response = new Response(body, init);
-    Object.defineProperty(response, "url", { value: URL_ + "?final" });
-    Object.defineProperty(response, "redirected", { value: true });
-    return response;
-  }
-
-  it("caps a text/event-stream response and keeps its status, headers, url and redirected", async () => {
-    const base = vi.fn<typeof fetch>(async () =>
-      upstream("data: " + "a".repeat(40), {
-        status: 200,
-        statusText: "OK",
-        headers: {
-          "content-type": "Text/Event-Stream; charset=utf-8",
-          "x-a": "1",
-        },
-      }),
-    );
-    const res = await createSseLineCapFetch(base, 16)(URL_, { method: "POST" });
-    expect(res.status).toBe(200);
-    expect(res.statusText).toBe("OK");
-    expect(res.headers.get("x-a")).toBe("1");
-    expect(res.url).toBe(URL_ + "?final");
-    expect(res.redirected).toBe(true);
-    expect(typeof res.type).toBe("string");
-    expect((await drain(res.body!)).error).toBeInstanceOf(SseLineTooLongError);
-  });
-
-  it("caps a GET that asked for an event stream even when the server mislabels the reply", async () => {
-    // The Streamable HTTP transport parses a 2xx standalone-GET body as SSE
-    // without checking its Content-Type.
-    const base = vi.fn<typeof fetch>(async () =>
-      upstream("a".repeat(40), {
-        status: 200,
-        headers: { "content-type": "application/json" },
-      }),
-    );
-    const fetchFn = createSseLineCapFetch(base, 16);
-    const viaInit = await fetchFn(URL_, {
-      headers: { accept: "text/event-stream" },
-    });
-    expect((await drain(viaInit.body!)).error).toBeInstanceOf(
-      SseLineTooLongError,
-    );
-    const viaRequest = await fetchFn(
-      new Request(URL_, { headers: { accept: "text/event-stream" } }),
-    );
-    expect((await drain(viaRequest.body!)).error).toBeInstanceOf(
-      SseLineTooLongError,
-    );
-  });
-
-  it.each([
-    [
-      "a JSON reply to a POST",
-      {
-        method: "POST",
-        headers: { accept: "application/json, text/event-stream" },
-      },
-      { status: 200, headers: { "content-type": "application/json" } },
-    ],
-    [
-      "a GET that did not ask for an event stream",
-      { headers: { accept: "application/json" } },
-      { status: 200, headers: { "content-type": "application/json" } },
-    ],
-    ["a GET with no Accept and no Content-Type", undefined, { status: 200 }],
-    [
-      "an error status, even on an event stream",
-      { headers: { accept: "text/event-stream" } },
-      { status: 401, headers: { "content-type": "text/event-stream" } },
-    ],
-  ] as Array<[string, RequestInit | undefined, ResponseInit]>)(
-    "leaves %s untouched",
-    async (_name, init, responseInit) => {
-      const original = new Response("a".repeat(40), responseInit);
-      const fetchFn = createSseLineCapFetch(async () => original, 16);
-      expect(await fetchFn(URL_, init)).toBe(original);
-    },
-  );
-
-  it("leaves a bodiless event-stream response untouched", async () => {
-    const original = new Response(null, {
-      status: 200,
-      headers: { "content-type": "text/event-stream" },
-    });
-    const fetchFn = createSseLineCapFetch(async () => original, 16);
-    expect(await fetchFn(URL_)).toBe(original);
   });
 });
 
@@ -349,7 +260,7 @@ describe("createSseLineCapFetch", () => {
  */
 describe("createTransportNode applies the SSE line cap", () => {
   const URL_ = "https://mcp.example.com/mcp";
-  const OVERSIZED = new Uint8Array(SSE_MAX_LINE_BYTES + 1).fill(0x61);
+  const OVERSIZED = new Uint8Array(DEFAULT_LIMIT_BYTES + 1).fill(0x61);
   const REQUEST: JSONRPCRequest = {
     jsonrpc: "2.0",
     id: 1,
@@ -386,7 +297,7 @@ describe("createTransportNode applies the SSE line cap", () => {
     await transport.start();
     await vi.waitFor(() =>
       expect(errors.map((e) => e.message).join("\n")).toContain(
-        `${SSE_MAX_LINE_BYTES}-byte line-length limit`,
+        `${DEFAULT_LIMIT_BYTES}-byte line-length limit`,
       ),
     );
     await transport.close();
@@ -412,7 +323,7 @@ describe("createTransportNode applies the SSE line cap", () => {
     await transport.start();
     await vi.waitFor(() =>
       expect(errors.map((e) => e.message).join("\n")).toContain(
-        `${SSE_MAX_LINE_BYTES}-byte event-size limit`,
+        `${DEFAULT_LIMIT_BYTES}-byte event-size limit`,
       ),
     );
     await transport.close();
@@ -434,7 +345,7 @@ describe("createTransportNode applies the SSE line cap", () => {
     await transport.send(REQUEST);
     await vi.waitFor(() =>
       expect(errors.map((e) => e.message).join("\n")).toContain(
-        `${SSE_MAX_LINE_BYTES}-byte event-size limit`,
+        `${DEFAULT_LIMIT_BYTES}-byte event-size limit`,
       ),
     );
     await transport.close();
@@ -453,7 +364,7 @@ describe("createTransportNode applies the SSE line cap", () => {
     await transport.send(REQUEST);
     await vi.waitFor(() =>
       expect(errors.map((e) => e.message).join("\n")).toContain(
-        `${SSE_MAX_LINE_BYTES}-byte line-length limit`,
+        `${DEFAULT_LIMIT_BYTES}-byte line-length limit`,
       ),
     );
     await transport.close();
@@ -482,7 +393,7 @@ describe("createTransportNode applies the SSE line cap", () => {
     });
     await vi.waitFor(() =>
       expect(errors.map((e) => e.message).join("\n")).toContain(
-        `${SSE_MAX_LINE_BYTES}-byte line-length limit`,
+        `${DEFAULT_LIMIT_BYTES}-byte line-length limit`,
       ),
     );
     await transport.close();
@@ -505,7 +416,7 @@ describe("createTransportNode applies the SSE line cap", () => {
     await transport.start();
     await vi.waitFor(() =>
       expect(errors.map((e) => e.message).join("\n")).toContain(
-        `${SSE_MAX_LINE_BYTES}-byte line-length limit`,
+        `${DEFAULT_LIMIT_BYTES}-byte line-length limit`,
       ),
     );
     expect(sseFetch).toHaveBeenCalled();

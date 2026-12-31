@@ -48,6 +48,11 @@ describe("mcpdo command-line refusals carry code usage (#3138)", () => {
       "--connect-timeout must be",
     ],
     [
+      "--max-response-size",
+      ["connect", "--max-response-size", "0", command, ...args],
+      "--max-response-size must be",
+    ],
+    [
       "--era",
       ["connect", "--era", "future", command, ...args],
       "Invalid --era",

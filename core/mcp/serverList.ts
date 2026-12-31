@@ -19,6 +19,10 @@ import {
   SKILL_MAX_CATALOG_BYTES,
   SKILL_MAX_CATALOG_SKILLS,
 } from "../extension/skills/conformance.js";
+import {
+  DEFAULT_MAX_RESPONSE_SIZE_MB,
+  isMaxResponseSizeMb,
+} from "./responseSize.js";
 import type { Root } from "@modelcontextprotocol/client";
 import type {
   ElicitCapabilityMode,
@@ -205,6 +209,7 @@ type StoredInspectorFields = Pick<
   | "serverCard"
   | "advertisedExtensions"
   | "maxFetchRequests"
+  | "maxResponseSizeMb"
   | "skillCatalogMaxSkills"
   | "skillCatalogMaxBytes"
   | "oauth"
@@ -659,6 +664,7 @@ export function storedFieldsToInspectorSettings(
     stored.serverCard !== undefined ||
     stored.advertisedExtensions !== undefined ||
     stored.maxFetchRequests !== undefined ||
+    stored.maxResponseSizeMb !== undefined ||
     stored.skillCatalogMaxSkills !== undefined ||
     stored.skillCatalogMaxBytes !== undefined ||
     stored.oauth !== undefined ||
@@ -698,6 +704,11 @@ export function storedFieldsToInspectorSettings(
     // `[]`, which `inspectorSettingsToStoredFields` then omits on write.
     roots: stored.roots ?? [],
   };
+  // Lifted only when usable; absent means the default, which
+  // `resolveMaxResponseBytes` supplies.
+  if (isMaxResponseSizeMb(stored.maxResponseSizeMb)) {
+    settings.maxResponseSizeMb = stored.maxResponseSizeMb;
+  }
   // Lifted only when usable (#2294). Unlike maxFetchRequests these stay
   // optional in memory — absent means the default, which
   // `resolveSkillCatalogBudget` supplies — and a hand-edited `0` or `-1` is
@@ -950,6 +961,14 @@ export function inspectorSettingsToStoredFields(
     out.maxFetchRequests = settings.maxFetchRequests;
   }
 
+  // Same omit-the-default rule; an unusable value writes nothing.
+  if (
+    isMaxResponseSizeMb(settings.maxResponseSizeMb) &&
+    settings.maxResponseSizeMb !== DEFAULT_MAX_RESPONSE_SIZE_MB
+  ) {
+    out.maxResponseSizeMb = settings.maxResponseSizeMb;
+  }
+
   // Same omit-the-default rule (#2294). An unusable value writes nothing, so
   // it reads back as the default rather than being persisted and then
   // rejected on the next load.
@@ -1064,6 +1083,7 @@ const INSPECTOR_FIELD_KEY_MAP = {
   serverCard: true,
   advertisedExtensions: true,
   maxFetchRequests: true,
+  maxResponseSizeMb: true,
   skillCatalogMaxSkills: true,
   skillCatalogMaxBytes: true,
   oauth: true,
