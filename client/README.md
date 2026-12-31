@@ -1,12 +1,12 @@
-> # ⚠️ Deprecated
+> # ⛔ End of life
 >
-> **`@modelcontextprotocol/inspector` v1 is deprecated and reaches end of life on January 1, 2027.**
+> **`@modelcontextprotocol/inspector` v1 reached end of life on January 1, 2027.** Use v2 instead:
 >
 > ```
 > npx @modelcontextprotocol/inspector@latest
 > ```
 >
-> Until then v1 receives **security fixes only**; after that, it receives no fixes of any kind, including security. All new development happens in v2.
+> v1 receives no fixes of any kind, **including security fixes**. The last v1 release stays installable under the `v1-latest` tag, but please upgrade: see the [v1 to v2 migration guide](https://github.com/modelcontextprotocol/inspector/blob/main/docs/v1-to-v2-migration.md).
 
 # React + TypeScript + Vite
 
