@@ -18,6 +18,10 @@ describe("isNotificationStreamRefusal (#3422)", () => {
   );
 
   it.each([
+    [
+      "a 401 with no auth provider configured",
+      httpError(SdkErrorCode.ClientHttpFailedToOpenStream, 401),
+    ],
     ["a refused POST", httpError(SdkErrorCode.ClientHttpNotImplemented, 400)],
     ["an auth failure", httpError(SdkErrorCode.ClientHttpAuthentication, 401)],
     [

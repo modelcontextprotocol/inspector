@@ -14,8 +14,10 @@ import { SdkErrorCode, SdkHttpError } from "@modelcontextprotocol/client";
  * Whether `error` is the server answering the stream's `GET` with an HTTP
  * error status.
  *
- * Any status counts, since the SDK does not retry the first open whatever the
- * status was. A stream that opened and was then lost is not hidden by this:
+ * Any status but 401 counts, since the SDK does not retry the first open
+ * whatever the status was. A 401 asks for credentials rather than refusing the
+ * stream, and with no auth provider configured the SDK reports it under this
+ * same code. A stream that opened and was then lost is not hidden by this:
  * the SDK follows a refused re-open with a plain `Failed to reconnect SSE
  * stream` error, which does not match. Neither does an auth challenge, which
  * carries the SDK's auth codes or is an `AuthChallengeError`.
@@ -23,6 +25,7 @@ import { SdkErrorCode, SdkHttpError } from "@modelcontextprotocol/client";
 export function isNotificationStreamRefusal(error: unknown): boolean {
   return (
     SdkHttpError.isInstance(error) &&
-    error.code === SdkErrorCode.ClientHttpFailedToOpenStream
+    error.code === SdkErrorCode.ClientHttpFailedToOpenStream &&
+    error.status !== 401
   );
 }

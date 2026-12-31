@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect, afterEach, vi } from "vitest";
 import {
   createServer,
   type IncomingMessage,
@@ -11,17 +11,60 @@ import { runCli } from "./helpers/cli-runner.js";
 /**
  * A Streamable HTTP server that answers the standalone `GET` with an error
  * status (#3422). It advertises `logging`, and holds its `logging/setLevel`
- * answer until the `GET` has been refused, so the refusal always lands while
- * `connect()` is still awaiting that call: the window the bug needed.
+ * answer until the client has handled the refusal, so the refusal always lands
+ * while `connect()` is still awaiting that call: the window the bug needed.
  */
+
+/** Settles once the current session's client is done with its stream `GET`. */
+const refusal = vi.hoisted(() => {
+  let settle: () => void = () => {};
+  let handled = Promise.resolve();
+  return {
+    /** A new session: its own `GET` has to be handled. */
+    reset: () => {
+      handled = new Promise((resolve) => {
+        settle = resolve;
+      });
+    },
+    settle: () => settle(),
+    handled: () => handled,
+  };
+});
+
+// Every session gets its own transport. Wrapping what is assigned to its
+// `onerror` settles the barrier after the client's handler has run, whatever
+// that handler decided.
+vi.mock("@inspector/core/mcp/node/transport.js", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("@inspector/core/mcp/node/transport.js")
+    >();
+  const createTransportNode: typeof actual.createTransportNode = (...args) => {
+    refusal.reset();
+    const created = actual.createTransportNode(...args);
+    let handler = created.transport.onerror;
+    Object.defineProperty(created.transport, "onerror", {
+      configurable: true,
+      get: () => handler,
+      set: (next: typeof handler) => {
+        handler =
+          next &&
+          ((error) => {
+            next(error);
+            refusal.settle();
+          });
+      },
+    });
+    return created;
+  };
+  return { ...actual, createTransportNode };
+});
 
 interface RpcMessage {
   id?: number;
   method: string;
   params?: { arguments?: { text?: string } };
 }
-
-const REFUSAL_LANDS_MS = 50;
 
 let server: Server | null = null;
 
@@ -58,15 +101,12 @@ async function startServer(
   getStatus: number,
 ): Promise<{ url: string; methods: string[] }> {
   const methods: string[] = [];
-  let refused: () => void = () => {};
-  const getRefused = new Promise<void>((resolve) => {
-    refused = resolve;
-  });
 
   const answer = async (req: IncomingMessage, res: ServerResponse) => {
     if (req.method !== "POST") {
       res.writeHead(req.method === "GET" ? getStatus : 405).end();
-      if (req.method === "GET") refused();
+      // The SDK accepts a 405 silently, so there is no report to wait for.
+      if (req.method === "GET" && getStatus === 405) refusal.settle();
       return;
     }
     let body = "";
@@ -81,11 +121,7 @@ async function startServer(
       res.writeHead(400).end();
       return;
     }
-    if (message.method === "logging/setLevel") {
-      await getRefused;
-      // The refusal is on the wire; let the client read it first.
-      await new Promise((resolve) => setTimeout(resolve, REFUSAL_LANDS_MS));
-    }
+    if (message.method === "logging/setLevel") await refusal.handled();
     res.writeHead(200, { "content-type": "application/json" });
     res.end(
       JSON.stringify({
@@ -127,7 +163,6 @@ describe("a server that refuses the notification stream (#3422)", () => {
           (tool) => tool.name,
         ),
       ).toEqual(["echo"]);
-      expect(methods).toContain("logging/setLevel");
 
       const call = await runCli([
         url,
@@ -139,6 +174,8 @@ describe("a server that refuses the notification stream (#3422)", () => {
         "text=hi",
       ]);
       expect(call.exitCode).toBe(0);
+      // Both sessions went through the window.
+      expect(methods.filter((m) => m === "logging/setLevel")).toHaveLength(2);
       expect(JSON.parse(call.stdout)).toEqual({
         content: [{ type: "text", text: "hi" }],
       });

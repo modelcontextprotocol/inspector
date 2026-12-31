@@ -1315,6 +1315,16 @@ describe("InspectorClient peer-handler timing (#1797)", () => {
         challenge("POST", "insufficient_scope", 401),
       ],
       ["a non-HTTP transport error", new Error("stream broke")],
+      // #3422: what the SDK reports for a stream GET when no auth provider is
+      // configured.
+      [
+        "a 401 on the GET stream",
+        new SdkHttpError(
+          SdkErrorCode.ClientHttpFailedToOpenStream,
+          "Failed to open SSE stream: Unauthorized",
+          { status: 401 },
+        ),
+      ],
       [
         "a lost stream that could not be reopened",
         new Error("Failed to reconnect SSE stream: Failed to open SSE stream"),
