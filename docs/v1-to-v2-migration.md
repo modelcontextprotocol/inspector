@@ -4,11 +4,7 @@ v2 is a rewrite. The package name and the `npx @modelcontextprotocol/inspector` 
 
 This guide is the map. It covers what breaks, what it becomes, and the handful of places where a v1 command still runs in v2 but means something different — the ones worth reading before you conclude v2 is broken.
 
-> **v1 is deprecated and reaches end of life on January 1, 2027.** Until then it receives security fixes only, published to the `v1-latest` npm dist-tag; after that it receives no fixes of any kind, including security. To stay on it until then, pin it explicitly:
->
-> ```bash
-> npx @modelcontextprotocol/inspector@v1-latest
-> ```
+> **v1 reached end of life on January 1, 2027.** It receives no fixes of any kind, including security fixes. The last v1 release stays installable under the `v1-latest` npm dist-tag, but it is unsupported: upgrade to v2.
 
 ## At a glance
 
@@ -381,7 +377,7 @@ Notes:
 
 **"`HOST=0.0.0.0` exits with an error."** That's the wildcard-bind guard. Bind a specific address instead, or set `DANGEROUSLY_BIND_ALL_INTERFACES=true` if you genuinely need all interfaces. See [Host binding & the origin allow-list](../clients/web/README.md#host-binding--the-origin-allow-list).
 
-**"I need v1 back."** `npx @modelcontextprotocol/inspector@v1-latest`.
+**"I need v1 back."** v1 reached end of life on January 1, 2027 and gets no fixes, including security fixes. The last release still installs with `npx @modelcontextprotocol/inspector@v1-latest`, but nothing found in it will be patched. If something in v2 blocks your upgrade, [open an issue](https://github.com/modelcontextprotocol/inspector/issues/new/choose).
 
 ## Related
 
