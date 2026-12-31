@@ -1,8 +1,9 @@
 /**
- * The `--max-response-size` flag, shared by the one-shot CLI and mcpdo so both
- * accept the same values and word the refusal identically. The parsed value
- * overrides the server's stored `maxResponseSizeMb` through
- * `loadServerEntries`, like `--protocol-era` and `--dpop`.
+ * The `--max-response-size` flag, shared by every client so all accept the same
+ * values and word the refusal identically. In the one-shot CLI, mcpdo and the
+ * TUI the parsed value overrides the server's stored `maxResponseSizeMb`
+ * through `loadServerEntries`, like `--protocol-era`. The web launcher sets it
+ * on its ad-hoc server only, where there is no stored value to override.
  */
 
 import {
