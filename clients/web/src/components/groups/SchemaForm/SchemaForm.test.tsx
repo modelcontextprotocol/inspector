@@ -4548,3 +4548,264 @@ describe("SchemaForm enum pickers filter as you type", () => {
     });
   });
 });
+
+describe("SchemaForm keywords of the wrong type", () => {
+  const formSchema = (properties: Record<string, unknown>, rest = {}) =>
+    toFormSchema({ type: "object", properties, ...rest }) ?? {};
+
+  function renderField(field: unknown, value?: unknown) {
+    const onChange = vi.fn();
+    renderWithMantine(
+      <SchemaForm
+        schema={formSchema({ f: field })}
+        values={value === undefined ? {} : { f: value }}
+        onChange={onChange}
+      />,
+    );
+    return onChange;
+  }
+
+  const rows = { type: "object", properties: { x: { type: "string" } } };
+  it.each<[string, Record<string, unknown>]>([
+    ["string", { type: "string" }],
+    ["number", { type: "number" }],
+    ["integer", { type: "integer" }],
+    ["enum", { type: "string", enum: ["a", "b"] }],
+    ["constant choice", { type: "string", oneOf: [{ const: "a" }] }],
+    ["optional constant", { const: "a" }],
+    ["object", rows],
+    ["rows", { type: "array", items: rows }],
+    ["multi-select", { type: "array", items: { enum: ["a"] } }],
+    ["JSON", { type: "array" }],
+  ])("ignores them on a %s field", (_kind, field) => {
+    const wrong = { a: 1 };
+    renderField({
+      ...field,
+      title: wrong,
+      description: wrong,
+      minLength: wrong,
+      maxLength: wrong,
+      minimum: wrong,
+      maximum: wrong,
+      minItems: wrong,
+      maxItems: wrong,
+      enumNames: wrong,
+    });
+    // The field's own name stands in for the unusable title.
+    expect(screen.getAllByText("f").length).toBeGreaterThan(0);
+    expect(screen.queryByText(/object Object/)).toBeNull();
+  });
+
+  it("ignores a constant choice's title and a malformed choice", async () => {
+    const user = userEvent.setup();
+    renderField({ type: "string", oneOf: [{ const: "a", title: { b: 1 } }] });
+    await user.click(screen.getByRole("textbox", { name: "f" }));
+    expect(screen.getByRole("option", { name: "a" })).toBeInTheDocument();
+  });
+
+  it("falls back to a text box for a choice that is not a schema", () => {
+    renderField({ type: "string", oneOf: [null] });
+    expect(screen.getByLabelText("f")).toBeInTheDocument();
+  });
+
+  it("ignores a `required` or `properties` that is not one", () => {
+    renderWithMantine(
+      <SchemaForm
+        schema={formSchema(
+          { f: { type: "string" }, g: { type: "object", properties: 3 } },
+          { required: 7 },
+        )}
+        values={{}}
+        onChange={vi.fn()}
+      />,
+    );
+    expect(screen.getByLabelText("f")).not.toBeRequired();
+  });
+
+  it("offers enum members that are not strings and reports their own type", async () => {
+    const user = userEvent.setup();
+    const onChange = renderField({
+      type: "string",
+      enum: ["a", 1, "1", 1, { deep: [2] }, null],
+    });
+    await user.click(screen.getByRole("textbox", { name: "f" }));
+    expect(
+      screen.getAllByRole("option").map((option) => option.textContent),
+    ).toEqual(["a", "1", '"1"', '{"deep":[2]}', "null"]);
+    await user.click(screen.getByRole("option", { name: "1" }));
+    expect(onChange).toHaveBeenLastCalledWith({ f: 1 });
+    await user.click(screen.getByRole("textbox", { name: "f" }));
+    await user.click(screen.getByRole("option", { name: '{"deep":[2]}' }));
+    expect(onChange).toHaveBeenLastCalledWith({ f: { deep: [2] } });
+  });
+
+  it("shows the held member selected, by its enumNames label", () => {
+    renderField({ type: "string", enum: ["a", 2], enumNames: ["A", "Two"] }, 2);
+    expect(screen.getByRole("textbox", { name: "f" })).toHaveValue("Two");
+  });
+
+  it("clears a nullable enum of mixed members to null", async () => {
+    const user = userEvent.setup();
+    const onChange = renderField(
+      { type: "string", nullable: true, enum: ["a", 2] },
+      2,
+    );
+    const clear = document.querySelector(".mantine-InputClearButton-root");
+    await user.click(clear as HTMLElement);
+    expect(onChange).toHaveBeenLastCalledWith({ f: null });
+  });
+
+  it("labels a member that cannot be written out", async () => {
+    const user = userEvent.setup();
+    renderField({ type: "string", enum: ["a", unserializableValue()] });
+    await user.click(screen.getByRole("textbox", { name: "f" }));
+    expect(
+      screen.getByRole("option", { name: JSON_TOO_DEEP_NOTICE }),
+    ).toBeInTheDocument();
+  });
+
+  it.each<[string, Record<string, unknown>, unknown]>([
+    ["number", { type: "number" }, [1]],
+    ["integer", { type: "integer" }, { a: 1 }],
+    ["string", { type: "string" }, [1]],
+    ["boolean", { type: "boolean" }, [1]],
+    ["enum", { type: "string", enum: ["a"] }, [1]],
+    ["mixed enum", { type: "string", enum: ["a", 1] }, [1]],
+    ["multi-select", { type: "array", items: { enum: ["a"] } }, [[1]]],
+    [
+      "titled multi-select",
+      { type: "array", items: { anyOf: [{ const: "a" }] } },
+      { a: 1 },
+    ],
+  ])(
+    "shows a default a %s field cannot hold as the JSON it sends",
+    (_kind, field, value) => {
+      const schema = formSchema({ f: { ...field, default: value } });
+      // Still seeded, so still sent.
+      expect(collectSchemaDefaults(schema)).toEqual({ f: value });
+      renderField({ ...field, default: value });
+      expect(getAceTextByLabel("f")).toBe(JSON.stringify(value, null, 2));
+    },
+  );
+});
+
+describe("SchemaForm notes on what the fields leave out", () => {
+  const NOT_FILLED = /Defaults inside this field are not filled in/;
+  const DECLINED = /cannot be shown as fields here/;
+
+  const nestIn = (levels: number, inner: unknown) => {
+    let field = inner;
+    for (let i = 0; i < levels; i++) {
+      field = { type: "object", properties: { a: field } };
+    }
+    return toFormSchema(field) ?? {};
+  };
+  const leaf = {
+    type: "object",
+    properties: { x: { type: "string", default: "d" } },
+  };
+
+  it.each<[string, unknown]>([
+    ["an object", { ...leaf, description: "Kept." }],
+    ["a list of objects", { type: "array", items: leaf, description: "Kept." }],
+  ])("says so on %s nested past the bound", (_kind, inner) => {
+    renderWithMantine(
+      <SchemaForm
+        schema={nestIn(MAX_DEPTH + 1, inner)}
+        values={{}}
+        onChange={vi.fn()}
+      />,
+    );
+    expect(screen.getByText(NOT_FILLED)).toHaveTextContent(/^Kept\. Defaults/);
+  });
+
+  it.each<[string, number, unknown]>([
+    ["within the bound", MAX_DEPTH, leaf],
+    ["with nothing declared inside", MAX_DEPTH + 1, { type: "object" }],
+  ])("says nothing %s", (_kind, levels, inner) => {
+    renderWithMantine(
+      <SchemaForm
+        schema={nestIn(levels, inner)}
+        values={{}}
+        onChange={vi.fn()}
+      />,
+    );
+    expect(screen.queryByText(NOT_FILLED)).toBeNull();
+  });
+
+  it.each<[string, (inner: unknown) => unknown, string]>([
+    [
+      "objects",
+      (inner) => ({ type: "object", properties: { a: inner } }),
+      '.mantine-Stack-root[style*="padding"]',
+    ],
+    [
+      "rows",
+      (inner) => ({
+        type: "object",
+        properties: { a: { type: "array", items: inner } },
+      }),
+      ".mantine-Paper-root[data-with-border]",
+    ],
+  ])("stops indenting nested %s after ten levels", (_kind, wrap, selector) => {
+    let schema: unknown = leaf;
+    let values: unknown = {};
+    const isRows = selector.includes("Paper");
+    for (let i = 0; i < 13; i++) {
+      schema = wrap(schema);
+      values = { a: isRows ? [values] : values };
+    }
+    const { container } = renderWithMantine(
+      <SchemaForm
+        schema={toFormSchema(schema) ?? {}}
+        values={values as Record<string, unknown>}
+        onChange={vi.fn()}
+      />,
+    );
+    expect(screen.getByLabelText("x")).toBeInTheDocument();
+    expect(container.querySelectorAll(selector)).toHaveLength(10);
+  });
+
+  const pinned = (value: string, field: string) => ({
+    type: "object",
+    properties: {
+      k: { const: { own: value, deep: nestedObject(OVERFLOW_DEPTH) } },
+      [field]: { type: "string" },
+    },
+    required: ["k"],
+  });
+  const withUnion = (rest: Record<string, unknown>) =>
+    toFormSchema({
+      type: "object",
+      properties: { u: { type: "string" } },
+      ...rest,
+    }) ?? {};
+
+  it("points to the JSON editor when a declined union has other fields", async () => {
+    const user = userEvent.setup();
+    renderWithMantine(
+      <SchemaForm
+        schema={withUnion({ oneOf: [pinned("a", "x"), pinned("b", "y")] })}
+        values={{}}
+        onChange={vi.fn()}
+      />,
+    );
+    expect(screen.getByLabelText("u")).toBeInTheDocument();
+    expect(screen.getByText(DECLINED)).toHaveTextContent('"Edit as JSON"');
+    await user.click(screen.getByLabelText("Edit as JSON"));
+    expect(screen.queryByText(DECLINED)).toBeNull();
+  });
+
+  it.each<[string, Record<string, unknown>]>([
+    ["there is no union", {}],
+    [
+      "the union only narrows the fields shown",
+      { anyOf: [{ required: ["u"] }, { properties: { u: { minLength: 1 } } }] },
+    ],
+  ])("says nothing when %s", (_kind, rest) => {
+    renderWithMantine(
+      <SchemaForm schema={withUnion(rest)} values={{}} onChange={vi.fn()} />,
+    );
+    expect(screen.queryByText(DECLINED)).toBeNull();
+  });
+});

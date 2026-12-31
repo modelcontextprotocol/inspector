@@ -60,20 +60,19 @@ import type {
   InspectorFormSchema,
   JsonSchemaConst,
 } from "../../../utils/jsonUtils";
-import {
-  isStringEnum,
-  normalizeNullableUnion,
-} from "@inspector/core/json/nullableUnion.js";
-import { exceedsMaxDepth } from "@inspector/core/json/jsonDepth.js";
+import { isStringEnum } from "@inspector/core/json/nullableUnion.js";
 import { MAX_DEPTH } from "@inspector/core/json/localRefs.js";
 import {
+  declaresAnyFields,
   resolveRootUnion,
   selectBranchIndex,
 } from "@inspector/core/json/rootUnion.js";
 import {
   applySchemaConstants,
   collectSchemaDefaults,
+  readFieldSchema,
   seedSchemaValues,
+  withReadableKeywords,
 } from "../../../utils/jsonUtils";
 
 const FieldLabel = Text.withProps({
@@ -85,6 +84,20 @@ const FieldDescription = Text.withProps({
   size: "xs",
   c: "dimmed",
 });
+
+// Shown for a root union this form cannot offer as fields, when the root has
+// fields of its own and would otherwise look complete.
+const DECLINED_UNION_NOTE =
+  'These arguments must also match one of several shapes that cannot be shown as fields here. Turn on "Edit as JSON" to fill them in.';
+const DeclinedUnionNote = Text.withProps({ size: "sm", c: "dimmed" });
+
+// Added to the description of a field nested too deeply to get its own form.
+const DEFAULTS_NOT_FILLED_NOTE =
+  "Defaults inside this field are not filled in, because it is nested too deeply.";
+
+// Nested forms stop indenting at this level. A form can nest MAX_DEPTH deep, and
+// indenting every level leaves the innermost fields one letter wide.
+const MAX_INDENTED_DEPTH = 10;
 
 // Indented column for a nested object's sub-fields.
 const IndentedStack = Stack.withProps({ gap: "sm", pl: "md" });
@@ -277,7 +290,9 @@ function toConstOptions(
 ): { value: string; label: string }[] | null {
   const options: { value: string; label: string }[] = [];
   const seen = new Set<string>();
-  for (const branch of branches) {
+  for (const rawBranch of branches) {
+    // Read as unknown: a member is whatever the server sent.
+    const branch = withReadableKeywords(rawBranch);
     if (typeof branch.const !== "string") {
       return null;
     }
@@ -289,6 +304,95 @@ function toConstOptions(
     options.push({ value, label: branch.title ?? value });
   }
   return options.length > 0 ? options : null;
+}
+
+/**
+ * Whether an enum's members can be used directly as option values. Mantine
+ * accepts only strings there, and throws on a repeated one.
+ */
+function isOptionList(members: unknown[]): members is string[] {
+  return (
+    members.every((member) => typeof member === "string") &&
+    new Set(members).size === members.length
+  );
+}
+
+/**
+ * Options for an enum that fails {@link isOptionList}, identified by index so
+ * that picking one reports the member itself, with its own type. A repeated
+ * member is offered once, and a string that reads the same as another member
+ * (`"1"` beside `1`) is shown quoted.
+ */
+function toIndexedOptions(
+  members: unknown[],
+  names: string[] | undefined,
+): { value: string; label: string }[] {
+  const useNames = names !== undefined && names.length === members.length;
+  const texts = members.map(compactJsonValue);
+  const allTexts = new Set(texts);
+  const seen = new Set<string>();
+  return members.flatMap((member, index) => {
+    const text = texts[index] ?? null;
+    if (text !== null) {
+      if (seen.has(text)) return [];
+      seen.add(text);
+    }
+    const shown =
+      typeof member === "string" && !allTexts.has(member) ? member : text;
+    const label = useNames ? names[index] : shown;
+    return [{ value: String(index), label: label ?? JSON_TOO_DEEP_NOTICE }];
+  });
+}
+
+/** The first member equal to `value` as JSON, or -1. */
+function indexOfMember(members: unknown[], value: unknown): number {
+  const text = value === undefined ? null : compactJsonValue(value);
+  return text === null
+    ? -1
+    : members.findIndex((member) => compactJsonValue(member) === text);
+}
+
+/**
+ * Whether a member of a declined union takes an argument the root's own fields
+ * do not show. One that only narrows those fields (`anyOf` over which of them
+ * is required, say) leaves nothing out of the form.
+ */
+function addsFields(
+  member: unknown,
+  shown: NonNullable<InspectorFormSchema["properties"]>,
+): boolean {
+  const {
+    properties = {},
+    required = [],
+    ...rest
+  } = withReadableKeywords(member);
+  return (
+    [...Object.keys(properties), ...required].some(
+      (name) => !Object.hasOwn(shown, name),
+    ) || declaresAnyFields(rest)
+  );
+}
+
+/**
+ * Whether the widget for a scalar `type` can hold a value. A `default` can be
+ * of any type whatever the schema's `type` says, and it is still what will be
+ * sent, so one the widget cannot hold is shown as JSON instead.
+ */
+function fitsScalarWidget(type: unknown, value: unknown): boolean {
+  if (value === undefined || value === null) return true;
+  if (type === "number" || type === "integer") {
+    return typeof value === "number" || typeof value === "string";
+  }
+  return typeof value !== "object";
+}
+
+/** The same for a multi-select, which holds a list of strings. */
+function fitsMultiSelect(value: unknown): boolean {
+  return (
+    value === undefined ||
+    value === null ||
+    (Array.isArray(value) && value.every((each) => typeof each === "string"))
+  );
 }
 
 /**
@@ -880,6 +984,8 @@ function ObjectArrayField({
   }, []);
   useDraftValidity(fieldName, invalidRows.size === 0, onValidityChange);
 
+  const RowCard = depth <= MAX_INDENTED_DEPTH ? ItemCard : Paper;
+
   const canAdd = maxItems === undefined || items.length < maxItems;
   const canRemove = minItems === undefined || items.length > minItems;
 
@@ -923,7 +1029,7 @@ function ObjectArrayField({
           const rowKey = rowKeys.keys[index] ?? -1 - index;
           const titleId = `${titleIdPrefix}-item-${rowKey}`;
           return (
-            <ItemCard key={rowKey} role="group" aria-labelledby={titleId}>
+            <RowCard key={rowKey} role="group" aria-labelledby={titleId}>
               <Stack gap="xs">
                 <ItemHeader>
                   <ItemTitle id={titleId}>Item {index + 1}</ItemTitle>
@@ -949,7 +1055,7 @@ function ObjectArrayField({
                   depth={depth}
                 />
               </Stack>
-            </ItemCard>
+            </RowCard>
           );
         })}
         <Group>
@@ -1280,7 +1386,7 @@ export function SchemaForm({
     branches.length > 0
       ? (branches[Math.min(branchIndex, branches.length - 1)] ?? null)
       : null;
-  const effectiveSchema = activeBranch?.schema ?? base;
+  const effectiveSchema = withReadableKeywords(activeBranch?.schema ?? base);
 
   const properties = effectiveSchema.properties ?? {};
   const requiredFields = effectiveSchema.required ?? [];
@@ -1316,11 +1422,16 @@ export function SchemaForm({
   // forced, so the switch keeps working; re-seeded during render (never in an
   // effect) because this form is reused across tools rather than remounted, and
   // a `useState` initializer would only ever see the first one.
-  const rawJsonFallback =
+  const hasDeclinedUnion =
     allowRawJson &&
     branches.length === 0 &&
-    (schema.oneOf !== undefined || schema.anyOf !== undefined) &&
-    Object.keys(properties).length === 0;
+    (schema.oneOf !== undefined || schema.anyOf !== undefined);
+  const rawJsonFallback =
+    hasDeclinedUnion && Object.keys(properties).length === 0;
+  const { oneOf = [], anyOf = [] } = withReadableKeywords(schema);
+  const isMissingUnionFields =
+    hasDeclinedUnion &&
+    [...oneOf, ...anyOf].some((member) => addsFields(member, properties));
   const [rawJsonMode, setRawJsonMode] = useState(rawJsonFallback);
   useValueChange(rawJsonFallback, (fallback) => {
     // One-way: a schema that stops needing the fallback does not close an
@@ -1560,6 +1671,20 @@ export function SchemaForm({
     fieldName: string,
     fieldSchema: InspectorFormSchema,
   ) {
+    // Seeding stopped at this level too, so the call goes out without whatever
+    // defaults the schema has further down.
+    const itemSchema = readFieldSchema(fieldSchema.items);
+    const isPastNesting =
+      depth >= MAX_DEPTH &&
+      ((fieldSchema.type === "object" && declaresAnyFields(fieldSchema)) ||
+        (fieldSchema.type === "array" &&
+          itemSchema.type === "object" &&
+          declaresAnyFields(itemSchema)));
+    const description = isPastNesting
+      ? [fieldSchema.description, DEFAULTS_NOT_FILLED_NOTE]
+          .filter(Boolean)
+          .join(" ")
+      : fieldSchema.description;
     return (
       <SchemaJsonField
         // Holds local draft state, so — like the number field — it has to be
@@ -1567,7 +1692,7 @@ export function SchemaForm({
         key={draftKey === undefined ? fieldName : `${draftKey}:${fieldName}`}
         fieldName={fieldName}
         label={fieldSchema.title ?? fieldName}
-        description={fieldSchema.description}
+        description={description}
         withAsterisk={requiredFields.includes(fieldName)}
         disabled={disabled}
         // Raw and default kept apart, not pre-resolved (#2026).
@@ -1585,7 +1710,9 @@ export function SchemaForm({
     // without this an "optional and explicitly nullable" field — what Zod's
     // `.nullish()` emits — matches nothing and falls through to the raw-JSON
     // fallback, which is unusable for a value the user has to type (#1928).
-    const fieldSchema = normalizeNullableUnion(rawSchema);
+    // Keywords of the wrong type are dropped with it, so everything read off
+    // `fieldSchema` below has the type it is declared with.
+    const fieldSchema = readFieldSchema(rawSchema);
     const isRequired = requiredFields.includes(fieldName);
     const label = fieldSchema.title ?? fieldName;
     const description = fieldSchema.description;
@@ -1651,14 +1778,42 @@ export function SchemaForm({
       );
     }
 
-    // The widgets below that take one value or a list of strings convert
-    // whatever they hold to text, which recurses into a nested array. A
-    // malformed default can be one, so past the bound it gets the JSON editor.
-    // A list of objects is left to the rows, whose own forms are bounded.
+    // string with an enum whose members cannot be option values themselves
+    const enumMembers: unknown[] | undefined = fieldSchema.enum;
     if (
-      fieldSchema.type !== "object" &&
-      !isObjectList(rawValue) &&
-      exceedsMaxDepth(rawValue)
+      fieldSchema.type === "string" &&
+      enumMembers &&
+      !isOptionList(enumMembers)
+    ) {
+      const selected = indexOfMember(enumMembers, rawValue);
+      if (selected >= 0 || fitsScalarWidget("string", rawValue)) {
+        const handleMemberPick = (picked: string | null) =>
+          handleFieldChange(
+            fieldName,
+            picked === null ? null : enumMembers[Number(picked)],
+          );
+        return (
+          <EnumSelect
+            key={fieldName}
+            label={label}
+            description={description}
+            withAsterisk={isRequired}
+            disabled={disabled}
+            data={toIndexedOptions(enumMembers, fieldSchema.enumNames)}
+            clearable={isClearable(fieldSchema)}
+            value={selected >= 0 ? String(selected) : null}
+            onChange={handleMemberPick}
+          />
+        );
+      }
+    }
+
+    if (
+      (fieldSchema.type === "string" ||
+        fieldSchema.type === "number" ||
+        fieldSchema.type === "integer" ||
+        fieldSchema.type === "boolean") &&
+      !fitsScalarWidget(fieldSchema.type, rawValue)
     ) {
       return renderJsonField(fieldName, fieldSchema);
     }
@@ -1894,9 +2049,15 @@ export function SchemaForm({
     // so `items: { enum: [1, 2] }` would submit `["1"]` where the schema says
     // `[1]`. Reachable from a nullable array since the collapse landed, which
     // is what makes the guard load-bearing rather than theoretical.
-    const itemsEnum = fieldSchema.items?.enum;
-    if (fieldSchema.type === "array" && isStringEnum(itemsEnum)) {
-      const data = toEnumData(itemsEnum, fieldSchema.items?.enumNames);
+    const items = withReadableKeywords(fieldSchema.items);
+    const itemsEnum = items.enum;
+    if (
+      fieldSchema.type === "array" &&
+      isStringEnum(itemsEnum) &&
+      isOptionList(itemsEnum) &&
+      fitsMultiSelect(rawValue)
+    ) {
+      const data = toEnumData(itemsEnum, items.enumNames);
       return (
         <EnumMultiSelect
           key={fieldName}
@@ -1912,10 +2073,12 @@ export function SchemaForm({
     }
 
     // array with items having anyOf
-    const itemsAnyOfData = fieldSchema.items?.anyOf
-      ? toConstOptions(fieldSchema.items.anyOf)
-      : null;
-    if (fieldSchema.type === "array" && itemsAnyOfData) {
+    const itemsAnyOfData = items.anyOf ? toConstOptions(items.anyOf) : null;
+    if (
+      fieldSchema.type === "array" &&
+      itemsAnyOfData &&
+      fitsMultiSelect(rawValue)
+    ) {
       const data = itemsAnyOfData;
       return (
         <EnumMultiSelect
@@ -1936,7 +2099,7 @@ export function SchemaForm({
     // A held value the rows cannot show faithfully keeps the JSON editor below.
     const itemSchema =
       fieldSchema.type === "array" && fieldSchema.items
-        ? normalizeNullableUnion(fieldSchema.items)
+        ? readFieldSchema(fieldSchema.items)
         : undefined;
     if (
       depth < MAX_DEPTH &&
@@ -1972,11 +2135,12 @@ export function SchemaForm({
       fieldSchema.type === "object" &&
       fieldSchema.properties
     ) {
+      const FieldsStack = depth < MAX_INDENTED_DEPTH ? IndentedStack : Stack;
       return (
         <Stack key={fieldName} gap="sm">
           <FieldLabel>{label}</FieldLabel>
           {description && <FieldDescription>{description}</FieldDescription>}
-          <IndentedStack>
+          <FieldsStack gap="sm">
             <SchemaForm
               schema={fieldSchema}
               values={(rawValue as Record<string, unknown>) ?? {}}
@@ -2000,7 +2164,7 @@ export function SchemaForm({
               allowRawJson={false}
               depth={depth + 1}
             />
-          </IndentedStack>
+          </FieldsStack>
         </Stack>
       );
     }
@@ -2052,9 +2216,14 @@ export function SchemaForm({
           coercionSchema={enforceToolArgumentTypes ? schema : undefined}
         />
       ) : (
-        Object.entries(properties).map(([fieldName, fieldSchema]) =>
-          renderField(fieldName, fieldSchema),
-        )
+        <>
+          {isMissingUnionFields && (
+            <DeclinedUnionNote>{DECLINED_UNION_NOTE}</DeclinedUnionNote>
+          )}
+          {Object.entries(properties).map(([fieldName, fieldSchema]) =>
+            renderField(fieldName, fieldSchema),
+          )}
+        </>
       )}
     </Stack>
   );

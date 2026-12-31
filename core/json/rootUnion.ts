@@ -101,6 +101,13 @@ export interface ResolvedRootUnion<T extends RootUnionSchema> {
    * treat a non-empty array as "this schema needs a branch picker".
    */
   branches: RootUnionBranch<T>[];
+  /**
+   * The alternatives of a union declined because it pins a constant nested too
+   * deeply to compare. None can be selected, so they are not in `branches`;
+   * they still say how each argument is typed, which is what the argument
+   * conversion reads them for.
+   */
+  incomparable?: RootUnionBranch<T>[];
 }
 
 /**
@@ -747,8 +754,6 @@ export function resolveRootUnion<T extends RootUnionSchema>(
       (branch) =>
         branch === null ||
         !isOfferable(branch, mergeBranch(base, branch)) ||
-        // On the merge, since a constant the root pins is every branch's too.
-        pinsIncomparable(mergeBranch(base, branch)) ||
         // The same faithfulness test the `allOf` fold applies: a member
         // carrying a constraint the merge does not copy — a nested `allOf`, a
         // `not`, a `$ref` — would have it erased along with the union keyword,
@@ -773,6 +778,22 @@ export function resolveRootUnion<T extends RootUnionSchema>(
     return { base, branches: [] };
   }
 
+  const discriminatorProperty = schema.discriminator?.propertyName;
+  const resolved = branches
+    .filter((branch): branch is RootUnionSchema => branch !== null)
+    .map((branch, index) => ({
+      // `base` is already composition-free and `mergeBranch` copies only
+      // `properties`/`required` off the branch, so the merge stays that way.
+      schema: mergeBranch(base, branch),
+      label: branchLabel(branch, index, discriminatorProperty),
+      declaredFields: Object.keys(propertiesOf(branch)),
+    }));
+
+  // On the merge, since a constant the root pins is every branch's too.
+  if (resolved.some((branch) => pinsIncomparable(branch.schema))) {
+    return { base, branches: [], incomparable: resolved };
+  }
+
   // `oneOf` demands that **exactly one** alternative match, which flattening
   // cannot preserve: the merged branches are offered as if any of them would
   // do. That is only safe when the alternatives are mutually exclusive by
@@ -783,26 +804,14 @@ export function resolveRootUnion<T extends RootUnionSchema>(
     isExclusiveUnion &&
     !hasDiscriminator(
       branches as RootUnionSchema[],
-      schema.discriminator?.propertyName,
+      discriminatorProperty,
       requiredOf(base),
     )
   ) {
     return { base, branches: [] };
   }
 
-  const discriminatorProperty = schema.discriminator?.propertyName;
-  return {
-    base,
-    branches: branches
-      .filter((branch): branch is RootUnionSchema => branch !== null)
-      .map((branch, index) => ({
-        // `base` is already composition-free and `mergeBranch` copies only
-        // `properties`/`required` off the branch, so the merge stays that way.
-        schema: mergeBranch(base, branch),
-        label: branchLabel(branch, index, discriminatorProperty),
-        declaredFields: Object.keys(propertiesOf(branch)),
-      })),
-  };
+  return { base, branches: resolved };
 }
 
 /**

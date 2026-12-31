@@ -5,6 +5,7 @@ import {
   sameJsonValue,
   selectBranchIndex,
 } from "@inspector/core/json/rootUnion.js";
+import { convertParametersForSchema } from "@inspector/core/json/jsonUtils.js";
 import { MAX_DEPTH } from "@inspector/core/json/localRefs.js";
 import { nestedObject, OVERFLOW_DEPTH } from "../fixtures/nestedJson";
 
@@ -1333,5 +1334,32 @@ describe("constants and composition nested past the bound", () => {
     };
     expect(declaresAnyFields(nestedAnyOf(MAX_DEPTH))).toBe(false);
     expect(declaresAnyFields(nestedAnyOf(OVERFLOW_DEPTH))).toBe(true);
+  });
+
+  it("still converts arguments by the types a declined union agrees on", () => {
+    const branch = (own: string, properties: Record<string, unknown>) => ({
+      type: "object",
+      properties: {
+        k: { const: { own, deep: nestedObject(OVERFLOW_DEPTH) } },
+        ...properties,
+      },
+      required: ["k"],
+    });
+    const schema = {
+      type: "object" as const,
+      properties: { u: { type: "integer" } },
+      oneOf: [
+        branch("a", { x: { type: "integer" }, y: { type: "number" } }),
+        branch("b", { x: { type: "integer" }, y: { type: "boolean" } }),
+      ],
+    };
+    expect(
+      convertParametersForSchema(schema, {
+        u: "1",
+        x: "3",
+        y: "true",
+        k: "{}",
+      }),
+    ).toEqual({ u: 1, x: 3, y: "true", k: "{}" });
   });
 });

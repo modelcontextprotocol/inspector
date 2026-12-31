@@ -83,6 +83,68 @@ export type InspectorFormSchema = {
 
 export type JsonObject = { [key: string]: JsonValue };
 
+const isText = (value: unknown) => typeof value === "string";
+const isNumeric = (value: unknown) => typeof value === "number";
+
+/**
+ * What the forms require of a keyword before they use it. The narrowing from
+ * the wire is a cast, so a server can send any of these with any type.
+ *
+ * `default`, `const` and `enum` members are absent: they are argument values,
+ * which are sent as they are, so the form picks a widget for them instead.
+ */
+const KEYWORD_CHECKS: Partial<
+  Record<keyof InspectorFormSchema, (value: unknown) => boolean>
+> = {
+  title: isText,
+  description: isText,
+  minLength: isNumeric,
+  maxLength: isNumeric,
+  minimum: isNumeric,
+  maximum: isNumeric,
+  minItems: isNumeric,
+  maxItems: isNumeric,
+  enum: Array.isArray,
+  enumNames: (value) => Array.isArray(value) && value.every(isText),
+  required: Array.isArray,
+  properties: isRecord,
+  items: isRecord,
+  allOf: Array.isArray,
+  anyOf: Array.isArray,
+  oneOf: Array.isArray,
+};
+
+/**
+ * A schema as the forms may read it: every keyword of the wrong type is left
+ * out, as though the server had not sent it. Returns the same object when there
+ * is nothing to leave out, and an empty schema for something that is not one
+ * (JSON Schema's boolean form, or a malformed `null`).
+ */
+export function withReadableKeywords(schema: unknown): InspectorFormSchema {
+  if (!isRecord(schema)) return {};
+  const checks: Record<string, ((value: unknown) => boolean) | undefined> =
+    KEYWORD_CHECKS;
+  const isReadable = ([keyword, value]: [string, unknown]) =>
+    value === undefined ||
+    !Object.hasOwn(checks, keyword) ||
+    checks[keyword]?.(value) === true;
+  const entries = Object.entries(schema);
+  return entries.every(isReadable)
+    ? schema
+    : Object.fromEntries(entries.filter(isReadable));
+}
+
+/**
+ * One property's schema, ready to choose a widget by: a nullable union
+ * collapsed, and only {@link withReadableKeywords} left. Checked on both sides
+ * of the collapse, which reads the union's branches and hoists their keywords.
+ */
+export function readFieldSchema(rawSchema: unknown): InspectorFormSchema {
+  return withReadableKeywords(
+    normalizeNullableUnion(withReadableKeywords(rawSchema)),
+  );
+}
+
 /**
  * Narrow an MCP protocol schema (SDK `JsonSchemaType` — e.g. `Tool["inputSchema"]`
  * / `outputSchema`, an elicitation `requestedSchema`) to the {@link
@@ -162,7 +224,7 @@ export function collectSchemaDefaults(
   // to a form showing the branch the values actually identify.
   const { base, branches } = resolveRootUnion(schema);
   const selected = selectBranchIndex(branches, knownValues) ?? 0;
-  const effective = branches[selected]?.schema ?? base;
+  const effective = withReadableKeywords(branches[selected]?.schema ?? base);
   const properties = effective.properties ?? {};
   // `const` constrains a property only when it is PRESENT — it neither requires
   // the property nor acts as a default. So it is supplied automatically for a
@@ -190,7 +252,7 @@ export function collectSchemaDefaults(
     // a nested object's `properties` live on the union's surviving branch, so
     // without this the form would *display* a hoisted default that never
     // reached the seeded values — the field would submit empty (#1928).
-    const fieldSchema = normalizeNullableUnion(rawSchema);
+    const fieldSchema = readFieldSchema(rawSchema);
     if (fieldSchema.const !== undefined && requiredNames.includes(fieldName)) {
       // `const` is a one-value enumeration, so a required field's only
       // submittable value is already known — seeding it spares the user
@@ -243,14 +305,14 @@ export function seedSchemaValues(
 ): Record<string, unknown> {
   const { base, branches } = resolveRootUnion(schema);
   const selected = selectBranchIndex(branches, suppliedValues) ?? 0;
-  const effective = branches[selected]?.schema ?? base;
+  const effective = withReadableKeywords(branches[selected]?.schema ?? base);
   const properties = effective.properties ?? {};
 
   const merged: Record<string, unknown> = {
     ...collectSchemaDefaults(effective, suppliedValues, depth),
   };
   for (const [name, value] of Object.entries(suppliedValues)) {
-    const fieldSchema = normalizeNullableUnion(properties[name] ?? {});
+    const fieldSchema = readFieldSchema(properties[name]);
     const mergedValue =
       depth < MAX_DEPTH &&
       isRecord(value) &&
@@ -294,13 +356,13 @@ export function applySchemaConstants(
 ): Record<string, unknown> {
   const { base, branches } = resolveRootUnion(schema);
   const selected = selectBranchIndex(branches, values) ?? 0;
-  const effective = branches[selected]?.schema ?? base;
+  const effective = withReadableKeywords(branches[selected]?.schema ?? base);
   const properties = effective.properties ?? {};
   const required = Array.isArray(effective.required) ? effective.required : [];
 
   const corrections: [string, unknown][] = [];
   for (const [name, rawSchema] of Object.entries(properties)) {
-    const fieldSchema = normalizeNullableUnion(rawSchema);
+    const fieldSchema = readFieldSchema(rawSchema);
     if (fieldSchema.const !== undefined) {
       // Corrected where the property is PRESENT — whatever supplied it, the
       // schema fixes the value — and inserted only where the schema also
@@ -387,7 +449,7 @@ function hasMissingIn(
   // nonconforming server can send `required: "x"` — which `.some` would throw
   // on, taking the whole panel down rather than one malformed tool.
   const required = Array.isArray(schema.required) ? schema.required : [];
-  const properties = schema.properties ?? {};
+  const { properties = {} } = withReadableKeywords(schema);
   return required.some((field) => {
     // `hasOwn` first: an argument legally named `constructor` would otherwise
     // resolve to the inherited one and read as supplied, enabling a submit the
@@ -396,7 +458,9 @@ function hasMissingIn(
     const value = values[field];
     if (value === null) {
       const fieldSchema = properties[field];
-      return fieldSchema === undefined ? true : !admitsNull(fieldSchema);
+      return fieldSchema === undefined
+        ? true
+        : !admitsNull(withReadableKeywords(fieldSchema));
     }
     if (value === "") {
       // A schema may pin a field to the empty string, and the form renders such
