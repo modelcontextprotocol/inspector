@@ -495,6 +495,9 @@ describe("formatting", () => {
     const deep = nestedObject(MAX_JSON_FORMAT_DEPTH + 1);
     expect(formatPayload(deep)).toBe(JSON.stringify(deep));
     expect(formatPayload(unserializableValue())).toBe(JSON_TOO_DEEP_NOTICE);
+    expect(formatSubscriptionArguments({ a: unserializableValue() })).toBe(
+      JSON_TOO_DEEP_NOTICE,
+    );
   });
 
   it("describes an error with its spec name when it has one", () => {

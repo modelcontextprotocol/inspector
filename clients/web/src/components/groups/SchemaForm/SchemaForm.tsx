@@ -38,13 +38,19 @@ import { ClearButton } from "../../elements/ClearButton/ClearButton";
 import { EnlargeButton } from "../../elements/EnlargeButton/EnlargeButton";
 import { JsonEditor } from "../../elements/JsonEditor/JsonEditor";
 import {
+  compactJsonValue,
+  formatJsonValue,
+  JSON_TOO_DEEP_DRAFT_ERROR,
+  JSON_TOO_DEEP_NOTICE,
+} from "../../../utils/jsonFormat";
+import {
+  checkSerializableDraft,
   duplicateKeyError,
   findDuplicateObjectKey,
   findUnsendableNumberLiteral,
   isJsonObject,
   unsendableNumberError,
 } from "../../../utils/jsonObjectDraft";
-import { isSerializableJson } from "@inspector/core/json/jsonUtils.js";
 import { useValueChange } from "../../../hooks/useValueChange";
 import {
   coercedArgumentNames,
@@ -208,8 +214,21 @@ function countCodePoints(value: string): number {
   return Array.from(value).length;
 }
 
-function serializeJson(value: unknown): string {
-  return JSON.stringify(value, null, 2);
+/**
+ * A comparison key for a record, taken member by member when it cannot be
+ * serialized whole. Otherwise one member nested too deeply would turn the whole
+ * key into `null`, hiding a change to any of the others.
+ */
+function recordKey(record: Record<string, unknown>): string {
+  return (
+    compactJsonValue(record) ??
+    JSON.stringify(
+      Object.entries(record).map(([name, value]) => [
+        name,
+        compactJsonValue(value),
+      ]),
+    )
+  );
 }
 
 /**
@@ -368,7 +387,11 @@ function describeJsonDraftProblem(text: string): string | null {
   } catch {
     return "Not valid JSON — this field will be omitted";
   }
-  if (!isSerializableJson(parsed)) {
+  const serializable = checkSerializableDraft(parsed);
+  if (serializable === "too-deep") {
+    return "Nested too deeply to check — this field will be omitted";
+  }
+  if (serializable === "unsendable") {
     return "Numbers must be finite — this field will be omitted";
   }
   const unsendable = findUnsendableNumberLiteral(text);
@@ -387,7 +410,9 @@ function isSameJson(a: unknown, b: unknown): boolean {
   if (a === undefined || b === undefined) {
     return a === b;
   }
-  return serializeJson(a) === serializeJson(b);
+  const left = compactJsonValue(a);
+  // Two values that cannot be serialized cannot be called the same.
+  return left !== null && left === compactJsonValue(b);
 }
 
 /**
@@ -477,10 +502,12 @@ function SchemaJsonField({
   onValidityChange,
   ...inputProps
 }: SchemaJsonFieldProps) {
-  const [draft, setDraft] = useState(() => {
-    const initial = value === undefined ? defaultValue : value;
-    return initial === undefined ? "" : serializeJson(initial);
-  });
+  // `null` while the held value is nested too deeply to write out. The parent
+  // keeps that value; the field shows an error and blocks submission until the
+  // user replaces it, so what is sent never differs from what is shown.
+  const [draft, setDraft] = useState<string | null>(() =>
+    formatJsonValue(value === undefined ? defaultValue : value),
+  );
 
   // Re-sync only when the parent's value genuinely diverges from what the draft
   // parses to, which leaves an external reset (a cleared form, a loaded
@@ -506,8 +533,8 @@ function SchemaJsonField({
   // Either way the default belongs to what the field *opens* with, seeded
   // above, not to what is re-imposed while it is being typed into.
   useValueChange(value, (next) => {
-    if (!isSameJson(parseJsonDraft(draft), next)) {
-      setDraft(next === undefined ? "" : serializeJson(next));
+    if (draft === null || !isSameJson(parseJsonDraft(draft), next)) {
+      setDraft(formatJsonValue(next));
     }
   });
 
@@ -518,7 +545,9 @@ function SchemaJsonField({
   // "not valid JSON" is a misdiagnosis of a document that parses fine and holds
   // a number this client cannot send.
   const draftProblem =
-    draft.trim() === "" ? null : describeJsonDraftProblem(draft);
+    draft === null
+      ? JSON_TOO_DEEP_DRAFT_ERROR
+      : describeJsonDraftProblem(draft);
   useDraftValidity(fieldName, draftProblem === null, onValidityChange);
 
   const handleDraftChange = (text: string) => {
@@ -530,7 +559,7 @@ function SchemaJsonField({
     <JsonEditor
       {...inputProps}
       ariaLabel={inputProps.label}
-      value={draft}
+      value={draft ?? ""}
       error={draftProblem ?? undefined}
       minLines={4}
       maxLines={16}
@@ -791,8 +820,12 @@ function ObjectArrayField({
   const seededItems = items.map((item) => seedItem(itemSchema, item));
   // Compared as JSON: `applySchemaConstants` returns a fresh object whenever
   // the schema pins a field, even when the value already matches.
-  const seededJson = serializeJson(seededItems);
-  const needsSeed = seededJson !== serializeJson(items);
+  const seededJson = compactJsonValue(seededItems);
+  // One that cannot be serialized counts as needing the seed: reporting it once
+  // more is harmless, while skipping it would leave a displayed default out of
+  // the arguments.
+  const needsSeed =
+    seededJson === null || seededJson !== compactJsonValue(items);
 
   // Report the seeded array upward when what needs seeding changes. An effect,
   // not a render-time call, because `onChange` belongs to the parent; read
@@ -954,7 +987,14 @@ function parseRawArgumentsDraft(
   // `Infinity`, which `JSON.stringify` then writes as `null`. Accepting it here
   // would show the user one value and send another — the one thing an inspector
   // must not do. Same guard, same reason, as `parseJsonObjectDraft`.
-  if (!isSerializableJson(parsed)) {
+  const serializable = checkSerializableDraft(parsed);
+  if (serializable === "too-deep") {
+    return {
+      ok: false,
+      error: "Nested too deeply to check — this cannot be submitted",
+    };
+  }
+  if (serializable === "unsendable") {
     return {
       ok: false,
       error:
@@ -1030,16 +1070,21 @@ function RawArgumentsField({
   onInvalidChange,
   coercionSchema,
 }: RawArgumentsFieldProps) {
-  const [draft, setDraft] = useState(() => serializeJson(values));
+  // `null` while the values are nested too deeply to write out; see the same
+  // state in `SchemaJsonField`.
+  const [draft, setDraft] = useState(() => formatJsonValue(values));
   // Canonical JSON of the last object this editor emitted, so the re-sync below
   // can tell an external change from the parent echoing back our own — the
   // draft alone cannot, since invalid text parses to nothing and every parent
   // change would then look external. See `JsonObjectInput` for the long form.
-  const [echoed, setEchoed] = useState(() => serializeJson(values));
+  const [echoed, setEchoed] = useState(() => formatJsonValue(values));
 
-  const parsed = parseRawArgumentsDraft(draft, coercionSchema);
+  const parsed =
+    draft === null
+      ? { ok: false as const, error: JSON_TOO_DEEP_DRAFT_ERROR }
+      : parseRawArgumentsDraft(draft, coercionSchema);
 
-  useValueChange(serializeJson(values), (next) => {
+  useValueChange(formatJsonValue(values), (next) => {
     if (next === echoed) return;
     setDraft(next);
     setEchoed(next);
@@ -1058,14 +1103,14 @@ function RawArgumentsField({
     setDraft(text);
     const next = parseRawArgumentsDraft(text, coercionSchema);
     if (!next.ok) return;
-    setEchoed(serializeJson(next.value));
+    setEchoed(formatJsonValue(next.value));
     onChange(next.value);
   };
 
   return (
     <JsonEditor
       ariaLabel="Arguments JSON"
-      value={draft}
+      value={draft ?? ""}
       disabled={disabled}
       error={parsed.ok ? undefined : parsed.error}
       minLines={8}
@@ -1197,9 +1242,14 @@ export function SchemaForm({
   // The whole resolved alternative, not just its label and field names: two
   // branches can share both while pinning different discriminators or typing a
   // field differently, and a reorder of those would otherwise go unnoticed.
-  const branchesKey = serializeJson(
-    branches.map((branch) => [branch.label, branch.schema]),
-  );
+  const branchesKey =
+    compactJsonValue(branches.map((branch) => [branch.label, branch.schema])) ??
+    JSON.stringify(
+      branches.map((branch) => [
+        branch.label,
+        recordKey(branch.schema.properties ?? {}),
+      ]),
+    );
   useValueChange(branchesKey, () =>
     setBranchIndex(selectBranchIndex(branches, values) ?? 0),
   );
@@ -1336,7 +1386,7 @@ export function SchemaForm({
   // The fixed values themselves, as a stable key: callers rebuild the schema
   // object every render, so its identity says nothing, while this changes
   // exactly when what has to be seeded changes.
-  const seedKey = serializeJson(collectSchemaDefaults(effectiveSchema));
+  const seedKey = recordKey(collectSchemaDefaults(effectiveSchema));
 
   const latestSeed = useRef({ schema: effectiveSchema, values, onChange });
   // Written in an effect, not during render — the same shape the validity
@@ -1501,7 +1551,9 @@ export function SchemaForm({
     if (fieldSchema.const !== undefined) {
       const constValue = fieldSchema.const;
       const constText =
-        typeof constValue === "string" ? constValue : serializeJson(constValue);
+        typeof constValue === "string"
+          ? constValue
+          : (formatJsonValue(constValue) ?? JSON_TOO_DEEP_NOTICE);
 
       // An OPTIONAL pinned field is a yes/no, not a fixed answer: `const`
       // constrains the value if the property is there, and the schema is

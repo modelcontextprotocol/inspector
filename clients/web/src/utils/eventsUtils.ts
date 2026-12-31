@@ -27,7 +27,11 @@ import type {
   EventType,
 } from "@inspector/core/extension/events/schemas.js";
 import { knownDeliveryModes } from "@inspector/core/extension/events/schemas.js";
-import { formatJsonValue, JSON_TOO_DEEP_NOTICE } from "./jsonFormat";
+import {
+  compactJsonValue,
+  formatJsonValue,
+  JSON_TOO_DEEP_NOTICE,
+} from "./jsonFormat";
 import { eventSubscriptionKey } from "@inspector/core/extension/events/canonicalJson.js";
 import type {
   EventLogEntry,
@@ -408,7 +412,9 @@ export function canResumeSubscription(
 export function formatSubscriptionArguments(
   args: Record<string, unknown>,
 ): string {
-  return Object.keys(args).length === 0 ? "no arguments" : JSON.stringify(args);
+  return Object.keys(args).length === 0
+    ? "no arguments"
+    : (compactJsonValue(args) ?? JSON_TOO_DEEP_NOTICE);
 }
 
 /**

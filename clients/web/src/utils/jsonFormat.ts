@@ -117,6 +117,13 @@ export const JSON_TOO_DEEP_NOTICE =
   "This value is nested too deeply to display.";
 
 /**
+ * The error on an editor whose value {@link formatJsonValue} cannot serialize.
+ * The editor is empty then, so the field has to say that a value is held and
+ * block submission until it is replaced.
+ */
+export const JSON_TOO_DEEP_DRAFT_ERROR = `${JSON_TOO_DEEP_NOTICE} Enter a replacement to continue.`;
+
+/**
  * Compact JSON for a parsed value, or `null` when it cannot be serialized.
  *
  * `JSON.stringify` recurses in most engines, so a value nested several thousand

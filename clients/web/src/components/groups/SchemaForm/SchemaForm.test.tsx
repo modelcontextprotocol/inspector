@@ -11,6 +11,17 @@ import {
 } from "../../../test/renderWithMantine";
 import { getAceTextByLabel, setAceTextByLabel } from "../../../test/aceEditor";
 import { SchemaForm } from "./SchemaForm";
+import {
+  nestedObject,
+  OVERFLOW_DEPTH,
+  unserializableValue,
+} from "../../../test/fixtures/nestedJson";
+import {
+  JSON_TOO_DEEP_DRAFT_ERROR,
+  JSON_TOO_DEEP_NOTICE,
+  MAX_JSON_FORMAT_DEPTH,
+} from "../../../utils/jsonFormat";
+import { collectSchemaDefaults } from "../../../utils/jsonUtils";
 
 describe("SchemaForm", () => {
   it("renders a string TextInput and propagates onChange", async () => {
@@ -4189,5 +4200,242 @@ describe("SchemaForm enum pickers filter as you type", () => {
     await user.click(screen.getByRole("option", { name: "Beta" }));
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(onChange).toHaveBeenCalledWith({ tags: ["b"] });
+  });
+
+  describe("deeply nested schema defaults", () => {
+    const PAST = nestedObject(MAX_JSON_FORMAT_DEPTH + 1);
+    const withDefault = (value: unknown): InspectorFormSchema =>
+      toFormSchema({
+        type: "object",
+        properties: { payload: { type: "object", default: value } },
+      }) ?? {};
+
+    /** Holds the values as a screen does, seeding them the same way. */
+    function Harness({
+      schema,
+      onValues,
+      onValidity,
+    }: {
+      schema: InspectorFormSchema;
+      onValues: (values: Record<string, unknown>) => void;
+      onValidity: (hasInvalidDraft: boolean) => void;
+    }) {
+      const [values, setValues] = useState(() => collectSchemaDefaults(schema));
+      onValues(values);
+      return (
+        <>
+          <SchemaForm
+            schema={schema}
+            values={values}
+            onChange={setValues}
+            onValidityChange={onValidity}
+          />
+          <button onClick={() => setValues({ payload: { reset: true } })}>
+            reset
+          </button>
+          <button onClick={() => setValues({})}>clear</button>
+        </>
+      );
+    }
+
+    function renderHarness(value: unknown) {
+      const onValues = vi.fn();
+      const onValidity = vi.fn();
+      renderWithMantine(
+        <Harness
+          schema={withDefault(value)}
+          onValues={onValues}
+          onValidity={onValidity}
+        />,
+      );
+      return {
+        values: () => onValues.mock.lastCall?.[0],
+        invalid: () => onValidity.mock.lastCall?.[0],
+      };
+    }
+
+    it("shows an ordinary default indented, as before", () => {
+      const value = { a: [1, { b: null }] };
+      const form = renderHarness(value);
+      expect(getAceTextByLabel("payload")).toBe(JSON.stringify(value, null, 2));
+      expect(form.values().payload).toBe(value);
+      expect(form.invalid()).toBe(false);
+    });
+
+    it("shows a default past the bound compact and submits it untouched", () => {
+      const form = renderHarness(PAST);
+      expect(getAceTextByLabel("payload")).toBe(JSON.stringify(PAST));
+      // The very same object, not one read back from the text.
+      expect(form.values().payload).toBe(PAST);
+      expect(form.invalid()).toBe(false);
+    });
+
+    it("keeps a compact default editable", async () => {
+      const form = renderHarness(PAST);
+      const edited = JSON.stringify({ ...PAST, added: 1 });
+      await setAceTextByLabel("payload", edited);
+      expect(JSON.stringify(form.values().payload)).toBe(edited);
+      expect(getAceTextByLabel("payload")).toBe(edited);
+    });
+
+    it("blocks submission, without changing the value, when it cannot be shown", async () => {
+      const value = unserializableValue();
+      const form = renderHarness(value);
+      expect(screen.getByText(JSON_TOO_DEEP_DRAFT_ERROR)).toBeInTheDocument();
+      expect(getAceTextByLabel("payload")).toBe("");
+      expect(form.values().payload).toBe(value);
+      expect(form.invalid()).toBe(true);
+
+      await setAceTextByLabel("payload", '{"mine":1}');
+      expect(form.values().payload).toEqual({ mine: 1 });
+      expect(form.invalid()).toBe(false);
+      expect(screen.queryByText(JSON_TOO_DEEP_DRAFT_ERROR)).toBeNull();
+    });
+
+    it.each([
+      ["reset", '{\n  "reset": true\n}'],
+      ["clear", ""],
+    ])("recovers when the parent answers with a %s", async (name, text) => {
+      const form = renderHarness(unserializableValue());
+      await userEvent.click(screen.getByRole("button", { name }));
+      expect(getAceTextByLabel("payload")).toBe(text);
+      expect(form.invalid()).toBe(false);
+    });
+
+    it("refuses rather than throws on a default too deep to check", () => {
+      const value = nestedObject(OVERFLOW_DEPTH);
+      const form = renderHarness(value);
+      expect(form.values().payload).toBe(value);
+      expect(form.invalid()).toBe(true);
+    });
+
+    it("applies the same rules to the raw arguments editor", async () => {
+      const form = renderHarness(PAST);
+      await userEvent.click(
+        screen.getByRole("switch", { name: "Edit as JSON" }),
+      );
+      expect(getAceTextByLabel("Arguments JSON")).toBe(
+        JSON.stringify({ payload: PAST }),
+      );
+      expect(form.values().payload).toBe(PAST);
+      expect(form.invalid()).toBe(false);
+    });
+
+    it.each([
+      ["cannot be shown", unserializableValue],
+      ["is too deep to check", () => nestedObject(OVERFLOW_DEPTH)],
+    ])("blocks the raw arguments editor when a value %s", async (_n, make) => {
+      const value = make();
+      const form = renderHarness(value);
+      await userEvent.click(
+        screen.getByRole("switch", { name: "Edit as JSON" }),
+      );
+      expect(form.values().payload).toBe(value);
+      expect(form.invalid()).toBe(true);
+
+      await setAceTextByLabel("Arguments JSON", '{"payload":{"mine":1}}');
+      expect(form.values()).toEqual({ payload: { mine: 1 } });
+      expect(form.invalid()).toBe(false);
+    });
+
+    it("shows a deep constant compact, or a notice when it cannot be", () => {
+      const pinned = (value: unknown) =>
+        ({
+          type: "object",
+          properties: { fixed: { const: value } },
+          required: ["fixed"],
+        }) as InspectorFormSchema;
+      const { rerender } = renderWithMantine(
+        <SchemaForm schema={pinned(PAST)} values={{}} onChange={vi.fn()} />,
+      );
+      expect(screen.getByLabelText(/^fixed/)).toHaveValue(JSON.stringify(PAST));
+      rerender(
+        <SchemaForm
+          schema={pinned(unserializableValue())}
+          values={{}}
+          onChange={vi.fn()}
+        />,
+      );
+      expect(screen.getByLabelText(/^fixed/)).toHaveValue(JSON_TOO_DEEP_NOTICE);
+    });
+
+    it("still applies a changed constant beside a default it cannot serialize", async () => {
+      const value = unserializableValue();
+      const schema = (kind: string) =>
+        toFormSchema({
+          type: "object",
+          properties: { kind: { const: kind }, payload: { default: value } },
+          required: ["kind"],
+        }) ?? {};
+      const onChange = vi.fn();
+      const values = { kind: "a", payload: value };
+      const { rerender } = renderWithMantine(
+        <SchemaForm schema={schema("a")} values={values} onChange={onChange} />,
+      );
+      expect(onChange).not.toHaveBeenCalled();
+      rerender(
+        <SchemaForm schema={schema("b")} values={values} onChange={onChange} />,
+      );
+      await waitFor(() => expect(onChange).toHaveBeenCalled());
+      expect(onChange.mock.lastCall?.[0]).toEqual({
+        kind: "b",
+        payload: value,
+      });
+    });
+
+    it("re-derives the branch when one it cannot serialize is reordered", () => {
+      const value = unserializableValue();
+      const branch = (kind: string) => ({
+        type: "object",
+        title: kind,
+        properties: { kind: { const: kind }, payload: { default: value } },
+        required: ["kind"],
+      });
+      const schema = (...kinds: string[]) =>
+        toFormSchema({ type: "object", oneOf: kinds.map(branch) }) ?? {};
+      const values = { kind: "email", payload: value };
+      const { rerender } = renderWithMantine(
+        <SchemaForm
+          schema={schema("email", "sms")}
+          values={values}
+          onChange={vi.fn()}
+        />,
+      );
+      rerender(
+        <SchemaForm
+          schema={schema("sms", "email")}
+          values={values}
+          onChange={vi.fn()}
+        />,
+      );
+      expect(screen.getByLabelText(/^kind/)).toHaveValue("email");
+    });
+
+    it("still seeds an array row whose default cannot be serialized", async () => {
+      const value = unserializableValue();
+      const onChange = vi.fn();
+      renderWithMantine(
+        <SchemaForm
+          schema={
+            toFormSchema({
+              type: "object",
+              properties: {
+                rows: {
+                  type: "array",
+                  items: {
+                    type: "object",
+                    properties: { payload: { type: "object", default: value } },
+                  },
+                },
+              },
+            }) ?? {}
+          }
+          values={{ rows: [{}] }}
+          onChange={onChange}
+        />,
+      );
+      await waitFor(() => expect(onChange).toHaveBeenCalled());
+      expect(onChange.mock.calls[0][0].rows[0].payload).toBe(value);
+    });
   });
 });
