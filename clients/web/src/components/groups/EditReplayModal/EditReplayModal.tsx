@@ -12,6 +12,7 @@ import type { Tool } from "@modelcontextprotocol/client";
 import { Alert, Button, Group, Modal, Stack, Text } from "@mantine/core";
 import { JsonEditor } from "../../elements/JsonEditor/JsonEditor";
 import {
+  checkSerializableDraft,
   duplicateKeyError,
   findDuplicateObjectKey,
   findUnsendableNumberLiteral,
@@ -22,7 +23,10 @@ import {
   replayableParams,
   reshapedReplayParam,
 } from "../../../lib/protocolReplay";
-import { isSerializableJson } from "@inspector/core/json/jsonUtils.js";
+import {
+  formatJsonValue,
+  JSON_TOO_DEEP_DRAFT_ERROR,
+} from "../../../utils/jsonFormat";
 
 export interface EditReplayModalProps {
   opened: boolean;
@@ -115,7 +119,14 @@ function parseParamsDraft(
   // `Infinity`, which `JSON.stringify` then writes as `null`. Accepting it here
   // would show the user one value and send another — the one thing an inspector
   // must not do. Same guard, same reason, as `parseJsonObjectDraft`.
-  if (!isSerializableJson(parsed)) {
+  const serializable = checkSerializableDraft(parsed);
+  if (serializable === "too-deep") {
+    return {
+      ok: false,
+      error: "Nested too deeply to check — this cannot be sent",
+    };
+  }
+  if (serializable === "unsendable") {
     return {
       ok: false,
       error:
@@ -173,10 +184,13 @@ function EditReplayForm({
   onSend,
   onClose,
 }: Omit<EditReplayModalProps, "opened">) {
-  const [draft, setDraft] = useState(() =>
-    params === undefined ? "" : JSON.stringify(params, null, 2),
-  );
-  const parsed = parseParamsDraft(method, draft, tools);
+  // `null` when the params are nested too deeply to write out. An empty editor
+  // means "no params" here, so that state is an error rather than empty text.
+  const [draft, setDraft] = useState(() => formatJsonValue(params));
+  const parsed =
+    draft === null
+      ? { ok: false as const, error: JSON_TOO_DEEP_DRAFT_ERROR }
+      : parseParamsDraft(method, draft, tools);
 
   const handleSend = () => {
     /* v8 ignore next -- Send is disabled while the draft is invalid */
@@ -200,7 +214,7 @@ function EditReplayForm({
       <JsonEditor
         ariaLabel="Request params"
         label="Params"
-        value={draft}
+        value={draft ?? ""}
         onChange={setDraft}
         error={parsed.ok ? undefined : parsed.error}
         minLines={8}

@@ -8,6 +8,8 @@ import {
 } from "../../../test/renderWithMantine";
 import { getAceText } from "../../../test/aceEditor";
 import { ResourceLink } from "./ResourceLink";
+import { nestedObject } from "../../../test/fixtures/nestedJson";
+import { MAX_JSON_FORMAT_DEPTH } from "../../../utils/jsonFormat";
 
 const URI = "file:///docs/readme.md";
 
@@ -187,5 +189,23 @@ describe("ResourceLink", () => {
     // The body lands in the read-only JSON editor, whose lines are
     // virtualized — so it is read through the editor, not the DOM.
     await waitFor(() => expect(getAceText()).toContain('"in flight body"'));
+  });
+
+  it("shows a read result past the depth bound compact", async () => {
+    const user = userEvent.setup();
+    const result: ReadResourceResult = {
+      ...readResult("x"),
+      _meta: nestedObject(MAX_JSON_FORMAT_DEPTH + 1),
+    };
+    renderWithMantine(
+      <ResourceLink
+        uri={URI}
+        onReadResource={vi.fn().mockResolvedValue(result)}
+      />,
+    );
+    await user.click(
+      screen.getByRole("button", { name: `Expand resource ${URI}` }),
+    );
+    await waitFor(() => expect(getAceText()).toBe(JSON.stringify(result)));
   });
 });

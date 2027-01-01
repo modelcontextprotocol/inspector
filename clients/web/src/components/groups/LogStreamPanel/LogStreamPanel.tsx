@@ -15,6 +15,7 @@ import {
   type SortDirection,
 } from "../../elements/SortToggle/SortToggle";
 import { EmbeddableScrollArea } from "../../elements/EmbeddableScrollArea/EmbeddableScrollArea";
+import { compactJsonValue } from "../../../utils/jsonFormat";
 import { useScrollMemory } from "../../../hooks/useScrollMemory";
 import { EmbeddedPanelHeader } from "../EmbeddedPanelHeader/EmbeddedPanelHeader";
 import type { CompactFilterGroup } from "../../elements/CompactFilter/CompactFilter";
@@ -69,7 +70,8 @@ const HeaderRow = Group.withProps({
 function formatData(data: unknown): string {
   if (data === undefined || data === null) return "";
   if (typeof data === "string") return data;
-  return JSON.stringify(data);
+  // Unserializable data has no text to search; its other fields still match.
+  return compactJsonValue(data) ?? "";
 }
 
 const LEVEL_FILTER_OPTIONS = LOG_LEVELS.map((level) => ({

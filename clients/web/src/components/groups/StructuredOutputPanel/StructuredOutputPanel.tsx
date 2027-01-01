@@ -13,8 +13,8 @@ import {
   Title,
 } from "@mantine/core";
 import type { CallToolResult } from "@modelcontextprotocol/client";
-import { ContentViewer } from "../../elements/ContentViewer/ContentViewer";
 import { ExpandToggle } from "../../elements/ExpandToggle/ExpandToggle";
+import { JsonValueViewer } from "../../elements/JsonValueViewer/JsonValueViewer";
 
 export interface StructuredOutputPanelProps {
   /** The result's `structuredContent` — the tool's schema-validated payload. */
@@ -68,8 +68,8 @@ const StructuredScroll = ScrollArea.Autosize.withProps({
  * rendered it as its own inspectable JSON section. Without this, the payload is
  * dropped from the Tools screen entirely, with no hint it was ever returned.
  *
- * The JSON is pretty-printed and syntax-highlighted through {@link ContentViewer}
- * (an `application/json` text block), so it is copyable and scannable field by
+ * The JSON is pretty-printed and syntax-highlighted through {@link JsonValueViewer}
+ * (declared `application/json`), so it is copyable and scannable field by
  * field.
  */
 export function StructuredOutputPanel({
@@ -96,11 +96,8 @@ export function StructuredOutputPanel({
             highlighted JSON isn't re-rendered from scratch on every toggle. */}
         <Collapse in={expanded}>
           <StructuredScroll>
-            <ContentViewer
-              block={{
-                type: "text",
-                text: JSON.stringify(structuredContent, null, 2),
-              }}
+            <JsonValueViewer
+              value={structuredContent}
               mimeType="application/json"
               copyable
             />

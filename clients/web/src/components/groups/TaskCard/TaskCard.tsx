@@ -21,6 +21,10 @@ import { ContentViewer } from "../../elements/ContentViewer/ContentViewer";
 import { ExpandToggle } from "../../elements/ExpandToggle/ExpandToggle";
 import { ProgressDisplay } from "../../elements/ProgressDisplay/ProgressDisplay";
 import { TaskStatusBadge } from "../../elements/TaskStatusBadge/TaskStatusBadge";
+import {
+  compactJsonValue,
+  JSON_TOO_DEEP_NOTICE,
+} from "../../../utils/jsonFormat";
 import { useValueChange } from "../../../hooks/useValueChange";
 
 export type TaskProgress = Pick<
@@ -196,7 +200,10 @@ export function TaskCard({
             <Divider />
             <SectionTitle>Full Task Object</SectionTitle>
             <ContentViewer
-              block={{ type: "text", text: JSON.stringify(task) }}
+              block={{
+                type: "text",
+                text: compactJsonValue(task) ?? JSON_TOO_DEEP_NOTICE,
+              }}
               copyable
             />
           </Stack>

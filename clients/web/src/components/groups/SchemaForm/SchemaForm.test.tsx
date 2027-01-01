@@ -9,8 +9,29 @@ import {
   screen,
   waitFor,
 } from "../../../test/renderWithMantine";
-import { getAceTextByLabel, setAceTextByLabel } from "../../../test/aceEditor";
+import {
+  getAceText,
+  getAceTextByLabel,
+  setAceTextByLabel,
+} from "../../../test/aceEditor";
 import { SchemaForm } from "./SchemaForm";
+import {
+  nestedObject,
+  OVERFLOW_DEPTH,
+  unserializableValue,
+} from "../../../test/fixtures/nestedJson";
+import {
+  JSON_TOO_DEEP_DRAFT_ERROR,
+  CONST_UNSENDABLE_ERROR,
+  JSON_TOO_DEEP_NOTICE,
+  MAX_JSON_FORMAT_DEPTH,
+} from "../../../utils/jsonFormat";
+import {
+  applySchemaConstants,
+  collectSchemaDefaults,
+  seedSchemaValues,
+} from "../../../utils/jsonUtils";
+import { MAX_DEPTH } from "@inspector/core/json/localRefs.js";
 
 describe("SchemaForm", () => {
   it("renders a string TextInput and propagates onChange", async () => {
@@ -4189,5 +4210,737 @@ describe("SchemaForm enum pickers filter as you type", () => {
     await user.click(screen.getByRole("option", { name: "Beta" }));
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(onChange).toHaveBeenCalledWith({ tags: ["b"] });
+  });
+
+  describe("deeply nested schema defaults", () => {
+    const PAST = nestedObject(MAX_JSON_FORMAT_DEPTH + 1);
+    const withDefault = (value: unknown): InspectorFormSchema =>
+      toFormSchema({
+        type: "object",
+        properties: { payload: { type: "object", default: value } },
+      }) ?? {};
+
+    /** Holds the values as a screen does, seeding them the same way. */
+    function Harness({
+      schema,
+      onValues,
+      onValidity,
+    }: {
+      schema: InspectorFormSchema;
+      onValues: (values: Record<string, unknown>) => void;
+      onValidity: (hasInvalidDraft: boolean) => void;
+    }) {
+      const [values, setValues] = useState(() => collectSchemaDefaults(schema));
+      onValues(values);
+      return (
+        <>
+          <SchemaForm
+            schema={schema}
+            values={values}
+            onChange={setValues}
+            onValidityChange={onValidity}
+          />
+          <button onClick={() => setValues({ payload: { reset: true } })}>
+            reset
+          </button>
+          <button onClick={() => setValues({})}>clear</button>
+        </>
+      );
+    }
+
+    function renderHarness(value: unknown) {
+      const onValues = vi.fn();
+      const onValidity = vi.fn();
+      renderWithMantine(
+        <Harness
+          schema={withDefault(value)}
+          onValues={onValues}
+          onValidity={onValidity}
+        />,
+      );
+      return {
+        values: () => onValues.mock.lastCall?.[0],
+        invalid: () => onValidity.mock.lastCall?.[0],
+      };
+    }
+
+    it("shows an ordinary default indented, as before", () => {
+      const value = { a: [1, { b: null }] };
+      const form = renderHarness(value);
+      expect(getAceTextByLabel("payload")).toBe(JSON.stringify(value, null, 2));
+      expect(form.values().payload).toBe(value);
+      expect(form.invalid()).toBe(false);
+    });
+
+    it("shows a default past the bound compact and submits it untouched", () => {
+      const form = renderHarness(PAST);
+      expect(getAceTextByLabel("payload")).toBe(JSON.stringify(PAST));
+      // The very same object, not one read back from the text.
+      expect(form.values().payload).toBe(PAST);
+      expect(form.invalid()).toBe(false);
+    });
+
+    it("keeps a compact default editable", async () => {
+      const form = renderHarness(PAST);
+      const edited = JSON.stringify({ ...PAST, added: 1 });
+      await setAceTextByLabel("payload", edited);
+      expect(JSON.stringify(form.values().payload)).toBe(edited);
+      expect(getAceTextByLabel("payload")).toBe(edited);
+    });
+
+    it("blocks submission, without changing the value, when it cannot be shown", async () => {
+      const value = unserializableValue();
+      const form = renderHarness(value);
+      expect(screen.getByText(JSON_TOO_DEEP_DRAFT_ERROR)).toBeInTheDocument();
+      expect(getAceTextByLabel("payload")).toBe("");
+      expect(form.values().payload).toBe(value);
+      expect(form.invalid()).toBe(true);
+
+      await setAceTextByLabel("payload", '{"mine":1}');
+      expect(form.values().payload).toEqual({ mine: 1 });
+      expect(form.invalid()).toBe(false);
+      expect(screen.queryByText(JSON_TOO_DEEP_DRAFT_ERROR)).toBeNull();
+    });
+
+    it.each([
+      ["reset", '{\n  "reset": true\n}'],
+      ["clear", ""],
+    ])("recovers when the parent answers with a %s", async (name, text) => {
+      const form = renderHarness(unserializableValue());
+      await userEvent.click(screen.getByRole("button", { name }));
+      expect(getAceTextByLabel("payload")).toBe(text);
+      expect(form.invalid()).toBe(false);
+    });
+
+    it("refuses rather than throws on a default too deep to check", () => {
+      const value = nestedObject(OVERFLOW_DEPTH);
+      const form = renderHarness(value);
+      expect(form.values().payload).toBe(value);
+      expect(form.invalid()).toBe(true);
+      // Older V8 cannot write this value out at all, so the field refuses it
+      // one step sooner, with the other message.
+      const refusals = [
+        "Nested too deeply to check — this cannot be submitted",
+        JSON_TOO_DEEP_DRAFT_ERROR,
+      ];
+      expect(
+        screen.getByText((text) => refusals.includes(text)),
+      ).toBeInTheDocument();
+    });
+
+    it("survives a declined union member whose `required` is malformed", () => {
+      const schema: unknown = {
+        type: "object",
+        properties: { shown: { type: "string" } },
+        // Nested composition is what makes the form decline the union.
+        anyOf: [{ allOf: [], required: [{ toString: 1 }] }],
+      };
+      renderWithMantine(
+        <SchemaForm
+          schema={schema as InspectorFormSchema}
+          values={{}}
+          onChange={vi.fn()}
+        />,
+      );
+      expect(screen.getByLabelText("shown")).toBeInTheDocument();
+    });
+
+    it("applies the same rules to the raw arguments editor", async () => {
+      const form = renderHarness(PAST);
+      await userEvent.click(
+        screen.getByRole("switch", { name: "Edit as JSON" }),
+      );
+      expect(getAceTextByLabel("Arguments JSON")).toBe(
+        JSON.stringify({ payload: PAST }),
+      );
+      expect(form.values().payload).toBe(PAST);
+      expect(form.invalid()).toBe(false);
+    });
+
+    it.each([
+      ["cannot be shown", unserializableValue],
+      ["is too deep to check", () => nestedObject(OVERFLOW_DEPTH)],
+    ])("blocks the raw arguments editor when a value %s", async (_n, make) => {
+      const value = make();
+      const form = renderHarness(value);
+      await userEvent.click(
+        screen.getByRole("switch", { name: "Edit as JSON" }),
+      );
+      expect(form.values().payload).toBe(value);
+      expect(form.invalid()).toBe(true);
+
+      await setAceTextByLabel("Arguments JSON", '{"payload":{"mine":1}}');
+      expect(form.values()).toEqual({ payload: { mine: 1 } });
+      expect(form.invalid()).toBe(false);
+    });
+
+    it("shows a deep constant compact, or a notice when it cannot be", () => {
+      const pinned = (value: unknown) =>
+        ({
+          type: "object",
+          properties: { fixed: { const: value } },
+          required: ["fixed"],
+        }) as InspectorFormSchema;
+      const { rerender } = renderWithMantine(
+        <SchemaForm schema={pinned(PAST)} values={{}} onChange={vi.fn()} />,
+      );
+      expect(screen.getByLabelText(/^fixed/)).toHaveValue(JSON.stringify(PAST));
+      rerender(
+        <SchemaForm
+          schema={pinned(unserializableValue())}
+          values={{}}
+          onChange={vi.fn()}
+        />,
+      );
+      expect(screen.getByLabelText(/^fixed/)).toHaveValue(JSON_TOO_DEEP_NOTICE);
+    });
+
+    /** A schema whose one field, `payload`, is pinned to `value`. */
+    const pinnedPayload = (value: unknown, required: string[]) =>
+      toFormSchema({
+        type: "object",
+        properties: { payload: { const: value } },
+        required,
+      }) ?? {};
+
+    it("blocks submission of a required constant it cannot show", () => {
+      const value = unserializableValue();
+      const onValidity = vi.fn();
+      renderWithMantine(
+        <SchemaForm
+          schema={pinnedPayload(value, ["payload"])}
+          values={{ payload: value }}
+          onChange={vi.fn()}
+          onValidityChange={onValidity}
+        />,
+      );
+      expect(screen.getByText(CONST_UNSENDABLE_ERROR)).toBeInTheDocument();
+      expect(onValidity.mock.lastCall?.[0]).toBe(true);
+    });
+
+    it("does not block on a required constant it can show", () => {
+      const onValidity = vi.fn();
+      renderWithMantine(
+        <SchemaForm
+          schema={pinnedPayload(PAST, ["payload"])}
+          values={{ payload: PAST }}
+          onChange={vi.fn()}
+          onValidityChange={onValidity}
+        />,
+      );
+      expect(screen.queryByText(CONST_UNSENDABLE_ERROR)).toBeNull();
+      expect(onValidity.mock.lastCall?.[0]).toBe(false);
+    });
+
+    it("blocks an optional constant it cannot show only while it is set", async () => {
+      const value = unserializableValue();
+      const onValidity = vi.fn();
+      function OptionalHarness() {
+        const [values, setValues] = useState<Record<string, unknown>>({
+          payload: value,
+        });
+        return (
+          <>
+            <SchemaForm
+              schema={pinnedPayload(value, [])}
+              values={values}
+              onChange={setValues}
+              onValidityChange={onValidity}
+            />
+            <button onClick={() => setValues({})}>leave out</button>
+          </>
+        );
+      }
+      renderWithMantine(<OptionalHarness />);
+      expect(screen.getByText(CONST_UNSENDABLE_ERROR)).toBeInTheDocument();
+      expect(onValidity.mock.lastCall?.[0]).toBe(true);
+
+      await userEvent.click(screen.getByRole("button", { name: "leave out" }));
+      expect(screen.queryByText(CONST_UNSENDABLE_ERROR)).toBeNull();
+      expect(onValidity.mock.lastCall?.[0]).toBe(false);
+    });
+
+    it("still applies a changed constant beside a default it cannot serialize", async () => {
+      const value = unserializableValue();
+      const schema = (kind: string) =>
+        toFormSchema({
+          type: "object",
+          properties: { kind: { const: kind }, payload: { default: value } },
+          required: ["kind"],
+        }) ?? {};
+      const onChange = vi.fn();
+      const values = { kind: "a", payload: value };
+      const { rerender } = renderWithMantine(
+        <SchemaForm schema={schema("a")} values={values} onChange={onChange} />,
+      );
+      expect(onChange).not.toHaveBeenCalled();
+      rerender(
+        <SchemaForm schema={schema("b")} values={values} onChange={onChange} />,
+      );
+      await waitFor(() => expect(onChange).toHaveBeenCalled());
+      expect(onChange.mock.lastCall?.[0]).toEqual({
+        kind: "b",
+        payload: value,
+      });
+    });
+
+    it("re-derives the branch when one it cannot serialize is reordered", () => {
+      const value = unserializableValue();
+      const branch = (kind: string) => ({
+        type: "object",
+        title: kind,
+        properties: { kind: { const: kind }, payload: { default: value } },
+        required: ["kind"],
+      });
+      const schema = (...kinds: string[]) =>
+        toFormSchema({ type: "object", oneOf: kinds.map(branch) }) ?? {};
+      const values = { kind: "email", payload: value };
+      const { rerender } = renderWithMantine(
+        <SchemaForm
+          schema={schema("email", "sms")}
+          values={values}
+          onChange={vi.fn()}
+        />,
+      );
+      rerender(
+        <SchemaForm
+          schema={schema("sms", "email")}
+          values={values}
+          onChange={vi.fn()}
+        />,
+      );
+      expect(screen.getByLabelText(/^kind/)).toHaveValue("email");
+    });
+
+    it("renders a union whose constants are too deep to compare", () => {
+      const branch = (own: string) => ({
+        type: "object",
+        properties: {
+          k: { const: { own, deep: nestedObject(OVERFLOW_DEPTH) } },
+          [own]: { type: "string" },
+        },
+        required: ["k"],
+      });
+      const schema =
+        toFormSchema({
+          type: "object",
+          properties: { note: { type: "string" } },
+          oneOf: [branch("x"), branch("y")],
+        }) ?? {};
+      expect(collectSchemaDefaults(schema)).toEqual({});
+      renderWithMantine(
+        <SchemaForm schema={schema} values={{}} onChange={vi.fn()} />,
+      );
+      expect(screen.getByLabelText("note")).toBeInTheDocument();
+      expect(screen.queryByLabelText("Variant")).toBeNull();
+    });
+
+    /** `levels` nested object fields named `a`, the innermost holding `leaf`. */
+    const nestedFields = (levels: number) => {
+      let schema: Record<string, unknown> = {
+        type: "object",
+        properties: { leaf: { type: "string", default: "seeded" } },
+      };
+      for (let i = 0; i < levels; i++) {
+        schema = { type: "object", properties: { a: schema } };
+      }
+      return toFormSchema(schema) ?? {};
+    };
+    const nestedLeafValue = (levels: number) => {
+      let value: Record<string, unknown> = { leaf: "seeded" };
+      for (let i = 0; i < levels; i++) value = { a: value };
+      return value;
+    };
+
+    it("nests forms up to the bound, seeding every level", () => {
+      const schema = nestedFields(MAX_DEPTH);
+      const seeded = collectSchemaDefaults(schema);
+      expect(seeded).toEqual(nestedLeafValue(MAX_DEPTH));
+      renderWithMantine(
+        <SchemaForm schema={schema} values={seeded} onChange={vi.fn()} />,
+      );
+      expect(screen.getByLabelText("leaf")).toHaveValue("seeded");
+    });
+
+    it("shows a field past the bound as JSON, and seeds nothing below it", () => {
+      const schema = nestedFields(OVERFLOW_DEPTH);
+      expect(collectSchemaDefaults(schema)).toEqual({});
+      const onChange = vi.fn();
+      renderWithMantine(
+        <SchemaForm schema={schema} values={{}} onChange={onChange} />,
+      );
+      expect(getAceText()).toBe("");
+      expect(screen.queryByLabelText("leaf")).toBeNull();
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it("keeps supplied values past the bound as they are", () => {
+      const schema = nestedFields(OVERFLOW_DEPTH);
+      const supplied = nestedObject(OVERFLOW_DEPTH);
+      const innermost = (value: unknown) => {
+        let at = value as Record<string, unknown>;
+        for (let i = 0; i <= MAX_DEPTH; i++) {
+          at = at.a as Record<string, unknown>;
+        }
+        return at;
+      };
+      expect(innermost(seedSchemaValues(schema, supplied))).toBe(
+        innermost(supplied),
+      );
+      expect(applySchemaConstants(schema, supplied)).toBe(supplied);
+    });
+
+    it("gives a string field holding a deeply nested default the JSON editor", () => {
+      let deep: unknown[] = [];
+      for (let i = 0; i < OVERFLOW_DEPTH; i++) deep = [deep];
+      const schema = toFormSchema({
+        type: "object",
+        properties: { text: { type: "string", default: deep } },
+      });
+      renderWithMantine(
+        <SchemaForm
+          schema={schema ?? {}}
+          values={{ text: deep }}
+          onChange={vi.fn()}
+        />,
+      );
+      expect(screen.getByText(/too deeply/)).toBeInTheDocument();
+    });
+
+    it("still seeds an array row whose default cannot be serialized", async () => {
+      const value = unserializableValue();
+      const onChange = vi.fn();
+      renderWithMantine(
+        <SchemaForm
+          schema={
+            toFormSchema({
+              type: "object",
+              properties: {
+                rows: {
+                  type: "array",
+                  items: {
+                    type: "object",
+                    properties: { payload: { type: "object", default: value } },
+                  },
+                },
+              },
+            }) ?? {}
+          }
+          values={{ rows: [{}] }}
+          onChange={onChange}
+        />,
+      );
+      await waitFor(() => expect(onChange).toHaveBeenCalled());
+      expect(onChange.mock.calls[0][0].rows[0].payload).toBe(value);
+    });
+  });
+});
+
+describe("SchemaForm keywords of the wrong type", () => {
+  const formSchema = (properties: Record<string, unknown>, rest = {}) =>
+    toFormSchema({ type: "object", properties, ...rest }) ?? {};
+
+  function renderField(field: unknown, value?: unknown) {
+    const onChange = vi.fn();
+    renderWithMantine(
+      <SchemaForm
+        schema={formSchema({ f: field })}
+        values={value === undefined ? {} : { f: value }}
+        onChange={onChange}
+      />,
+    );
+    return onChange;
+  }
+
+  const rows = { type: "object", properties: { x: { type: "string" } } };
+  it.each<[string, Record<string, unknown>]>([
+    ["string", { type: "string" }],
+    ["number", { type: "number" }],
+    ["integer", { type: "integer" }],
+    ["enum", { type: "string", enum: ["a", "b"] }],
+    ["constant choice", { type: "string", oneOf: [{ const: "a" }] }],
+    ["optional constant", { const: "a" }],
+    ["object", rows],
+    ["rows", { type: "array", items: rows }],
+    ["multi-select", { type: "array", items: { enum: ["a"] } }],
+    ["JSON", { type: "array" }],
+  ])("ignores them on a %s field", (_kind, field) => {
+    const wrong = { a: 1 };
+    renderField({
+      ...field,
+      title: wrong,
+      description: wrong,
+      minLength: wrong,
+      maxLength: wrong,
+      minimum: wrong,
+      maximum: wrong,
+      minItems: wrong,
+      maxItems: wrong,
+      enumNames: wrong,
+    });
+    // The field's own name stands in for the unusable title.
+    expect(screen.getAllByText("f").length).toBeGreaterThan(0);
+    expect(screen.queryByText(/object Object/)).toBeNull();
+  });
+
+  it("ignores a constant choice's title and a malformed choice", async () => {
+    const user = userEvent.setup();
+    renderField({ type: "string", oneOf: [{ const: "a", title: { b: 1 } }] });
+    await user.click(screen.getByRole("textbox", { name: "f" }));
+    expect(screen.getByRole("option", { name: "a" })).toBeInTheDocument();
+  });
+
+  it("falls back to a text box for a choice that is not a schema", () => {
+    renderField({ type: "string", oneOf: [null] });
+    expect(screen.getByLabelText("f")).toBeInTheDocument();
+  });
+
+  it("ignores a `required` or `properties` that is not one", () => {
+    renderWithMantine(
+      <SchemaForm
+        schema={formSchema(
+          { f: { type: "string" }, g: { type: "object", properties: 3 } },
+          { required: 7 },
+        )}
+        values={{}}
+        onChange={vi.fn()}
+      />,
+    );
+    expect(screen.getByLabelText("f")).not.toBeRequired();
+  });
+
+  it("offers enum members that are not strings and reports their own type", async () => {
+    const user = userEvent.setup();
+    const onChange = renderField({
+      type: "string",
+      enum: ["a", 1, "1", 1, { deep: [2] }, null],
+    });
+    await user.click(screen.getByRole("textbox", { name: "f" }));
+    expect(
+      screen.getAllByRole("option").map((option) => option.textContent),
+    ).toEqual(["a", "1", '"1"', '{"deep":[2]}', "null"]);
+    await user.click(screen.getByRole("option", { name: "1" }));
+    expect(onChange).toHaveBeenLastCalledWith({ f: 1 });
+    await user.click(screen.getByRole("textbox", { name: "f" }));
+    await user.click(screen.getByRole("option", { name: '{"deep":[2]}' }));
+    expect(onChange).toHaveBeenLastCalledWith({ f: { deep: [2] } });
+  });
+
+  it("shows the held member selected, by its enumNames label", () => {
+    renderField({ type: "string", enum: ["a", 2], enumNames: ["A", "Two"] }, 2);
+    expect(screen.getByRole("textbox", { name: "f" })).toHaveValue("Two");
+  });
+
+  it("clears a nullable enum of mixed members to null", async () => {
+    const user = userEvent.setup();
+    const onChange = renderField(
+      { type: "string", nullable: true, enum: ["a", 2] },
+      2,
+    );
+    const clear = document.querySelector(".mantine-InputClearButton-root");
+    await user.click(clear as HTMLElement);
+    expect(onChange).toHaveBeenLastCalledWith({ f: null });
+  });
+
+  it("labels a member that cannot be written out", async () => {
+    const user = userEvent.setup();
+    renderField({ type: "string", enum: ["a", unserializableValue()] });
+    await user.click(screen.getByRole("textbox", { name: "f" }));
+    expect(
+      screen.getByRole("option", { name: JSON_TOO_DEEP_NOTICE }),
+    ).toBeInTheDocument();
+  });
+
+  it.each<[string, Record<string, unknown>, unknown]>([
+    ["number", { type: "number" }, [1]],
+    ["integer", { type: "integer" }, { a: 1 }],
+    ["string", { type: "string" }, [1]],
+    ["boolean", { type: "boolean" }, [1]],
+    ["enum", { type: "string", enum: ["a"] }, [1]],
+    ["mixed enum", { type: "string", enum: ["a", 1] }, [1]],
+    ["multi-select", { type: "array", items: { enum: ["a"] } }, [[1]]],
+    [
+      "titled multi-select",
+      { type: "array", items: { anyOf: [{ const: "a" }] } },
+      { a: 1 },
+    ],
+  ])(
+    "shows a default a %s field cannot hold as the JSON it sends",
+    (_kind, field, value) => {
+      const schema = formSchema({ f: { ...field, default: value } });
+      // Still seeded, so still sent.
+      expect(collectSchemaDefaults(schema)).toEqual({ f: value });
+      renderField({ ...field, default: value });
+      expect(getAceTextByLabel("f")).toBe(JSON.stringify(value, null, 2));
+    },
+  );
+});
+
+describe("SchemaForm notes on what the fields leave out", () => {
+  const NOT_FILLED = /Defaults inside this field are not filled in/;
+  const DECLINED = /cannot be shown as fields here/;
+
+  const nestIn = (levels: number, inner: unknown) => {
+    let field = inner;
+    for (let i = 0; i < levels; i++) {
+      field = { type: "object", properties: { a: field } };
+    }
+    return toFormSchema(field) ?? {};
+  };
+  const leaf = {
+    type: "object",
+    properties: { x: { type: "string", default: "d" } },
+  };
+
+  it.each<[string, unknown]>([
+    ["an object", { ...leaf, description: "Kept." }],
+    ["a list of objects", { type: "array", items: leaf, description: "Kept." }],
+  ])("says so on %s nested past the bound", (_kind, inner) => {
+    renderWithMantine(
+      <SchemaForm
+        schema={nestIn(MAX_DEPTH + 1, inner)}
+        values={{}}
+        onChange={vi.fn()}
+      />,
+    );
+    expect(screen.getByText(NOT_FILLED)).toHaveTextContent(/^Kept\. Defaults/);
+  });
+
+  it.each<[string, number, unknown]>([
+    ["within the bound", MAX_DEPTH, leaf],
+    ["with nothing declared inside", MAX_DEPTH + 1, { type: "object" }],
+  ])("says nothing %s", (_kind, levels, inner) => {
+    renderWithMantine(
+      <SchemaForm
+        schema={nestIn(levels, inner)}
+        values={{}}
+        onChange={vi.fn()}
+      />,
+    );
+    expect(screen.queryByText(NOT_FILLED)).toBeNull();
+  });
+
+  it.each<[string, (inner: unknown) => unknown, string]>([
+    [
+      "objects",
+      (inner) => ({ type: "object", properties: { a: inner } }),
+      '.mantine-Stack-root[style*="padding"]',
+    ],
+    [
+      "rows",
+      (inner) => ({
+        type: "object",
+        properties: { a: { type: "array", items: inner } },
+      }),
+      ".mantine-Paper-root[data-with-border]",
+    ],
+  ])("stops indenting nested %s after ten levels", (_kind, wrap, selector) => {
+    let schema: unknown = leaf;
+    let values: unknown = {};
+    const isRows = selector.includes("Paper");
+    for (let i = 0; i < 13; i++) {
+      schema = wrap(schema);
+      values = { a: isRows ? [values] : values };
+    }
+    const { container } = renderWithMantine(
+      <SchemaForm
+        schema={toFormSchema(schema) ?? {}}
+        values={values as Record<string, unknown>}
+        onChange={vi.fn()}
+      />,
+    );
+    expect(screen.getByLabelText("x")).toBeInTheDocument();
+    expect(container.querySelectorAll(selector)).toHaveLength(10);
+  });
+
+  const pinned = (value: string, field: string) => ({
+    type: "object",
+    properties: {
+      k: { const: { own: value, deep: nestedObject(OVERFLOW_DEPTH) } },
+      [field]: { type: "string" },
+    },
+    required: ["k"],
+  });
+  const withUnion = (rest: Record<string, unknown>) =>
+    toFormSchema({
+      type: "object",
+      properties: { u: { type: "string" } },
+      ...rest,
+    }) ?? {};
+
+  it("points to the JSON editor when a declined union has other fields", async () => {
+    const user = userEvent.setup();
+    renderWithMantine(
+      <SchemaForm
+        schema={withUnion({ oneOf: [pinned("a", "x"), pinned("b", "y")] })}
+        values={{}}
+        onChange={vi.fn()}
+      />,
+    );
+    expect(screen.getByLabelText("u")).toBeInTheDocument();
+    expect(screen.getByText(DECLINED)).toHaveTextContent('"Edit as JSON"');
+    await user.click(screen.getByLabelText("Edit as JSON"));
+    expect(screen.queryByText(DECLINED)).toBeNull();
+  });
+
+  const nestAnyOf = (levels: number, inner: unknown) => {
+    let member = inner;
+    for (let i = 0; i < levels; i++) member = { anyOf: [member] };
+    return member;
+  };
+
+  it.each<[string, unknown]>([
+    ["declares another argument", { allOf: [{ properties: { x: {} } }] }],
+    ["requires another argument", { oneOf: [{ required: ["x"] }] }],
+    ["has an unresolved reference", { allOf: [{ $ref: "other.json" }] }],
+    ["nests past the bound", nestAnyOf(MAX_DEPTH + 1, { required: ["u"] })],
+  ])("points to the JSON editor when a nested member %s", (_kind, member) => {
+    renderWithMantine(
+      <SchemaForm
+        schema={withUnion({ anyOf: [member, { required: ["u"] }] })}
+        values={{}}
+        onChange={vi.fn()}
+      />,
+    );
+    expect(screen.getByText(DECLINED)).toBeInTheDocument();
+  });
+
+  it.each<[string, Record<string, unknown>]>([
+    ["there is no union", {}],
+    [
+      "the union only narrows the fields shown",
+      { anyOf: [{ required: ["u"] }, { properties: { u: { minLength: 1 } } }] },
+    ],
+    [
+      "a nested member only requires a field shown",
+      { anyOf: [{ allOf: [{ required: ["u"] }] }, { required: ["u"] }] },
+    ],
+    [
+      "a nested union only narrows the fields shown",
+      {
+        anyOf: [
+          { anyOf: [{ required: ["u"] }, { required: ["u"] }] },
+          { properties: { u: { const: "z" } } },
+        ],
+      },
+    ],
+    [
+      "a member forbids an argument",
+      {
+        anyOf: [
+          { required: ["u"], properties: { zz: false } },
+          { required: ["u"] },
+        ],
+      },
+    ],
+    [
+      "composition at the bound adds nothing",
+      { anyOf: [nestAnyOf(MAX_DEPTH, { required: ["u"] })] },
+    ],
+  ])("says nothing when %s", (_kind, rest) => {
+    renderWithMantine(
+      <SchemaForm schema={withUnion(rest)} values={{}} onChange={vi.fn()} />,
+    );
+    expect(screen.queryByText(DECLINED)).toBeNull();
   });
 });

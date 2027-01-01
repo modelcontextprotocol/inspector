@@ -6,8 +6,8 @@
 import { useState } from "react";
 import { Alert, Card, Collapse, ScrollArea, Stack, Text } from "@mantine/core";
 import type { ReadResourceResult } from "@modelcontextprotocol/client";
-import { ContentViewer } from "../../elements/ContentViewer/ContentViewer";
 import { ExpandToggle } from "../../elements/ExpandToggle/ExpandToggle";
+import { JsonValueViewer } from "../../elements/JsonValueViewer/JsonValueViewer";
 import { ResourceLinkInfo } from "../../elements/ResourceLinkInfo/ResourceLinkInfo";
 import { errorMessage } from "../../../utils/errorFormat";
 
@@ -69,7 +69,7 @@ const ErrorAlert = Alert.withProps({
  * Expandable card for a `resource_link` content block. Renders the link's
  * metadata via {@link ResourceLinkInfo} and — when `onReadResource` is supplied
  * — an expand affordance that reads the linked resource on demand and renders
- * the full read result inline as formatted JSON (via {@link ContentViewer}).
+ * the full read result inline as formatted JSON (via {@link JsonValueViewer}).
  * The fetched result is cached so collapsing and re-expanding does not re-read.
  */
 export function ResourceLink({
@@ -141,13 +141,7 @@ export function ResourceLink({
               <ErrorAlert>{error}</ErrorAlert>
             ) : result !== null ? (
               <ResultScroll>
-                <ContentViewer
-                  block={{
-                    type: "text",
-                    text: JSON.stringify(result, null, 2),
-                  }}
-                  copyable
-                />
+                <JsonValueViewer value={result} copyable />
               </ResultScroll>
             ) : null}
           </ExpandedSection>

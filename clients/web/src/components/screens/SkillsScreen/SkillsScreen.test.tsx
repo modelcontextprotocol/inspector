@@ -19,6 +19,9 @@ import {
   type SkillsUiState,
 } from "./SkillsScreen";
 import { EMPTY_SKILLS_UI } from "../screenUiState";
+import { getAceText } from "../../../test/aceEditor";
+import { nestedObject } from "../../../test/fixtures/nestedJson";
+import { MAX_JSON_FORMAT_DEPTH } from "../../../utils/jsonFormat";
 
 const REF_TEXT = "# Column rules\n";
 // A real SKILL.md carries frontmatter, and the screen now splits it out of the
@@ -908,6 +911,27 @@ describe("SkillsScreen", () => {
     expect(
       await screen.findByText("skills/get matches skills/list"),
     ).toBeInTheDocument();
+  });
+
+  it("shows a fetched entry past the depth bound compact", async () => {
+    const user = userEvent.setup();
+    const entry = {
+      ...CLEAN_SKILL,
+      frontmatter: {
+        ...CLEAN_SKILL.frontmatter,
+        metadata: nestedObject(MAX_JSON_FORMAT_DEPTH + 1),
+      },
+    };
+    renderWithMantine(
+      <ControlledSkillsScreen onGetSkill={vi.fn().mockResolvedValue(entry)} />,
+    );
+    await user.click(screen.getByText("data-analysis"));
+    await user.click(
+      screen.getByRole("button", { name: /Fetch with skills\/get/ }),
+    );
+    expect(getAceText(await screen.findByTestId("skills-get-result"))).toBe(
+      JSON.stringify(entry),
+    );
   });
 
   it("reports a skills/get entry that differs from the listing", async () => {

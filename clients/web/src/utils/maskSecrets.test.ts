@@ -1,9 +1,12 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import {
   maskSecretsInBody,
   maskSecretsInHeaders,
   MASK_PLACEHOLDER,
+  UNMASKABLE_BODY_NOTICE,
 } from "./maskSecrets";
+import { OVERFLOW_DEPTH } from "../test/fixtures/nestedJson";
+import { MAX_JSON_FORMAT_DEPTH } from "./jsonFormat";
 
 describe("maskSecretsInBody", () => {
   it("masks token fields in a token-exchange response and flags secrets", () => {
@@ -246,6 +249,54 @@ describe("maskSecretsInBody", () => {
     );
     expect(hasSecrets).toBe(true);
     expect(masked).toBe(`refresh_token=${MASK_PLACEHOLDER}`);
+  });
+});
+
+describe("deeply nested JSON bodies", () => {
+  const nestedText = (depth: number, inner: string) =>
+    '{"a":'.repeat(depth) + inner + "}".repeat(depth);
+
+  it("masks a body past the depth bound and shows it compact", () => {
+    const depth = MAX_JSON_FORMAT_DEPTH;
+    const { masked, hasSecrets } = maskSecretsInBody(
+      nestedText(depth, '{ "access_token": "s3cret" }'),
+      "application/json",
+    );
+    expect(hasSecrets).toBe(true);
+    expect(masked).toBe(
+      nestedText(depth, `{"access_token":"${MASK_PLACEHOLDER}"}`),
+    );
+  });
+
+  it("returns a deep body with no secrets unchanged", () => {
+    const body = nestedText(MAX_JSON_FORMAT_DEPTH + 1, "1");
+    expect(maskSecretsInBody(body)).toEqual({
+      masked: body,
+      hasSecrets: false,
+    });
+  });
+
+  it("withholds a body too deep to check, and offers to reveal it", () => {
+    const body = nestedText(OVERFLOW_DEPTH, '{"access_token":"s3cret"}');
+    expect(maskSecretsInBody(body, "application/json")).toEqual({
+      masked: UNMASKABLE_BODY_NOTICE,
+      hasSecrets: true,
+    });
+  });
+
+  it("withholds a masked body that cannot be serialized", () => {
+    // Masking succeeded, so only the serializer is made to fail.
+    const stringify = vi.spyOn(JSON, "stringify").mockImplementation(() => {
+      throw new RangeError("Maximum call stack size exceeded");
+    });
+    try {
+      expect(maskSecretsInBody('{"access_token":"s3cret"}')).toEqual({
+        masked: UNMASKABLE_BODY_NOTICE,
+        hasSecrets: true,
+      });
+    } finally {
+      stringify.mockRestore();
+    }
   });
 });
 

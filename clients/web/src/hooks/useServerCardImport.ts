@@ -53,6 +53,7 @@ import { getAuthToken } from "../lib/authToken";
 import { getWebProxiedFetch } from "../lib/webProxiedFetch";
 import { ServerListReloadError } from "@inspector/core/react/useServers.js";
 import { errorMessage } from "../utils/errorFormat";
+import { formatJsonValue, JSON_TOO_DEEP_NOTICE } from "../utils/jsonFormat";
 import { describeLaunch, remoteFormValues } from "./useServerJsonImport";
 import { nextFreeServerId } from "../utils/serverIds";
 
@@ -265,7 +266,7 @@ function buildConfigureView(
     found: draft.found,
     title: card.title ?? card.name,
     sourceLabel: sourceLabel(draft.found),
-    cardJson: JSON.stringify(card, null, 2),
+    cardJson: formatJsonValue(card) ?? JSON_TOO_DEEP_NOTICE,
     validation,
     remotes: remotes.map(remoteLabel),
     selectedRemoteIndex,

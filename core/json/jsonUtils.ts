@@ -13,6 +13,7 @@ import {
   narrowBySuppliedNames,
   sameJsonValue,
   resolveRootUnion,
+  type ResolvedRootUnion,
   type RootUnionBranch,
   type RootUnionSchema,
 } from "./rootUnion.js";
@@ -159,14 +160,20 @@ export function convertParameterValue(
  *   number in branch 0 and a boolean in branch 1 would otherwise turn
  *   `value=true` into `Number("true")`, i.e. `NaN`. Passing the raw string
  *   through is what this function did for every argument before it existed.
+ *
+ * A union declined for a constant nested too deeply to compare takes the second
+ * route with every branch: its constants cannot rule one in or out, but a type
+ * all of them agree on is still safe to convert by. A name its branches type
+ * differently, and the constant itself, stay the text the user typed.
  */
 function coercionProperties<T extends RootUnionSchema>(
-  base: T,
-  branches: RootUnionBranch<T>[],
+  { base, branches, incomparable = [] }: ResolvedRootUnion<T>,
   params: Record<string, string>,
 ): Record<string, unknown> {
   if (branches.length === 0) {
-    return { ...base.properties };
+    return incomparable.length === 0
+      ? { ...base.properties }
+      : agreedProperties(base, incomparable);
   }
 
   // Which branch the call means, from the constants it supplies and then — when
@@ -190,14 +197,23 @@ function coercionProperties<T extends RootUnionSchema>(
     return { ...branches[selected]!.schema.properties };
   }
 
+  return agreedProperties(
+    base,
+    candidates.length > 0 ? candidates.map((i) => branches[i]!) : branches,
+  );
+}
+
+/** The properties every branch of `pool` that declares them types alike. */
+function agreedProperties<T extends RootUnionSchema>(
+  base: T,
+  pool: RootUnionBranch<T>[],
+): Record<string, unknown> {
   // `hasOwn`/`fromEntries` rather than `in`/assignment throughout: `properties`
   // is a JSON record, so `constructor` and `__proto__` are legal argument names
   // that the prototype chain and the legacy setter would otherwise mishandle.
   const properties: Record<string, unknown> = Object.fromEntries(
     Object.entries(base.properties ?? {}),
   );
-  const pool =
-    candidates.length > 0 ? candidates.map((i) => branches[i]!) : branches;
   for (const name of new Set(pool.flatMap((b) => b.declaredFields))) {
     // Only the branches that *declare* the name have an opinion about it — a
     // branch that merely inherited the root's declaration is not a second,
@@ -326,10 +342,10 @@ export function convertParametersForSchema(
   // identified when it does.
   // Same-document `$ref`s are inlined first: a property declared as a bare
   // `$ref` has no `type` of its own to convert by (#2321).
-  const { base, branches } = resolveRootUnion(
-    inlineLocalRefs(inputSchema ?? {}) as RootUnionSchema,
+  const properties = coercionProperties(
+    resolveRootUnion(inlineLocalRefs(inputSchema ?? {}) as RootUnionSchema),
+    params,
   );
-  const properties = coercionProperties(base, branches, params);
   for (const [key, value] of Object.entries(params)) {
     const declared = properties[key];
     // Collapsed first: a nullable declaration (`type: ["number","null"]`, or an

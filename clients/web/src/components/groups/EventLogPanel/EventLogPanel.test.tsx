@@ -8,6 +8,8 @@ import {
   subscriptions,
   terminatedPush,
 } from "../../../test/fixtures/events";
+import { nestedObject } from "../../../test/fixtures/nestedJson";
+import { MAX_JSON_FORMAT_DEPTH } from "../../../utils/jsonFormat";
 
 describe("EventLogPanel", () => {
   it("renders every entry kind, newest first", () => {
@@ -154,5 +156,19 @@ describe("EventLogPanel", () => {
     );
     expect(screen.getByText("No occurrences yet.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Clear" })).toBeDisabled();
+  });
+
+  it("shows a payload past the depth bound compact", () => {
+    const data = nestedObject(MAX_JSON_FORMAT_DEPTH + 1);
+    const [first] = eventLog;
+    if (first.kind !== "event") throw new Error("expected an event entry");
+    renderWithMantine(
+      <EventLogPanel
+        entries={[{ ...first, occurrence: { ...first.occurrence, data } }]}
+        subscriptions={subscriptions}
+        onClear={vi.fn()}
+      />,
+    );
+    expect(screen.getByText(JSON.stringify(data))).toBeInTheDocument();
   });
 });

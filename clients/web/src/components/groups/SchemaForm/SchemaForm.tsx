@@ -38,13 +38,20 @@ import { ClearButton } from "../../elements/ClearButton/ClearButton";
 import { EnlargeButton } from "../../elements/EnlargeButton/EnlargeButton";
 import { JsonEditor } from "../../elements/JsonEditor/JsonEditor";
 import {
+  compactJsonValue,
+  formatJsonValue,
+  CONST_UNSENDABLE_ERROR,
+  JSON_TOO_DEEP_DRAFT_ERROR,
+  JSON_TOO_DEEP_NOTICE,
+} from "../../../utils/jsonFormat";
+import {
+  checkSerializableDraft,
   duplicateKeyError,
   findDuplicateObjectKey,
   findUnsendableNumberLiteral,
   isJsonObject,
   unsendableNumberError,
 } from "../../../utils/jsonObjectDraft";
-import { isSerializableJson } from "@inspector/core/json/jsonUtils.js";
 import { useValueChange } from "../../../hooks/useValueChange";
 import {
   coercedArgumentNames,
@@ -54,18 +61,19 @@ import type {
   InspectorFormSchema,
   JsonSchemaConst,
 } from "../../../utils/jsonUtils";
+import { isStringEnum } from "@inspector/core/json/nullableUnion.js";
+import { MAX_DEPTH } from "@inspector/core/json/localRefs.js";
 import {
-  isStringEnum,
-  normalizeNullableUnion,
-} from "@inspector/core/json/nullableUnion.js";
-import {
+  declaresAnyFields,
   resolveRootUnion,
   selectBranchIndex,
 } from "@inspector/core/json/rootUnion.js";
 import {
   applySchemaConstants,
   collectSchemaDefaults,
+  readFieldSchema,
   seedSchemaValues,
+  withReadableKeywords,
 } from "../../../utils/jsonUtils";
 
 const FieldLabel = Text.withProps({
@@ -77,6 +85,20 @@ const FieldDescription = Text.withProps({
   size: "xs",
   c: "dimmed",
 });
+
+// Shown for a root union this form cannot offer as fields, when the root has
+// fields of its own and would otherwise look complete.
+const DECLINED_UNION_NOTE =
+  'These arguments must also match one of several shapes that cannot be shown as fields here. Turn on "Edit as JSON" to fill them in.';
+const DeclinedUnionNote = Text.withProps({ size: "sm", c: "dimmed" });
+
+// Added to the description of a field nested too deeply to get its own form.
+const DEFAULTS_NOT_FILLED_NOTE =
+  "Defaults inside this field are not filled in, because it is nested too deeply.";
+
+// Nested forms stop indenting at this level. A form can nest MAX_DEPTH deep, and
+// indenting every level leaves the innermost fields one letter wide.
+const MAX_INDENTED_DEPTH = 10;
 
 // Indented column for a nested object's sub-fields.
 const IndentedStack = Stack.withProps({ gap: "sm", pl: "md" });
@@ -208,8 +230,21 @@ function countCodePoints(value: string): number {
   return Array.from(value).length;
 }
 
-function serializeJson(value: unknown): string {
-  return JSON.stringify(value, null, 2);
+/**
+ * A comparison key for a record, taken member by member when it cannot be
+ * serialized whole. Otherwise one member nested too deeply would turn the whole
+ * key into `null`, hiding a change to any of the others.
+ */
+function recordKey(record: Record<string, unknown>): string {
+  return (
+    compactJsonValue(record) ??
+    JSON.stringify(
+      Object.entries(record).map(([name, value]) => [
+        name,
+        compactJsonValue(value),
+      ]),
+    )
+  );
 }
 
 /**
@@ -256,7 +291,9 @@ function toConstOptions(
 ): { value: string; label: string }[] | null {
   const options: { value: string; label: string }[] = [];
   const seen = new Set<string>();
-  for (const branch of branches) {
+  for (const rawBranch of branches) {
+    // Read as unknown: a member is whatever the server sent.
+    const branch = withReadableKeywords(rawBranch);
     if (typeof branch.const !== "string") {
       return null;
     }
@@ -268,6 +305,110 @@ function toConstOptions(
     options.push({ value, label: branch.title ?? value });
   }
   return options.length > 0 ? options : null;
+}
+
+/**
+ * Whether an enum's members can be used directly as option values. Mantine
+ * accepts only strings there, and throws on a repeated one.
+ */
+function isOptionList(members: unknown[]): members is string[] {
+  return (
+    members.every((member) => typeof member === "string") &&
+    new Set(members).size === members.length
+  );
+}
+
+/**
+ * Options for an enum that fails {@link isOptionList}, identified by index so
+ * that picking one reports the member itself, with its own type. A repeated
+ * member is offered once, and a string that reads the same as another member
+ * (`"1"` beside `1`) is shown quoted.
+ */
+function toIndexedOptions(
+  members: unknown[],
+  names: string[] | undefined,
+): { value: string; label: string }[] {
+  const useNames = names !== undefined && names.length === members.length;
+  const texts = members.map(compactJsonValue);
+  const allTexts = new Set(texts);
+  const seen = new Set<string>();
+  return members.flatMap((member, index) => {
+    const text = texts[index] ?? null;
+    if (text !== null) {
+      if (seen.has(text)) return [];
+      seen.add(text);
+    }
+    const shown =
+      typeof member === "string" && !allTexts.has(member) ? member : text;
+    const label = useNames ? names[index] : shown;
+    return [{ value: String(index), label: label ?? JSON_TOO_DEEP_NOTICE }];
+  });
+}
+
+/** The first member equal to `value` as JSON, or -1. */
+function indexOfMember(members: unknown[], value: unknown): number {
+  const text = value === undefined ? null : compactJsonValue(value);
+  return text === null
+    ? -1
+    : members.findIndex((member) => compactJsonValue(member) === text);
+}
+
+/**
+ * Whether a member of a declined union takes an argument the root's own fields
+ * do not show. One that only narrows those fields (`anyOf` over which of them
+ * is required, say) leaves nothing out of the form.
+ *
+ * Nested composition is read the same way. What cannot be read, an unresolved
+ * `$ref` or composition nested past the bound, is unknown rather than empty, so
+ * it counts. A property whose schema is `false` is one the member forbids.
+ */
+function addsFields(
+  member: unknown,
+  shown: NonNullable<InspectorFormSchema["properties"]>,
+  depth = 0,
+): boolean {
+  if (depth > MAX_DEPTH) return true;
+  const schema = withReadableKeywords(member);
+  if ("$ref" in schema) return true;
+  const {
+    properties = {},
+    required = [],
+    allOf = [],
+    anyOf = [],
+    oneOf = [],
+  } = schema;
+  // Entries read as unknown: a boolean schema is legal here but not in the type.
+  const declared = Object.entries<unknown>(properties)
+    .filter(([, property]) => property !== false)
+    .map(([name]) => name);
+  return (
+    [...declared, ...required].some((name) => !Object.hasOwn(shown, name)) ||
+    [...allOf, ...anyOf, ...oneOf].some((nested) =>
+      addsFields(nested, shown, depth + 1),
+    )
+  );
+}
+
+/**
+ * Whether the widget for a scalar `type` can hold a value. A `default` can be
+ * of any type whatever the schema's `type` says, and it is still what will be
+ * sent, so one the widget cannot hold is shown as JSON instead.
+ */
+function fitsScalarWidget(type: unknown, value: unknown): boolean {
+  if (value === undefined || value === null) return true;
+  if (type === "number" || type === "integer") {
+    return typeof value === "number" || typeof value === "string";
+  }
+  return typeof value !== "object";
+}
+
+/** The same for a multi-select, which holds a list of strings. */
+function fitsMultiSelect(value: unknown): boolean {
+  return (
+    value === undefined ||
+    value === null ||
+    (Array.isArray(value) && value.every((each) => typeof each === "string"))
+  );
 }
 
 /**
@@ -368,7 +509,11 @@ function describeJsonDraftProblem(text: string): string | null {
   } catch {
     return "Not valid JSON — this field will be omitted";
   }
-  if (!isSerializableJson(parsed)) {
+  const serializable = checkSerializableDraft(parsed);
+  if (serializable === "too-deep") {
+    return "Nested too deeply to check — this cannot be submitted";
+  }
+  if (serializable === "unsendable") {
     return "Numbers must be finite — this field will be omitted";
   }
   const unsendable = findUnsendableNumberLiteral(text);
@@ -387,7 +532,9 @@ function isSameJson(a: unknown, b: unknown): boolean {
   if (a === undefined || b === undefined) {
     return a === b;
   }
-  return serializeJson(a) === serializeJson(b);
+  const left = compactJsonValue(a);
+  // Two values that cannot be serialized cannot be called the same.
+  return left !== null && left === compactJsonValue(b);
 }
 
 /**
@@ -477,10 +624,12 @@ function SchemaJsonField({
   onValidityChange,
   ...inputProps
 }: SchemaJsonFieldProps) {
-  const [draft, setDraft] = useState(() => {
-    const initial = value === undefined ? defaultValue : value;
-    return initial === undefined ? "" : serializeJson(initial);
-  });
+  // `null` while the held value is nested too deeply to write out. The parent
+  // keeps that value; the field shows an error and blocks submission until the
+  // user replaces it, so what is sent never differs from what is shown.
+  const [draft, setDraft] = useState<string | null>(() =>
+    formatJsonValue(value === undefined ? defaultValue : value),
+  );
 
   // Re-sync only when the parent's value genuinely diverges from what the draft
   // parses to, which leaves an external reset (a cleared form, a loaded
@@ -506,8 +655,8 @@ function SchemaJsonField({
   // Either way the default belongs to what the field *opens* with, seeded
   // above, not to what is re-imposed while it is being typed into.
   useValueChange(value, (next) => {
-    if (!isSameJson(parseJsonDraft(draft), next)) {
-      setDraft(next === undefined ? "" : serializeJson(next));
+    if (draft === null || !isSameJson(parseJsonDraft(draft), next)) {
+      setDraft(formatJsonValue(next));
     }
   });
 
@@ -518,7 +667,9 @@ function SchemaJsonField({
   // "not valid JSON" is a misdiagnosis of a document that parses fine and holds
   // a number this client cannot send.
   const draftProblem =
-    draft.trim() === "" ? null : describeJsonDraftProblem(draft);
+    draft === null
+      ? JSON_TOO_DEEP_DRAFT_ERROR
+      : describeJsonDraftProblem(draft);
   useDraftValidity(fieldName, draftProblem === null, onValidityChange);
 
   const handleDraftChange = (text: string) => {
@@ -530,11 +681,83 @@ function SchemaJsonField({
     <JsonEditor
       {...inputProps}
       ariaLabel={inputProps.label}
-      value={draft}
+      value={draft ?? ""}
       error={draftProblem ?? undefined}
       minLines={4}
       maxLines={16}
       onChange={handleDraftChange}
+    />
+  );
+}
+
+interface SchemaConstFieldProps {
+  fieldName: string;
+  label: string;
+  description?: string;
+  disabled: boolean;
+  isRequired: boolean;
+  /** The one value the schema admits. */
+  constValue: unknown;
+  /** Whether the form's values currently hold this field. */
+  isSupplied: boolean;
+  onChange: (value: unknown) => void;
+  onValidityChange: DraftValidityReporter;
+}
+
+/**
+ * A field pinned to a single value. A constant that cannot be written out cannot
+ * be sent either, so while the form holds one this blocks submission, as
+ * `SchemaJsonField` does for a default it cannot show.
+ */
+function SchemaConstField({
+  fieldName,
+  label,
+  description,
+  disabled,
+  isRequired,
+  constValue,
+  isSupplied,
+  onChange,
+  onValidityChange,
+}: SchemaConstFieldProps) {
+  const written =
+    typeof constValue === "string" ? constValue : formatJsonValue(constValue);
+  const constText = written ?? JSON_TOO_DEEP_NOTICE;
+  const isUnsendable = isSupplied && written === null;
+  const error = isUnsendable ? CONST_UNSENDABLE_ERROR : undefined;
+  useDraftValidity(fieldName, !isUnsendable, onValidityChange);
+
+  // An OPTIONAL pinned field is a yes/no, not a fixed answer: `const`
+  // constrains the value if the property is there, and the schema is
+  // equally happy without it. So it gets the one choice it has, clearable —
+  // the user can opt in or leave it out, and cannot type anything else.
+  if (!isRequired) {
+    // Clearing the one choice leaves the property out altogether.
+    const handleConstPick = (picked: string | null) =>
+      onChange(picked === null ? undefined : constValue);
+    return (
+      <Select
+        label={label}
+        description={description}
+        disabled={disabled}
+        error={error}
+        data={[{ value: constText, label: constText }]}
+        clearable
+        value={isSupplied ? constText : null}
+        onChange={handleConstPick}
+      />
+    );
+  }
+
+  // Required: there is nothing to decide, so it is displayed and not
+  // editable. The value itself is seeded by `collectSchemaDefaults`.
+  return (
+    <ConstTextInput
+      label={label}
+      description={description}
+      disabled={disabled}
+      error={error}
+      value={constText}
     />
   );
 }
@@ -728,8 +951,13 @@ function fitRowKeys(state: RowKeys, length: number): RowKeys {
 function seedItem(
   itemSchema: InspectorFormSchema,
   item: Record<string, unknown>,
+  depth: number,
 ): Record<string, unknown> {
-  return applySchemaConstants(itemSchema, seedSchemaValues(itemSchema, item));
+  return applySchemaConstants(
+    itemSchema,
+    seedSchemaValues(itemSchema, item, depth),
+    depth,
+  );
 }
 
 interface ObjectArrayFieldProps {
@@ -746,6 +974,8 @@ interface ObjectArrayFieldProps {
   maxItems?: number;
   /** Prefix for each row's nested form `resetKey`. */
   resetKey?: string;
+  /** The nesting level of each row's form; see `SchemaFormProps.depth`. */
+  depth: number;
   onChange: (value: Record<string, unknown>[]) => void;
   onValidityChange: DraftValidityReporter;
 }
@@ -782,17 +1012,22 @@ function ObjectArrayField({
   minItems,
   maxItems,
   resetKey,
+  depth,
   onChange,
   onValidityChange,
 }: ObjectArrayFieldProps) {
   const items = Array.isArray(value)
     ? (value as Record<string, unknown>[])
     : [];
-  const seededItems = items.map((item) => seedItem(itemSchema, item));
+  const seededItems = items.map((item) => seedItem(itemSchema, item, depth));
   // Compared as JSON: `applySchemaConstants` returns a fresh object whenever
   // the schema pins a field, even when the value already matches.
-  const seededJson = serializeJson(seededItems);
-  const needsSeed = seededJson !== serializeJson(items);
+  const seededJson = compactJsonValue(seededItems);
+  // One that cannot be serialized counts as needing the seed: reporting it once
+  // more is harmless, while skipping it would leave a displayed default out of
+  // the arguments.
+  const needsSeed =
+    seededJson === null || seededJson !== compactJsonValue(items);
 
   // Report the seeded array upward when what needs seeding changes. An effect,
   // not a render-time call, because `onChange` belongs to the parent; read
@@ -837,12 +1072,14 @@ function ObjectArrayField({
   }, []);
   useDraftValidity(fieldName, invalidRows.size === 0, onValidityChange);
 
+  const RowCard = depth <= MAX_INDENTED_DEPTH ? ItemCard : Paper;
+
   const canAdd = maxItems === undefined || items.length < maxItems;
   const canRemove = minItems === undefined || items.length > minItems;
 
   function addItem() {
     setRowKeys((previous) => fitRowKeys(previous, items.length + 1));
-    onChange([...seededItems, seedItem(itemSchema, {})]);
+    onChange([...seededItems, seedItem(itemSchema, {}, depth)]);
   }
 
   function removeItem(index: number) {
@@ -880,7 +1117,7 @@ function ObjectArrayField({
           const rowKey = rowKeys.keys[index] ?? -1 - index;
           const titleId = `${titleIdPrefix}-item-${rowKey}`;
           return (
-            <ItemCard key={rowKey} role="group" aria-labelledby={titleId}>
+            <RowCard key={rowKey} role="group" aria-labelledby={titleId}>
               <Stack gap="xs">
                 <ItemHeader>
                   <ItemTitle id={titleId}>Item {index + 1}</ItemTitle>
@@ -903,9 +1140,10 @@ function ObjectArrayField({
                   }
                   // The outer switch already edits the whole array as JSON.
                   allowRawJson={false}
+                  depth={depth}
                 />
               </Stack>
-            </ItemCard>
+            </RowCard>
           );
         })}
         <Group>
@@ -954,7 +1192,14 @@ function parseRawArgumentsDraft(
   // `Infinity`, which `JSON.stringify` then writes as `null`. Accepting it here
   // would show the user one value and send another — the one thing an inspector
   // must not do. Same guard, same reason, as `parseJsonObjectDraft`.
-  if (!isSerializableJson(parsed)) {
+  const serializable = checkSerializableDraft(parsed);
+  if (serializable === "too-deep") {
+    return {
+      ok: false,
+      error: "Nested too deeply to check — this cannot be submitted",
+    };
+  }
+  if (serializable === "unsendable") {
     return {
       ok: false,
       error:
@@ -1030,16 +1275,21 @@ function RawArgumentsField({
   onInvalidChange,
   coercionSchema,
 }: RawArgumentsFieldProps) {
-  const [draft, setDraft] = useState(() => serializeJson(values));
+  // `null` while the values are nested too deeply to write out; see the same
+  // state in `SchemaJsonField`.
+  const [draft, setDraft] = useState(() => formatJsonValue(values));
   // Canonical JSON of the last object this editor emitted, so the re-sync below
   // can tell an external change from the parent echoing back our own — the
   // draft alone cannot, since invalid text parses to nothing and every parent
   // change would then look external. See `JsonObjectInput` for the long form.
-  const [echoed, setEchoed] = useState(() => serializeJson(values));
+  const [echoed, setEchoed] = useState(() => formatJsonValue(values));
 
-  const parsed = parseRawArgumentsDraft(draft, coercionSchema);
+  const parsed =
+    draft === null
+      ? { ok: false as const, error: JSON_TOO_DEEP_DRAFT_ERROR }
+      : parseRawArgumentsDraft(draft, coercionSchema);
 
-  useValueChange(serializeJson(values), (next) => {
+  useValueChange(formatJsonValue(values), (next) => {
     if (next === echoed) return;
     setDraft(next);
     setEchoed(next);
@@ -1058,14 +1308,14 @@ function RawArgumentsField({
     setDraft(text);
     const next = parseRawArgumentsDraft(text, coercionSchema);
     if (!next.ok) return;
-    setEchoed(serializeJson(next.value));
+    setEchoed(formatJsonValue(next.value));
     onChange(next.value);
   };
 
   return (
     <JsonEditor
       ariaLabel="Arguments JSON"
-      value={draft}
+      value={draft ?? ""}
       disabled={disabled}
       error={parsed.ok ? undefined : parsed.error}
       minLines={8}
@@ -1148,6 +1398,13 @@ export interface SchemaFormProps {
    * conversion against too.
    */
   enforceToolArgumentTypes?: boolean;
+  /**
+   * How many forms this one is nested in. Set by the form itself for a nested
+   * object or an array row; a caller leaves it out. A server chooses how deeply
+   * a schema nests, so at {@link MAX_DEPTH} a field is shown as JSON rather
+   * than as one more form.
+   */
+  depth?: number;
 }
 
 function getDefaultValue(fieldSchema: InspectorFormSchema): unknown {
@@ -1176,6 +1433,7 @@ export function SchemaForm({
   onValidityChange,
   allowRawJson = true,
   enforceToolArgumentTypes = false,
+  depth = 0,
 }: SchemaFormProps) {
   // Composition at the root of the schema, flattened before anything is
   // rendered (#2123). `allOf` is folded into `base`; a top-level `oneOf`/`anyOf`
@@ -1197,9 +1455,14 @@ export function SchemaForm({
   // The whole resolved alternative, not just its label and field names: two
   // branches can share both while pinning different discriminators or typing a
   // field differently, and a reorder of those would otherwise go unnoticed.
-  const branchesKey = serializeJson(
-    branches.map((branch) => [branch.label, branch.schema]),
-  );
+  const branchesKey =
+    compactJsonValue(branches.map((branch) => [branch.label, branch.schema])) ??
+    JSON.stringify(
+      branches.map((branch) => [
+        branch.label,
+        recordKey(branch.schema.properties ?? {}),
+      ]),
+    );
   useValueChange(branchesKey, () =>
     setBranchIndex(selectBranchIndex(branches, values) ?? 0),
   );
@@ -1211,7 +1474,7 @@ export function SchemaForm({
     branches.length > 0
       ? (branches[Math.min(branchIndex, branches.length - 1)] ?? null)
       : null;
-  const effectiveSchema = activeBranch?.schema ?? base;
+  const effectiveSchema = withReadableKeywords(activeBranch?.schema ?? base);
 
   const properties = effectiveSchema.properties ?? {};
   const requiredFields = effectiveSchema.required ?? [];
@@ -1247,11 +1510,16 @@ export function SchemaForm({
   // forced, so the switch keeps working; re-seeded during render (never in an
   // effect) because this form is reused across tools rather than remounted, and
   // a `useState` initializer would only ever see the first one.
-  const rawJsonFallback =
+  const hasDeclinedUnion =
     allowRawJson &&
     branches.length === 0 &&
-    (schema.oneOf !== undefined || schema.anyOf !== undefined) &&
-    Object.keys(properties).length === 0;
+    (schema.oneOf !== undefined || schema.anyOf !== undefined);
+  const rawJsonFallback =
+    hasDeclinedUnion && Object.keys(properties).length === 0;
+  const { oneOf = [], anyOf = [] } = withReadableKeywords(schema);
+  const isMissingUnionFields =
+    hasDeclinedUnion &&
+    [...oneOf, ...anyOf].some((member) => addsFields(member, properties));
   const [rawJsonMode, setRawJsonMode] = useState(rawJsonFallback);
   useValueChange(rawJsonFallback, (fallback) => {
     // One-way: a schema that stops needing the fallback does not close an
@@ -1336,23 +1604,29 @@ export function SchemaForm({
   // The fixed values themselves, as a stable key: callers rebuild the schema
   // object every render, so its identity says nothing, while this changes
   // exactly when what has to be seeded changes.
-  const seedKey = serializeJson(collectSchemaDefaults(effectiveSchema));
+  const seedKey = recordKey(collectSchemaDefaults(effectiveSchema, {}, depth));
 
-  const latestSeed = useRef({ schema: effectiveSchema, values, onChange });
+  const latestSeed = useRef({
+    schema: effectiveSchema,
+    values,
+    onChange,
+    depth,
+  });
   // Written in an effect, not during render — the same shape the validity
   // reporter below uses, and what `react-hooks/refs` requires.
   useEffect(() => {
-    latestSeed.current = { schema: effectiveSchema, values, onChange };
+    latestSeed.current = { schema: effectiveSchema, values, onChange, depth };
   });
   useEffect(() => {
     const {
       schema: current,
       values: held,
       onChange: report,
+      depth: level,
     } = latestSeed.current;
-    const missing = Object.entries(collectSchemaDefaults(current)).filter(
-      ([name]) => !Object.hasOwn(held, name),
-    );
+    const missing = Object.entries(
+      collectSchemaDefaults(current, {}, level),
+    ).filter(([name]) => !Object.hasOwn(held, name));
     // Constants are re-applied as well as seeded: an in-place schema change can
     // move a `const` the user cannot edit — the read-only field then displays
     // the new value while `values` still holds the old one, which is what would
@@ -1361,6 +1635,7 @@ export function SchemaForm({
     const next = applySchemaConstants(
       current,
       missing.length > 0 ? { ...held, ...Object.fromEntries(missing) } : held,
+      level,
     );
     const changed = Object.keys(next).some(
       (name) =>
@@ -1473,7 +1748,48 @@ export function SchemaForm({
         )
         .map(([name]) => [name, values[name]]),
     );
-    onChange({ ...collectSchemaDefaults(nextBranch.schema), ...carried });
+    onChange({
+      ...collectSchemaDefaults(nextBranch.schema, {}, depth),
+      ...carried,
+    });
+  }
+
+  /** The JSON editor, for a field no other widget can represent. */
+  function renderJsonField(
+    fieldName: string,
+    fieldSchema: InspectorFormSchema,
+  ) {
+    // Seeding stopped at this level too, so the call goes out without whatever
+    // defaults the schema has further down.
+    const itemSchema = readFieldSchema(fieldSchema.items);
+    const isPastNesting =
+      depth >= MAX_DEPTH &&
+      ((fieldSchema.type === "object" && declaresAnyFields(fieldSchema)) ||
+        (fieldSchema.type === "array" &&
+          itemSchema.type === "object" &&
+          declaresAnyFields(itemSchema)));
+    const description = isPastNesting
+      ? [fieldSchema.description, DEFAULTS_NOT_FILLED_NOTE]
+          .filter(Boolean)
+          .join(" ")
+      : fieldSchema.description;
+    return (
+      <SchemaJsonField
+        // Holds local draft state, so — like the number field — it has to be
+        // remounted when `resetKey` says the form moved to another entity.
+        key={draftKey === undefined ? fieldName : `${draftKey}:${fieldName}`}
+        fieldName={fieldName}
+        label={fieldSchema.title ?? fieldName}
+        description={description}
+        withAsterisk={requiredFields.includes(fieldName)}
+        disabled={disabled}
+        // Raw and default kept apart, not pre-resolved (#2026).
+        value={values[fieldName]}
+        defaultValue={getDefaultValue(fieldSchema)}
+        onChange={(val) => handleFieldChange(fieldName, val)}
+        onValidityChange={reportFieldValidity}
+      />
+    );
   }
 
   function renderField(fieldName: string, rawSchema: InspectorFormSchema) {
@@ -1482,7 +1798,9 @@ export function SchemaForm({
     // without this an "optional and explicitly nullable" field — what Zod's
     // `.nullish()` emits — matches nothing and falls through to the raw-JSON
     // fallback, which is unusable for a value the user has to type (#1928).
-    const fieldSchema = normalizeNullableUnion(rawSchema);
+    // Keywords of the wrong type are dropped with it, so everything read off
+    // `fieldSchema` below has the type it is declared with.
+    const fieldSchema = readFieldSchema(rawSchema);
     const isRequired = requiredFields.includes(fieldName);
     const label = fieldSchema.title ?? fieldName;
     const description = fieldSchema.description;
@@ -1499,51 +1817,62 @@ export function SchemaForm({
     // from the same `const` by `collectSchemaDefaults`, so a non-string
     // constant keeps its type on the wire however it is shown here.
     if (fieldSchema.const !== undefined) {
-      const constValue = fieldSchema.const;
-      const constText =
-        typeof constValue === "string" ? constValue : serializeJson(constValue);
-
-      // An OPTIONAL pinned field is a yes/no, not a fixed answer: `const`
-      // constrains the value if the property is there, and the schema is
-      // equally happy without it. So it gets the one choice it has, clearable —
-      // the user can opt in or leave it out, and cannot type anything else.
-      if (!isRequired) {
-        // Clearing the one choice leaves the property out altogether.
-        const handleConstPick = (picked: string | null) =>
-          handleFieldChange(
-            fieldName,
-            picked === null ? undefined : constValue,
-          );
-        return (
-          <Select
-            key={fieldName}
-            label={label}
-            description={description}
-            disabled={disabled}
-            data={[{ value: constText, label: constText }]}
-            clearable
-            value={
-              Object.hasOwn(values, fieldName) &&
-              values[fieldName] !== undefined
-                ? constText
-                : null
-            }
-            onChange={handleConstPick}
-          />
-        );
-      }
-
-      // Required: there is nothing to decide, so it is displayed and not
-      // editable. The value itself is seeded by `collectSchemaDefaults`.
       return (
-        <ConstTextInput
+        <SchemaConstField
           key={fieldName}
+          fieldName={fieldName}
           label={label}
           description={description}
           disabled={disabled}
-          value={constText}
+          isRequired={isRequired}
+          constValue={fieldSchema.const}
+          isSupplied={
+            Object.hasOwn(values, fieldName) && values[fieldName] !== undefined
+          }
+          onChange={(val) => handleFieldChange(fieldName, val)}
+          onValidityChange={reportFieldValidity}
         />
       );
+    }
+
+    // string with an enum whose members cannot be option values themselves
+    const enumMembers: unknown[] | undefined = fieldSchema.enum;
+    if (
+      fieldSchema.type === "string" &&
+      enumMembers &&
+      !isOptionList(enumMembers)
+    ) {
+      const selected = indexOfMember(enumMembers, rawValue);
+      if (selected >= 0 || fitsScalarWidget("string", rawValue)) {
+        const handleMemberPick = (picked: string | null) =>
+          handleFieldChange(
+            fieldName,
+            picked === null ? null : enumMembers[Number(picked)],
+          );
+        return (
+          <EnumSelect
+            key={fieldName}
+            label={label}
+            description={description}
+            withAsterisk={isRequired}
+            disabled={disabled}
+            data={toIndexedOptions(enumMembers, fieldSchema.enumNames)}
+            clearable={isClearable(fieldSchema)}
+            value={selected >= 0 ? String(selected) : null}
+            onChange={handleMemberPick}
+          />
+        );
+      }
+    }
+
+    if (
+      (fieldSchema.type === "string" ||
+        fieldSchema.type === "number" ||
+        fieldSchema.type === "integer" ||
+        fieldSchema.type === "boolean") &&
+      !fitsScalarWidget(fieldSchema.type, rawValue)
+    ) {
+      return renderJsonField(fieldName, fieldSchema);
     }
 
     // string with enum
@@ -1777,9 +2106,15 @@ export function SchemaForm({
     // so `items: { enum: [1, 2] }` would submit `["1"]` where the schema says
     // `[1]`. Reachable from a nullable array since the collapse landed, which
     // is what makes the guard load-bearing rather than theoretical.
-    const itemsEnum = fieldSchema.items?.enum;
-    if (fieldSchema.type === "array" && isStringEnum(itemsEnum)) {
-      const data = toEnumData(itemsEnum, fieldSchema.items?.enumNames);
+    const items = withReadableKeywords(fieldSchema.items);
+    const itemsEnum = items.enum;
+    if (
+      fieldSchema.type === "array" &&
+      isStringEnum(itemsEnum) &&
+      isOptionList(itemsEnum) &&
+      fitsMultiSelect(rawValue)
+    ) {
+      const data = toEnumData(itemsEnum, items.enumNames);
       return (
         <EnumMultiSelect
           key={fieldName}
@@ -1795,10 +2130,12 @@ export function SchemaForm({
     }
 
     // array with items having anyOf
-    const itemsAnyOfData = fieldSchema.items?.anyOf
-      ? toConstOptions(fieldSchema.items.anyOf)
-      : null;
-    if (fieldSchema.type === "array" && itemsAnyOfData) {
+    const itemsAnyOfData = items.anyOf ? toConstOptions(items.anyOf) : null;
+    if (
+      fieldSchema.type === "array" &&
+      itemsAnyOfData &&
+      fitsMultiSelect(rawValue)
+    ) {
       const data = itemsAnyOfData;
       return (
         <EnumMultiSelect
@@ -1819,9 +2156,10 @@ export function SchemaForm({
     // A held value the rows cannot show faithfully keeps the JSON editor below.
     const itemSchema =
       fieldSchema.type === "array" && fieldSchema.items
-        ? normalizeNullableUnion(fieldSchema.items)
+        ? readFieldSchema(fieldSchema.items)
         : undefined;
     if (
+      depth < MAX_DEPTH &&
       itemSchema?.type === "object" &&
       itemSchema.properties &&
       isObjectList(rawValue)
@@ -1841,6 +2179,7 @@ export function SchemaForm({
           minItems={fieldSchema.minItems}
           maxItems={fieldSchema.maxItems}
           resetKey={draftKey}
+          depth={depth + 1}
           onChange={(val) => handleFieldChange(fieldName, val)}
           onValidityChange={reportFieldValidity}
         />
@@ -1848,12 +2187,17 @@ export function SchemaForm({
     }
 
     // nested object
-    if (fieldSchema.type === "object" && fieldSchema.properties) {
+    if (
+      depth < MAX_DEPTH &&
+      fieldSchema.type === "object" &&
+      fieldSchema.properties
+    ) {
+      const FieldsStack = depth < MAX_INDENTED_DEPTH ? IndentedStack : Stack;
       return (
         <Stack key={fieldName} gap="sm">
           <FieldLabel>{label}</FieldLabel>
           {description && <FieldDescription>{description}</FieldDescription>}
-          <IndentedStack>
+          <FieldsStack gap="sm">
             <SchemaForm
               schema={fieldSchema}
               values={(rawValue as Record<string, unknown>) ?? {}}
@@ -1875,30 +2219,15 @@ export function SchemaForm({
               // The outer switch already edits this object as part of the whole
               // payload; a second one here would nest a JSON editor inside it.
               allowRawJson={false}
+              depth={depth + 1}
             />
-          </IndentedStack>
+          </FieldsStack>
         </Stack>
       );
     }
 
     // fallback: JsonInput for complex schemas
-    return (
-      <SchemaJsonField
-        // Holds local draft state, so — like the number field — it has to be
-        // remounted when `resetKey` says the form moved to another entity.
-        key={draftKey === undefined ? fieldName : `${draftKey}:${fieldName}`}
-        fieldName={fieldName}
-        label={label}
-        description={description}
-        withAsterisk={isRequired}
-        disabled={disabled}
-        // Raw and default kept apart, not pre-resolved (#2026).
-        value={values[fieldName]}
-        defaultValue={getDefaultValue(fieldSchema)}
-        onChange={(val) => handleFieldChange(fieldName, val)}
-        onValidityChange={reportFieldValidity}
-      />
-    );
+    return renderJsonField(fieldName, fieldSchema);
   }
 
   return (
@@ -1944,9 +2273,14 @@ export function SchemaForm({
           coercionSchema={enforceToolArgumentTypes ? schema : undefined}
         />
       ) : (
-        Object.entries(properties).map(([fieldName, fieldSchema]) =>
-          renderField(fieldName, fieldSchema),
-        )
+        <>
+          {isMissingUnionFields && (
+            <DeclinedUnionNote>{DECLINED_UNION_NOTE}</DeclinedUnionNote>
+          )}
+          {Object.entries(properties).map(([fieldName, fieldSchema]) =>
+            renderField(fieldName, fieldSchema),
+          )}
+        </>
       )}
     </Stack>
   );

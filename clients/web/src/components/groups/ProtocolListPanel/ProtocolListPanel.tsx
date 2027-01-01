@@ -36,6 +36,7 @@ import {
 import { EmbeddableScrollArea } from "../../elements/EmbeddableScrollArea/EmbeddableScrollArea";
 import { LazyRow } from "../../elements/LazyRow/LazyRow";
 import { extractMethod, groupProtocolEntries } from "../protocolUtils.js";
+import { compactJsonValue } from "../../../utils/jsonFormat";
 import { useScrollMemory } from "../../../hooks/useScrollMemory";
 import { useLazyMountRegistry } from "../../../hooks/useLazyMountRegistry";
 import { useLatestCallback } from "../../../hooks/useLatestCallback";
@@ -336,9 +337,11 @@ function matchesFilters(
   if (methodFilter && method !== methodFilter) return false;
   if (searchText) {
     const term = searchText.toLowerCase();
-    const responseText = entry.response ? JSON.stringify(entry.response) : "";
+    // A part nested too deeply to serialize is left out of the search.
+    const messageText = compactJsonValue(entry.message) ?? "";
+    const responseText = compactJsonValue(entry.response) ?? "";
     const searchable =
-      `${method} ${entry.id} ${JSON.stringify(entry.message)} ${responseText}`.toLowerCase();
+      `${method} ${entry.id} ${messageText} ${responseText}`.toLowerCase();
     if (!searchable.includes(term)) return false;
   }
   return true;

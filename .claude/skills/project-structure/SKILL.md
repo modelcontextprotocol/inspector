@@ -127,6 +127,7 @@ already shared:
 | Need | Use |
 | --- | --- |
 | "Is this a non-null, non-array object?" | `core/json/isRecord.ts` (a private copy fails `verify:source-conventions`) |
+| "Is this server-supplied JSON too deep to walk?" | `core/json/jsonDepth.ts` |
 | Re-sync local state when a prop changes | `core/react/useValueChange.ts` (web re-exports it from `src/hooks/`) |
 | Subscribe to a `core/` state store | `core/react/useStoreSnapshot.ts` |
 | The `x-mcp-remote-auth` header name and the other remote-API names | `core/mcp/remote/constants.ts` |
@@ -136,6 +137,7 @@ already shared:
 | TUI list selection, filtering, copy keys | `clients/tui/src/hooks/{useSelectableList,useListFilter,useCopyKeys}.ts` |
 | A web screen's outer layout | `clients/web/src/components/screens/screenLayout.ts` |
 | A web toast's `autoClose` duration | the tiers in `clients/web/src/utils/toasts/toastDurations.ts` |
+| Pretty-print an already-parsed JSON value a server controls | `clients/web/src/components/elements/JsonValueViewer/`, or `formatJsonValue` in `clients/web/src/utils/jsonFormat.ts` for a string |
 
 When you write a helper that a second consumer could plausibly want, add it
 here.
