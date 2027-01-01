@@ -22,6 +22,7 @@ import type {
   ReadResourceResult,
 } from "@modelcontextprotocol/client";
 import { ContentViewer } from "../../elements/ContentViewer/ContentViewer";
+import { JsonValueViewer } from "../../elements/JsonValueViewer/JsonValueViewer";
 import { ExpandToggle } from "../../elements/ExpandToggle/ExpandToggle";
 import { formatDuration } from "../../../utils/toolRunHistory";
 import { ResourceLink } from "../ResourceLink/ResourceLink";
@@ -385,8 +386,8 @@ function CallArguments({ args }: { args: Record<string, unknown> }) {
             re-rendering this panel, and the arguments may be large. */}
         {expanded && (
           <ArgumentsScroll>
-            <ContentViewer
-              block={{ type: "text", text: JSON.stringify(args, null, 2) }}
+            <JsonValueViewer
+              value={args}
               mimeType="application/json"
               copyable
             />

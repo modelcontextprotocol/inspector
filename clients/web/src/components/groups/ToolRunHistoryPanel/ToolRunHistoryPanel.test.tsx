@@ -7,6 +7,15 @@ import {
 } from "../../../test/renderWithMantine";
 import type { ToolRun } from "../../../utils/toolRunHistory";
 import { ToolRunHistoryPanel } from "./ToolRunHistoryPanel";
+import { getAceText } from "../../../test/aceEditor";
+import {
+  nestedObject,
+  OVERFLOW_DEPTH,
+} from "../../../test/fixtures/nestedJson";
+import {
+  JSON_TOO_DEEP_NOTICE,
+  MAX_JSON_FORMAT_DEPTH,
+} from "../../../utils/jsonFormat";
 
 const run = (sequence: number, overrides: Partial<ToolRun> = {}): ToolRun => ({
   id: `r${sequence}`,
@@ -123,5 +132,39 @@ describe("ToolRunHistoryPanel", () => {
     await user.click(screen.getByRole("checkbox", { name: "Compare Run #2" }));
     expect(screen.getByText("Run #2 and Run #3 selected")).toBeInTheDocument();
     expect(screen.queryByTestId("tool-run-diff")).toBeNull();
+  });
+
+  it("shows an envelope past the depth bound compact", async () => {
+    const deep = nestedObject(MAX_JSON_FORMAT_DEPTH + 1);
+    const result = { content: [], structuredContent: deep };
+    renderWithMantine(
+      <ToolRunHistoryPanel
+        runs={[run(1, { result })]}
+        isExecuting={false}
+        onRerun={vi.fn()}
+      />,
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "Expand Run #1" }),
+    );
+    expect(getAceText()).toBe(JSON.stringify({ arguments: { n: 1 }, result }));
+  });
+
+  it("shows a notice for an envelope too deep to sort", async () => {
+    const result = {
+      content: [],
+      structuredContent: nestedObject(OVERFLOW_DEPTH),
+    };
+    renderWithMantine(
+      <ToolRunHistoryPanel
+        runs={[run(1, { result })]}
+        isExecuting={false}
+        onRerun={vi.fn()}
+      />,
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "Expand Run #1" }),
+    );
+    expect(screen.getByText(JSON_TOO_DEEP_NOTICE)).toBeInTheDocument();
   });
 });

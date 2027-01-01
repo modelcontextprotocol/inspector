@@ -27,6 +27,24 @@ export function isJsonObject(value: unknown): value is StrictJsonObject {
 }
 
 /**
+ * {@link isSerializableJson} for a draft that is checked while rendering.
+ *
+ * The check recurses, so text a server's schema default seeded can parse and
+ * still be nested deeply enough to overflow the stack here. That is reported as
+ * its own answer: the draft is refused, rather than thrown on or passed
+ * unchecked.
+ */
+export function checkSerializableDraft(
+  parsed: unknown,
+): "ok" | "unsendable" | "too-deep" {
+  try {
+    return isSerializableJson(parsed) ? "ok" : "unsendable";
+  } catch {
+    return "too-deep";
+  }
+}
+
+/**
  * The first numeric literal in the draft that would not arrive as written, or
  * `null` when every number survives the trip.
  *

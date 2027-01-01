@@ -3,6 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { renderWithMantine, screen } from "../../../test/renderWithMantine";
 import { CLEAR_OAUTH_STATE_AND_DISCONNECT_LABEL } from "./ConnectionInfoContent";
 import { OAuthTokenField } from "./OAuthTokenField";
+import { nestedObject } from "../../../test/fixtures/nestedJson";
+import { MAX_JSON_FORMAT_DEPTH } from "../../../utils/jsonFormat";
 
 const jwt = "eyJhbGciOiJub25lIn0.eyJzdWIiOiJ1c2VyIn0.";
 
@@ -135,5 +137,17 @@ describe("OAuthTokenField", () => {
         name: CLEAR_OAUTH_STATE_AND_DISCONNECT_LABEL,
       }),
     ).not.toBeInTheDocument();
+  });
+
+  it("shows decoded claims past the depth bound compact", async () => {
+    const payload = nestedObject(MAX_JSON_FORMAT_DEPTH + 1);
+    const token = `eyJhbGciOiJub25lIn0.${btoa(JSON.stringify(payload))}.`;
+    renderWithMantine(<OAuthTokenField label="Access Token" token={token} />);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Decode JWT for Access Token" }),
+    );
+    expect(
+      screen.getByText(JSON.stringify({ header: { alg: "none" }, payload })),
+    ).toBeInTheDocument();
   });
 });

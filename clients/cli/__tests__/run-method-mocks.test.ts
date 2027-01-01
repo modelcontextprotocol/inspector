@@ -5,6 +5,7 @@ import { partialMock } from "@inspector/core/__tests__/partialMock.js";
 
 function mockClient(overrides: Partial<InspectorClient> = {}): InspectorClient {
   const base = {
+    getStatus: vi.fn().mockReturnValue("connected"),
     addEventListener: vi.fn(),
     removeEventListener: vi.fn(),
     subscribeToResource: vi.fn().mockResolvedValue(undefined),
@@ -67,6 +68,28 @@ vi.mock("@inspector/core/mcp/state/index.js", async (importOriginal) => {
 });
 
 describe("runMethod (mocked client)", () => {
+  // #3422: the list states answer a dead connection with the list they hold,
+  // which printed as an empty list and exit 0.
+  it.each([
+    "tools/list",
+    "tools/call",
+    "resources/list",
+    "resources/templates/list",
+    "prompts/list",
+    "tasks/list",
+    "skills/list",
+  ])("fails %s on a connection that is no longer usable", async (method) => {
+    const client = mockClient({
+      getStatus: vi.fn().mockReturnValue("error"),
+      getSkillsExtension: vi.fn().mockReturnValue({}),
+    } as Partial<InspectorClient>);
+    await expect(
+      runMethod(client, { method, toolName: "echo" }),
+    ).rejects.toThrow(
+      /^Cannot send \S+\/list: the connection to the server is no longer usable \(status: error\)\.$/,
+    );
+  });
+
   it("reference-counts same-URI subscribe streams", async () => {
     const client = mockClient();
     const s1 = await runMethod(client, {

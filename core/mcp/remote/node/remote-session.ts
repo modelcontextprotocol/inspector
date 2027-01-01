@@ -27,10 +27,13 @@ import type { RemoteAuthState, RemoteSessionSummary } from "../types.js";
 import type { ServerType } from "../../types.js";
 import { progressTokenOf, waitForProgressToken } from "../progressToken.js";
 import { RateLimitLedger } from "../../rateLimit.js";
+import { oversizedReplyError } from "../../responseSize.js";
 
 export interface SessionEvent {
   type: RemoteEvent["type"];
   data: unknown;
+  /** On a `message` only; see `RemoteEventMessage`. */
+  overLimitBytes?: number;
 }
 
 type RequestWait = {
@@ -445,7 +448,12 @@ export class RemoteSession {
     if (progressToken !== undefined) {
       this.noteRequestProgress(progressToken);
     }
-    this.pushEvent({ type: "message", data: message });
+    const overLimitBytes = oversizedReplyError(message)?.limitBytes;
+    this.pushEvent({
+      type: "message",
+      data: message,
+      ...(overLimitBytes !== undefined && { overLimitBytes }),
+    });
   }
 
   onFetchRequest(entry: FetchRequestEntryBase): void {

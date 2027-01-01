@@ -839,4 +839,38 @@ describe("ImportServerJsonPanel", () => {
       screen.queryByRole("button", { name: /URL variables/ }),
     ).not.toBeInTheDocument();
   });
+
+  it("renders a package's required arguments as fields (#3431)", async () => {
+    const user = userEvent.setup();
+    const onArgumentChange = vi.fn();
+    const props = {
+      ...baseHandlers,
+      draft: draftWithContent,
+      validation: [],
+      envVars: [],
+      argumentInputs: [
+        {
+          key: "packageArguments.0",
+          label: "database_url",
+          control: "text" as const,
+          required: true,
+          secret: false,
+          value: "",
+        },
+      ],
+    };
+    const { rerender } = renderWithMantine(
+      <ImportServerJsonPanel {...props} onArgumentChange={onArgumentChange} />,
+    );
+    expect(screen.getByRole("button", { name: "Arguments" })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+    await user.type(screen.getByLabelText(/database_url/), "x");
+    expect(onArgumentChange).toHaveBeenCalledWith("packageArguments.0", "x");
+    // No handler: typing is a no-op rather than a crash.
+    rerender(<ImportServerJsonPanel {...props} />);
+    await user.type(screen.getByLabelText(/database_url/), "y");
+    expect(onArgumentChange).toHaveBeenCalledTimes(1);
+  });
 });

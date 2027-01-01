@@ -53,6 +53,7 @@ function hasDpopKeyForRemote(provider: unknown): provider is {
 }
 import { progressTokenOf, waitForProgressToken } from "./progressToken.js";
 import type { TabEventChannel } from "./tabEventChannel.js";
+import { oversizedReply } from "../responseSize.js";
 import { REMOTE_AUTH_HEADER } from "./constants.js";
 import {
   cancelledRequestIdOf,
@@ -682,7 +683,14 @@ export class RemoteClientTransport implements Transport {
     if (this.closed) return;
     try {
       if (parsed.type === "message") {
-        const msg = parsed.data as JSONRPCMessage;
+        const sent = parsed.data as JSONRPCMessage;
+        // The backend's own reply is made anew, which marks it as local here.
+        const msg =
+          parsed.overLimitBytes !== undefined &&
+          "id" in sent &&
+          sent.id !== undefined
+            ? oversizedReply(sent.id, parsed.overLimitBytes)
+            : sent;
         this.settleSseResponseWait(msg);
         // Keep the SSE wait alive while progress flows for a long call
         // (#2028) — the settle above never matches a notification, so this

@@ -108,6 +108,8 @@ export interface CatalogWriteOptions {
   env?: Record<string, string>;
   headers?: Record<string, string>;
   protocolEra?: ServerProtocolEra;
+  /** `--max-response-size`: write `maxResponseSizeMb` to an HTTP/SSE entry. */
+  maxResponseSizeMb?: number;
   /** `--dpop`: write `oauth.dpop: true` to the entry (#3193). Opt-in only —
    * there is no flag that turns a stored `oauth.dpop` off. */
   dpop?: boolean;
@@ -204,7 +206,8 @@ function defaultSettings(): InspectorServerSettings {
 }
 
 /**
- * Overlay `--header` / `--protocol-era` / `--dpop` onto a settings node.
+ * Overlay `--header` / `--protocol-era` / `--max-response-size` / `--dpop` onto
+ * a settings node.
  * Returns undefined when none of them was given, so the caller sends no `settings`
  * and the route preserves (PUT) or omits (POST) the node.
  *
@@ -216,16 +219,40 @@ function settingsWithOverrides(
   options: CatalogWriteOptions,
 ): InspectorServerSettings | undefined {
   const fromHeaders = headersToServerSettings(options.headers);
-  if (!fromHeaders && !options.protocolEra && options.dpop !== true) {
+  if (
+    !fromHeaders &&
+    !options.protocolEra &&
+    options.maxResponseSizeMb === undefined &&
+    options.dpop !== true
+  ) {
     return undefined;
   }
   const next: InspectorServerSettings = { ...(base ?? defaultSettings()) };
   if (fromHeaders) next.headers = fromHeaders.headers;
   if (options.protocolEra) next.protocolEra = options.protocolEra;
+  if (options.maxResponseSizeMb !== undefined) {
+    next.maxResponseSizeMb = options.maxResponseSizeMb;
+  }
   if (options.dpop === true) next.oauthDpop = true;
   next.env = [];
   delete next.cwd;
   return next;
+}
+
+/**
+ * Refuse `--max-response-size` for an entry that will be stdio: it has no HTTP
+ * responses to limit, so storing it would report success for a setting that
+ * does nothing.
+ */
+function assertResponseSizeApplies(
+  config: MCPServerConfig,
+  options: CatalogWriteOptions,
+): void {
+  if (options.maxResponseSizeMb === undefined) return;
+  if (config.type === "sse" || config.type === "streamable-http") return;
+  throw new UsageError(
+    "--max-response-size only applies to HTTP/SSE servers; a stdio server sends no HTTP responses.",
+  );
 }
 
 /**
@@ -347,6 +374,7 @@ export async function addCatalogServer(
     );
   }
   const config = buildTransportConfig(options);
+  assertResponseSizeApplies(config, options);
   const settings = settingsWithOverrides(undefined, options);
   const store = options.secretStore ?? defaultSecretStore();
   await assertSecretsPersist(store, options);
@@ -364,8 +392,8 @@ export async function addCatalogServer(
  * `servers/edit`: change an existing entry. A new target (positional or
  * `--server-url`) replaces the transport config; otherwise `-e` merges into
  * and `--cwd` replaces the stdio config's fields. `--header` replaces the
- * headers, `--protocol-era` sets the era, `--dpop` turns on `oauth.dpop`,
- * `--rename` renames. Everything not
+ * headers, `--protocol-era` sets the era, `--max-response-size` the response
+ * limit, `--dpop` turns on `oauth.dpop`, `--rename` renames. Everything not
  * named — OAuth, timeouts, metadata, roots — is preserved.
  */
 export async function editCatalogServer(
@@ -383,6 +411,7 @@ export async function editCatalogServer(
   const changesSettings =
     Object.keys(options.headers ?? {}).length > 0 ||
     Boolean(options.protocolEra) ||
+    options.maxResponseSizeMb !== undefined ||
     options.dpop === true;
   if (
     !replacesTarget &&
@@ -391,7 +420,7 @@ export async function editCatalogServer(
     newName === name
   ) {
     throw new UsageError(
-      "servers/edit needs something to change: a new command/URL, -e, --cwd, --header, --protocol-era, --dpop, or --rename.",
+      "servers/edit needs something to change: a new command/URL, -e, --cwd, --header, --protocol-era, --max-response-size, --dpop, or --rename.",
     );
   }
   if (options.transport && !replacesTarget) {
@@ -445,6 +474,7 @@ export async function editCatalogServer(
         };
       }
     }
+    assertResponseSizeApplies(config, options);
     const settings = settingsWithOverrides(
       storedFieldsToInspectorSettings(existing),
       options,
@@ -496,6 +526,7 @@ function assertNoRemoveExtras(options: CatalogWriteOptions): void {
     [Boolean(options.cwd?.trim()), "--cwd"],
     [Object.keys(options.headers ?? {}).length > 0, "--header"],
     [Boolean(options.protocolEra), "--protocol-era"],
+    [options.maxResponseSizeMb !== undefined, "--max-response-size"],
     [options.dpop === true, "--dpop"],
     [options.rename !== undefined, "--rename"],
   ];

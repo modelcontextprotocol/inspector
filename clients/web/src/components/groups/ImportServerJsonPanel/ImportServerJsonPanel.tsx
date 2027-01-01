@@ -1,6 +1,7 @@
 /**
  * Body of the server.json import dialog: paste or load a server.json, see its
- * validation results, pick a package or remote, fill its env vars, and review
+ * validation results, pick a package or remote, fill its required arguments and
+ * env vars, and review
  * exactly what will be saved and run. The launch preview and the
  * runtime-control env-var confirmation exist because a package label alone does
  * not describe the spawned process. See the comment on `LaunchPreview` below.
@@ -33,7 +34,9 @@ import { ClearButton } from "../../elements/ClearButton/ClearButton";
 import { JsonEditor } from "../../elements/JsonEditor/JsonEditor";
 import type { InspectorServerJsonDraft } from "@inspector/core/mcp/types.js";
 import {
+  RemoteFieldInput,
   RemoteInputFields,
+  type InputFieldView,
   type RemoteInputFieldsProps,
 } from "../RemoteInputFields/RemoteInputFields";
 
@@ -148,6 +151,12 @@ export interface ImportServerJsonPanelProps {
    */
   remoteInputs?: Omit<RemoteInputFieldsProps, "onChange">;
   onRemoteInputChange?: (key: string, value: string) => void;
+  /**
+   * The selected package's required arguments that the document gives no value
+   * (#3431), as form fields. Absent or empty when there are none.
+   */
+  argumentInputs?: InputFieldView[];
+  onArgumentChange?: (key: string, value: string) => void;
   /**
    * The server id is what blocks Add Server (malformed, or taken). Opens the
    * Server name pleat so the field that fixes it is in view (#3398).
@@ -491,7 +500,7 @@ function EnvVarField({ envVar, onEnvVarChange }: EnvVarFieldProps) {
 function noop(): void {}
 
 /** The pleats open on arrival, besides File Contents: all but the name. */
-const OPEN_PLEATS = ["validation", "package", "inputs", "saved"];
+const OPEN_PLEATS = ["validation", "package", "arguments", "inputs", "saved"];
 
 function hasRemoteInputs(
   inputs: Omit<RemoteInputFieldsProps, "onChange">,
@@ -529,6 +538,8 @@ export function ImportServerJsonPanel({
   onPickFile,
   remoteInputs,
   onRemoteInputChange,
+  argumentInputs = [],
+  onArgumentChange,
   nameBlocked = false,
 }: ImportServerJsonPanelProps) {
   // Validation results + the name-override field only make sense once there's
@@ -655,6 +666,25 @@ export function ImportServerJsonPanel({
                 {...remoteInputs}
                 onChange={onRemoteInputChange ?? noop}
               />
+            </Accordion.Panel>
+          </Accordion.Item>
+        )}
+
+        {hasContent && argumentInputs.length > 0 && (
+          <Accordion.Item value="arguments">
+            <Accordion.Control>
+              <PleatTitle title="Arguments" />
+            </Accordion.Control>
+            <Accordion.Panel>
+              <Stack gap="sm">
+                {argumentInputs.map((field) => (
+                  <RemoteFieldInput
+                    key={field.key}
+                    field={field}
+                    onChange={onArgumentChange ?? noop}
+                  />
+                ))}
+              </Stack>
             </Accordion.Panel>
           </Accordion.Item>
         )}

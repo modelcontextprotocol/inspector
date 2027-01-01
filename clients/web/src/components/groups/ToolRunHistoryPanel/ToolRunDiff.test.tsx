@@ -2,6 +2,11 @@ import { describe, it, expect } from "vitest";
 import { renderWithMantine, screen } from "../../../test/renderWithMantine";
 import type { ToolRun } from "../../../utils/toolRunHistory";
 import { ToolRunDiff } from "./ToolRunDiff";
+import {
+  nestedObject,
+  OVERFLOW_DEPTH,
+} from "../../../test/fixtures/nestedJson";
+import { MAX_JSON_FORMAT_DEPTH } from "../../../utils/jsonFormat";
 
 const run = (sequence: number, text: string, durationMs = 10): ToolRun => ({
   id: `r${sequence}`,
@@ -94,4 +99,40 @@ describe("ToolRunDiff", () => {
     renderWithMantine(<ToolRunDiff before={run(1, "x")} after={after} />);
     expect(screen.getByText(/more lines not shown/)).toBeInTheDocument();
   });
+
+  it("diffs runs past the depth bound as compact lines", () => {
+    const deep = (sequence: number, extra: string) => ({
+      ...run(sequence, "x"),
+      result: {
+        content: [],
+        structuredContent: {
+          extra,
+          deep: nestedObject(MAX_JSON_FORMAT_DEPTH + 1),
+        },
+      },
+    });
+    const { container } = renderWithMantine(
+      <ToolRunDiff before={deep(1, "old")} after={deep(2, "new")} />,
+    );
+    expect(container.querySelectorAll('[data-diff="removed"]')).toHaveLength(1);
+    expect(container.querySelectorAll('[data-diff="added"]')).toHaveLength(1);
+  });
+
+  it.each(["before", "after"])(
+    "declines to diff when the %s run is nested too deeply",
+    (side) => {
+      const deep: ToolRun = {
+        ...run(3, "x"),
+        result: {
+          content: [],
+          structuredContent: nestedObject(OVERFLOW_DEPTH),
+        },
+      };
+      const props = { before: run(1, "a"), after: run(2, "b"), [side]: deep };
+      renderWithMantine(<ToolRunDiff {...props} />);
+      expect(
+        screen.getByText("Nested too deeply to compare"),
+      ).toBeInTheDocument();
+    },
+  );
 });

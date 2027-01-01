@@ -1,9 +1,11 @@
 import { describe, it, expect } from "vitest";
 import {
+  checkSerializableDraft,
   findDuplicateObjectKey,
   findUnsendableNumberLiteral,
   parseJsonObjectDraft,
 } from "./jsonObjectDraft";
+import { nestedObject, OVERFLOW_DEPTH } from "../test/fixtures/nestedJson";
 
 // `isSerializableJson` catches a literal too large to represent (`1e400` →
 // `Infinity` → `null` on the wire). This is the quieter one: a whole number
@@ -216,6 +218,16 @@ describe("parseJsonObjectDraft", () => {
     expect(result.ok).toBe(false);
     expect(result.ok === false && result.error).toMatch(
       /Must be a JSON object/,
+    );
+  });
+});
+
+describe("checkSerializableDraft", () => {
+  it("separates a sendable value, an unsendable one, and one too deep to walk", () => {
+    expect(checkSerializableDraft({ a: [1, "x", null] })).toBe("ok");
+    expect(checkSerializableDraft({ a: Infinity })).toBe("unsendable");
+    expect(checkSerializableDraft(nestedObject(OVERFLOW_DEPTH))).toBe(
+      "too-deep",
     );
   });
 });

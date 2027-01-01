@@ -21,13 +21,16 @@
  * replaces a configured `Accept-Language` instead of disagreeing with it.
  * Per-send headers a caller already passed (SEP-2243 `Mcp-Param-*`) are kept.
  */
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import type { JSONRPCMessage } from "@modelcontextprotocol/client";
+import type {
+  JSONRPCMessage,
+  StreamableHTTPClientTransport,
+} from "@modelcontextprotocol/client";
 import { acceptLanguageHeaderFor } from "../acceptLanguage.js";
+import { OversizedReplyStreamableHTTPClientTransport } from "./oversizedReplies.js";
 
 type SendOptions = Parameters<StreamableHTTPClientTransport["send"]>[1];
 
-export class LanguageMirroringStreamableHTTPClientTransport extends StreamableHTTPClientTransport {
+export class LanguageMirroringStreamableHTTPClientTransport extends OversizedReplyStreamableHTTPClientTransport {
   override send(
     message: JSONRPCMessage | JSONRPCMessage[],
     options?: SendOptions,

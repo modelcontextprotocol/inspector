@@ -8,7 +8,8 @@
  *
  * Pure + isomorphic (no Node deps). The web wiring layer (`useServerJsonImport`)
  * turns the parsed options into the props the dumb `ImportServerJsonPanel`
- * renders, then calls `buildServerConfig` once the user has filled in env vars.
+ * renders, then calls `buildServerConfig` once the user has filled in env vars
+ * and required arguments.
  *
  * Schema reference: https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json
  * The published `server.json` file uses camelCase keys (`registryType`,
@@ -22,6 +23,10 @@ import {
   ServerCardRemoteSchema,
   type ServerCardRemote,
 } from "../../extension/server-card/sdkShim.js";
+import {
+  controlFor,
+  type RemoteFieldControl,
+} from "../../extension/server-card/remoteInputs.js";
 
 /** A registry package's environment-variable declaration. */
 export interface ServerJsonEnvVar {
@@ -32,6 +37,34 @@ export interface ServerJsonEnvVar {
   default?: string;
   isSecret?: boolean;
 }
+
+/**
+ * A package argument declared `isRequired` with no value of its own, which the
+ * import asks the user for (#3431).
+ */
+export interface ServerJsonArgInput {
+  /** Key in the values map: the declaring list and the index in it. */
+  key: string;
+  /** The flag for a named argument, the `valueHint` for a positional one. */
+  label: string;
+  /** For a named argument: the flag that precedes the value. */
+  flag?: string;
+  /**
+   * The launch is broken without a value, so Add waits for one. False for a
+   * named argument that may be a bare flag; see {@link parseArgInput}.
+   */
+  required: boolean;
+  /** Declared `isSecret`: entered masked and masked in the preview. */
+  secret: boolean;
+  control: RemoteFieldControl;
+  description?: string;
+  placeholder?: string;
+  /** The only allowed values. Offered as a `select` unless `secret`. */
+  choices?: string[];
+}
+
+/** One step of a command line: a literal argument, or one the user supplies. */
+type ArgToken = string | ServerJsonArgInput;
 
 /**
  * One runnable way to launch the server — either a package (npm/pypi/oci/nuget)
@@ -55,6 +88,11 @@ export interface ServerJsonOption {
   baseConfig: MCPServerConfig;
   /** Env vars declared for this option (empty for remotes). */
   envVars: ServerJsonEnvVar[];
+  /**
+   * The argv with a slot where each user-supplied argument goes (empty for
+   * remotes). `baseConfig.args` is this with every slot unfilled.
+   */
+  argTemplate: ArgToken[];
   /**
    * For a remote, its declaration in the Server Card remote shape the
    * registry shares (#3367), when it parses as one. Its `headers` and
@@ -157,23 +195,89 @@ function parseEnvVars(rawList: unknown[]): ServerJsonEnvVar[] | null {
   return out;
 }
 
+/** The formats the registry schema defines, other than the default `string`. */
+const ARG_FORMATS = ["number", "boolean", "filepath"] as const;
+
 /**
- * Resolve a registry `Argument` list (positional/named) into argv strings.
- * Best-effort: positional args contribute their `value`/`default`; named args
- * contribute their flag `name` plus any `value`/`default`. Arguments with
- * neither a value nor a default are skipped (the user can add them via the edit
- * form afterward); advanced features (`isRepeated`, `variables`) are ignored.
+ * The input a required argument with no value becomes, or null when it needs
+ * none.
+ *
+ * A named argument is ambiguous here: the schema has no way to say "takes no
+ * value", and published documents declare both `--config` (meaningless without
+ * one) and `-i`, `--rm` or `--stdio` (complete as they are) exactly this way.
+ * So a named argument is `required` only when its declaration says it takes a
+ * value; otherwise the user is asked but may leave it a bare flag. One declared
+ * `format: boolean` is a switch, and needs no input at all.
  */
-function resolveArguments(rawList: unknown[]): string[] {
-  const out: string[] = [];
-  for (const entry of rawList) {
+function parseArgInput(
+  obj: Record<string, unknown>,
+  key: string,
+  flag: string | undefined,
+): ServerJsonArgInput | null {
+  const format = ARG_FORMATS.find((known) => known === obj.format);
+  if (flag !== undefined && format === "boolean") return null;
+  const valueHint = asString(pick(obj, "valueHint", "value_hint"));
+  const placeholder =
+    asString(obj.placeholder) ?? (flag === undefined ? undefined : valueHint);
+  const declaredChoices = asArray(obj.choices).filter(
+    (choice) => typeof choice === "string",
+  );
+  // No default to start a switch from, so a boolean is an explicit choice.
+  const choices =
+    format === "boolean" && declaredChoices.length === 0
+      ? ["true", "false"]
+      : declaredChoices;
+  const secret = Boolean(pick(obj, "isSecret", "is_secret"));
+  const takesValue =
+    flag === undefined ||
+    format !== undefined ||
+    placeholder !== undefined ||
+    choices.length > 0 ||
+    secret;
+  const description = asString(obj.description);
+  return {
+    key,
+    label: flag ?? valueHint ?? asString(obj.name) ?? "argument",
+    ...(flag === undefined ? {} : { flag }),
+    required: takesValue,
+    secret,
+    control: controlFor({ choices, format }, secret),
+    ...(description === undefined ? {} : { description }),
+    ...(placeholder === undefined ? {} : { placeholder }),
+    ...(choices.length > 0 ? { choices } : {}),
+  };
+}
+
+/**
+ * Parse a registry `Argument` list (positional/named) into argv tokens.
+ * Best-effort: positional args contribute their `value`/`default`; named args
+ * contribute their flag `name` plus any `value`/`default`. With neither, a
+ * required argument becomes an input the user fills (#3431), an optional
+ * positional is skipped and an optional named one is a bare flag (the user can
+ * add values via the edit form afterward). Advanced features (`isRepeated`,
+ * `variables`) are ignored.
+ */
+function parseArguments(rawList: unknown[], listName: string): ArgToken[] {
+  const out: ArgToken[] = [];
+  for (const [index, entry] of rawList.entries()) {
     const obj = asObject(entry);
     if (!obj) continue;
     const type = asString(obj.type) ?? "positional";
     const value = asString(obj.value) ?? asString(obj.default);
-    if (type === "named") {
-      const name = asString(obj.name);
-      if (!name) continue;
+    const name = asString(obj.name);
+    if (type === "named" && !name) continue;
+    if (value === undefined && pick(obj, "isRequired", "is_required")) {
+      const input = parseArgInput(
+        obj,
+        `${listName}.${index}`,
+        type === "named" ? name : undefined,
+      );
+      if (input) {
+        out.push(input);
+        continue;
+      }
+    }
+    if (type === "named" && name) {
       out.push(name);
       if (value !== undefined) out.push(value);
     } else {
@@ -181,6 +285,29 @@ function resolveArguments(rawList: unknown[]): string[] {
     }
   }
   return out;
+}
+
+/**
+ * The argv for a template with the user's values in place. An input with no
+ * value contributes its bare flag, or nothing when it is positional.
+ */
+function fillArguments(
+  template: readonly ArgToken[],
+  values: Readonly<Record<string, string>>,
+): string[] {
+  return template.flatMap((token) => {
+    if (typeof token === "string") return [token];
+    const value = values[token.key];
+    return [
+      ...(token.flag === undefined ? [] : [token.flag]),
+      ...(value ? [value] : []),
+    ];
+  });
+}
+
+/** The arguments an option asks the user for, in command-line order. */
+export function argInputs(option: ServerJsonOption): ServerJsonArgInput[] {
+  return option.argTemplate.filter((token) => typeof token !== "string");
 }
 
 /** Build the env map for a package: declared defaults only (overrides applied later). */
@@ -262,14 +389,15 @@ function parsePackage(raw: Record<string, unknown>): ServerJsonOption | null {
   ) {
     return null;
   }
-  const runtimeArgs = resolveArguments(
+  const runtimeArgs = parseArguments(
     asArray(pick(raw, "runtimeArguments", "runtime_arguments")),
+    "runtimeArguments",
   );
   const runtime = runtimeForPackage(
     registryType,
     identifier,
     version,
-    runtimeArgs,
+    fillArguments(runtimeArgs, {}),
   );
   if (!runtime) return null;
 
@@ -277,8 +405,9 @@ function parsePackage(raw: Record<string, unknown>): ServerJsonOption | null {
     asArray(pick(raw, "environmentVariables", "environment_variables")),
   );
   if (!envVars) return null;
-  const packageArgs = resolveArguments(
+  const packageArgs = parseArguments(
     asArray(pick(raw, "packageArguments", "package_arguments")),
+    "packageArguments",
   );
 
   const env = defaultEnv(envVars);
@@ -291,7 +420,7 @@ function parsePackage(raw: Record<string, unknown>): ServerJsonOption | null {
   // where buildServerConfig merges the user-supplied values. Other runtimes
   // inherit config.env directly, so they need no extra flags.
   const dockerEnvArgs = envVars.flatMap((v) => ["-e", v.name]);
-  const args =
+  const argTemplate: ArgToken[] =
     runtime.command === "docker"
       ? [
           "run",
@@ -315,7 +444,7 @@ function parsePackage(raw: Record<string, unknown>): ServerJsonOption | null {
   const baseConfig: StdioServerConfig = {
     type: "stdio",
     command: runtime.command,
-    ...(args.length > 0 ? { args } : {}),
+    args: fillArguments(argTemplate, {}),
     ...(Object.keys(env).length > 0 ? { env } : {}),
   };
   return {
@@ -324,6 +453,7 @@ function parsePackage(raw: Record<string, unknown>): ServerJsonOption | null {
     runtimeHint: runtime.runtimeHint,
     baseConfig,
     envVars,
+    argTemplate,
   };
 }
 
@@ -361,6 +491,7 @@ function parseRemote(raw: Record<string, unknown>): ServerJsonOption | null {
     runtimeHint: transport,
     baseConfig,
     envVars: [],
+    argTemplate: [],
     ...(declared.success ? { remote: declared.data } : {}),
   };
 }
@@ -417,13 +548,15 @@ export function parseServerJson(raw: string): ParsedServerJson {
 
 /**
  * Build the final runnable config for a chosen option, merging user-supplied
- * env overrides over the declared defaults. Empty-string values are dropped so
- * an untouched required var doesn't persist as `KEY=""`. Remotes ignore env
- * overrides (their config carries no env).
+ * env overrides over the declared defaults and filling its argument inputs from
+ * `argValues` (keyed by {@link ServerJsonArgInput.key}). Empty-string values are
+ * dropped so an untouched required var doesn't persist as `KEY=""`. Remotes
+ * ignore both (their config carries no env or args).
  */
 export function buildServerConfig(
   option: ServerJsonOption,
   envOverrides: Record<string, string>,
+  argValues: Readonly<Record<string, string>> = {},
 ): MCPServerConfig {
   if (option.baseConfig.type !== "stdio") {
     return { ...option.baseConfig };
@@ -439,6 +572,7 @@ export function buildServerConfig(
   const { env: _baseEnv, ...base } = option.baseConfig;
   return {
     ...base,
+    args: fillArguments(option.argTemplate, argValues),
     ...(Object.keys(merged).length > 0 ? { env: merged } : {}),
   };
 }
@@ -491,11 +625,13 @@ export function selectServerJsonOption(
 
 /**
  * Merge the user's env overrides for the *selected* option only (env vars the
- * option doesn't declare are ignored) and build the runnable config.
+ * option doesn't declare are ignored) and its argument values, and build the
+ * runnable config.
  */
 export function buildServerConfigForSelection(
   option: ServerJsonOption,
   envOverrides: Record<string, string>,
+  argValues: Readonly<Record<string, string>> = {},
 ): MCPServerConfig {
   const overrides: Record<string, string> = {};
   for (const v of option.envVars) {
@@ -504,5 +640,5 @@ export function buildServerConfigForSelection(
     if (!Object.hasOwn(envOverrides, v.name)) continue;
     overrides[v.name] = envOverrides[v.name];
   }
-  return buildServerConfig(option, overrides);
+  return buildServerConfig(option, overrides, argValues);
 }

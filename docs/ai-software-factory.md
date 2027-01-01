@@ -76,7 +76,7 @@ from disk whenever it's needed — lives in a skill.
 | `testing` | Test placement, coverage gate, `renderWithMantine` | model-invoked |
 | `issue-create` | The create flow: labels, milestone, board card, Status/Priority | model-invoked |
 | `issue-triage` | Sweep unboarded issues onto the board; the priority rubric; the board audit | model-invoked |
-| `board-ops` | `gh project` mechanics/IDs for boards #28 (v2) and #11 (v1) | model-invoked |
+| `board-ops` | `gh project` mechanics/IDs for board #28 | model-invoked |
 | `pr-flow` | Branching, DCO signoff, screenshots, opening the PR, review round-trip, merge/close-out | model-invoked |
 | `pre-push-gate` | Running/diagnosing `npm run local:gate` | model-invoked |
 | `release` | Cutting a release: two PRs and a tag, the ledger artifact | name-only (`/release`) — nobody cuts a release by implication |
@@ -107,11 +107,11 @@ every PR references an issue, no exceptions, regardless of who opens it.
 | Line | Board | Branch | Priority field? | Publishes to |
 |---|---|---|---|---|
 | v2 (active) | [#28](https://github.com/orgs/modelcontextprotocol/projects/28) | `v2/main` → milestone-merge → `main` | Yes | npm `latest` |
-| v1 (maintenance, security-only) | [#11](https://github.com/orgs/modelcontextprotocol/projects/11) | `v1/main` (flat, no merge to `main`) | No | npm `v1-latest` |
+| v1 (end of life since 2027-01-01) | [#11](https://github.com/orgs/modelcontextprotocol/projects/11) (historical) | `v1/main` (retired) | No | nothing; `v1-latest` stays on the last release |
 
 A v2 issue's lifecycle:
 
-1. **Filed and labeled** — exactly one version label (`v1`/`v2`), exactly one
+1. **Filed and labeled** — the `v2` version label, exactly one
    type label (`bug`/`enhancement`/`documentation`/`chore`/`question`).
 2. **Boarded on #28.** An issue a maintainer creates directly through the
    `issue-create` flow is approved by definition, so it's boarded straight
@@ -157,8 +157,8 @@ count to come back zero.
 The [`pr-flow` skill](../.claude/skills/pr-flow/SKILL.md) and the branching
 rules in `AGENTS.md` cover:
 
-- **Branch names carry the target version first** — `v2/fix/2071-…`,
-  `v1/fix/…` — cut from the matching `*/main`.
+- **Branch names carry the target version first** — `v2/fix/2071-…` — cut
+  from `v2/main`.
 - **DCO signoff is checked on every v2 PR** (`git commit -s`) by a repo-owned
   workflow (`.github/workflows/dco.yml`), which replaced the suspended probot
   DCO app.

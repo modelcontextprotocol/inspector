@@ -140,6 +140,12 @@ function InteractiveRender(args: ServerSettingsFormProps) {
           settings: { ...args.settings, maxFetchRequests: value },
         });
       }}
+      onMaxResponseSizeChange={(value) => {
+        args.onMaxResponseSizeChange(value);
+        updateArgs({
+          settings: { ...args.settings, maxResponseSizeMb: value },
+        });
+      }}
       onSkillCatalogLimitChange={(field, value) => {
         args.onSkillCatalogLimitChange(field, value);
         updateArgs({
@@ -196,6 +202,7 @@ const meta: Meta<typeof ServerSettingsForm> = {
     onCookieJarChange: fn(),
     onAdvertisedExtensionChange: fn(),
     onMaxFetchRequestsChange: fn(),
+    onMaxResponseSizeChange: fn(),
     onSkillCatalogLimitChange: fn(),
     onProtocolEraChange: fn(),
     onModernLogLevelChange: fn(),
@@ -281,6 +288,7 @@ export const AllConfigured: Story = {
       requestTimeout: 45000,
       taskTtl: 45000,
       maxFetchRequests: 5000,
+      maxResponseSizeMb: 64,
       oauthClientId: "my-client-id",
       oauthClientSecret: "super-secret-value",
       oauthScopes: "read write",

@@ -1,6 +1,6 @@
 {
   "name": "@modelcontextprotocol/inspector",
-  "version": "2.21.0",
+  "version": "2.22.0",
   "description": "The Model Context Protocol Inspector",
   "keywords": [
     "MCP",
@@ -179,6 +179,6 @@
     "vitest": "4.1.12"
   },
   "overrides": {
-    "minimatch": "^11.0.4"
+    "minimatch": "^11.0.25"
   }
 }

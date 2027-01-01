@@ -34,6 +34,7 @@ import type {
 } from "@modelcontextprotocol/ext-tasks/client";
 import type { JsonValue as TasksJsonValue } from "@modelcontextprotocol/ext-tasks/core";
 import { isSerializableJson, type JsonValue } from "../../json/jsonUtils.js";
+import { oversizedReplyError } from "../../mcp/responseSize.js";
 import { abortError } from "./errors.js";
 
 /** Every raw request id starts with this, so responses can be told apart. */
@@ -261,7 +262,9 @@ export class RawWireChannel {
     if (!pending) return true;
 
     pending.cleanup();
-    if ("error" in message) {
+    const overLimit = oversizedReplyError(message);
+    if (overLimit) pending.reject(overLimit);
+    else if ("error" in message) {
       const { error } = message;
       pending.resolve({
         kind: "error",

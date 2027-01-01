@@ -64,6 +64,8 @@ export function ServerImportJsonModal({
         envVars={vm.envVars}
         remoteInputs={vm.remoteInputs}
         onRemoteInputChange={vm.setRemoteInput}
+        argumentInputs={vm.argumentInputs}
+        onArgumentChange={vm.setArgument}
         launchPreview={vm.launchPreview}
         runtimeControlAcknowledged={vm.runtimeControlAcknowledged}
         onRuntimeControlAcknowledgedChange={vm.setRuntimeControlAcknowledged}

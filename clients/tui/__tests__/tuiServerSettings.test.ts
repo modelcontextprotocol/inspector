@@ -20,7 +20,12 @@ const base: InspectorServerSettings = {
 
 describe("tuiServerSettings", () => {
   it("clears paginatedLists and keeps every other setting", () => {
-    const saved = { ...base, paginatedLists: true, requestTimeout: 5000 };
+    const saved = {
+      ...base,
+      paginatedLists: true,
+      requestTimeout: 5000,
+      maxResponseSizeMb: 2,
+    };
     const out = tuiServerSettings(saved);
     expect(out).toEqual({ ...saved, paginatedLists: false });
   });

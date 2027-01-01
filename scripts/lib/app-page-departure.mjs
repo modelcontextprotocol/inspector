@@ -10,8 +10,9 @@
  * next page asks for. Nor may an app use this to swap its prompt under a click
  * the user already aimed: it cannot send the proxy's own signals to the host
  * (an ordinary app cannot either), and a prompt that follows a withdrawn one
- * cannot be approved at once. Which event an engine fires when a page goes away, and in
- * what order, is the whole question, so this belongs in a browser.
+ * cannot be approved at once, nor after the page was frozen for a while. Which
+ * event an engine fires when a page goes away, and in what order, is the whole
+ * question, so this belongs in a browser.
  *
  * The MCP server is a few dozen lines of JSON-RPC served here rather than a
  * `test-servers` fixture: every case is a different app page, and none of them
@@ -42,11 +43,21 @@ const STAYS_OPEN_MS = 750;
  */
 const SWAP_MS = 800;
 
+/**
+ * How long a `freeze` case blocks the Inspector's thread, as an app sharing it
+ * can. Longer than the hold on a swapped prompt (`SWAPPED_PROMPT_HOLD_MS`).
+ */
+const FREEZE_MS = 1_000;
+
 const REPLACED = "<h1>replaced</h1>";
 
 /** A `ui/download-file` request for one text file named after its content. */
 const downloadRequest = (id, name) =>
   `send({ id: ${id}, method: "ui/download-file", params: { contents: [{ type: "resource", resource: { uri: "file:///${name}.txt", mimeType: "text/plain", text: "${name}" } }] } });`;
+
+/** The app claims to be a new page, to swap its own prompt. */
+const FORGE_ARRIVAL = `parent.postMessage({ mcpInspectorSandbox: "arrived" }, "*");
+      ${downloadRequest(6, "second")}`;
 
 /**
  * Every signal only the proxy may send the host, and values it never sends,
@@ -62,7 +73,8 @@ const FORGE_HOST_SIGNALS = `
  * What the app does while its prompt is open, and what must become of the
  * prompt. `late` makes the page ask for one more download as it leaves;
  * `holdLoad` keeps the page's own `load` pending while it acts. An `ordinary`
- * app declares no dedicated origin.
+ * app declares no dedicated origin. `freeze` blocks the Inspector's thread as
+ * the second prompt appears, and clicks once it is over.
  */
 const CASES = {
   stay: { act: "", prompt: "stays" },
@@ -110,12 +122,16 @@ const CASES = {
     frameRemoved: true,
   },
   reload: { act: `location.reload();`, late: true, prompt: "replaced" },
-  // The app claims to be a new page, to swap its own prompt.
   forged_arrival: {
-    act: `parent.postMessage({ mcpInspectorSandbox: "arrived" }, "*");
-      ${downloadRequest(6, "second")}`,
+    act: FORGE_ARRIVAL,
     prompt: "replaced",
     samePage: true,
+  },
+  forged_arrival_then_freeze: {
+    act: FORGE_ARRIVAL,
+    prompt: "replaced",
+    samePage: true,
+    freeze: true,
   },
   forged_host_signals: { act: FORGE_HOST_SIGNALS, prompt: "queued" },
   forged_host_signals_ordinary: {
@@ -300,9 +316,10 @@ function createAppServer(origin) {
  * Runs in the Inspector page. Resolves once the prompt for `second.txt` is
  * shown, with how long no prompt was shown before it. If that is under
  * `swapMs`, its Download button has been clicked in the same moment, as a click
- * aimed at the first prompt would.
+ * aimed at the first prompt would. With `freezeMs`, the page is blocked for that
+ * long first, and the click comes after whatever timers came due meanwhile.
  */
-function clickIfSwapped({ swapMs, timeout }) {
+function clickIfSwapped({ swapMs, freezeMs, timeout }) {
   let goneAt = null;
   return new Promise((resolve, reject) => {
     const observer = new MutationObserver(() => {
@@ -317,12 +334,23 @@ function clickIfSwapped({ swapMs, timeout }) {
       }
       observer.disconnect();
       const gap = goneAt === null ? 0 : performance.now() - goneAt;
-      if (gap < swapMs) {
-        [...dialog.querySelectorAll("button")]
-          .find((button) => button.textContent === "Download")
-          .click();
+      const click = () => {
+        if (gap < swapMs) {
+          [...dialog.querySelectorAll("button")]
+            .find((button) => button.textContent === "Download")
+            .click();
+        }
+        resolve(Math.round(gap));
+      };
+      if (!freezeMs) {
+        click();
+        return;
       }
-      resolve(Math.round(gap));
+      const until = performance.now() + freezeMs;
+      while (performance.now() < until);
+      // Not 0: Chromium runs a timer without a delay ahead of ones overdue, and
+      // the click would then miss a hold that ended during the freeze.
+      setTimeout(click, 10);
     });
     observer.observe(document.body, { childList: true, subtree: true });
     setTimeout(
@@ -443,6 +471,7 @@ export async function runAppPageDepartureCases({
         spec.prompt === "replaced"
           ? t.page.evaluate(clickIfSwapped, {
               swapMs: SWAP_MS,
+              freezeMs: spec.freeze ? FREEZE_MS : 0,
               timeout: BROWSER_TIMEOUTS.roundTrip,
             })
           : null;
@@ -475,7 +504,7 @@ export async function runAppPageDepartureCases({
         }
         outcome =
           gap < SWAP_MS
-            ? "replaced, not approved by a click at once"
+            ? `replaced, not approved by a click ${spec.freeze ? "after a freeze" : "at once"}`
             : `replaced (${gap} ms later, so not clicked)`;
         await t.promptFor("second");
         if (!spec.samePage && app.takePings() !== 1) {

@@ -16,6 +16,8 @@ import {
   unknownModeType,
   webhookOnlyType,
 } from "../../../test/fixtures/events";
+import { nestedObject } from "../../../test/fixtures/nestedJson";
+import { MAX_JSON_FORMAT_DEPTH } from "../../../utils/jsonFormat";
 
 const baseProps: EventDetailPanelProps = {
   eventType: allModesType,
@@ -383,5 +385,19 @@ describe("EventDetailPanel", () => {
       expect(screen.getByText(/host must be public/)).toBeVisible();
       expect(screen.getByRole("button", { name: "Subscribe" })).toBeDisabled();
     });
+  });
+
+  it("shows a schema past the depth bound compact", async () => {
+    const payloadSchema = nestedObject(MAX_JSON_FORMAT_DEPTH + 1);
+    renderWithMantine(
+      <EventDetailPanel
+        {...baseProps}
+        eventType={{ ...allModesType, payloadSchema }}
+      />,
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "Payload schema" }),
+    );
+    expect(screen.getByText(JSON.stringify(payloadSchema))).toBeInTheDocument();
   });
 });

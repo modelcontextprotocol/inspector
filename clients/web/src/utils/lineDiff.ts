@@ -9,6 +9,8 @@
  * rather than stalling the tab.
  */
 
+import { formatJsonValue } from "./jsonFormat";
+
 export interface DiffLine {
   kind: "same" | "added" | "removed";
   text: string;
@@ -32,9 +34,20 @@ function sortKeys(value: unknown): unknown {
   return value;
 }
 
-/** Pretty-printed JSON with sorted keys. */
-export function canonicalJson(value: unknown): string {
-  return JSON.stringify(sortKeys(value), null, 2);
+/**
+ * JSON with sorted keys, pretty-printed within the bounds of
+ * {@link formatJsonValue} and compact past them. `null` when the value is
+ * nested too deeply to serialize: sorting recurses as well, so it can run out
+ * of stack before the serializer does.
+ */
+export function canonicalJson(value: unknown): string | null {
+  let sorted: unknown;
+  try {
+    sorted = sortKeys(value);
+  } catch {
+    return null;
+  }
+  return formatJsonValue(sorted);
 }
 
 /**

@@ -24,13 +24,13 @@ the board audit.** Pass 2 is a human judgment call and is never done unprompted.
 
 For each open issue with no card:
 
-1. Apply the **version label** (`v2` unless it's a fix for released v1 behavior)
-   **and the type label** (`bug` / `enhancement` / `documentation` / `chore` /
-   `question` — see `/issue-create` for the table). An outside reporter cannot
-   set either, so both are applied here.
-2. Add it to the board for that version — `v2` → #28, `v1` → #11.
+1. Apply the **version label** (`v2`) **and the type label** (`bug` /
+   `enhancement` / `documentation` / `chore` / `question` — see `/issue-create`
+   for the table). The issue forms set both, but an outside reporter cannot
+   correct them and an issue opened another way has neither, so check both here.
+2. Add it to board #28.
 3. Set Status to **`Incoming`**.
-4. Set Priority with the rubric below (v2 only), and **record the score in a
+4. Set Priority with the rubric below, and **record the score in a
    comment**. This is an *assessment*, not an approval — it's how the queue gets
    ordered for the maintainer who reviews it next.
 5. **Leave the milestone unset.** Nobody has committed to shipping it yet, and an
@@ -41,11 +41,26 @@ Someone recorded the approval and only the card is missing, so board it straight
 into **Todo**, keeping the milestone. Otherwise triage would silently un-approve
 work a maintainer had already scheduled.
 
+### A report that affects only v1
+
+v1 reached end of life on 2027-01-01 and gets no fixes of any kind, so an issue
+that affects only v1 is **not boarded**. First check whether the problem also
+happens in v2; if it does, it is an ordinary v2 issue. If it does not, replace the
+`v2` label with `v1` (an issue carries exactly one version label) and close it:
+
+```sh
+gh issue edit <N> --repo modelcontextprotocol/inspector --remove-label v2 --add-label v1
+gh issue close <N> --repo modelcontextprotocol/inspector --reason "not planned" --comment \
+  "v1 reached end of life on 2027-01-01 and gets no further fixes. This doesn't happen in v2: please upgrade with \`npm i @modelcontextprotocol/inspector@latest\`. Migration guide: https://github.com/modelcontextprotocol/inspector/blob/main/docs/v1-to-v2-migration.md"
+```
+
+A **security** report never arrives as an issue; the `security-advisory` skill
+has the reply for one that affects only v1.
+
 ### Finding the unboarded ones
 
-Diff the open issues against **both boards**. Diffing against #28 alone is
-wrong: a `v1` issue correctly carded on #11 is reported as unboarded and gets
-double-boarded (a real defect a past sweep introduced — #1929 reproduced it).
+The sweep reads **both boards**, so an open issue still carded on the historical
+v1 board (#11) is not reported as unboarded and double-boarded (#1929).
 The script (`scripts/board-sweep.mjs`, #2558) does the union, trusts each dump
 only when complete (a truncated listing makes a carded issue read as
 unboarded), and prints each unboarded issue with its destination — milestoned
@@ -195,7 +210,7 @@ count means the board contradicts a rule, not that the rule needs revisiting.
 | GHSA draft missing Status/Priority | An exempted advisory draft still carries both | Set them — `/security-advisory` |
 | `Incoming` **with** a milestone (#28) | Incoming ⇔ no milestone | Approval was never recorded: move to **Todo**, or clear the milestone |
 | Past Incoming **without** a milestone (#28) | Everything past Incoming ⇔ milestoned | Claims an approval nobody made: milestone it, or move back to Incoming |
-| Wrong board for label | `v1` → #11, `v2` → #28 | Move the card to the right board |
+| Wrong board for label | `v2` → #28; #11 holds only historical `v1` cards | A `v2` card on #11: move it to #28. An open `v1` issue on #28: re-triage it — relabel it `v2` if v2 is affected, otherwise [close it](#a-report-that-affects-only-v1) and delete the card |
 | Not exactly one version label | Every issue carries **exactly one** of `v1`/`v2` | Apply the missing one, or remove the extra |
 | Not exactly one type label | Every issue carries **exactly one** of the five types | Classify it, or remove the extra |
 | No Priority (#28) | Every board item is prioritized | Score it with the rubric |
@@ -225,9 +240,8 @@ Two things its queries account for, both learned the hard way:
   merges, and forgetting that step is the normal way this breaks (Copilot). The
   other checks cannot see it: they either gate on `isopen` or skip `Done`.
 - **The two milestone checks are #28-only.** Every milestone in this repo is a
-  v2 release bucket, so a `v1` issue has none it could take — running the
-  Incoming⇔milestone invariant over board #11 would flag every card on it for a
-  state it cannot reach. They also read **Issue items only**, which is what
+  v2 release bucket, so the historical `v1` cards on #11 never had
+  one to take. They also read **Issue items only**, which is what
   exempts a `[GHSA-` advisory draft on #28: it cannot carry a milestone, and its
   approval is the advisory's **acceptance** (`/security-advisory` step 3),
   which lives on the advisory rather than the board. The audit cannot see that,
