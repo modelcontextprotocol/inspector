@@ -123,6 +123,9 @@ export const JSON_TOO_DEEP_NOTICE =
  */
 export const JSON_TOO_DEEP_DRAFT_ERROR = `${JSON_TOO_DEEP_NOTICE} Enter a replacement to continue.`;
 
+/** The error on a field pinned to a constant that cannot be serialized. */
+export const CONST_UNSENDABLE_ERROR = "This value cannot be submitted.";
+
 /**
  * Compact JSON for a parsed value, or `null` when it cannot be serialized.
  *

@@ -22,6 +22,7 @@ import {
 } from "../../../test/fixtures/nestedJson";
 import {
   JSON_TOO_DEEP_DRAFT_ERROR,
+  CONST_UNSENDABLE_ERROR,
   JSON_TOO_DEEP_NOTICE,
   MAX_JSON_FORMAT_DEPTH,
 } from "../../../utils/jsonFormat";
@@ -4392,6 +4393,71 @@ describe("SchemaForm enum pickers filter as you type", () => {
         />,
       );
       expect(screen.getByLabelText(/^fixed/)).toHaveValue(JSON_TOO_DEEP_NOTICE);
+    });
+
+    /** A schema whose one field, `payload`, is pinned to `value`. */
+    const pinnedPayload = (value: unknown, required: string[]) =>
+      toFormSchema({
+        type: "object",
+        properties: { payload: { const: value } },
+        required,
+      }) ?? {};
+
+    it("blocks submission of a required constant it cannot show", () => {
+      const value = unserializableValue();
+      const onValidity = vi.fn();
+      renderWithMantine(
+        <SchemaForm
+          schema={pinnedPayload(value, ["payload"])}
+          values={{ payload: value }}
+          onChange={vi.fn()}
+          onValidityChange={onValidity}
+        />,
+      );
+      expect(screen.getByText(CONST_UNSENDABLE_ERROR)).toBeInTheDocument();
+      expect(onValidity.mock.lastCall?.[0]).toBe(true);
+    });
+
+    it("does not block on a required constant it can show", () => {
+      const onValidity = vi.fn();
+      renderWithMantine(
+        <SchemaForm
+          schema={pinnedPayload(PAST, ["payload"])}
+          values={{ payload: PAST }}
+          onChange={vi.fn()}
+          onValidityChange={onValidity}
+        />,
+      );
+      expect(screen.queryByText(CONST_UNSENDABLE_ERROR)).toBeNull();
+      expect(onValidity.mock.lastCall?.[0]).toBe(false);
+    });
+
+    it("blocks an optional constant it cannot show only while it is set", async () => {
+      const value = unserializableValue();
+      const onValidity = vi.fn();
+      function OptionalHarness() {
+        const [values, setValues] = useState<Record<string, unknown>>({
+          payload: value,
+        });
+        return (
+          <>
+            <SchemaForm
+              schema={pinnedPayload(value, [])}
+              values={values}
+              onChange={setValues}
+              onValidityChange={onValidity}
+            />
+            <button onClick={() => setValues({})}>leave out</button>
+          </>
+        );
+      }
+      renderWithMantine(<OptionalHarness />);
+      expect(screen.getByText(CONST_UNSENDABLE_ERROR)).toBeInTheDocument();
+      expect(onValidity.mock.lastCall?.[0]).toBe(true);
+
+      await userEvent.click(screen.getByRole("button", { name: "leave out" }));
+      expect(screen.queryByText(CONST_UNSENDABLE_ERROR)).toBeNull();
+      expect(onValidity.mock.lastCall?.[0]).toBe(false);
     });
 
     it("still applies a changed constant beside a default it cannot serialize", async () => {

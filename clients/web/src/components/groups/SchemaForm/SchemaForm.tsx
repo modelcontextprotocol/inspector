@@ -40,6 +40,7 @@ import { JsonEditor } from "../../elements/JsonEditor/JsonEditor";
 import {
   compactJsonValue,
   formatJsonValue,
+  CONST_UNSENDABLE_ERROR,
   JSON_TOO_DEEP_DRAFT_ERROR,
   JSON_TOO_DEEP_NOTICE,
 } from "../../../utils/jsonFormat";
@@ -685,6 +686,78 @@ function SchemaJsonField({
       minLines={4}
       maxLines={16}
       onChange={handleDraftChange}
+    />
+  );
+}
+
+interface SchemaConstFieldProps {
+  fieldName: string;
+  label: string;
+  description?: string;
+  disabled: boolean;
+  isRequired: boolean;
+  /** The one value the schema admits. */
+  constValue: unknown;
+  /** Whether the form's values currently hold this field. */
+  isSupplied: boolean;
+  onChange: (value: unknown) => void;
+  onValidityChange: DraftValidityReporter;
+}
+
+/**
+ * A field pinned to a single value. A constant that cannot be written out cannot
+ * be sent either, so while the form holds one this blocks submission, as
+ * `SchemaJsonField` does for a default it cannot show.
+ */
+function SchemaConstField({
+  fieldName,
+  label,
+  description,
+  disabled,
+  isRequired,
+  constValue,
+  isSupplied,
+  onChange,
+  onValidityChange,
+}: SchemaConstFieldProps) {
+  const written =
+    typeof constValue === "string" ? constValue : formatJsonValue(constValue);
+  const constText = written ?? JSON_TOO_DEEP_NOTICE;
+  const isUnsendable = isSupplied && written === null;
+  const error = isUnsendable ? CONST_UNSENDABLE_ERROR : undefined;
+  useDraftValidity(fieldName, !isUnsendable, onValidityChange);
+
+  // An OPTIONAL pinned field is a yes/no, not a fixed answer: `const`
+  // constrains the value if the property is there, and the schema is
+  // equally happy without it. So it gets the one choice it has, clearable —
+  // the user can opt in or leave it out, and cannot type anything else.
+  if (!isRequired) {
+    // Clearing the one choice leaves the property out altogether.
+    const handleConstPick = (picked: string | null) =>
+      onChange(picked === null ? undefined : constValue);
+    return (
+      <Select
+        label={label}
+        description={description}
+        disabled={disabled}
+        error={error}
+        data={[{ value: constText, label: constText }]}
+        clearable
+        value={isSupplied ? constText : null}
+        onChange={handleConstPick}
+      />
+    );
+  }
+
+  // Required: there is nothing to decide, so it is displayed and not
+  // editable. The value itself is seeded by `collectSchemaDefaults`.
+  return (
+    <ConstTextInput
+      label={label}
+      description={description}
+      disabled={disabled}
+      error={error}
+      value={constText}
     />
   );
 }
@@ -1744,51 +1817,20 @@ export function SchemaForm({
     // from the same `const` by `collectSchemaDefaults`, so a non-string
     // constant keeps its type on the wire however it is shown here.
     if (fieldSchema.const !== undefined) {
-      const constValue = fieldSchema.const;
-      const constText =
-        typeof constValue === "string"
-          ? constValue
-          : (formatJsonValue(constValue) ?? JSON_TOO_DEEP_NOTICE);
-
-      // An OPTIONAL pinned field is a yes/no, not a fixed answer: `const`
-      // constrains the value if the property is there, and the schema is
-      // equally happy without it. So it gets the one choice it has, clearable —
-      // the user can opt in or leave it out, and cannot type anything else.
-      if (!isRequired) {
-        // Clearing the one choice leaves the property out altogether.
-        const handleConstPick = (picked: string | null) =>
-          handleFieldChange(
-            fieldName,
-            picked === null ? undefined : constValue,
-          );
-        return (
-          <Select
-            key={fieldName}
-            label={label}
-            description={description}
-            disabled={disabled}
-            data={[{ value: constText, label: constText }]}
-            clearable
-            value={
-              Object.hasOwn(values, fieldName) &&
-              values[fieldName] !== undefined
-                ? constText
-                : null
-            }
-            onChange={handleConstPick}
-          />
-        );
-      }
-
-      // Required: there is nothing to decide, so it is displayed and not
-      // editable. The value itself is seeded by `collectSchemaDefaults`.
       return (
-        <ConstTextInput
+        <SchemaConstField
           key={fieldName}
+          fieldName={fieldName}
           label={label}
           description={description}
           disabled={disabled}
-          value={constText}
+          isRequired={isRequired}
+          constValue={fieldSchema.const}
+          isSupplied={
+            Object.hasOwn(values, fieldName) && values[fieldName] !== undefined
+          }
+          onChange={(val) => handleFieldChange(fieldName, val)}
+          onValidityChange={reportFieldValidity}
         />
       );
     }

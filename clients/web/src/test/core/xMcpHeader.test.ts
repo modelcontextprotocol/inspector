@@ -288,6 +288,41 @@ describe("scanXMcpHeaderDeclarations", () => {
     expect(unreachable.valid).toBe(false);
   });
 
+  /** A chain of objects with an annotated string beside each link. */
+  const annotatedChain = (levels: number, key: string) => {
+    let schema: Record<string, unknown> = {};
+    for (let i = levels; i > 0; i--) {
+      schema = {
+        properties: {
+          [`h${i}`]: { type: "string", "x-mcp-header": `H${i}` },
+          [key]: schema,
+        },
+      };
+    }
+    return schema;
+  };
+
+  it("keeps a schema whose annotated paths are long but within the limit", () => {
+    const scan = scanXMcpHeaderDeclarations(annotatedChain(500, "a"));
+    expect(scan.valid).toBe(true);
+    if (!scan.valid) return;
+    expect(scan.declarations).toHaveLength(500);
+  });
+
+  it.each([
+    ["deep chain", () => annotatedChain(OVERFLOW_DEPTH, "a")],
+    ["few levels under long names", () => annotatedChain(50, "k".repeat(2000))],
+  ])(
+    "refuses the whole tool when its paths add up past the limit: %s",
+    (_n, make) => {
+      const scan = scanXMcpHeaderDeclarations(make());
+      expect(scan.valid).toBe(false);
+      if (scan.valid) return;
+      expect(scan.reason).toContain("more than the Inspector reads");
+      expect(scan.reason.length).toBeLessThan(300);
+    },
+  );
+
   it("reports the first fault in declaration order", () => {
     const scan = scanXMcpHeaderDeclarations({
       properties: {

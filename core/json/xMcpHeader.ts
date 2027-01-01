@@ -117,7 +117,17 @@ interface ScanPosition {
   key: string;
   parent: ScanPosition | null;
   reachable: boolean;
+  /** Characters in the dotted path to here, known without building it. */
+  pathLength: number;
 }
+
+/**
+ * The most characters all of a schema's annotated paths may hold together.
+ * Every declaration carries its full path, so a small schema annotated at each
+ * of many levels describes paths that grow quadratically. Far above any real
+ * tool: hundreds of annotations with thousand-character paths still fit.
+ */
+const MAX_TOTAL_PATH_LENGTH = 1_000_000;
 
 /** The path of keys from the root to a position. */
 function pathTo(position: ScanPosition): string[] {
@@ -162,8 +172,15 @@ export function scanXMcpHeaderDeclarations(
   let numberFault: string | undefined;
 
   const pending: ScanPosition[] = [
-    { node: inputSchema, key: "", parent: null, reachable: true },
+    {
+      node: inputSchema,
+      key: "",
+      parent: null,
+      reachable: true,
+      pathLength: 0,
+    },
   ];
+  let totalPathLength = 0;
 
   /** Check one position, or queue its children; returns the fault found. */
   const visit = (position: ScanPosition): string | undefined => {
@@ -172,6 +189,12 @@ export function scanXMcpHeaderDeclarations(
     const schema = node;
 
     if (X_MCP_HEADER_KEY in schema) {
+      // Before the path is built. The whole tool is refused, since keeping only
+      // some declarations would send a call without headers it has to carry.
+      totalPathLength += position.pathLength;
+      if (totalPathLength > MAX_TOTAL_PATH_LENGTH) {
+        return `the paths to its x-mcp-header properties total over ${MAX_TOTAL_PATH_LENGTH} characters, more than the Inspector reads`;
+      }
       const path = pathTo(position);
       if (!reachable || path.length === 0) {
         return `${pathName(path)}: x-mcp-header is only permitted on properties statically reachable via a chain of 'properties' keys (not under items, additionalProperties, oneOf/anyOf/allOf/not, if/then/else, or $ref)`;
@@ -202,7 +225,13 @@ export function scanXMcpHeaderDeclarations(
     const properties = schema.properties;
     if (isRecord(properties)) {
       for (const [key, child] of Object.entries(properties)) {
-        children.push({ node: child, key, parent: position, reachable });
+        children.push({
+          node: child,
+          key,
+          parent: position,
+          reachable,
+          pathLength: position.pathLength + key.length + 1,
+        });
       }
     }
 
@@ -214,12 +243,14 @@ export function scanXMcpHeaderDeclarations(
         : isRecord(sub) && OBJECT_VALUED_SUBSCHEMA_KEYWORDS.has(k)
           ? Object.values(sub)
           : [sub];
+      const key = `<${k}>`;
       for (const branch of branches) {
         children.push({
           node: branch,
-          key: `<${k}>`,
+          key,
           parent: position,
           reachable: false,
+          pathLength: position.pathLength + key.length + 1,
         });
       }
     }
