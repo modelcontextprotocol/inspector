@@ -63,11 +63,22 @@ export class SseEventTooLargeError extends Error {
   }
 }
 
-/** True when `contentType` names an event stream, as the SDK's parsers read it. */
+/** True when an Accept header asks for an event stream. */
+function acceptsEventStream(accept: string | null | undefined): boolean {
+  return (accept ?? "").toLowerCase().includes("text/event-stream");
+}
+
+/**
+ * True when `contentType`'s media type, without its parameters, is an event
+ * stream. The SDK decides on the media type alone, so a JSON body whose header
+ * only mentions `text/event-stream` in a parameter is read whole and must not
+ * be mistaken for a stream.
+ */
 export function isEventStreamContentType(
   contentType: string | null | undefined,
 ): boolean {
-  return (contentType ?? "").toLowerCase().includes("text/event-stream");
+  const mediaType = (contentType ?? "").split(";", 1)[0];
+  return mediaType.trim().toLowerCase() === "text/event-stream";
 }
 
 /**
@@ -80,8 +91,8 @@ export function isEventStreamContentType(
  *   (`_startOrAuthSse`) parses a 2xx body as SSE without checking the header,
  *   so a mislabelled stream would otherwise bypass the cap.
  *
- * Error statuses (including the 401 path) and JSON POST replies are left
- * alone.
+ * Error statuses (including the 401 path) and JSON POST replies are read whole,
+ * so the proxy bounds their total size instead (proxy-response.ts).
  */
 export function shouldCapSseBody(options: {
   status: number;
@@ -96,7 +107,7 @@ export function shouldCapSseBody(options: {
     return true;
   }
   const method = (options.method ?? "GET").toUpperCase();
-  return method === "GET" && isEventStreamContentType(options.accept);
+  return method === "GET" && acceptsEventStream(options.accept);
 }
 
 /**

@@ -16,9 +16,12 @@ import nodeFetch from "node-fetch";
 import { describe, it, expect, vi } from "vitest";
 
 import {
+  createBodyCapTransform,
+  createErrorBodyCapFetch,
   MAX_PROXY_RESPONSE_BYTES,
   ProxyResponseTooLargeError,
   readCappedBody,
+  TRUNCATED_BODY_NOTE,
   type CappedReadableResponse,
 } from "../proxy-response.js";
 
@@ -248,5 +251,66 @@ describe("readCappedBody", () => {
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
+  });
+});
+
+describe("createBodyCapTransform", () => {
+  const read = (
+    chunks: (Uint8Array | string)[],
+    onOverflow: "error" | "truncate",
+  ) =>
+    new Response(
+      new ReadableStream<Uint8Array | string>({
+        start(controller) {
+          chunks.forEach((chunk) => controller.enqueue(chunk));
+          controller.close();
+        },
+      }).pipeThrough(createBodyCapTransform(8, onOverflow)),
+    ).text();
+
+  it.each(["error", "truncate"] as const)(
+    "passes a body of exactly the cap (%s)",
+    async (mode) => {
+      await expect(read(["1234", "5678"], mode)).resolves.toBe("12345678");
+    },
+  );
+
+  it("fails once the running total passes the cap", async () => {
+    await expect(read(["12345", "6789"], "error")).rejects.toThrow(
+      new ProxyResponseTooLargeError(8),
+    );
+  });
+
+  it("keeps the first bytes and a note when truncating", async () => {
+    await expect(read(["12345", "6789", "abc"], "truncate")).resolves.toBe(
+      `12345678${TRUNCATED_BODY_NOTE}`,
+    );
+  });
+});
+
+describe("createErrorBodyCapFetch", () => {
+  it("returns a successful response untouched", async () => {
+    const response = new Response("x".repeat(20));
+    const capped = createErrorBodyCapFetch(async () => response, 8);
+    await expect(capped("http://upstream.test/")).resolves.toBe(response);
+  });
+
+  it("truncates an error body and keeps the status and headers", async () => {
+    const capped = createErrorBodyCapFetch(
+      async () =>
+        new Response("x".repeat(20), {
+          status: 401,
+          statusText: "Unauthorized",
+          headers: { "www-authenticate": "Bearer" },
+        }),
+      8,
+    );
+    const response = await capped("http://upstream.test/");
+    expect(response.status).toBe(401);
+    expect(response.statusText).toBe("Unauthorized");
+    expect(response.headers.get("www-authenticate")).toBe("Bearer");
+    await expect(response.text()).resolves.toBe(
+      `xxxxxxxx${TRUNCATED_BODY_NOTE}`,
+    );
   });
 });

@@ -213,6 +213,8 @@ describe("shouldCapSseBody", () => {
     [200, null, "get", SSE, true],
     // JSON POST replies are left alone.
     [200, "application/json", "POST", BOTH, false],
+    // The SDK reads this as JSON: only the media type counts.
+    [200, "application/json; x=text/event-stream", "POST", BOTH, false],
     // A GET that did not ask for SSE is left alone.
     [200, "text/plain", "GET", "application/json", false],
     // Error statuses are left alone, even with an SSE content type.
