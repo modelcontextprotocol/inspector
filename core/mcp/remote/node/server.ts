@@ -82,6 +82,10 @@ import {
   DEFAULT_TASK_TTL_MS,
   isModernLogLevel,
 } from "../../types.js";
+import {
+  isMaxResponseSizeMb,
+  MAX_RESPONSE_SIZE_MB_EXPECTED,
+} from "../../responseSize.js";
 import type {
   InspectorServerSettings,
   RequestMetadata,
@@ -1304,6 +1308,20 @@ export function createRemoteApp(
     if (!config) {
       return c.json({ error: "Missing config" }, 400);
     }
+    // Refused rather than quietly replaced by the default the transport would
+    // fall back to: the caller asked for a limit it is not going to get.
+    const maxResponseSizeMb = body.settings?.maxResponseSizeMb;
+    if (
+      maxResponseSizeMb !== undefined &&
+      !isMaxResponseSizeMb(maxResponseSizeMb)
+    ) {
+      return c.json(
+        {
+          error: `settings.maxResponseSizeMb must be ${MAX_RESPONSE_SIZE_MB_EXPECTED}`,
+        },
+        400,
+      );
+    }
 
     const sessionId = crypto.randomUUID();
     const session = new RemoteSession(sessionId, {
@@ -2432,6 +2450,16 @@ export function createRemoteApp(
         );
         delete valObj.maxFetchRequests;
       }
+      if (
+        "maxResponseSizeMb" in valObj &&
+        !isMaxResponseSizeMb(valObj.maxResponseSizeMb)
+      ) {
+        logWarn(
+          { route: "/api/servers", id, droppedKey: "maxResponseSizeMb" },
+          `Dropping malformed \`maxResponseSizeMb\` field — expected ${MAX_RESPONSE_SIZE_MB_EXPECTED}.`,
+        );
+        delete valObj.maxResponseSizeMb;
+      }
       // #2294 — positive integers only; `0` is not "unlimited" for these.
       for (const key of [
         "skillCatalogMaxSkills",
@@ -2742,6 +2770,16 @@ export function createRemoteApp(
         error: "settings.maxFetchRequests must be a non-negative number",
       };
     }
+    // Optional on the wire; absent means the default limit.
+    if (
+      obj.maxResponseSizeMb !== undefined &&
+      !isMaxResponseSizeMb(obj.maxResponseSizeMb)
+    ) {
+      return {
+        ok: false,
+        error: `settings.maxResponseSizeMb must be ${MAX_RESPONSE_SIZE_MB_EXPECTED}`,
+      };
+    }
     // #2294 — optional on the wire; absent means the default budget.
     for (const key of [
       "skillCatalogMaxSkills",
@@ -2948,6 +2986,10 @@ export function createRemoteApp(
       // writes no spurious `roots` field.
       roots: isRootArray(obj.roots) ? obj.roots : [],
     };
+    // Validated above; absent stays absent (the default limit).
+    if (isMaxResponseSizeMb(obj.maxResponseSizeMb)) {
+      value.maxResponseSizeMb = obj.maxResponseSizeMb;
+    }
     // Validated above; absent stays absent (the default budget).
     if (isSkillCatalogLimit(obj.skillCatalogMaxSkills)) {
       value.skillCatalogMaxSkills = obj.skillCatalogMaxSkills;

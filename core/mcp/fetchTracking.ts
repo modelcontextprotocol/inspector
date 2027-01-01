@@ -758,7 +758,7 @@ export function longLivedStreamFraming(
  * characters. So it never needs a long line whole, and keeping only a head
  * bounds its memory against a server that streams one endless line: without
  * this the partial line grew without limit, alongside the SDK parser's copy
- * of the same bytes (`sseLineCapFetch.ts` bounds that one). 64 is far more
+ * of the same bytes (`sseLineCap.ts` bounds that one). 64 is far more
  * than the five characters `data:` needs.
  */
 export const WATCHED_LINE_HEAD_CHARS = 64;

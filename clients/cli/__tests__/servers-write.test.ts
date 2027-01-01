@@ -153,6 +153,34 @@ describe("addCatalogServer", () => {
     });
   });
 
+  it("writes maxResponseSizeMb with --max-response-size", async () => {
+    await addCatalogServer({
+      server: "web",
+      catalog,
+      serverUrl: "https://example.com/mcp",
+      maxResponseSizeMb: 64,
+      secretStore: store,
+    });
+    expect(readCatalog().web).toEqual({
+      type: "streamable-http",
+      url: "https://example.com/mcp",
+      maxResponseSizeMb: 64,
+    });
+  });
+
+  it("refuses --max-response-size for a stdio entry, writing nothing", async () => {
+    await expect(
+      addCatalogServer({
+        server: "local",
+        catalog,
+        target: ["node", "server.js"],
+        maxResponseSizeMb: 64,
+        secretStore: store,
+      }),
+    ).rejects.toThrow("--max-response-size only applies to HTTP/SSE servers");
+    expect(fs.existsSync(catalog)).toBe(false);
+  });
+
   it("writes oauth.dpop with --dpop (#3193)", async () => {
     await addCatalogServer({
       server: "web",
@@ -340,6 +368,78 @@ describe("editCatalogServer", () => {
       protocolEra: "modern",
     });
     expect(await store.get("demo", "env:API_KEY")).toBe("sekrit");
+  });
+
+  it("changes maxResponseSizeMb with --max-response-size, and otherwise keeps it", async () => {
+    await addCatalogServer({
+      server: "web",
+      catalog,
+      serverUrl: "https://example.com/mcp",
+      headers: { "X-Team": "a" },
+      maxResponseSizeMb: 64,
+      secretStore: store,
+    });
+    // Another setting changes: the stored limit is left alone.
+    await editCatalogServer({
+      server: "web",
+      catalog,
+      protocolEra: "modern",
+      secretStore: store,
+    });
+    expect(readCatalog().web).toMatchObject({ maxResponseSizeMb: 64 });
+    await editCatalogServer({
+      server: "web",
+      catalog,
+      maxResponseSizeMb: 32,
+      secretStore: store,
+    });
+    expect(readCatalog().web).toEqual({
+      type: "streamable-http",
+      url: "https://example.com/mcp",
+      headers: { "X-Team": "a" },
+      protocolEra: "modern",
+      maxResponseSizeMb: 32,
+    });
+    // The default is stored as an absent field, so this undoes the 32.
+    await editCatalogServer({
+      server: "web",
+      catalog,
+      maxResponseSizeMb: 16,
+      secretStore: store,
+    });
+    expect(readCatalog().web).not.toHaveProperty("maxResponseSizeMb");
+  });
+
+  it("refuses --max-response-size for an entry that is, or becomes, stdio", async () => {
+    const before = readCatalog();
+    await expect(
+      editCatalogServer({
+        server: "demo",
+        catalog,
+        maxResponseSizeMb: 64,
+        secretStore: store,
+      }),
+    ).rejects.toThrow("--max-response-size only applies to HTTP/SSE servers");
+    expect(readCatalog()).toEqual(before);
+
+    // Judged by the new target, so the same entry accepts it once it is HTTP.
+    await editCatalogServer({
+      server: "demo",
+      catalog,
+      serverUrl: "https://example.com/mcp",
+      maxResponseSizeMb: 64,
+      secretStore: store,
+    });
+    expect(readCatalog().demo).toMatchObject({ maxResponseSizeMb: 64 });
+    await expect(
+      editCatalogServer({
+        server: "demo",
+        catalog,
+        target: ["node", "server.js"],
+        maxResponseSizeMb: 32,
+        secretStore: store,
+      }),
+    ).rejects.toThrow("--max-response-size only applies to HTTP/SSE servers");
   });
 
   it("turns on oauth.dpop with --dpop alone, preserving the rest (#3193)", async () => {
@@ -589,12 +689,13 @@ describe("removeCatalogServer", () => {
         cwd: "/x",
         headers: { A: "1" },
         protocolEra: "modern",
+        maxResponseSizeMb: 64,
         dpop: true,
         rename: "x",
         secretStore: store,
       }),
     ).rejects.toThrow(
-      "servers/remove takes only --server <name>; remove a command/URL, --transport, -e, --cwd, --header, --protocol-era, --dpop, --rename.",
+      "servers/remove takes only --server <name>; remove a command/URL, --transport, -e, --cwd, --header, --protocol-era, --max-response-size, --dpop, --rename.",
     );
   });
 
@@ -697,6 +798,28 @@ describe("--method servers/add|edit|remove", () => {
     );
     expectCliSuccess(removed);
     expect(readCatalog()).toEqual({});
+  });
+
+  it("writes maxResponseSizeMb from --max-response-size through the CLI", async () => {
+    const write = (method: string, mb: string) =>
+      runCli(
+        [
+          ...(method === "servers/add"
+            ? ["--server-url", "https://example.com/mcp"]
+            : []),
+          ...["--catalog", catalog, "--method", method, "--server", "web"],
+          ...["--max-response-size", mb],
+        ],
+        { env: env() },
+      );
+    expectCliSuccess(await write("servers/add", "64"));
+    expect(readCatalog().web).toMatchObject({ maxResponseSizeMb: 64 });
+    expectCliSuccess(await write("servers/edit", "32"));
+    expect(readCatalog().web).toMatchObject({ maxResponseSizeMb: 32 });
+    const refused = await write("servers/edit", "0");
+    expectCliFailure(refused);
+    expect(refused.stderr).toContain("--max-response-size must be");
+    expect(readCatalog().web).toMatchObject({ maxResponseSizeMb: 32 });
   });
 
   it("writes oauth.dpop from --dpop through the CLI (#3193)", async () => {

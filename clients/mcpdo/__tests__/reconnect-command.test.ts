@@ -169,9 +169,10 @@ describe.skipIf(isWindows)(
         [
           ...["connect", "demo", "--config", "servers.json", "--era", "modern"],
           ...["--elicit", "off", "--connect-timeout", "5", "--ema", "--dpop"],
-          ...["--idle-timeout", "600s"],
+          ...["--idle-timeout", "600s", "--max-response-size", "64"],
         ],
-        "demo --config HERE/servers.json --connect-timeout 5 --era modern " +
+        "demo --config HERE/servers.json --connect-timeout 5 " +
+          "--max-response-size 64 --era modern " +
           "--elicit off --ema --dpop --idle-timeout 10m",
       ],
       [

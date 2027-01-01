@@ -10,10 +10,32 @@
  * other failure. Streamable HTTP has no such step: its fetch rejection reaches
  * the caller as it was thrown. Only `start()` is affected here too, since the
  * SSE transport's POSTs go through the same fetch directly.
+ *
+ * It also completes two things the SDK leaves undone around the response size
+ * limit (`responseSizeCap.ts`):
+ *
+ * - An over-limit event ends the stream, and with it every reply still to come.
+ *   The SDK leaves those requests to time out; here they fail with the limit's
+ *   error.
+ * - A stream `EventSource` refuses (a wrong status or type) is marked closed
+ *   without being aborted, so `close()` left its body arriving. Here `close()`
+ *   releases it.
  */
 import { SSEClientTransport, SseError } from "@modelcontextprotocol/client";
-import type { SSEClientTransportOptions } from "@modelcontextprotocol/client";
+import type {
+  JSONRPCMessage,
+  SSEClientTransportOptions,
+} from "@modelcontextprotocol/client";
 import { AuthChallengeError } from "../../auth/challenge.js";
+import { oversizedReply } from "../responseSize.js";
+import { interceptMessages, UnansweredRequests } from "./oversizedReplies.js";
+import { interceptOversizedEvent } from "./responseSizeCap.js";
+
+/**
+ * How long `close()` lets the body of an error status go on arriving. The
+ * Network log is still copying it, and it is the server's explanation.
+ */
+const ERROR_BODY_GRACE_MS = 2_000;
 
 interface ChallengeAwareSseTransportOptions extends Omit<
   SSEClientTransportOptions,
@@ -28,9 +50,12 @@ interface ChallengeAwareSseTransportOptions extends Omit<
 export class ChallengeAwareSSEClientTransport extends SSEClientTransport {
   /** What the latest stream request was refused with, if it was. */
   private streamChallenge: AuthChallengeError | undefined;
+  /** The latest stream request, for `close()` to release. */
+  private stream: { abort: AbortController; refused: boolean } | undefined;
+  private readonly unanswered = new UnansweredRequests();
 
   constructor(url: URL, options: ChallengeAwareSseTransportOptions) {
-    const streamFetch = options.eventSourceInit.fetch;
+    const streamFetch: typeof fetch = options.eventSourceInit.fetch;
     super(url, {
       ...options,
       eventSourceInit: {
@@ -39,8 +64,23 @@ export class ChallengeAwareSSEClientTransport extends SSEClientTransport {
           // Each request speaks for itself: a failure that follows an earlier
           // challenge must not be reported as that challenge.
           this.streamChallenge = undefined;
+          const stream = { abort: new AbortController(), refused: false };
+          this.stream = stream;
+          const signals = [stream.abort.signal];
+          if (init?.signal) signals.push(init.signal);
           try {
-            return await streamFetch(input, init);
+            const response = await streamFetch(input, {
+              ...init,
+              signal: AbortSignal.any(signals),
+            });
+            stream.refused = !response.ok;
+            return interceptOversizedEvent(response, (error, controller) => {
+              // Every reply still to come was lost with the stream.
+              for (const id of this.unanswered.takeAll()) {
+                this.onmessage?.(oversizedReply(id, error.limitBytes));
+              }
+              controller.error(error);
+            });
           } catch (err) {
             if (err instanceof AuthChallengeError) this.streamChallenge = err;
             throw err;
@@ -48,6 +88,25 @@ export class ChallengeAwareSSEClientTransport extends SSEClientTransport {
         },
       },
     });
+    interceptMessages(this, (message) => {
+      this.unanswered.received(message);
+      return message;
+    });
+  }
+
+  override send(message: JSONRPCMessage): Promise<void> {
+    return this.unanswered.sending(message, () => super.send(message));
+  }
+
+  override async close(): Promise<void> {
+    const { stream } = this;
+    await super.close();
+    if (!stream) return;
+    if (stream.refused) {
+      setTimeout(() => stream.abort.abort(), ERROR_BODY_GRACE_MS).unref();
+    } else {
+      stream.abort.abort();
+    }
   }
 
   override async start(): Promise<void> {

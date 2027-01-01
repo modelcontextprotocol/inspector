@@ -17,64 +17,22 @@
  * The Inspector supplies the `fetch` those transports use, so the cap is
  * enforced here, below the parser: the body handed back counts the bytes since
  * the last CR or LF and the bytes since the last blank line and, once either
- * exceeds {@link SSE_MAX_LINE_BYTES}, errors the stream with
+ * exceeds the limit, errors the stream with
  * {@link SseLineTooLongError} (its `kind` and message say which bound was
  * crossed) instead of delivering any more. The parser then holds at most about
- * one cap's worth of a line or an event. The error reaches the transport as a
- * stream failure, so it surfaces through the transport's `onerror` (and
- * rejects `start()` when it happens before the connection is up) naming the
- * limit, rather than as a hang or a crash.
+ * one cap's worth of a line or an event. The error rejects `start()` when it
+ * happens before the connection is up. After that, the requests waiting on the
+ * stream fail with it (see `createOversizedEventReplyFetch` and
+ * `challengeAwareSseTransport.ts`), and where it does not come with a request
+ * to answer it surfaces through the transport's `onerror`.
  *
- * Which responses are wrapped:
- *
- * - any successful response whose `Content-Type` is `text/event-stream` (the
- *   legacy SSE `GET` and a Streamable HTTP POST answered with a stream); and
- * - any successful `GET` that asked for `text/event-stream`, whatever its
- *   `Content-Type` — the Streamable HTTP transport parses a 2xx body on its
- *   standalone `GET` as SSE without checking the header, so a server could
- *   otherwise dodge the cap by mislabelling the stream.
- *
- * Everything else — a JSON reply, an error status, OAuth traffic — passes
- * through untouched, so this wrapper is invisible to the 401/403 handling and
- * to a legitimately large `application/json` result.
- *
- * Wrapping a body means building a new `Response` around it; the constructor
- * cannot set `url`, `redirected` or `type`, so those are restored as own
- * properties, exactly as `toGlobalResponse` in `proxyFetch.ts` does. The
- * `eventsource` client reads both `redirected` and `url`.
+ * `responseSizeCap.ts` decides which responses get this and which get a limit on
+ * the whole body, and passes both the same per-server limit, so a result too
+ * large for one is too large for the other. That limit defaults to
+ * `DEFAULT_MAX_RESPONSE_SIZE_MB`.
  */
 
-/**
- * The largest single SSE line, and the largest single SSE event, in bytes, the
- * Inspector will hand to the SDK's parser: 16 MiB.
- *
- * It bounds two things, because the parser buffers two things. A line is held
- * until its terminator arrives; an event's `data:` lines are each appended to
- * the pending event and released only at the blank line that dispatches it.
- * Capping the line alone is bypassed by many short, terminated `data:` lines
- * that never reach a blank line, so the same limit applies to the bytes since
- * the last blank line as well.
- *
- * One event carries one whole JSON-RPC message, so this has to sit far above
- * any legitimate message — a tool result with an embedded image or a large
- * resource is a single event, usually on a single line. 16 MiB is four times
- * the 4 MB request-body limit the SDK's own reference server transports apply
- * to an incoming message, and holds roughly 12 MiB of binary content after
- * base64. The cost on the other side is memory: a hostile server can make the
- * parser hold up to about this much (as a one-byte string for ASCII, twice
- * that otherwise) per open stream before the stream is cut, and a reconnecting
- * client can make it do so again on each attempt. That is bounded, which is
- * the property that matters; a raise trades directly against how many
- * concurrent hostile streams a memory-limited backend survives. The recording
- * cap (`TRACKED_BODY_MAX_BYTES`, 1 MiB) is deliberately not reused: it only
- * truncates what the Network log shows, whereas this one ends the connection.
- *
- * The event count includes every byte since the last blank line — comment and
- * `id:`/`event:` lines too, which the parser does not accumulate. That is
- * conservative by design: a stream needs 16 MiB of them with no blank line in
- * between to trip it, which no keepalive pattern comes near.
- */
-export const SSE_MAX_LINE_BYTES = 16 * 1024 * 1024;
+import { RAISE_MAX_RESPONSE_SIZE_REMEDY } from "../responseSize.js";
 
 /** Which bound an over-limit SSE body crossed. */
 export type SseLimitKind = "line" | "event";
@@ -90,11 +48,11 @@ export class SseLineTooLongError extends Error {
         ? `SSE line exceeded the ${limitBytes}-byte line-length limit ` +
             `without a line terminator; the stream was closed to protect the ` +
             `Inspector's memory. The server sent a single line larger than ` +
-            `the Inspector accepts.`
+            `the Inspector accepts. ${RAISE_MAX_RESPONSE_SIZE_REMEDY}`
         : `SSE event exceeded the ${limitBytes}-byte event-size limit ` +
             `without a blank line to end it; the stream was closed to protect ` +
             `the Inspector's memory. The server sent a single event larger ` +
-            `than the Inspector accepts.`,
+            `than the Inspector accepts. ${RAISE_MAX_RESPONSE_SIZE_REMEDY}`,
     );
     // Not "AbortError": `eventsource` treats that name as an intentional
     // abort and swallows it, which would turn this into a silent stall.
@@ -112,6 +70,14 @@ const CR = 0x0d;
  * once more than `maxBytes` bytes arrive without a CR or LF (a line), or
  * without a blank line (an event).
  *
+ * It takes both, because the parser buffers both. A line is held until its
+ * terminator arrives; an event's `data:` lines are each appended to the pending
+ * event and released only at the blank line that dispatches it, so capping the
+ * line alone would be bypassed by many short `data:` lines. The event count
+ * includes comment and `id:`/`event:` lines too, which the parser does not
+ * accumulate: conservative, but no keepalive pattern comes near the limit
+ * without a blank line in between.
+ *
  * LF, CR and CRLF each end a line, and CRLF is ONE terminator even when the CR
  * ends one chunk and the LF starts the next — so that split is never read as
  * an empty line. A blank line is a terminator that ends an empty line, i.e. a
@@ -120,7 +86,7 @@ const CR = 0x0d;
  * very first byte being a terminator is also an empty line, as for the parser.
  */
 export function createSseLineCapStream(
-  maxBytes: number = SSE_MAX_LINE_BYTES,
+  maxBytes: number,
 ): TransformStream<Uint8Array, Uint8Array> {
   // Bytes since the last terminator, and since the last blank line.
   let line = 0;
@@ -185,76 +151,4 @@ export function createSseLineCapStream(
       controller.enqueue(chunk);
     },
   });
-}
-
-type FetchInput = Parameters<typeof fetch>[0];
-type FetchInit = Parameters<typeof fetch>[1];
-
-function isEventStreamContentType(contentType: string | null): boolean {
-  // `eventsource` accepts any value that starts with the media type, and the
-  // SDK compares the essence case-insensitively; this covers both.
-  return (
-    contentType?.trim().toLowerCase().startsWith("text/event-stream") === true
-  );
-}
-
-function isEventStreamGet(input: FetchInput, init: FetchInit): boolean {
-  const request = input instanceof Request ? input : undefined;
-  const method = (init?.method ?? request?.method ?? "GET").toUpperCase();
-  if (method !== "GET") return false;
-  const headers = new Headers(init?.headers ?? request?.headers);
-  return (
-    headers.get("accept")?.toLowerCase().includes("text/event-stream") === true
-  );
-}
-
-/** Rebuild `response` around `body`, keeping what the constructor cannot set. */
-function withBody(
-  response: Response,
-  body: ReadableStream<Uint8Array>,
-): Response {
-  const out = new Response(body, {
-    status: response.status,
-    statusText: response.statusText,
-    headers: response.headers,
-  });
-  for (const [key, value] of [
-    ["url", response.url],
-    ["redirected", response.redirected],
-    ["type", response.type],
-  ] as const) {
-    Object.defineProperty(out, key, {
-      value,
-      configurable: true,
-      enumerable: false,
-    });
-  }
-  return out;
-}
-
-/**
- * Wrap `baseFetch` so every SSE body it returns is line-capped (see the module
- * comment for which responses that is). `maxBytes` is injectable for tests.
- */
-export function createSseLineCapFetch(
-  baseFetch: typeof fetch,
-  maxBytes: number = SSE_MAX_LINE_BYTES,
-): typeof fetch {
-  return async (input, init) => {
-    const response = await baseFetch(input, init);
-    if (
-      !response.ok ||
-      !response.body ||
-      !(
-        isEventStreamContentType(response.headers.get("content-type")) ||
-        isEventStreamGet(input, init)
-      )
-    ) {
-      return response;
-    }
-    return withBody(
-      response,
-      response.body.pipeThrough(createSseLineCapStream(maxBytes)),
-    );
-  };
 }

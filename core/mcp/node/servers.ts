@@ -56,6 +56,9 @@ export type ServerLoadOptions = ServerConfigOptions & {
    * file's per-server skills catalog budget the same way (#2420). */
   skillCatalogMaxSkills?: number;
   skillCatalogMaxBytes?: number;
+  /** `--max-response-size`: overrides the file's `maxResponseSizeMb` the same
+   * way. */
+  maxResponseSizeMb?: number;
   /** `--dpop`: turns on `oauthDpop` (the file's `oauth.dpop`) the same way
    * (#3193). Opt-in only — absent or false leaves the file's value alone. */
   dpop?: boolean;
@@ -98,8 +101,8 @@ function defaultServerSettings(): InspectorServerSettings {
 }
 
 /**
- * Overlay `--header` / `--protocol-era` / `--skill-catalog-max-*` / `--dpop` onto the
- * settings lifted from the file (or onto nothing, for an ad-hoc target). Only
+ * Overlay `--header` / `--protocol-era` / `--skill-catalog-max-*` /
+ * `--max-response-size` / `--dpop` onto the settings lifted from the file (or onto nothing, for an ad-hoc target). Only
  * those fields are overridden — timeouts, OAuth, and the rest of the file's
  * settings are preserved. Returns `base` untouched when no such flag was given.
  */
@@ -111,6 +114,7 @@ function mergeSettings(
     | "protocolEra"
     | "skillCatalogMaxSkills"
     | "skillCatalogMaxBytes"
+    | "maxResponseSizeMb"
     | "dpop"
   >,
 ): InspectorServerSettings | undefined {
@@ -137,6 +141,12 @@ function mergeSettings(
     settings = {
       ...(settings ?? defaultServerSettings()),
       skillCatalogMaxBytes: overrides.skillCatalogMaxBytes,
+    };
+  }
+  if (overrides.maxResponseSizeMb !== undefined) {
+    settings = {
+      ...(settings ?? defaultServerSettings()),
+      maxResponseSizeMb: overrides.maxResponseSizeMb,
     };
   }
   if (overrides.dpop === true) {
@@ -184,7 +194,7 @@ export async function loadServerEntries(
           cwd: serverOptions.cwd,
         }),
         // Deliberate broadcast: a single `--header` set (and `--protocol-era`,
-        // `--skill-catalog-max-*`, `--dpop`) is merged into EVERY server in the
+        // `--skill-catalog-max-*`, `--max-response-size`, `--dpop`) is merged into EVERY server in the
         // catalog/config (fine for the common single-server case; for
         // multi-server files, prefer per-server settings in the file itself).
         settings: mergeSettings(entry.settings, serverOptions),

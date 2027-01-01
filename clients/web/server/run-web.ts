@@ -21,6 +21,7 @@ import {
   resolveCatalogPath,
   type ServerConfigOptions,
 } from "../../../core/mcp/node/config.ts";
+import { parseMaxResponseSize } from "../../../core/cli/handlers/max-response-size.ts";
 import { adHocServerName } from "../../../core/mcp/serverList.ts";
 import {
   buildWebServerConfig,
@@ -107,6 +108,11 @@ export async function runWeb(argv: string[]): Promise<number> {
       parseProtocolEra,
     )
     .option(
+      "--max-response-size <mb>",
+      "largest response to accept from the ad-hoc HTTP/SSE server, in MB (whole number, 1-256; default 16)",
+      parseMaxResponseSize,
+    )
+    .option(
       "--webhook-public-address <url>",
       "public base URL (a tunnel you run) MCP servers reach the Events webhook receiver at; overrides MCP_WEBHOOK_PUBLIC_ADDRESS",
     )
@@ -128,6 +134,7 @@ export async function runWeb(argv: string[]): Promise<number> {
     cwd?: string;
     header?: Record<string, string>;
     protocolEra?: ServerProtocolEra;
+    maxResponseSize?: number;
     webhookPublicAddress?: string;
     dev?: boolean;
   };
@@ -167,10 +174,12 @@ export async function runWeb(argv: string[]): Promise<number> {
   const hasCatalog = !!catalogPath;
   const hasConfig = !!opts.config;
   const hasHeaders = !!opts.header && Object.keys(opts.header).length > 0;
-  // Like `--header`, web applies `--protocol-era` only to an ad-hoc server: a
-  // catalog/config entry carries its own `protocolEra`, editable in Server
-  // Settings, and web never overlays launch flags onto a file's settings.
+  // Like `--header`, web applies `--protocol-era` and `--max-response-size` only
+  // to an ad-hoc server: a catalog/config entry carries its own `protocolEra`
+  // and `maxResponseSizeMb`, editable in Server Settings, and web never
+  // overlays launch flags onto a file's settings.
   const hasProtocolEra = opts.protocolEra !== undefined;
+  const hasMaxResponseSize = opts.maxResponseSize !== undefined;
   const hasAdHocServer =
     target.length > 0 ||
     !!opts.serverUrl ||
@@ -186,13 +195,17 @@ export async function runWeb(argv: string[]): Promise<number> {
           ? "--header cannot be combined with --catalog. Set per-server headers in the catalog file."
           : hasCatalog && hasProtocolEra
             ? "--protocol-era cannot be combined with --catalog. Set protocolEra per server in the catalog file."
-            : hasConfig && hasAdHocServer
-              ? "--config cannot be combined with an ad-hoc server URL/command. --config selects a read-only session file."
-              : hasConfig && hasHeaders
-                ? "--header cannot be combined with --config. Set per-server headers inside the config file instead."
-                : hasConfig && hasProtocolEra
-                  ? "--protocol-era cannot be combined with --config. Set protocolEra per server inside the config file instead."
-                  : null;
+            : hasCatalog && hasMaxResponseSize
+              ? "--max-response-size cannot be combined with --catalog. Set maxResponseSizeMb per server in the catalog file."
+              : hasConfig && hasAdHocServer
+                ? "--config cannot be combined with an ad-hoc server URL/command. --config selects a read-only session file."
+                : hasConfig && hasHeaders
+                  ? "--header cannot be combined with --config. Set per-server headers inside the config file instead."
+                  : hasConfig && hasProtocolEra
+                    ? "--protocol-era cannot be combined with --config. Set protocolEra per server inside the config file instead."
+                    : hasConfig && hasMaxResponseSize
+                      ? "--max-response-size cannot be combined with --config. Set maxResponseSizeMb per server inside the config file instead."
+                      : null;
   if (conflict) {
     console.error(`Error: ${conflict}`);
     process.exit(1);
@@ -266,10 +279,20 @@ export async function runWeb(argv: string[]): Promise<number> {
       process.exit(1);
     }
 
+    if (
+      hasMaxResponseSize &&
+      (config.type === "stdio" || config.type === undefined)
+    ) {
+      console.error(
+        "Error: --max-response-size only applies to HTTP/SSE servers; a stdio server sends no HTTP responses.",
+      );
+      process.exit(1);
+    }
+
     initialMcpConfig = config;
 
-    // In-memory session entry: the SDK config plus the flat `headers` record
-    // and `protocolEra`, which the backend lifts into `settings` on read.
+    // In-memory session entry: the SDK config plus the flat `headers` record,
+    // `protocolEra` and `maxResponseSizeMb`, which the backend lifts into `settings` on read.
     // Nothing is written to disk — the ad-hoc server is a read-only session
     // list. The era is transport-agnostic, so unlike `--header` it applies to
     // stdio too.
@@ -279,6 +302,9 @@ export async function runWeb(argv: string[]): Promise<number> {
         : { ...config };
     if (opts.protocolEra !== undefined) {
       entry.protocolEra = opts.protocolEra;
+    }
+    if (opts.maxResponseSize !== undefined) {
+      entry.maxResponseSizeMb = opts.maxResponseSize;
     }
     initialServers = {
       mcpServers: { [adHocServerName(config)]: entry },
@@ -292,6 +318,11 @@ export async function runWeb(argv: string[]): Promise<number> {
   } else if (hasProtocolEra) {
     console.error(
       "Error: --protocol-era requires an ad-hoc --server-url or command target.",
+    );
+    process.exit(1);
+  } else if (hasMaxResponseSize) {
+    console.error(
+      "Error: --max-response-size requires an ad-hoc --server-url or command target.",
     );
     process.exit(1);
   }

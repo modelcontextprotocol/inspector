@@ -940,6 +940,26 @@ describe("ServerSettingsModal", () => {
     expect(typeof call.maxFetchRequests).toBe("number");
   });
 
+  it("calls onSettingsChange when changing Max Response Size", async () => {
+    const user = userEvent.setup();
+    const onSettingsChange = vi.fn();
+    renderWithMantine(
+      <ServerSettingsModal
+        opened
+        settings={emptySettings}
+        serverType="streamable-http"
+        isStdio={false}
+        onClose={vi.fn()}
+        onSettingsChange={onSettingsChange}
+      />,
+    );
+    await user.type(screen.getByLabelText("Max Response Size"), "0");
+    expect(onSettingsChange).toHaveBeenLastCalledWith({
+      ...emptySettings,
+      maxResponseSizeMb: 160,
+    });
+  });
+
   it("calls onSettingsChange when changing a skills catalog limit (#2294)", async () => {
     const user = userEvent.setup();
     const onSettingsChange = vi.fn();

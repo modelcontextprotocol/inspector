@@ -79,7 +79,9 @@ import {
   FetchTargetError,
   findFetchTargetError,
 } from "../../auth/fetchRefusal.js";
+import { BYTES_PER_MB } from "../responseSize.js";
 import { asUndiciInit, readProxyEnv, toGlobalResponse } from "./proxyFetch.js";
+import { limitWholeBody } from "./responseSizeCap.js";
 
 // The error and its finder are browser-safe and live in `core/auth`, so the web
 // client can rebuild a refusal relayed by `/api/fetch` into the same class
@@ -97,6 +99,15 @@ export const MAX_FETCH_REDIRECTS = 5;
 const REDIRECT_STATUSES: ReadonlySet<number> = new Set([
   301, 302, 303, 307, 308,
 ]);
+
+/**
+ * The most of one response {@link createGuardedFetch} hands its caller, 4 MB:
+ * the same bound `/api/fetch` applies for the browser
+ * (`MAX_PROXIED_RESPONSE_BYTES`). Not configurable, because what travels here
+ * is OAuth and Server Card documents, which measure in kilobytes and never
+ * grow with the server's data.
+ */
+const MAX_GUARDED_RESPONSE_BYTES = 4 * BYTES_PER_MB;
 
 /** The one fetch shape this module calls: a string URL and a full init. */
 export type HopFetch = (url: string, init: RequestInit) => Promise<Response>;
@@ -717,6 +728,10 @@ async function bodyText(
  *
  * A refusal rejects with the {@link FetchTargetError} itself rather than
  * undici's generic `fetch failed`, so a CLI prints why.
+ *
+ * Its callers read the body whole, so it is limited to
+ * {@link MAX_GUARDED_RESPONSE_BYTES}. {@link guardedFetch} itself is not: its
+ * one other caller, `/api/fetch`, bounds the body as it relays it.
  */
 export function createGuardedFetch(
   options: GuardedFetchOptions = {},
@@ -737,7 +752,7 @@ export function createGuardedFetch(
     const redirect =
       init?.redirect ?? (input instanceof Request ? input.redirect : undefined);
     try {
-      return await guardedFetch(
+      const response = await guardedFetch(
         requestUrlOf(input),
         {
           method,
@@ -749,6 +764,11 @@ export function createGuardedFetch(
           ...(redirect === "manual" && { redirect }),
         },
         options,
+      );
+      return limitWholeBody(
+        response,
+        MAX_GUARDED_RESPONSE_BYTES,
+        "This limit applies to authorization and Server Card requests and cannot be changed.",
       );
     } catch (err) {
       throw findFetchTargetError(err) ?? err;

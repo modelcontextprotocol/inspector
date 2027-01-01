@@ -36,6 +36,7 @@ const VALUE_FLAGS = new Set([
   "--transport",
   "--cwd",
   "--connect-timeout",
+  "--max-response-size",
   "--era",
   "--elicit",
   "-e",

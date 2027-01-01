@@ -222,6 +222,11 @@ describe("one-shot CLI command-line refusals carry code usage (#3138)", () => {
       "--connect-timeout must be",
     ],
     [
+      "--max-response-size",
+      [...target, "--method", "tools/list", "--max-response-size", "0"],
+      "--max-response-size must be",
+    ],
+    [
       "--format",
       [...target, "--method", "tools/list", "--format", "xml"],
       "--format must be",
