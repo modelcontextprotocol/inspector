@@ -87,6 +87,6 @@
     "vitest": "4.1.12",
     "rolldown": "1.4.0",
     "minimatch": "^11.0.25",
-    "glob": "^14.0.9"
+    "@joshwooding/vite-plugin-react-docgen-typescript": "^0.9.1"
   }
 }
