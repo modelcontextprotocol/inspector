@@ -14,6 +14,11 @@ import {
   isAuthDisabledFlag,
 } from "./request-guards.js";
 import {
+  createBodyCapTransform,
+  createErrorBodyCapFetch,
+  createWebReadableStream,
+  MAX_PROXY_RESPONSE_BYTES,
+  MAX_TRANSPORT_RESPONSE_BYTES,
   readCappedBody,
   ProxyResponseTooLargeError,
 } from "./proxy-response.js";
@@ -310,39 +315,6 @@ const authMiddleware = (
 };
 
 /**
- * Converts a Node.js ReadableStream to a web-compatible ReadableStream
- * This is necessary for the EventSource polyfill which expects web streams
- */
-const createWebReadableStream = (nodeStream: any): ReadableStream => {
-  let closed = false;
-  return new ReadableStream({
-    start(controller) {
-      nodeStream.on("data", (chunk: any) => {
-        if (!closed) {
-          controller.enqueue(chunk);
-        }
-      });
-      nodeStream.on("end", () => {
-        if (!closed) {
-          closed = true;
-          controller.close();
-        }
-      });
-      nodeStream.on("error", (err: any) => {
-        if (!closed) {
-          closed = true;
-          controller.error(err);
-        }
-      });
-    },
-    cancel() {
-      closed = true;
-      nodeStream.destroy();
-    },
-  });
-};
-
-/**
  * Creates a `fetch` function that merges dynamic session headers with the
  * headers from the actual request, ensuring that request-specific headers like
  * `Content-Type` are preserved. For SSE requests, it also converts Node.js
@@ -384,7 +356,17 @@ const createCustomFetch = (headerHolder: ProxyHeaderHolder) => {
         response.headers.get("www-authenticate") ?? undefined;
       const contentType =
         response.headers.get("content-type") ?? "application/json";
-      const body = await response.text();
+      // Bounded, like every body here. An oversize one is replaced by the error
+      // text, so the status and the challenge still reach the client.
+      let body: string;
+      try {
+        body = await readCappedBody(response);
+      } catch (error) {
+        if (!(error instanceof ProxyResponseTooLargeError)) {
+          throw error;
+        }
+        body = error.message;
+      }
       headerHolder.lastUpstream401 = {
         wwwAuthenticate,
         body,
@@ -426,6 +408,13 @@ const createCustomFetch = (headerHolder: ProxyHeaderHolder) => {
         })
       ) {
         webStream = webStream.pipeThrough(createSseLineCapTransform());
+      } else {
+        // The SDK reads any other body whole, so bound its total size.
+        webStream = webStream.pipeThrough(
+          response.ok
+            ? createBodyCapTransform(MAX_TRANSPORT_RESPONSE_BYTES, "error")
+            : createBodyCapTransform(MAX_PROXY_RESPONSE_BYTES, "truncate"),
+        );
       }
 
       // Create a new response with the web-compatible stream
@@ -492,6 +481,8 @@ const createTransport = async (
       eventSourceInit: {
         fetch: createCustomFetch(headerHolder),
       },
+      // Used for the POSTs only; the event stream uses the fetch above.
+      fetch: createErrorBodyCapFetch(globalThis.fetch),
       requestInit: {
         headers: headerHolder.headers,
       },
