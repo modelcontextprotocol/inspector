@@ -1362,4 +1362,88 @@ describe("constants and composition nested past the bound", () => {
       }),
     ).toEqual({ u: 1, x: 3, y: "true", k: "{}" });
   });
+
+  it.each([
+    ["at", MAX_DEPTH],
+    ["past", MAX_DEPTH + 1],
+  ])(
+    "converts by the agreed types when the root and a branch repeat a constant %s the bound",
+    (_where, depth) => {
+      // Fresh copies, so nothing matches by reference.
+      const repeated = () => ({ const: nestedObject(depth) });
+      const branch = (kind: string) => ({
+        type: "object",
+        properties: {
+          kind: { const: kind },
+          k: repeated(),
+          count: { type: "integer" },
+        },
+        required: ["kind"],
+      });
+      const schema = {
+        type: "object" as const,
+        properties: { k: repeated() },
+        oneOf: [branch("a"), branch("b")],
+      };
+      expect(resolveRootUnion(schema).branches).toHaveLength(
+        depth > MAX_DEPTH ? 0 : 2,
+      );
+      expect(convertParametersForSchema(schema, { count: "3" })).toEqual({
+        count: 3,
+      });
+    },
+  );
+
+  it("does the same for a repeated keyword other than a constant", () => {
+    const repeated = () => ({ enum: [nestedObject(MAX_DEPTH + 1)] });
+    const schema = {
+      type: "object" as const,
+      properties: { k: repeated() },
+      anyOf: [
+        {
+          type: "object",
+          properties: { k: repeated(), count: { type: "integer" } },
+        },
+      ],
+    };
+    expect(resolveRootUnion(schema).branches).toEqual([]);
+    expect(convertParametersForSchema(schema, { count: "3" })).toEqual({
+      count: 3,
+    });
+  });
+
+  it("still declines outright when only one of two declarations is too deep", () => {
+    const schema = {
+      type: "object",
+      properties: { k: { const: nestedObject(MAX_DEPTH + 1) } },
+      anyOf: [pinned("shallow", "x")],
+    };
+    const resolved = resolveRootUnion(schema);
+    expect(resolved.branches).toEqual([]);
+    expect(resolved.incomparable).toBeUndefined();
+  });
+});
+
+describe("a discriminator whose property name is not a string", () => {
+  it.each<[unknown]>([[{ toString: 1 }], [["kind"]], [7], [null]])(
+    "ignores %j and reads the branches' own constants",
+    (propertyName) => {
+      const branch = (kind: string) => ({
+        type: "object",
+        properties: { kind: { const: kind } },
+        required: ["kind"],
+      });
+      // The cast stands in for the wire, where nothing holds a server to the
+      // declared type.
+      const schema = {
+        type: "object",
+        discriminator: { propertyName: propertyName as string },
+        oneOf: [branch("a"), branch("b")],
+      };
+      expect(resolveRootUnion(schema).branches.map((b) => b.label)).toEqual([
+        "a",
+        "b",
+      ]);
+    },
+  );
 });
