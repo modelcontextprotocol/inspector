@@ -71,9 +71,7 @@ describe("CLI Tests", () => {
       ]);
 
       expectCliSuccess(result);
-      expect(result.stderr).toContain(
-        "v1 is deprecated and reaches end of life on 2027-01-01",
-      );
+      expect(result.stderr).toContain("v1 reached end of life on 2027-01-01");
       expect(result.stderr).toContain("no fixes of any kind");
       expect(result.stdout).not.toContain("end of life");
     });

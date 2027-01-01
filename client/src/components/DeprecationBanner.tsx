@@ -41,15 +41,13 @@ const DeprecationBanner = () => {
     >
       <p className="text-sm">
         <span className="font-semibold">
-          ⚠️ MCP Inspector v1 is deprecated and reaches end of life on January
-          1, 2027.
+          ⚠️ MCP Inspector v1 reached end of life on January 1, 2027.
         </span>{" "}
         Upgrade with{" "}
         <code className="px-1 py-0.5 rounded bg-yellow-200 dark:bg-yellow-800">
           npx @modelcontextprotocol/inspector@latest
         </code>
-        . Until then v1 receives security fixes only; after that, it receives no
-        fixes of any kind, including security.
+        . v1 receives no fixes of any kind, including security fixes.
       </p>
       <button
         type="button"

@@ -15,10 +15,10 @@ describe("DeprecationBanner", () => {
     render(<DeprecationBanner />);
     const banner = screen.getByRole("status");
     expect(banner).toHaveTextContent(
-      "v1 is deprecated and reaches end of life on January 1, 2027.",
+      "v1 reached end of life on January 1, 2027.",
     );
     expect(banner).toHaveTextContent(
-      "no fixes of any kind, including security",
+      "no fixes of any kind, including security fixes",
     );
   });
 
