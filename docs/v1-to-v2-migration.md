@@ -163,6 +163,7 @@ New in v2, with no v1 equivalent:
 | `--format text\|json`                                                                                                   | `json` emits a single `{"result":…}` object on stdout with no banners                                   |
 | `--app-info`                                                                                                            | probe a tool's MCP App UI metadata without invoking the tool                                            |
 | `--connect-timeout <ms>`                                                                                                | connect timeout; defaults to `15000` for ad-hoc targets so a black-holed host fails fast                |
+| `--max-response-size <mb>` | largest single response accepted from an HTTP server, `1` to `256` MB; defaults to `16` |
 | `--client-id` / `--client-secret` / `--client-metadata-url` / `--client-config`                                         | OAuth client configuration                                                                              |
 | `--callback-url <url>`                                                                                                  | OAuth loopback redirect URI (default `http://127.0.0.1:6276/oauth/callback`)                            |
 | `--relogin` / `--stored-auth-only` / `--use-stored-auth` / `--wait-for-auth` / `--list-stored-auth` / `--print-handoff` | OAuth token reuse and web→CLI handoff                                                                   |

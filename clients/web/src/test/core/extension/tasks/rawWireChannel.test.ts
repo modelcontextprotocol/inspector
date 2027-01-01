@@ -6,6 +6,10 @@ import {
   RawWireChannel,
   type RawWireChannelHost,
 } from "@inspector/core/extension/tasks/rawWireChannel.js";
+import {
+  ResponseTooLargeError,
+  oversizedReply,
+} from "@inspector/core/mcp/responseSize.js";
 
 type Sent = { id?: string | number; method: string; params?: unknown };
 
@@ -84,6 +88,14 @@ describe("RawWireChannel", () => {
       kind: "error",
       error: { code: -1, message: "no" },
     });
+  });
+
+  it("rejects with the size limit for the Inspector's own over-limit reply", async () => {
+    const { channel, sent } = setup();
+    const promise = channel.dispatch({ method: "tasks/get" });
+    await Promise.resolve();
+    channel.consume(oversizedReply(String(sent[0]!.id), 1024 * 1024));
+    await expect(promise).rejects.toBeInstanceOf(ResponseTooLargeError);
   });
 
   it("rejects a non-JSON result", async () => {

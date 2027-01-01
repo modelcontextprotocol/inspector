@@ -341,6 +341,45 @@ describe("loadServerEntries", () => {
     });
   });
 
+  it("overrides the disk maxResponseSizeMb with --max-response-size, preserving the rest", async () => {
+    const configPath = join(tempDir, "mcp.json");
+    writeFileSync(
+      configPath,
+      JSON.stringify({
+        mcpServers: {
+          web: {
+            type: "streamable-http",
+            url: "http://x/mcp",
+            maxResponseSizeMb: 64,
+            requestTimeout: 9000,
+          },
+        },
+      }),
+    );
+    const fromFile = await loadServerEntries({ configPath });
+    expect(fromFile.web?.settings?.maxResponseSizeMb).toBe(64);
+    const overridden = await loadServerEntries({
+      configPath,
+      maxResponseSizeMb: 2,
+    });
+    expect(overridden.web?.settings).toMatchObject({
+      maxResponseSizeMb: 2,
+      requestTimeout: 9000,
+    });
+  });
+
+  it("applies --max-response-size to an ad-hoc URL with no other settings", async () => {
+    const servers = await loadServerEntries({
+      serverUrl: "http://x/mcp",
+      transport: "http",
+      maxResponseSizeMb: 2,
+    });
+    expect(servers.x?.settings).toMatchObject({
+      maxResponseSizeMb: 2,
+      connectionTimeout: DEFAULT_CONNECTION_TIMEOUT_MS,
+    });
+  });
+
   it("applies --skill-catalog-max-* to an ad-hoc URL with no other settings", async () => {
     const servers = await loadServerEntries({
       serverUrl: "http://x/mcp",

@@ -485,6 +485,59 @@ describe("runWeb", () => {
     expect(soleSeededEntry()).not.toHaveProperty("protocolEra");
   });
 
+  it("plumbs --max-response-size onto the seeded ad-hoc server", async () => {
+    void runWeb([
+      "node",
+      "run-web",
+      "https://example.com/mcp",
+      "--transport",
+      "http",
+      "--max-response-size",
+      "64",
+    ]);
+    await expectServerStarted(startHonoServer);
+    expect(soleSeededEntry()).toMatchObject({
+      url: "https://example.com/mcp",
+      maxResponseSizeMb: 64,
+    });
+  });
+
+  it("omits maxResponseSizeMb from the seeded entry when the flag is absent", async () => {
+    void runWeb([
+      "node",
+      "run-web",
+      "https://example.com/mcp",
+      "--transport",
+      "http",
+    ]);
+    await expectServerStarted(startHonoServer);
+    expect(soleSeededEntry()).not.toHaveProperty("maxResponseSizeMb");
+  });
+
+  it("rejects an out-of-range --max-response-size", async () => {
+    await expect(
+      runWeb([
+        "node",
+        "run-web",
+        "https://example.com/mcp",
+        "--max-response-size",
+        "0",
+      ]),
+    ).rejects.toThrow("--max-response-size must be a whole number of MB");
+    expect(startHonoServer).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [["node", "server.js"], "--max-response-size only applies to HTTP/SSE"],
+    [[], "--max-response-size requires an ad-hoc"],
+  ])("rejects --max-response-size for target %j", async (target, match) => {
+    await expect(
+      runWeb(["node", "run-web", "--max-response-size", "64", ...target]),
+    ).rejects.toThrow("process.exit:1");
+    expect(errorLines.some((l) => l.includes(match))).toBe(true);
+    expect(startHonoServer).not.toHaveBeenCalled();
+  });
+
   it("rejects an unknown --protocol-era value", async () => {
     await expect(
       runWeb([
@@ -757,6 +810,16 @@ describe("runWeb", () => {
       name: "--config + --protocol-era",
       argv: ["--config", "/a.json", "--protocol-era", "modern"],
       match: "--protocol-era cannot be combined with --config",
+    },
+    {
+      name: "--catalog + --max-response-size",
+      argv: ["--catalog", "/a.json", "--max-response-size", "64"],
+      match: "--max-response-size cannot be combined with --catalog",
+    },
+    {
+      name: "--config + --max-response-size",
+      argv: ["--config", "/a.json", "--max-response-size", "64"],
+      match: "--max-response-size cannot be combined with --config",
     },
   ])("rejects $name", async ({ argv, match }) => {
     await expect(runWeb(["node", "run-web", ...argv])).rejects.toThrow(

@@ -11,6 +11,7 @@ import {
   assertStdioCommand,
   getServerType,
 } from "../config.js";
+import { resolveMaxResponseBytes } from "../responseSize.js";
 import type {
   MCPServerConfig,
   StdioServerConfig,
@@ -36,7 +37,7 @@ import { skipsIssuerMetadataValidation } from "../../auth/ema/resourceContext.js
 import { createNotificationHeadersFetch } from "./notificationHeadersFetch.js";
 import { createSuppressNotificationStreamFetch } from "./suppressNotificationStreamFetch.js";
 import { createCookieJarWrapper } from "./cookieJarFetch.js";
-import { createSseLineCapFetch } from "./sseLineCapFetch.js";
+import { createResponseSizeCapFetch } from "./responseSizeCap.js";
 import { createOriginScopedHeadersFetch } from "./originScopedHeadersFetch.js";
 
 /**
@@ -148,15 +149,20 @@ export function createTransportNode(
   // the real response and reads its body (bounded) before the interceptor
   // cancels it.
   //
-  // The SSE line cap sits innermost, directly on the base fetch, so every
-  // stream any layer above sees is already bounded: the tracker's watcher
-  // reads a clone of the capped body (a tee, so the cap's error ends both
-  // branches and releases the connection), and the SDK's parser can never be
-  // handed an unterminated line longer than the cap. It wraps a caller's own
-  // fetch too — the Node clients pass theirs as `fetchFn` — because the
-  // parser it protects is the SDK's, whichever fetch fed it.
+  // The response size cap sits innermost, directly on the base fetch, so every
+  // body any layer above sees is already bounded: the tracker reads a clone of
+  // the capped body (a tee, so the cap's error ends both branches and releases
+  // the connection), and the SDK is never handed more of a reply, or of one
+  // event, than the server's configured limit. It wraps a caller's own fetch
+  // too — the Node clients pass theirs as `fetchFn` — because the reader it
+  // protects is the SDK's, whichever fetch fed it.
+  const withSizeCap = (inner: typeof fetch): typeof fetch =>
+    createResponseSizeCapFetch(inner, {
+      maxBytes: resolveMaxResponseBytes(settings),
+      postRepliesStream: serverType === "streamable-http",
+    });
   const trackedBase = withTracking(
-    withChallengeObserver(createSseLineCapFetch(baseFetch)),
+    withChallengeObserver(withSizeCap(baseFetch)),
   );
 
   // Opt-in cookie jar (#2936): one per transport, shared by every fetch the
@@ -207,8 +213,8 @@ export function createTransportNode(
     const url = new URL(sseConfig.url);
 
     // A caller-supplied eventSourceInit.fetch wins as-is (explicit fetch is not
-    // re-wrapped for proxying, though it is still line-capped — the cap guards
-    // the SDK's parser, not the network path); the default path uses fetchWithOptionalAuthIntercept
+    // re-wrapped for proxying, though it is still size-capped — the cap guards
+    // the SDK's reads, not the network path); the default path uses fetchWithOptionalAuthIntercept
     // (the proxy-aware baseFetch plus the optional auth-challenge intercept).
     // The challenge observer is applied either way: it is passive, and without
     // it a first-time legacy SSE authorization through an explicit fetch would
@@ -218,9 +224,7 @@ export function createTransportNode(
       | undefined;
     const trackedFetch = configuredSseFetch
       ? withCookieJar(
-          withTracking(
-            withChallengeObserver(createSseLineCapFetch(configuredSseFetch)),
-          ),
+          withTracking(withChallengeObserver(withSizeCap(configuredSseFetch))),
         )
       : fetchWithOptionalAuthIntercept;
 

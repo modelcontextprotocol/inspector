@@ -761,6 +761,53 @@ describe("guardedFetch behind a proxy (best-effort hostname check)", () => {
 });
 
 describe("createGuardedFetch", () => {
+  it("fails a success over 4 MB with an error that offers no way to raise it", async () => {
+    const chunks = vi.fn((controller: ReadableStreamDefaultController) =>
+      controller.enqueue(new Uint8Array(1024 * 1024)),
+    );
+    const endless = new Response(new ReadableStream({ pull: chunks }));
+    const res = await createGuardedFetch({ hopFetch: scripted(endless) })(
+      "http://as.example/m",
+    );
+    const reader = res.body!.getReader();
+    const readAll = async () => {
+      while (!(await reader.read()).done);
+    };
+    await expect(readAll()).rejects.toThrow(/4 MB limit.*cannot be changed/);
+    expect(chunks.mock.calls.length).toBeLessThan(8);
+  });
+
+  it("truncates an error body over 4 MB and keeps its status and headers", async () => {
+    const mb = 1024 * 1024;
+    let pulls = 0;
+    const endless = new Response(
+      new ReadableStream({
+        pull(controller) {
+          pulls += 1;
+          controller.enqueue(new Uint8Array(mb).fill(97));
+        },
+      }),
+      { status: 401, headers: { "www-authenticate": 'DPoP error="x"' } },
+    );
+    const res = await createGuardedFetch({ hopFetch: scripted(endless) })(
+      "http://as.example/token",
+    );
+    expect(res.status).toBe(401);
+    expect(res.headers.get("www-authenticate")).toBe('DPoP error="x"');
+    const reader = res.body!.getReader();
+    const decoder = new TextDecoder();
+    let text = "";
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      text += decoder.decode(value);
+    }
+    const note = "\n[truncated: error body longer than 4 MB]";
+    expect(text.length).toBe(4 * mb + note.length);
+    expect(text.endsWith(`a${note}`)).toBe(true);
+    expect(pulls).toBeLessThan(8);
+  });
+
   it("passes a string URL, method, headers and string body through", async () => {
     const hopFetch = scripted(new Response("ok"));
     const guarded = createGuardedFetch({ hopFetch });

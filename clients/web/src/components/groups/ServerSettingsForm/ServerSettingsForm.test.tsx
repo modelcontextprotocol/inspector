@@ -1,3 +1,4 @@
+import { useState, type ComponentProps } from "react";
 import { describe, it, expect, vi } from "vitest";
 import userEvent from "@testing-library/user-event";
 import { within } from "@testing-library/react";
@@ -73,6 +74,7 @@ const baseHandlers = {
   onCookieJarChange: vi.fn(),
   onAdvertisedExtensionChange: vi.fn(),
   onMaxFetchRequestsChange: vi.fn(),
+  onMaxResponseSizeChange: vi.fn(),
   onSkillCatalogLimitChange: vi.fn(),
   onProtocolEraChange: vi.fn(),
   onModernLogLevelChange: vi.fn(),
@@ -836,6 +838,114 @@ describe("ServerSettingsForm", () => {
         "skillCatalogMaxBytes",
         4096,
       );
+    });
+  });
+
+  describe("Max Response Size", () => {
+    const renderField = (
+      props: Partial<ComponentProps<typeof ServerSettingsForm>> = {},
+    ) =>
+      renderWithMantine(
+        <ServerSettingsForm
+          {...baseHandlers}
+          settings={emptySettings}
+          expandedSections={["options"]}
+          {...props}
+        />,
+      );
+
+    it.each(["streamable-http", "sse"] as const)(
+      "shows the default for a %s server that set none",
+      (serverType) => {
+        renderField({ serverType });
+        expect(screen.getByLabelText("Max Response Size")).toHaveValue("16 MB");
+      },
+    );
+
+    it("shows the configured limit", () => {
+      renderField({ settings: { ...emptySettings, maxResponseSizeMb: 64 } });
+      expect(screen.getByLabelText("Max Response Size")).toHaveValue("64 MB");
+    });
+
+    it("is hidden for a stdio server", () => {
+      renderField({ serverType: "stdio", isStdio: true });
+      expect(
+        screen.queryByLabelText("Max Response Size"),
+      ).not.toBeInTheDocument();
+    });
+
+    /** A parent that stores what the field emits, as the modal does. */
+    function StoringForm({
+      initial,
+      onStore,
+    }: {
+      initial: number;
+      onStore: (mb: number) => void;
+    }) {
+      const [mb, setMb] = useState(initial);
+      return (
+        <ServerSettingsForm
+          {...baseHandlers}
+          settings={{ ...emptySettings, maxResponseSizeMb: mb }}
+          expandedSections={["options"]}
+          onMaxResponseSizeChange={(next) => {
+            onStore(next);
+            setMb(next);
+          }}
+        />
+      );
+    }
+
+    function setup(initial: number) {
+      const onStore = vi.fn();
+      renderWithMantine(<StoringForm initial={initial} onStore={onStore} />);
+      return {
+        user: userEvent.setup(),
+        onStore,
+        field: screen.getByLabelText("Max Response Size"),
+      };
+    }
+
+    it("stores each number as it is typed", async () => {
+      const { user, field, onStore } = setup(16);
+      await user.clear(field);
+      await user.type(field, "100");
+      expect(field).toHaveValue("100 MB");
+      expect(onStore.mock.calls).toEqual([[1], [10], [100]]);
+    });
+
+    it.each([
+      [16, "999", "169 MB", 169],
+      [256, "9", "256 MB", 256],
+      [100, "0", "100 MB", 100],
+    ])(
+      "from %d, typing %s shows and stores the same number",
+      async (initial, typed, shown, stored) => {
+        const { user, field, onStore } = setup(initial);
+        await user.type(field, typed);
+        expect(field).toHaveValue(shown);
+        await user.tab();
+        expect(field).toHaveValue(shown);
+        expect(onStore.mock.lastCall?.[0] ?? initial).toBe(stored);
+      },
+    );
+
+    it.each(["500", "0"])("refuses a pasted %s", async (pasted) => {
+      const { user, field, onStore } = setup(16);
+      await user.tripleClick(field);
+      await user.paste(pasted);
+      await user.tab();
+      expect(field).toHaveValue("16 MB");
+      expect(onStore).not.toHaveBeenCalled();
+    });
+
+    it("shows the stored number again when left empty", async () => {
+      const { user, field, onStore } = setup(64);
+      await user.clear(field);
+      expect(field).toHaveValue("");
+      await user.tab();
+      expect(field).toHaveValue("64 MB");
+      expect(onStore).not.toHaveBeenCalled();
     });
   });
 

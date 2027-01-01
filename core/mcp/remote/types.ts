@@ -200,6 +200,12 @@ export interface RemoteSendRequest {
 export interface RemoteEventMessage {
   type: "message";
   data: unknown;
+  /**
+   * Set when the message is not the server's but the backend's own reply to a
+   * request whose reply was over this limit, in bytes. Outside `data` because
+   * a server chooses what is in there.
+   */
+  overLimitBytes?: number;
 }
 
 export interface RemoteEventFetchRequest {

@@ -271,6 +271,10 @@ export function ServerSettingsModal({
     onSettingsChange({ ...settings, maxFetchRequests: value });
   }
 
+  function handleMaxResponseSizeChange(value: number) {
+    onSettingsChange({ ...settings, maxResponseSizeMb: value });
+  }
+
   function handleSkillCatalogLimitChange(
     field: SkillCatalogLimitField,
     value: number,
@@ -356,6 +360,7 @@ export function ServerSettingsModal({
             onAdvertisedExtensionChange={handleAdvertisedExtensionChange}
             rendersApps={rendersApps}
             onMaxFetchRequestsChange={handleMaxFetchRequestsChange}
+            onMaxResponseSizeChange={handleMaxResponseSizeChange}
             onSkillCatalogLimitChange={handleSkillCatalogLimitChange}
             onProtocolEraChange={handleProtocolEraChange}
             onModernLogLevelChange={handleModernLogLevelChange}

@@ -19,6 +19,7 @@ const initialSettings: InspectorServerSettings = {
   requestTimeout: 60000,
   taskTtl: 60000,
   maxFetchRequests: 5000,
+  maxResponseSizeMb: 64,
   oauthClientId: "my-client-id",
   oauthClientSecret: "super-secret-value",
   oauthScopes: "read write",

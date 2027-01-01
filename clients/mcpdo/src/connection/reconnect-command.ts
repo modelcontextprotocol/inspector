@@ -51,6 +51,7 @@ export type ConnectInvocation = {
   env?: Record<string, string>;
   headers?: Record<string, string>;
   connectTimeout?: number;
+  maxResponseSizeMb?: number;
   era?: string;
   elicit?: string;
   ema?: boolean;
@@ -129,6 +130,7 @@ export function describeReopen(invocation: ConnectInvocation): ReopenRecord {
   if (!isUrlServer) pairs("-e", "=", invocation.env);
   pairs("--header", ": ", invocation.headers);
   option("--connect-timeout", invocation.connectTimeout?.toString());
+  option("--max-response-size", invocation.maxResponseSizeMb?.toString());
   option("--era", invocation.era);
   option("--elicit", invocation.elicit);
   if (invocation.ema === true) args.push("--ema");

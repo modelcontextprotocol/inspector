@@ -62,6 +62,30 @@ describe("runTui --skill-catalog-max-* forwarding (#2420)", () => {
   });
 });
 
+describe("runTui --max-response-size", () => {
+  it("forwards the parsed limit, over a config file too", async () => {
+    const options = await loaderOptionsFor([
+      "--config",
+      "/cfg.json",
+      "--max-response-size",
+      "64",
+    ]);
+    expect(options.maxResponseSizeMb).toBe(64);
+    expect(options.configPath).toBe("/cfg.json");
+  });
+
+  it("leaves it unset when absent, so the stored value stands", async () => {
+    const options = await loaderOptionsFor(["--config", "/cfg.json"]);
+    expect(options.maxResponseSizeMb).toBeUndefined();
+  });
+
+  it.each(["0", "257", "1.5", "big"])("refuses %j", async (value) => {
+    await expect(
+      loaderOptionsFor(["--max-response-size", value]),
+    ).rejects.toThrow("--max-response-size must be a whole number of MB");
+  });
+});
+
 describe("runTui MCP_CATALOG_PATH vs --config (#3021)", () => {
   async function withEnvCatalog<T>(fn: () => Promise<T>): Promise<T> {
     const prev = process.env.MCP_CATALOG_PATH;
