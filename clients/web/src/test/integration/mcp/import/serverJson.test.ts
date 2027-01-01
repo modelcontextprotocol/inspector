@@ -764,6 +764,20 @@ describe("required arguments with no value (#3431)", () => {
     });
   });
 
+  it("keeps a positional boolean's own choices", () => {
+    const opt = optionFor({
+      packageArguments: [
+        {
+          type: "positional",
+          format: "boolean",
+          choices: ["true"],
+          isRequired: true,
+        },
+      ],
+    });
+    expect(argInputs(opt)[0].choices).toEqual(["true"]);
+  });
+
   it("labels a positional with no valueHint by its name", () => {
     const opt = optionFor({
       packageArguments: [

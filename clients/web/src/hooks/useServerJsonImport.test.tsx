@@ -1138,6 +1138,46 @@ describe("useServerJsonImport — required arguments (#3431)", () => {
     );
   });
 
+  it("rejects a secret outside its declared choices without showing it", async () => {
+    const { result, onAddServer } = setup();
+    typeAndFlush(
+      result,
+      argsServerJson([
+        {
+          type: "positional",
+          valueHint: "tier",
+          isRequired: true,
+          isSecret: true,
+          choices: ["a1", "b2"],
+        },
+      ]),
+    );
+    act(() => result.current.setArgument("packageArguments.0", "s3cret"));
+    expect(result.current.canAdd).toBe(false);
+    expect(result.current.validation).toContainEqual({
+      type: "error",
+      message: "tier is not one of the values the server.json allows.",
+    });
+    expect(await submitNow(result)).toBe(false);
+    expect(onAddServer).not.toHaveBeenCalled();
+    expect(JSON.stringify(result.current.validation)).not.toContain("s3cret");
+    act(() => result.current.setArgument("packageArguments.0", "b2"));
+    expect(result.current.canAdd).toBe(true);
+  });
+
+  it("clears a typed secret when a fixed argument changes", () => {
+    const withEndpoint = (value: string) =>
+      argsServerJson([
+        { type: "named", name: "--endpoint", value },
+        { type: "named", name: "--key", isRequired: true, isSecret: true },
+      ]);
+    const { result } = setup();
+    typeAndFlush(result, withEndpoint("https://a.test"));
+    act(() => result.current.setArgument("packageArguments.1", "s3cret"));
+    typeAndFlush(result, withEndpoint("https://b.test"));
+    expect(result.current.argumentInputs[0].value).toBe("");
+  });
+
   it("clears typed values when the document declares other arguments or another package", () => {
     const { result } = setup();
     typeAndFlush(result, SECRET_ARG_JSON);

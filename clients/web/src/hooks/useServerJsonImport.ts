@@ -14,6 +14,7 @@ import {
   isRuntimeControlEnvVar,
   selectServerJsonOption,
   type ParsedServerJson,
+  type ServerJsonArgInput,
   type ServerJsonOption,
 } from "@inspector/core/mcp/import/index.js";
 import type {
@@ -223,27 +224,41 @@ export function remoteFormValues(
 }
 
 /**
- * What the unfilled argument inputs of an option mean for the import (#3431):
- * an error when the launch cannot work without the value, a warning when the
- * flag may be meant to stand alone.
+ * What is wrong with one argument input's value, if anything (#3431): an error
+ * when the launch cannot work with it, a warning when it is empty but the flag
+ * may be meant to stand alone.
  */
+function argumentFinding(
+  input: ServerJsonArgInput,
+  value: string | undefined,
+): ValidationResult | undefined {
+  if (!value) {
+    return input.required
+      ? { type: "error", message: `Missing required argument: ${input.label}` }
+      : {
+          type: "warning",
+          message: `${input.label} is required but declares no value. Enter one under Arguments, or leave it empty if it is a flag that takes none.`,
+        };
+  }
+  // Only a secret can miss: its field is a password box, not a select. The
+  // message names the argument and never the value.
+  if (input.choices && !input.choices.includes(value)) {
+    return {
+      type: "error",
+      message: `${input.label} is not one of the values the server.json allows.`,
+    };
+  }
+  return undefined;
+}
+
+/** {@link argumentFinding} for every argument input an option declares. */
 function argumentFindings(
   option: ServerJsonOption,
   values: Readonly<Record<string, string>>,
 ): ValidationResult[] {
   return argInputs(option)
-    .filter((input) => !values[input.key])
-    .map((input) =>
-      input.required
-        ? {
-            type: "error",
-            message: `Missing required argument: ${input.label}`,
-          }
-        : {
-            type: "warning",
-            message: `${input.label} is required but declares no value. Enter one under Arguments, or leave it empty if it is a flag that takes none.`,
-          },
-    );
+    .map((input) => argumentFinding(input, values[input.key]))
+    .filter((finding) => finding !== undefined);
 }
 
 /** `values` with each entered secret argument masked, for the preview. */
@@ -441,7 +456,9 @@ export function useServerJsonImport({
   // file can swap in a document whose remote at the same index declares the
   // same key without `isSecret`, which would show a secret typed for the old
   // one in clear text (#3384). Keyed on the index plus the declaration's JSON,
-  // a primitive, so an edit elsewhere in the document keeps what was typed.
+  // a primitive, so an edit elsewhere in the document keeps what was typed. A
+  // package is keyed on its whole command line, version and fixed arguments
+  // included, so a secret typed for one launch is not carried into another.
   const inputsIdentity = useMemo(
     () =>
       selectedRemote
@@ -449,8 +466,7 @@ export function useServerJsonImport({
         : selectedOption
           ? `${selectedIndex}:${JSON.stringify([
               selectedOption.registryType,
-              selectedOption.identifier,
-              argInputs(selectedOption),
+              selectedOption.argTemplate,
             ])}`
           : "",
     [selectedIndex, selectedOption, selectedRemote],
@@ -707,12 +723,12 @@ export function useServerJsonImport({
       draft.envOverrides,
       enteredInputs,
     );
-    const missingArgument = argumentFindings(
+    const badArgument = argumentFindings(
       sel.selectedOption,
       enteredInputs,
     ).find((finding) => finding.type === "error");
-    if (missingArgument) {
-      setSubmitError(missingArgument.message);
+    if (badArgument) {
+      setSubmitError(badArgument.message);
       return false;
     }
     let settings: InspectorServerSettings | undefined;

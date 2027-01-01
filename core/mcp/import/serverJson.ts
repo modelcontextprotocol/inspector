@@ -59,7 +59,7 @@ export interface ServerJsonArgInput {
   control: RemoteFieldControl;
   description?: string;
   placeholder?: string;
-  /** For a `select`: the only offered values. */
+  /** The only allowed values. Offered as a `select` unless `secret`. */
   choices?: string[];
 }
 
@@ -223,7 +223,10 @@ function parseArgInput(
     (choice) => typeof choice === "string",
   );
   // No default to start a switch from, so a boolean is an explicit choice.
-  const choices = format === "boolean" ? ["true", "false"] : declaredChoices;
+  const choices =
+    format === "boolean" && declaredChoices.length === 0
+      ? ["true", "false"]
+      : declaredChoices;
   const secret = Boolean(pick(obj, "isSecret", "is_secret"));
   const takesValue =
     flag === undefined ||

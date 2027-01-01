@@ -12,7 +12,11 @@ export {
   buildServerConfigForSelection,
   selectServerJsonOption,
 } from "./serverJson.js";
-export type { ParsedServerJson, ServerJsonOption } from "./serverJson.js";
+export type {
+  ParsedServerJson,
+  ServerJsonArgInput,
+  ServerJsonOption,
+} from "./serverJson.js";
 export { isRuntimeControlEnvVar } from "./runtimeControlEnv.js";
 export { IMPORT_STRATEGY_LIST } from "./strategies.js";
 export { planImport, splitImportedServer, uniqueId } from "./merge.js";
