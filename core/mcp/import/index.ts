@@ -7,11 +7,12 @@
 export type { ImportSourceResult } from "./types.js";
 export { parseClientConfig } from "./clientConfig.js";
 export {
+  argInputs,
   parseServerJson,
   buildServerConfigForSelection,
   selectServerJsonOption,
 } from "./serverJson.js";
-export type { ParsedServerJson } from "./serverJson.js";
+export type { ParsedServerJson, ServerJsonOption } from "./serverJson.js";
 export { isRuntimeControlEnvVar } from "./runtimeControlEnv.js";
 export { IMPORT_STRATEGY_LIST } from "./strategies.js";
 export { planImport, splitImportedServer, uniqueId } from "./merge.js";

@@ -8,11 +8,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useValueChange } from "./useValueChange";
 import {
+  argInputs,
   parseServerJson,
   buildServerConfigForSelection,
   isRuntimeControlEnvVar,
   selectServerJsonOption,
   type ParsedServerJson,
+  type ServerJsonOption,
 } from "@inspector/core/mcp/import/index.js";
 import type {
   InspectorServerJsonDraft,
@@ -35,7 +37,10 @@ import type {
   PackageInfo,
   ValidationResult,
 } from "../components/groups/ImportServerJsonPanel/ImportServerJsonPanel";
-import type { RemoteInputFieldsProps } from "../components/groups/RemoteInputFields/RemoteInputFields";
+import type {
+  InputFieldView,
+  RemoteInputFieldsProps,
+} from "../components/groups/RemoteInputFields/RemoteInputFields";
 import { ServerListReloadError } from "@inspector/core/react/useServers.js";
 import { errorMessage } from "../utils/errorFormat";
 import { formatCommandLine, quoteShellArg } from "../utils/commandLine";
@@ -217,6 +222,42 @@ export function remoteFormValues(
   return values;
 }
 
+/**
+ * What the unfilled argument inputs of an option mean for the import (#3431):
+ * an error when the launch cannot work without the value, a warning when the
+ * flag may be meant to stand alone.
+ */
+function argumentFindings(
+  option: ServerJsonOption,
+  values: Readonly<Record<string, string>>,
+): ValidationResult[] {
+  return argInputs(option)
+    .filter((input) => !values[input.key])
+    .map((input) =>
+      input.required
+        ? {
+            type: "error",
+            message: `Missing required argument: ${input.label}`,
+          }
+        : {
+            type: "warning",
+            message: `${input.label} is required but declares no value. Enter one under Arguments, or leave it empty if it is a flag that takes none.`,
+          },
+    );
+}
+
+/** `values` with each entered secret argument masked, for the preview. */
+function maskSecretArguments(
+  option: ServerJsonOption,
+  values: Readonly<Record<string, string>>,
+): Record<string, string> {
+  const masked = { ...values };
+  for (const input of argInputs(option)) {
+    if (input.secret && masked[input.key]) masked[input.key] = SECRET_MASK;
+  }
+  return masked;
+}
+
 function parseDraft(rawText: string): ParseState {
   if (!rawText.trim()) return { ok: null };
   try {
@@ -253,6 +294,8 @@ export interface ServerJsonImportViewModel {
   envVars: EnvVarInfo[];
   /** A selected remote's URL variables and headers as fields (#3367). */
   remoteInputs?: Omit<RemoteInputFieldsProps, "onChange">;
+  /** The selected package's required arguments without a value (#3431). */
+  argumentInputs: InputFieldView[];
   /** What importing the selected option will save and run. */
   launchPreview?: LaunchPreview;
   /**
@@ -272,6 +315,8 @@ export interface ServerJsonImportViewModel {
   setEnvVar: (name: string, value: string) => void;
   /** Set a remote input; shares the draft's override map with env vars. */
   setRemoteInput: (key: string, value: string) => void;
+  /** Set a package argument's value. */
+  setArgument: (key: string, value: string) => void;
   setServerName: (name: string) => void;
   setRuntimeControlAcknowledged: (acknowledged: boolean) => void;
   pickFile: (file: File | null) => Promise<void>;
@@ -293,10 +338,11 @@ export function useServerJsonImport({
   onAddServer,
 }: UseServerJsonImportOptions): ServerJsonImportViewModel {
   const [draft, setDraft] = useState<InspectorServerJsonDraft>(EMPTY_DRAFT);
-  // A remote's inputs, kept apart from the package env overrides and scoped
-  // to the selected option: another option may declare the same key without
-  // `isSecret`, and must not show a credential entered for this one.
-  const [remoteEntered, setRemoteEntered] = useState<Record<string, string>>(
+  // A remote's inputs or a package's arguments, kept apart from the package env
+  // overrides and scoped to the selected option: another option may declare the
+  // same key without `isSecret`, and must not show a credential entered for
+  // this one.
+  const [enteredInputs, setEnteredInputs] = useState<Record<string, string>>(
     {},
   );
   const [submitError, setSubmitError] = useState<string | undefined>(undefined);
@@ -322,7 +368,7 @@ export function useServerJsonImport({
     setPrevOpened(opened);
     if (opened) {
       setDraft(EMPTY_DRAFT);
-      setRemoteEntered({});
+      setEnteredInputs({});
       setSubmitError(undefined);
       setDebouncedText(EMPTY_DRAFT.rawText);
       setFileContentsOpen(true);
@@ -383,28 +429,34 @@ export function useServerJsonImport({
   // edit has not been shown to the user and must not be submittable.
   const previewIsCurrent = draft.rawText === debouncedText;
 
-  // A remote's inputs live in `remoteEntered`, apart from a package's env
-  // overrides, and belong to one remote declaration.
+  // A remote's inputs and a package's arguments live in `enteredInputs`, apart
+  // from the env overrides, and belong to one declaration.
   const selectedRemote = selectedOption?.remote;
   const form = useMemo(
     () => (selectedRemote ? remoteForm(selectedRemote) : undefined),
     [selectedRemote],
   );
-  // Clear the typed remote values whenever the selected remote's declaration
-  // changes, not only on an explicit option pick: a paste, an edit or a picked
+  // Clear the typed values whenever the selected option's declared inputs
+  // change, not only on an explicit option pick: a paste, an edit or a picked
   // file can swap in a document whose remote at the same index declares the
   // same key without `isSecret`, which would show a secret typed for the old
   // one in clear text (#3384). Keyed on the index plus the declaration's JSON,
   // a primitive, so an edit elsewhere in the document keeps what was typed.
-  const remoteIdentity = useMemo(
+  const inputsIdentity = useMemo(
     () =>
       selectedRemote
         ? `${selectedIndex}:${JSON.stringify(selectedRemote)}`
-        : "",
-    [selectedIndex, selectedRemote],
+        : selectedOption
+          ? `${selectedIndex}:${JSON.stringify([
+              selectedOption.registryType,
+              selectedOption.identifier,
+              argInputs(selectedOption),
+            ])}`
+          : "",
+    [selectedIndex, selectedOption, selectedRemote],
   );
-  useValueChange(remoteIdentity, clearRemoteEntered);
-  const remoteValues = form ? remoteFormValues(form, remoteEntered) : undefined;
+  useValueChange(inputsIdentity, clearEnteredInputs);
+  const remoteValues = form ? remoteFormValues(form, enteredInputs) : undefined;
   const resolution: RemoteResolution | undefined =
     selectedRemote && remoteValues
       ? resolveRemoteImport(selectedRemote, remoteValues)
@@ -413,7 +465,11 @@ export function useServerJsonImport({
   const selectedConfig = selectedOption
     ? resolution?.ok
       ? resolution.config
-      : buildServerConfigForSelection(selectedOption, draft.envOverrides)
+      : buildServerConfigForSelection(
+          selectedOption,
+          draft.envOverrides,
+          enteredInputs,
+        )
     : undefined;
   const signature = selectedConfig
     ? runtimeControlSignature(selectedConfig)
@@ -421,14 +477,22 @@ export function useServerJsonImport({
   const runtimeControlAcknowledged =
     signature !== "" && acknowledgedSignature === signature;
 
+  const argFindings = useMemo(
+    () =>
+      selectedOption ? argumentFindings(selectedOption, enteredInputs) : [],
+    [selectedOption, enteredInputs],
+  );
+
   // The Add button is enabled only when the (debounced) content validates and
-  // matches what is in the textarea, and any runtime-control env vars it sets
+  // matches what is in the textarea, every argument the launch needs has a
+  // value, and any runtime-control env vars it sets
   // have been confirmed.
   const canAdd =
     previewIsCurrent &&
     selection !== undefined &&
     selection.idIsValid &&
     !selection.idIsDuplicate &&
+    !argFindings.some((finding) => finding.type === "error") &&
     (signature === "" || runtimeControlAcknowledged) &&
     (resolution === undefined || resolution.ok);
 
@@ -471,15 +535,28 @@ export function useServerJsonImport({
       : {}),
   }));
 
-  const launchPreview = selectedConfig
+  const argumentInputs: InputFieldView[] = (
+    selectedOption ? argInputs(selectedOption) : []
+  ).map((input) => ({ ...input, value: enteredInputs[input.key] ?? "" }));
+
+  // The same build as the saved config, with secret arguments masked.
+  const shownConfig =
+    selectedOption && selectedConfig?.type === "stdio"
+      ? buildServerConfigForSelection(
+          selectedOption,
+          draft.envOverrides,
+          maskSecretArguments(selectedOption, enteredInputs),
+        )
+      : selectedConfig;
+
+  const launchPreview = shownConfig
     ? describeLaunch(
         // A remote shows its masked URL whether or not it resolves yet: the
         // option's base URL substitutes defaults, a secret default included.
         resolution &&
-          (selectedConfig.type === "sse" ||
-            selectedConfig.type === "streamable-http")
-          ? { ...selectedConfig, url: resolution.displayUrl }
-          : selectedConfig,
+          (shownConfig.type === "sse" || shownConfig.type === "streamable-http")
+          ? { ...shownConfig, url: resolution.displayUrl }
+          : shownConfig,
         secrets,
         resolution?.ok ? resolution.headers : {},
         selectedRemote ? secretHeaderNames(selectedRemote) : new Set(),
@@ -522,6 +599,7 @@ export function useServerJsonImport({
     if (resolution && !resolution.ok) {
       results.push({ type: "error", message: resolution.message });
     }
+    results.push(...argFindings);
     if (selection && !selection.idIsValid) {
       results.push({
         type: "error",
@@ -535,7 +613,7 @@ export function useServerJsonImport({
       });
     }
     return results;
-  }, [parseState, selection, resolution]);
+  }, [parseState, selection, resolution, argFindings]);
 
   const allValidation = submitError
     ? [...validation, { type: "error" as const, message: submitError }]
@@ -551,13 +629,13 @@ export function useServerJsonImport({
     if (!content.trim()) setFileContentsOpen(true);
   }
 
-  function clearRemoteEntered() {
-    setRemoteEntered({});
+  function clearEnteredInputs() {
+    setEnteredInputs({});
   }
 
   function selectPackage(index: number) {
     setDraft((d) => ({ ...d, selectedPackageIndex: index }));
-    clearRemoteEntered();
+    clearEnteredInputs();
   }
 
   function setEnvVar(name: string, value: string) {
@@ -567,8 +645,8 @@ export function useServerJsonImport({
     }));
   }
 
-  function setRemoteInput(key: string, value: string) {
-    setRemoteEntered((entered) => ({ ...entered, [key]: value }));
+  function setEnteredInput(key: string, value: string) {
+    setEnteredInputs((entered) => ({ ...entered, [key]: value }));
   }
 
   function setServerName(name: string) {
@@ -627,13 +705,22 @@ export function useServerJsonImport({
     let config = buildServerConfigForSelection(
       sel.selectedOption,
       draft.envOverrides,
+      enteredInputs,
     );
+    const missingArgument = argumentFindings(
+      sel.selectedOption,
+      enteredInputs,
+    ).find((finding) => finding.type === "error");
+    if (missingArgument) {
+      setSubmitError(missingArgument.message);
+      return false;
+    }
     let settings: InspectorServerSettings | undefined;
     const remote = sel.selectedOption.remote;
     if (remote) {
       const live = resolveRemoteImport(
         remote,
-        remoteFormValues(remoteForm(remote), remoteEntered),
+        remoteFormValues(remoteForm(remote), enteredInputs),
       );
       if (!live.ok) {
         setSubmitError(live.message);
@@ -677,6 +764,7 @@ export function useServerJsonImport({
     packages,
     envVars,
     remoteInputs,
+    argumentInputs,
     launchPreview,
     runtimeControlAcknowledged,
     canAdd,
@@ -691,7 +779,8 @@ export function useServerJsonImport({
     setRawText,
     selectPackage,
     setEnvVar,
-    setRemoteInput,
+    setRemoteInput: setEnteredInput,
+    setArgument: setEnteredInput,
     setServerName,
     setRuntimeControlAcknowledged,
     pickFile,
