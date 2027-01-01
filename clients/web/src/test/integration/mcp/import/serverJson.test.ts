@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
+  argInputs,
   parseServerJson,
   buildServerConfig,
   buildServerConfigForSelection,
@@ -645,5 +646,169 @@ describe("buildServerConfigForSelection", () => {
     if (config.type === "stdio") {
       expect(config.env?.NOT_DECLARED).toBeUndefined();
     }
+  });
+});
+
+describe("required arguments with no value (#3431)", () => {
+  const optionFor = (pkg: Record<string, unknown>) =>
+    parseServerJson(
+      JSON.stringify({
+        name: "com.example/args",
+        packages: [{ registryType: "npm", identifier: "pkg", ...pkg }],
+      }),
+    ).options[0];
+
+  it("asks for a positional argument and puts its value in place", () => {
+    const opt = optionFor({
+      packageArguments: [
+        { type: "positional", value: "serve" },
+        {
+          type: "positional",
+          valueHint: "database_url",
+          description: "PostgreSQL connection URL",
+          isRequired: true,
+        },
+        { type: "named", name: "--verbose" },
+      ],
+    });
+    expect(argInputs(opt)).toEqual([
+      {
+        key: "packageArguments.1",
+        label: "database_url",
+        required: true,
+        secret: false,
+        control: "text",
+        description: "PostgreSQL connection URL",
+      },
+    ]);
+    expect(buildServerConfig(opt, {})).toMatchObject({
+      args: ["-y", "pkg", "serve", "--verbose"],
+    });
+    expect(
+      buildServerConfig(opt, {}, { "packageArguments.1": "postgres://h/d" }),
+    ).toMatchObject({
+      args: ["-y", "pkg", "serve", "postgres://h/d", "--verbose"],
+    });
+  });
+
+  it("keeps a named argument's flag and value together", () => {
+    const opt = optionFor({
+      packageArguments: [
+        { type: "named", name: "--config", isRequired: true },
+        { type: "named", name: "--verbose" },
+      ],
+    });
+    expect(
+      buildServerConfigForSelection(
+        opt,
+        {},
+        { "packageArguments.0": "/etc/c.yaml" },
+      ),
+    ).toMatchObject({
+      args: ["-y", "pkg", "--config", "/etc/c.yaml", "--verbose"],
+    });
+  });
+
+  it("does not insist on a value for a named argument that may be a bare flag", () => {
+    const opt = optionFor({
+      registryType: "oci",
+      runtimeArguments: [
+        { type: "named", name: "--read-only", isRequired: true },
+        { type: "named", name: "-t", isRequired: true, format: "boolean" },
+      ],
+    });
+    expect(argInputs(opt)).toEqual([
+      {
+        key: "runtimeArguments.0",
+        label: "--read-only",
+        flag: "--read-only",
+        required: false,
+        secret: false,
+        control: "text",
+      },
+    ]);
+    expect(buildServerConfig(opt, {})).toMatchObject({
+      args: ["run", "-i", "--rm", "--read-only", "-t", "pkg"],
+    });
+  });
+
+  it.each([
+    [{ format: "filepath" }, { control: "text" }],
+    [{ format: "number" }, { control: "number" }],
+    [{ placeholder: "/etc/c" }, { control: "text", placeholder: "/etc/c" }],
+    [{ valueHint: "path" }, { control: "text", placeholder: "path" }],
+    [{ value_hint: "path" }, { control: "text", placeholder: "path" }],
+    [{ choices: ["a", "b", 3] }, { control: "select", choices: ["a", "b"] }],
+    [{ isSecret: true }, { control: "password", secret: true }],
+  ])("requires a value for a named argument declaring %j", (decl, expected) => {
+    const opt = optionFor({
+      packageArguments: [
+        { type: "named", name: "--x", is_required: true, ...decl },
+      ],
+    });
+    expect(argInputs(opt)).toEqual([
+      expect.objectContaining({ label: "--x", required: true, ...expected }),
+    ]);
+  });
+
+  it("offers true and false for a positional boolean", () => {
+    const opt = optionFor({
+      packageArguments: [
+        { type: "positional", format: "boolean", isRequired: true },
+      ],
+    });
+    expect(argInputs(opt)[0]).toMatchObject({
+      label: "argument",
+      control: "select",
+      choices: ["true", "false"],
+    });
+  });
+
+  it("keeps a positional boolean's own choices", () => {
+    const opt = optionFor({
+      packageArguments: [
+        {
+          type: "positional",
+          format: "boolean",
+          choices: ["true"],
+          isRequired: true,
+        },
+      ],
+    });
+    expect(argInputs(opt)[0].choices).toEqual(["true"]);
+  });
+
+  it("labels a positional with no valueHint by its name", () => {
+    const opt = optionFor({
+      packageArguments: [
+        { type: "positional", name: "diagram", isRequired: true },
+      ],
+    });
+    expect(argInputs(opt)[0].label).toBe("diagram");
+  });
+
+  it("asks for nothing when a required argument has a value or a default", () => {
+    const opt = optionFor({
+      packageArguments: [
+        { type: "positional", value: "a", isRequired: true },
+        { type: "named", name: "--b", default: "c", isRequired: true },
+        { type: "named", isRequired: true },
+      ],
+    });
+    expect(argInputs(opt)).toEqual([]);
+    expect(opt.baseConfig).toMatchObject({
+      args: ["-y", "pkg", "a", "--b", "c"],
+    });
+  });
+
+  it("treats an unfilled uvx --from as the package source", () => {
+    const opt = optionFor({
+      registryType: "pypi",
+      version: "1.0",
+      runtimeArguments: [{ type: "named", name: "--from", isRequired: true }],
+    });
+    expect(
+      buildServerConfig(opt, {}, { "runtimeArguments.0": "git+https://h/r" }),
+    ).toMatchObject({ args: ["--from", "git+https://h/r", "pkg"] });
   });
 });

@@ -107,6 +107,40 @@ export const MultiplePackages: Story = {
   },
 };
 
+export const WithRequiredArguments: Story = {
+  args: {
+    draft: {
+      rawText: JSON.stringify({ name: "io.github.demo/postgres" }, null, 2),
+      envOverrides: {},
+    },
+    validation: [
+      {
+        type: "success",
+        message: 'Valid server.json for "io.github.demo/postgres".',
+      },
+      { type: "error", message: "Missing required argument: database_url" },
+    ],
+    argumentInputs: [
+      {
+        key: "packageArguments.0",
+        label: "database_url",
+        description: "PostgreSQL connection URL",
+        control: "text",
+        required: true,
+        secret: false,
+        value: "",
+      },
+    ],
+    onArgumentChange: fn(),
+    launchPreview: {
+      kind: "command",
+      value: "npx -y @modelcontextprotocol/server-postgres@0.6.2",
+      env: [],
+    },
+    addDisabled: true,
+  },
+};
+
 export const WithEnvVars: Story = {
   args: {
     draft: {

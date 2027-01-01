@@ -1045,3 +1045,153 @@ describe("useServerJsonImport — remote inputs (#3367)", () => {
     });
   });
 });
+
+// Required package arguments the document gives no value (#3431).
+const argsServerJson = (packageArguments: unknown[], identifier = "pkg") =>
+  JSON.stringify({
+    name: "io.github.acme/args",
+    packages: [{ registryType: "npm", identifier, packageArguments }],
+  });
+const DATABASE_URL_JSON = argsServerJson([
+  { type: "positional", valueHint: "database_url", isRequired: true },
+]);
+const SECRET_ARG_JSON = argsServerJson([
+  { type: "positional", valueHint: "dsn", isRequired: true, isSecret: true },
+]);
+
+describe("useServerJsonImport — required arguments (#3431)", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    act(() => {
+      vi.runOnlyPendingTimers();
+    });
+    vi.useRealTimers();
+  });
+
+  const submitNow = async (result: {
+    current: ReturnType<typeof useServerJsonImport>;
+  }) => {
+    let ok = false;
+    await act(async () => {
+      ok = await result.current.submit();
+    });
+    return ok;
+  };
+
+  it("blocks Add until the argument is filled, then saves it", async () => {
+    const { result, onAddServer } = setup();
+    typeAndFlush(result, DATABASE_URL_JSON);
+    expect(result.current.argumentInputs).toMatchObject([
+      { label: "database_url", required: true, value: "" },
+    ]);
+    expect(result.current.canAdd).toBe(false);
+    expect(result.current.validation).toContainEqual({
+      type: "error",
+      message: "Missing required argument: database_url",
+    });
+    expect(await submitNow(result)).toBe(false);
+    expect(onAddServer).not.toHaveBeenCalled();
+
+    act(() => result.current.setArgument("packageArguments.0", "postgres://h"));
+    expect(result.current.canAdd).toBe(true);
+    expect(result.current.launchPreview?.value).toBe("npx -y pkg postgres://h");
+    expect(await submitNow(result)).toBe(true);
+    expect(onAddServer).toHaveBeenCalledWith("args", {
+      type: "stdio",
+      command: "npx",
+      args: ["-y", "pkg", "postgres://h"],
+    });
+  });
+
+  it("warns about, but allows, a named argument left as a bare flag", async () => {
+    const { result, onAddServer } = setup();
+    typeAndFlush(
+      result,
+      argsServerJson([{ type: "named", name: "--stdio", isRequired: true }]),
+    );
+    expect(result.current.validation).toContainEqual({
+      type: "warning",
+      message: expect.stringContaining("--stdio is required"),
+    });
+    expect(result.current.canAdd).toBe(true);
+    expect(await submitNow(result)).toBe(true);
+    expect(onAddServer).toHaveBeenCalledWith("args", {
+      type: "stdio",
+      command: "npx",
+      args: ["-y", "pkg", "--stdio"],
+    });
+  });
+
+  it("masks a secret argument in the preview but saves it", async () => {
+    const { result, onAddServer } = setup();
+    typeAndFlush(result, SECRET_ARG_JSON);
+    act(() => result.current.setArgument("packageArguments.0", "s3cret"));
+    expect(result.current.launchPreview?.value).toBe(
+      `npx -y pkg '${SECRET_MASK}'`,
+    );
+    await submitNow(result);
+    expect(onAddServer).toHaveBeenCalledWith(
+      "args",
+      expect.objectContaining({ args: ["-y", "pkg", "s3cret"] }),
+    );
+  });
+
+  it("rejects a secret outside its declared choices without showing it", async () => {
+    const { result, onAddServer } = setup();
+    typeAndFlush(
+      result,
+      argsServerJson([
+        {
+          type: "positional",
+          valueHint: "tier",
+          isRequired: true,
+          isSecret: true,
+          choices: ["a1", "b2"],
+        },
+      ]),
+    );
+    act(() => result.current.setArgument("packageArguments.0", "s3cret"));
+    expect(result.current.canAdd).toBe(false);
+    expect(result.current.validation).toContainEqual({
+      type: "error",
+      message: "tier is not one of the values the server.json allows.",
+    });
+    expect(await submitNow(result)).toBe(false);
+    expect(onAddServer).not.toHaveBeenCalled();
+    expect(JSON.stringify(result.current.validation)).not.toContain("s3cret");
+    act(() => result.current.setArgument("packageArguments.0", "b2"));
+    expect(result.current.canAdd).toBe(true);
+  });
+
+  it("clears a typed secret when a fixed argument changes", () => {
+    const withEndpoint = (value: string) =>
+      argsServerJson([
+        { type: "named", name: "--endpoint", value },
+        { type: "named", name: "--key", isRequired: true, isSecret: true },
+      ]);
+    const { result } = setup();
+    typeAndFlush(result, withEndpoint("https://a.test"));
+    act(() => result.current.setArgument("packageArguments.1", "s3cret"));
+    typeAndFlush(result, withEndpoint("https://b.test"));
+    expect(result.current.argumentInputs[0].value).toBe("");
+  });
+
+  it("clears typed values when the document declares other arguments or another package", () => {
+    const { result } = setup();
+    typeAndFlush(result, SECRET_ARG_JSON);
+    act(() => result.current.setArgument("packageArguments.0", "s3cret"));
+    typeAndFlush(result, DATABASE_URL_JSON);
+    expect(result.current.argumentInputs[0].value).toBe("");
+    act(() => result.current.setArgument("packageArguments.0", "x"));
+    typeAndFlush(
+      result,
+      argsServerJson(
+        [{ type: "positional", valueHint: "database_url", isRequired: true }],
+        "other",
+      ),
+    );
+    expect(result.current.argumentInputs[0].value).toBe("");
+  });
+});
