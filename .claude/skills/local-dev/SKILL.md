@@ -356,7 +356,7 @@ which still admits the advisory range.
 `minimatch` is the same case (#2863, GHSA-g3hv-75wg-m249): the lint toolchain
 (`eslint`, `@eslint/config-array`, `@typescript-eslint/typescript-estree`)
 declares `^10.2.x` and the fix is 11.0.1, so root, web and tui carry
-`overrides.minimatch: ^11.0.4`. Web also overrides `glob` to `^14`, because its
+`overrides.minimatch: ^11.0.25`. Web also overrides `glob` to `^14`, because its
 one `glob` (13, under Storybook's react-docgen-typescript plugin) reads
 `Minimatch#set` as `RegExp`s, which minimatch 11 replaced with matcher objects;
 glob 14 is the release built for it. Here the real gate is that lint still
