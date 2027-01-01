@@ -24,6 +24,9 @@
  * alone rather than guessed at (see {@link resolveRootUnion}).
  */
 
+import { exceedsMaxDepth } from "./jsonDepth.js";
+import { MAX_DEPTH } from "./localRefs.js";
+
 /**
  * The keywords this module reads. Both clients' own schema types are
  * structurally assignable to this — the shape is the minimum needed to
@@ -98,6 +101,13 @@ export interface ResolvedRootUnion<T extends RootUnionSchema> {
    * treat a non-empty array as "this schema needs a branch picker".
    */
   branches: RootUnionBranch<T>[];
+  /**
+   * The alternatives of a union declined because it pins a constant, or repeats
+   * a root declaration, nested too deeply to compare. None can be selected, so
+   * they are not in `branches`; they still say how each argument is typed,
+   * which is what the argument conversion reads them for.
+   */
+  incomparable?: RootUnionBranch<T>[];
 }
 
 /**
@@ -256,16 +266,24 @@ const ANNOTATION_KEYWORDS = new Set([
  * `{ b: 2, a: 1 }` are the same value — a plain `JSON.stringify` comparison
  * would call them different and, for a discriminator, would report two
  * alternatives as mutually exclusive when both accept the same input.
+ *
+ * `null` for a value nested past {@link MAX_DEPTH}. The whole value is refused
+ * rather than rendered up to the bound, so a comparison that was cut short can
+ * never read as a match.
  */
-function canonicalJson(value: unknown): string {
+function canonicalJson(value: unknown): string | null {
+  return exceedsMaxDepth(value) ? null : renderCanonical(value);
+}
+
+function renderCanonical(value: unknown): string {
   if (Array.isArray(value)) {
-    return `[${value.map(canonicalJson).join(",")}]`;
+    return `[${value.map(renderCanonical).join(",")}]`;
   }
   if (typeof value === "object" && value !== null) {
     const entries = Object.entries(value as Record<string, unknown>)
       .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
       .map(
-        ([key, member]) => `${JSON.stringify(key)}:${canonicalJson(member)}`,
+        ([key, member]) => `${JSON.stringify(key)}:${renderCanonical(member)}`,
       );
     return `{${entries.join(",")}}`;
   }
@@ -278,13 +296,27 @@ function canonicalJson(value: unknown): string {
  * Exported because a caller comparing a *supplied* value against a schema's
  * `const` has to reach the same answer this module does; two implementations
  * would disagree the moment one of them met an object.
+ *
+ * Two distinct values that are both nested past {@link MAX_DEPTH} are not
+ * compared, and are reported as different.
  */
 export function sameJsonValue(a: unknown, b: unknown): boolean {
   return sameValue(a, b);
 }
 
 function sameValue(a: unknown, b: unknown): boolean {
-  return a === b || canonicalJson(a) === canonicalJson(b);
+  if (a === b) return true;
+  const left = canonicalJson(a);
+  return left !== null && left === canonicalJson(b);
+}
+
+/**
+ * {@link sameValue}, except that two values both nested past {@link MAX_DEPTH}
+ * count as the same. They were not compared, so this answers "are these *known*
+ * to differ?" for a caller that handles the unknown case separately.
+ */
+function sameOrTooDeep(a: unknown, b: unknown): boolean {
+  return sameValue(a, b) || (exceedsMaxDepth(a) && exceedsMaxDepth(b));
 }
 
 /**
@@ -298,8 +330,15 @@ function sameValue(a: unknown, b: unknown): boolean {
  * and `type: "string"` under `type: "number"` describes a value that cannot
  * exist. Taking either side would render a form that accepts what the schema
  * rejects, so the caller declines the composition instead.
+ *
+ * `same` decides what two values too deep to compare count as: a disagreement
+ * by default, or an agreement with {@link sameOrTooDeep}.
  */
-function conflicts(baseProperty: unknown, branchProperty: unknown): boolean {
+function conflicts(
+  baseProperty: unknown,
+  branchProperty: unknown,
+  same = sameValue,
+): boolean {
   const a = toBranch(baseProperty);
   const b = toBranch(branchProperty);
   if (a === null || b === null) {
@@ -307,7 +346,7 @@ function conflicts(baseProperty: unknown, branchProperty: unknown): boolean {
     // form, or something malformed. Nothing can be merged keyword-wise, so the
     // two agree only if they are the same declaration. (Only reached for a name
     // the base declares, so `baseProperty` is never simply absent here.)
-    return !sameValue(baseProperty, branchProperty);
+    return !same(baseProperty, branchProperty);
   }
   const left = a as Record<string, unknown>;
   const right = b as Record<string, unknown>;
@@ -316,7 +355,7 @@ function conflicts(baseProperty: unknown, branchProperty: unknown): boolean {
       (keyword) =>
         !ANNOTATION_KEYWORDS.has(keyword) &&
         keyword in left &&
-        !sameValue(left[keyword], right[keyword]),
+        !same(left[keyword], right[keyword]),
     )
   ) {
     return true;
@@ -325,7 +364,7 @@ function conflicts(baseProperty: unknown, branchProperty: unknown): boolean {
   // root `{ type: "string" }` under branch `{ const: 1 }` shares no keyword at
   // all, yet nothing satisfies both — and the merged declaration would seed an
   // immutable `1` into a field the schema rejects.
-  return !constSatisfiesSiblings({ ...left, ...right });
+  return !constSatisfiesSiblings({ ...left, ...right }, same);
 }
 
 /** The JSON type name of a value, in JSON Schema's vocabulary. */
@@ -347,7 +386,10 @@ function jsonTypeOf(value: unknown): string {
  */
 const CONST_CHECKABLE = new Set(["const", "type", "enum"]);
 
-function constSatisfiesSiblings(schema: Record<string, unknown>): boolean {
+function constSatisfiesSiblings(
+  schema: Record<string, unknown>,
+  same: typeof sameValue,
+): boolean {
   if (!("const" in schema)) return true;
   const value = schema.const;
   const { type, enum: allowed } = schema;
@@ -372,7 +414,7 @@ function constSatisfiesSiblings(schema: Record<string, unknown>): boolean {
   if (Array.isArray(type) && !type.some(admits)) return false;
   if (
     Array.isArray(allowed) &&
-    !allowed.some((member) => sameValue(member, value))
+    !allowed.some((member) => same(member, value))
   ) {
     return false;
   }
@@ -425,10 +467,24 @@ function isFlattenable(member: unknown): boolean {
   );
 }
 
+/**
+ * Whether some property is pinned to a constant nested too deeply to compare.
+ *
+ * Which branch a call is making is read off its constants, so a union holding
+ * one that cannot be compared has no reliable answer: it is declined as a whole
+ * rather than letting another branch win by elimination.
+ */
+function pinsIncomparable(schema: RootUnionSchema): boolean {
+  return Object.values(propertiesOf(schema)).some((property) =>
+    exceedsMaxDepth((toBranch(property) as { const?: unknown } | null)?.const),
+  );
+}
+
 /** Whether any property declaration of `branch` conflicts with the base's. */
 function conflictsWithBase(
   base: RootUnionSchema,
   branch: RootUnionSchema,
+  same = sameValue,
 ): boolean {
   const baseProperties = propertiesOf(base);
   const branchProperties = propertiesOf(branch);
@@ -438,7 +494,7 @@ function conflictsWithBase(
       // `toString` are legal argument names that `in` would find on
       // `Object.prototype` and report as collisions the root never declared.
       Object.hasOwn(baseProperties, name) &&
-      conflicts(baseProperties[name], branchProperty),
+      conflicts(baseProperties[name], branchProperty, same),
   );
 }
 
@@ -472,6 +528,8 @@ function hasDiscriminator(
       return property?.const;
     });
     if (constants.some((value) => value === undefined)) return false;
+    // Every constant here is within the comparison bound: `resolveRootUnion`
+    // has already declined a union holding one that is not.
     const seen = new Set(constants.map(canonicalJson));
     return seen.size === constants.length;
   });
@@ -527,8 +585,12 @@ function addsForbiddenNames(
  */
 export function declaresAnyFields(
   schema: RootUnionSchema | undefined,
+  depth = 0,
 ): boolean {
   if (schema === undefined) return false;
+  // Composition nested past the bound is unknown rather than empty, so it
+  // counts, like the `$ref` below.
+  if (depth > MAX_DEPTH) return true;
   if (Object.keys(propertiesOf(schema)).length > 0) return true;
   // A schema may require a name it never declares — `{ required: ["token"] }`
   // is a legal object schema, and the tool plainly takes an argument. Counting
@@ -546,7 +608,7 @@ export function declaresAnyFields(
   ];
   return members.some((member) => {
     const branch = toBranch(member);
-    return branch !== null && declaresAnyFields(branch);
+    return branch !== null && declaresAnyFields(branch, depth + 1);
   });
 }
 
@@ -717,7 +779,9 @@ export function resolveRootUnion<T extends RootUnionSchema>(
         // `not`, a `$ref` — would have it erased along with the union keyword,
         // which can present an unsatisfiable branch as a callable one.
         !isFlattenable(branch) ||
-        conflictsWithBase(base, branch),
+        // Only a known conflict. Declarations too deep to compare are declined
+        // below, where the alternatives are kept for argument conversion.
+        conflictsWithBase(base, branch, sameOrTooDeep),
     )
   ) {
     return { base, branches: [] };
@@ -736,6 +800,31 @@ export function resolveRootUnion<T extends RootUnionSchema>(
     return { base, branches: [] };
   }
 
+  // Off the wire, so the declared type is not a guarantee: a name that is not a
+  // string names nothing, and the branches' own constants decide instead.
+  const namedProperty = schema.discriminator?.propertyName;
+  const discriminatorProperty =
+    typeof namedProperty === "string" ? namedProperty : undefined;
+  const readable = branches.filter(
+    (branch): branch is RootUnionSchema => branch !== null,
+  );
+  const resolved = readable.map((branch, index) => ({
+    // `base` is already composition-free and `mergeBranch` copies only
+    // `properties`/`required` off the branch, so the merge stays that way.
+    schema: mergeBranch(base, branch),
+    label: branchLabel(branch, index, discriminatorProperty),
+    declaredFields: Object.keys(propertiesOf(branch)),
+  }));
+
+  // On the merge, since a constant the root pins is every branch's too. A
+  // conflict found only here is one the check above let through as too deep.
+  if (
+    resolved.some((branch) => pinsIncomparable(branch.schema)) ||
+    readable.some((branch) => conflictsWithBase(base, branch))
+  ) {
+    return { base, branches: [], incomparable: resolved };
+  }
+
   // `oneOf` demands that **exactly one** alternative match, which flattening
   // cannot preserve: the merged branches are offered as if any of them would
   // do. That is only safe when the alternatives are mutually exclusive by
@@ -746,26 +835,14 @@ export function resolveRootUnion<T extends RootUnionSchema>(
     isExclusiveUnion &&
     !hasDiscriminator(
       branches as RootUnionSchema[],
-      schema.discriminator?.propertyName,
+      discriminatorProperty,
       requiredOf(base),
     )
   ) {
     return { base, branches: [] };
   }
 
-  const discriminatorProperty = schema.discriminator?.propertyName;
-  return {
-    base,
-    branches: branches
-      .filter((branch): branch is RootUnionSchema => branch !== null)
-      .map((branch, index) => ({
-        // `base` is already composition-free and `mergeBranch` copies only
-        // `properties`/`required` off the branch, so the merge stays that way.
-        schema: mergeBranch(base, branch),
-        label: branchLabel(branch, index, discriminatorProperty),
-        declaredFields: Object.keys(propertiesOf(branch)),
-      })),
-  };
+  return { base, branches: resolved };
 }
 
 /**

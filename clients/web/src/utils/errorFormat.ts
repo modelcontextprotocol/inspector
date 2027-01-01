@@ -9,6 +9,7 @@
 // on-screen error through `errorMessage` makes that one boundary rather than a
 // rule each call site has to remember.
 
+import { formatJsonValue } from "./jsonFormat";
 import { redactUrlsInText } from "@inspector/core/mcp/fetchTracking.js";
 import { eventsErrorName } from "@inspector/core/extension/events/constants.js";
 
@@ -46,16 +47,12 @@ export function formatErrorDetails(err: unknown): string {
     if (e.code !== undefined || e.data !== undefined) {
       const name = namedErrorCode(e.code);
       return redactUrlsInText(
-        JSON.stringify(
-          {
-            code: e.code,
-            ...(name !== undefined && { name }),
-            message: e.message,
-            data: e.data,
-          },
-          null,
-          2,
-        ),
+        formatJsonValue({
+          code: e.code,
+          ...(name !== undefined && { name }),
+          message: e.message,
+          data: e.data,
+        }) ?? errorMessage(err),
       );
     }
   }

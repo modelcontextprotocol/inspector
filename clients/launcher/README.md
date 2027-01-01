@@ -28,11 +28,13 @@ editable (see [specification/v2_catalog_launch_config.md](../../specification/v2
 | `mcp-inspector --web --server-url <url> --transport http --header "Name: Value"` (or a positional command) | One ad-hoc server held in memory, connectable with the given `--header`s                                        | No              |
 
 Rules: `--catalog` and `--config` are mutually exclusive; neither combines with
-an ad-hoc target, `--header` or `--protocol-era`; `--header` requires an ad-hoc
+an ad-hoc target, `--header`, `--protocol-era` or `--max-response-size`; `--header` requires an ad-hoc
 HTTP/SSE server and is applied to that connection (it is no longer a warn-only
 no-op). `--protocol-era <legacy|auto|modern>` requires an ad-hoc server of any
 transport and sets the era that connection negotiates, so a non-legacy era
-needs no `mcp.json` entry.
+needs no `mcp.json` entry. `--max-response-size <mb>` (1 to 256, default 16)
+requires an ad-hoc HTTP/SSE server and sets the largest single response
+accepted from it.
 
 `--webhook-public-address <url>` (web only, combines with any of the above) sets
 the public base URL MCP servers reach the Events webhook receiver at — a tunnel

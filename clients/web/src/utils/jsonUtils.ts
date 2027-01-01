@@ -9,7 +9,7 @@ import {
   admitsNull,
   normalizeNullableUnion,
 } from "@inspector/core/json/nullableUnion.js";
-import { inlineLocalRefs } from "@inspector/core/json/localRefs.js";
+import { inlineLocalRefs, MAX_DEPTH } from "@inspector/core/json/localRefs.js";
 import {
   branchAcceptsValues,
   declaresAnyFields,
@@ -83,6 +83,71 @@ export type InspectorFormSchema = {
 
 export type JsonObject = { [key: string]: JsonValue };
 
+const isText = (value: unknown) => typeof value === "string";
+const isNumeric = (value: unknown) => typeof value === "number";
+
+const isTextList = (value: unknown): boolean =>
+  Array.isArray(value) && value.every(isText);
+
+/**
+ * What the forms require of a keyword before they use it. The narrowing from
+ * the wire is a cast, so a server can send any of these with any type.
+ *
+ * `default`, `const` and `enum` members are absent: they are argument values,
+ * which are sent as they are, so the form picks a widget for them instead.
+ */
+const KEYWORD_CHECKS: Partial<
+  Record<keyof InspectorFormSchema, (value: unknown) => boolean>
+> = {
+  title: isText,
+  description: isText,
+  minLength: isNumeric,
+  maxLength: isNumeric,
+  minimum: isNumeric,
+  maximum: isNumeric,
+  minItems: isNumeric,
+  maxItems: isNumeric,
+  enum: Array.isArray,
+  enumNames: isTextList,
+  required: isTextList,
+  properties: isRecord,
+  items: isRecord,
+  allOf: Array.isArray,
+  anyOf: Array.isArray,
+  oneOf: Array.isArray,
+};
+
+/**
+ * A schema as the forms may read it: every keyword of the wrong type is left
+ * out, as though the server had not sent it. Returns the same object when there
+ * is nothing to leave out, and an empty schema for something that is not one
+ * (JSON Schema's boolean form, or a malformed `null`).
+ */
+export function withReadableKeywords(schema: unknown): InspectorFormSchema {
+  if (!isRecord(schema)) return {};
+  const checks: Record<string, ((value: unknown) => boolean) | undefined> =
+    KEYWORD_CHECKS;
+  const isReadable = ([keyword, value]: [string, unknown]) =>
+    value === undefined ||
+    !Object.hasOwn(checks, keyword) ||
+    checks[keyword]?.(value) === true;
+  const entries = Object.entries(schema);
+  return entries.every(isReadable)
+    ? schema
+    : Object.fromEntries(entries.filter(isReadable));
+}
+
+/**
+ * One property's schema, ready to choose a widget by: a nullable union
+ * collapsed, and only {@link withReadableKeywords} left. Checked on both sides
+ * of the collapse, which reads the union's branches and hoists their keywords.
+ */
+export function readFieldSchema(rawSchema: unknown): InspectorFormSchema {
+  return withReadableKeywords(
+    normalizeNullableUnion(withReadableKeywords(rawSchema)),
+  );
+}
+
 /**
  * Narrow an MCP protocol schema (SDK `JsonSchemaType` — e.g. `Tool["inputSchema"]`
  * / `outputSchema`, an elicitation `requestedSchema`) to the {@link
@@ -137,10 +202,16 @@ export function getDataType(value: JsonValue): DataType {
  * submission. Seeding form state with this keeps default-only fields in the
  * submitted result (parity with v1). Recurses into nested object schemas and
  * omits fields that have no default.
+ *
+ * `depth` is how many object fields `schema` is already nested in. Past
+ * {@link MAX_DEPTH} the recursion stops, at the level where `SchemaForm` shows
+ * the field as JSON instead of as a nested form, so no default is left out of
+ * the arguments while being displayed. The two functions below stop there too.
  */
 export function collectSchemaDefaults(
   schema: InspectorFormSchema,
   knownValues: Record<string, unknown> = {},
+  depth = 0,
 ): Record<string, unknown> {
   // Seed from the shape the form actually renders: root `allOf` merged in, and
   // for a root union the branch the picker will open on (#2123). Seeding every
@@ -156,7 +227,7 @@ export function collectSchemaDefaults(
   // to a form showing the branch the values actually identify.
   const { base, branches } = resolveRootUnion(schema);
   const selected = selectBranchIndex(branches, knownValues) ?? 0;
-  const effective = branches[selected]?.schema ?? base;
+  const effective = withReadableKeywords(branches[selected]?.schema ?? base);
   const properties = effective.properties ?? {};
   // `const` constrains a property only when it is PRESENT — it neither requires
   // the property nor acts as a default. So it is supplied automatically for a
@@ -184,7 +255,7 @@ export function collectSchemaDefaults(
     // a nested object's `properties` live on the union's surviving branch, so
     // without this the form would *display* a hoisted default that never
     // reached the seeded values — the field would submit empty (#1928).
-    const fieldSchema = normalizeNullableUnion(rawSchema);
+    const fieldSchema = readFieldSchema(rawSchema);
     if (fieldSchema.const !== undefined && requiredNames.includes(fieldName)) {
       // `const` is a one-value enumeration, so a required field's only
       // submittable value is already known — seeding it spares the user
@@ -199,6 +270,7 @@ export function collectSchemaDefaults(
     } else if (fieldSchema.default !== undefined) {
       seed(fieldName, fieldSchema.default);
     } else if (
+      depth < MAX_DEPTH &&
       fieldSchema.type === "object" &&
       // Not `fieldSchema.properties`: a nested object can keep its fields on a
       // composition branch too, and `SchemaForm` renders that branch — so
@@ -206,7 +278,7 @@ export function collectSchemaDefaults(
       // never submitted, and the server would reject the call (#2123).
       declaresAnyFields(fieldSchema)
     ) {
-      const nested = collectSchemaDefaults(fieldSchema);
+      const nested = collectSchemaDefaults(fieldSchema, {}, depth + 1);
       if (Object.keys(nested).length > 0) {
         seed(fieldName, nested);
       }
@@ -232,18 +304,20 @@ export function collectSchemaDefaults(
 export function seedSchemaValues(
   schema: InspectorFormSchema,
   suppliedValues: Record<string, unknown>,
+  depth = 0,
 ): Record<string, unknown> {
   const { base, branches } = resolveRootUnion(schema);
   const selected = selectBranchIndex(branches, suppliedValues) ?? 0;
-  const effective = branches[selected]?.schema ?? base;
+  const effective = withReadableKeywords(branches[selected]?.schema ?? base);
   const properties = effective.properties ?? {};
 
   const merged: Record<string, unknown> = {
-    ...collectSchemaDefaults(effective, suppliedValues),
+    ...collectSchemaDefaults(effective, suppliedValues, depth),
   };
   for (const [name, value] of Object.entries(suppliedValues)) {
-    const fieldSchema = normalizeNullableUnion(properties[name] ?? {});
+    const fieldSchema = readFieldSchema(properties[name]);
     const mergedValue =
+      depth < MAX_DEPTH &&
       isRecord(value) &&
       fieldSchema.type === "object" &&
       declaresAnyFields(fieldSchema)
@@ -252,6 +326,7 @@ export function seedSchemaValues(
             // The nested defaults are re-derived by the recursion, so only the
             // supplied half is passed down.
             value,
+            depth + 1,
           )
         : value;
     Object.defineProperty(merged, name, {
@@ -280,16 +355,17 @@ export function seedSchemaValues(
 export function applySchemaConstants(
   schema: InspectorFormSchema,
   values: Record<string, unknown>,
+  depth = 0,
 ): Record<string, unknown> {
   const { base, branches } = resolveRootUnion(schema);
   const selected = selectBranchIndex(branches, values) ?? 0;
-  const effective = branches[selected]?.schema ?? base;
+  const effective = withReadableKeywords(branches[selected]?.schema ?? base);
   const properties = effective.properties ?? {};
   const required = Array.isArray(effective.required) ? effective.required : [];
 
   const corrections: [string, unknown][] = [];
   for (const [name, rawSchema] of Object.entries(properties)) {
-    const fieldSchema = normalizeNullableUnion(rawSchema);
+    const fieldSchema = readFieldSchema(rawSchema);
     if (fieldSchema.const !== undefined) {
       // Corrected where the property is PRESENT — whatever supplied it, the
       // schema fixes the value — and inserted only where the schema also
@@ -306,6 +382,7 @@ export function applySchemaConstants(
     // past the pinned `kind` the nested form is displaying.
     const nested = values[name];
     if (
+      depth < MAX_DEPTH &&
       typeof nested === "object" &&
       nested !== null &&
       !Array.isArray(nested)
@@ -313,6 +390,7 @@ export function applySchemaConstants(
       const corrected = applySchemaConstants(
         fieldSchema,
         nested as Record<string, unknown>,
+        depth + 1,
       );
       if (corrected !== nested) corrections.push([name, corrected]);
     }
@@ -370,11 +448,10 @@ function hasMissingIn(
   schema: InspectorFormSchema,
   values: Record<string, unknown>,
 ): boolean {
-  // `Array.isArray`, not `?? []`: these schemas describe the wire, and a
-  // nonconforming server can send `required: "x"` — which `.some` would throw
-  // on, taking the whole panel down rather than one malformed tool.
-  const required = Array.isArray(schema.required) ? schema.required : [];
-  const properties = schema.properties ?? {};
+  // These schemas describe the wire, and a nonconforming server can send
+  // `required: "x"` or a list with an object in it. Reading either as names
+  // would throw, taking the whole panel down rather than one malformed tool.
+  const { required = [], properties = {} } = withReadableKeywords(schema);
   return required.some((field) => {
     // `hasOwn` first: an argument legally named `constructor` would otherwise
     // resolve to the inherited one and read as supplied, enabling a submit the
@@ -383,7 +460,9 @@ function hasMissingIn(
     const value = values[field];
     if (value === null) {
       const fieldSchema = properties[field];
-      return fieldSchema === undefined ? true : !admitsNull(fieldSchema);
+      return fieldSchema === undefined
+        ? true
+        : !admitsNull(withReadableKeywords(fieldSchema));
     }
     if (value === "") {
       // A schema may pin a field to the empty string, and the form renders such

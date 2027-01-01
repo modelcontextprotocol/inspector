@@ -15,6 +15,9 @@ import {
   LOADING,
   NOT_OFFERED,
 } from "../../../test/fixtures/serverCard";
+import { getAceText } from "../../../test/aceEditor";
+import { nestedObject } from "../../../test/fixtures/nestedJson";
+import { MAX_JSON_FORMAT_DEPTH } from "../../../utils/jsonFormat";
 
 describe("ServerCardSection", () => {
   it("shows a found card that matches the live connection", () => {
@@ -261,5 +264,24 @@ describe("ServerCardSection", () => {
     expect(
       screen.getByRole("button", { name: RUN_HOSTING_CHECKS_LABEL }),
     ).toBeInTheDocument();
+  });
+
+  it("shows a card and an entry past the depth bound compact", () => {
+    const deep = nestedObject(MAX_JSON_FORMAT_DEPTH + 1);
+    const card = { ...FOUND_MATCHING.card, _meta: deep };
+    const [entry] = FOUND_MATCHING.extensionsInfo;
+    const { container } = renderWithMantine(
+      <ServerCardSection
+        state={{
+          ...FOUND_MATCHING,
+          card,
+          extensionsInfo: [{ ...entry, value: deep }],
+        }}
+      />,
+    );
+    const shown = [...container.querySelectorAll(".ace_editor")].map((node) =>
+      getAceText(node.parentElement ?? undefined),
+    );
+    expect(shown).toEqual([JSON.stringify(deep), JSON.stringify(card)]);
   });
 });

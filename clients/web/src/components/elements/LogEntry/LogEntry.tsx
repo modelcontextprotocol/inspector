@@ -10,6 +10,10 @@ import type {
   LoggingMessageNotification,
 } from "@modelcontextprotocol/client";
 import { LogLevelBadge } from "../LogLevelBadge/LogLevelBadge";
+import {
+  compactJsonValue,
+  JSON_TOO_DEEP_NOTICE,
+} from "../../../utils/jsonFormat";
 import { accessibleTextColor } from "../accessibleTextColor";
 
 export interface LogEntryData {
@@ -51,7 +55,7 @@ function formatLogger(logger: string): string {
 function formatData(data: unknown): string {
   if (data === undefined || data === null) return "";
   if (typeof data === "string") return data;
-  return JSON.stringify(data);
+  return compactJsonValue(data) ?? JSON_TOO_DEEP_NOTICE;
 }
 
 const TimestampText = Text.withProps({

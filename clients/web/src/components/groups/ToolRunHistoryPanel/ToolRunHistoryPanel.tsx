@@ -28,6 +28,7 @@ import {
   toggleCompare,
   toolRunEnvelope,
 } from "../../../utils/toolRunHistory";
+import { JSON_TOO_DEEP_NOTICE } from "../../../utils/jsonFormat";
 import { canonicalJson } from "../../../utils/lineDiff";
 import { useValueChange } from "../../../hooks/useValueChange";
 import { ToolRunDiff } from "./ToolRunDiff";
@@ -178,6 +179,8 @@ const CompareModal = Modal.withProps({
   title: "Compare runs",
 });
 
+const TooDeepText = Text.withProps({ size: "sm", c: "dimmed" });
+
 function runTime(run: ToolRun): string {
   return new Date(run.startedAt).toLocaleTimeString();
 }
@@ -185,6 +188,7 @@ function runTime(run: ToolRun): string {
 // A run's arguments + envelope as key-sorted JSON, memoized per run.
 function RunEnvelope({ run }: { run: ToolRun }) {
   const text = useMemo(() => canonicalJson(toolRunEnvelope(run)), [run]);
+  if (text === null) return <TooDeepText>{JSON_TOO_DEEP_NOTICE}</TooDeepText>;
   return (
     <ContentViewer
       block={{ type: "text", text }}

@@ -6,6 +6,8 @@ import {
   foldDiff,
   type DiffLine,
 } from "./lineDiff";
+import { nestedObject, OVERFLOW_DEPTH } from "../test/fixtures/nestedJson";
+import { MAX_JSON_FORMAT_DEPTH } from "./jsonFormat";
 
 describe("canonicalJson", () => {
   it("sorts object keys at every depth and keeps array order", () => {
@@ -24,6 +26,19 @@ describe("canonicalJson", () => {
 
   it("renders primitives as JSON", () => {
     expect(canonicalJson("x")).toBe('"x"');
+  });
+});
+
+describe("canonicalJson size bounds", () => {
+  it("sorts at the depth limit, indented, and compact past it", () => {
+    const at = nestedObject(MAX_JSON_FORMAT_DEPTH);
+    const past = { b: nestedObject(MAX_JSON_FORMAT_DEPTH), a: 1 };
+    expect(canonicalJson(at)).toBe(JSON.stringify(at, null, 2));
+    expect(canonicalJson(past)).toBe(JSON.stringify({ a: 1, b: past.b }));
+  });
+
+  it("returns null rather than throwing when sorting overflows", () => {
+    expect(canonicalJson(nestedObject(OVERFLOW_DEPTH))).toBeNull();
   });
 });
 

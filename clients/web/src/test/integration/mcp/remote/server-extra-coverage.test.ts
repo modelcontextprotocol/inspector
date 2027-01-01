@@ -1202,6 +1202,41 @@ describe("server.ts supplemental coverage", () => {
       expect((await res.json()).error).toMatch(/maxFetchRequests/);
     });
 
+    it.each([0, 1.5, 257, "64"])(
+      "rejects maxResponseSizeMb %j",
+      async (maxResponseSizeMb) => {
+        const res = await postSettings({ ...base, maxResponseSizeMb });
+        expect(res.status).toBe(400);
+        expect((await res.json()).error).toContain(
+          "settings.maxResponseSizeMb must be a whole number of MB from 1 to 256",
+        );
+      },
+    );
+
+    it("stores a valid maxResponseSizeMb", async () => {
+      expect(
+        (await postSettings({ ...base, maxResponseSizeMb: 64 })).status,
+      ).toBe(200);
+      const res = await fetch(`${h.baseUrl}/api/servers`);
+      const body = (await res.json()) as {
+        mcpServers: Record<string, Record<string, unknown>>;
+      };
+      expect(body.mcpServers.srv?.maxResponseSizeMb).toBe(64);
+    });
+
+    it("refuses to connect with an unusable maxResponseSizeMb", async () => {
+      const res = await fetch(`${h.baseUrl}/api/mcp/connect`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          config: { type: "streamable-http", url: "http://127.0.0.1:1/mcp" },
+          settings: { ...base, maxResponseSizeMb: 100_000 },
+        }),
+      });
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toContain("maxResponseSizeMb");
+    });
+
     it("rejects invalid skills catalog limits (#2294)", async () => {
       const skills = await postSettings({ ...base, skillCatalogMaxSkills: 0 });
       expect((await skills.json()).error).toMatch(/skillCatalogMaxSkills/);
@@ -1476,6 +1511,7 @@ describe("server.ts supplemental coverage", () => {
               requestTimeout: -1,
               taskTtl: "x",
               maxFetchRequests: -1,
+              maxResponseSizeMb: 0,
               skillCatalogMaxSkills: 0,
               skillCatalogMaxBytes: "big",
               // unknown era literal → isProtocolEra branch
@@ -1509,6 +1545,7 @@ describe("server.ts supplemental coverage", () => {
           "requestTimeout",
           "taskTtl",
           "maxFetchRequests",
+          "maxResponseSizeMb",
           "skillCatalogMaxSkills",
           "skillCatalogMaxBytes",
           "protocolEra",

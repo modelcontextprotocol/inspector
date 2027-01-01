@@ -49,7 +49,7 @@ assignment fails:
 
 ```sh
 gh issue edit <ISSUE_NUMBER> --repo modelcontextprotocol/inspector --add-assignee @me \
-  && npm run board:status -- --issue <ISSUE_NUMBER> --status "In Progress"   # add --board 11 for a v1 issue
+  && npm run board:status -- --issue <ISSUE_NUMBER> --status "In Progress"
 ```
 
 The script (`scripts/board-card-status.mjs`, #2558) resolves every id by name
@@ -70,18 +70,14 @@ is the version whose base branch the PR targets, then the type, then a slug:
 ```
 v2/fix/2071-oauth-resource-metadata
 v2/chore/2146-rename-local-gate
-v1/fix/proxy-ssrf-pin
 ```
 
-Not `fix/oauth-resource-metadata`. This keeps the two lines legible in
-`git branch -a` and in the PR list once v1 and v2 branches coexist on the same
-remote, and it matches the base branches themselves (`v2/main`, `v1/main`).
+Not `fix/oauth-resource-metadata`. It matches the base branch itself (`v2/main`),
+and the DCO workflow's `v2/**` filter relies on it for stacked PRs.
 
-**Cut the branch from the base it will target** — `v2/main` for v2 work,
-`v1/main` for v1. The two lines have unrelated histories, so a `v1/fix/…`
-branch cut from `v2/main` arrives at `v1/main` carrying the whole v2 tree
-(Copilot). And never cut from a milestone-merge branch — it carries release-only
-commits that will show up in your PR's diff.
+**Cut the branch from `v2/main`.** v1 reached end of life on 2027-01-01, so nothing
+targets `v1/main`. And never cut from a milestone-merge branch — it carries
+release-only commits that will show up in your PR's diff.
 
 **Always cut it into a new git worktree, never by switching branches in the
 primary checkout** (#2661). This repo is routinely worked by several agent
@@ -99,7 +95,7 @@ lint, format and typecheck scope would see a second copy of the source:
 ```sh
 git fetch origin
 git worktree add --no-track "../$(basename "$PWD")-<ISSUE_NUMBER>" \
-  -b v2/fix/<ISSUE_NUMBER>-<slug> origin/v2/main     # origin/v1/main for v1
+  -b v2/fix/<ISSUE_NUMBER>-<slug> origin/v2/main
 cd "../$(basename "$PWD")-<ISSUE_NUMBER>"
 npm install
 ```
@@ -307,8 +303,7 @@ token)"` puts your credential in a command line, where any local user or
 
 ## 6. Open the PR
 
-Target the base branch matching the work: **`v2/main`** for v2, **`v1/main`**
-for v1. Never `main`.
+Target **`v2/main`**. Never `main`, and never the retired `v1/main`.
 
 The body's **first line is `Closes #<ISSUE_NUMBER>`**.
 
@@ -347,7 +342,7 @@ _and_ the card says `In Review`.** Same script as step 1, different column —
 and it takes the **issue** number, not the PR's:
 
 ```sh
-npm run board:status -- --issue <ISSUE_NUMBER> --status "In Review"   # add --board 11 for a v1 issue
+npm run board:status -- --issue <ISSUE_NUMBER> --status "In Review"
 ```
 
 It prints `card: In Review` only when the post-edit re-read confirms the move;

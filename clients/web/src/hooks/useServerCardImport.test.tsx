@@ -1,3 +1,5 @@
+import { nestedObject } from "../test/fixtures/nestedJson";
+import { MAX_JSON_FORMAT_DEPTH } from "../utils/jsonFormat";
 import { ServerListReloadError } from "@inspector/core/react/useServers.js";
 import { describe, it, expect, vi } from "vitest";
 import { renderHook, act } from "@testing-library/react";
@@ -112,6 +114,18 @@ describe("useServerCardImport", () => {
     const { result } = setup({});
     expect(result.current.view).toEqual({ step: "target" });
     expect(result.current.canRetry).toBe(false);
+  });
+
+  it("previews a card past the depth bound compact", async () => {
+    const card = {
+      ...CARD,
+      _meta: { nested: nestedObject(MAX_JSON_FORMAT_DEPTH + 1) },
+    };
+    const { result } = setup({ [CARD_URL]: cardAnswer(card) });
+    await fetchFor(result, CARD_URL);
+    const { cardJson } = configureOf(result.current);
+    expect(cardJson).not.toContain("\n");
+    expect(JSON.parse(cardJson)).toEqual(card);
   });
 
   it("fetches a card URL into step 3 and adds the resolved server with its source", async () => {

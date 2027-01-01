@@ -1,6 +1,6 @@
 ---
 name: security-advisory
-description: "Take a privately reported vulnerability through this repo's security advisory flow — board it, verify who owns the code path, accept or reject, fix it in the private fork, ship to every affected release line, publish, then turn the card into public tracking. Use when a vulnerability is reported privately; when deciding whether an advisory is ours to fix; when looking up or creating its private fork; when answering a reporter; or when a GHSA-titled board card needs handling."
+description: "Take a privately reported vulnerability through this repo's security advisory flow — board it, verify who owns the code path, accept or reject, fix it in the private fork, ship the fix in a release, publish, then turn the card into public tracking. Use when a vulnerability is reported privately; when deciding whether an advisory is ours to fix; when looking up or creating its private fork; when answering a reporter; or when a GHSA-titled board card needs handling."
 disable-model-invocation: false
 ---
 
@@ -30,11 +30,13 @@ labels, milestone and board that public tracking takes — **when the reviewed
 fix is ready to land** (step 5), since the fix lands through an ordinary public
 PR and that PR needs an issue to close.
 
-⚠️ **How that tracking is created depends on the affected lines**, and only the
-v2 path is a conversion: a v2 issue is **converted** from the draft (filing one
-separately would duplicate both the issue and the card), while a v1 issue is
-**filed** on #11, because the draft is on #28 and cannot move there. Step 5 has
-the per-line sequence.
+⚠️ **That tracking is a conversion, never a second filing.** The issue is
+**converted** from the draft card on #28; filing one separately would duplicate
+both the issue and the card. Step 5 has the sequence.
+
+**v1 is out of scope.** It reached end of life on 2027-01-01 and gets no fixes of
+any kind. A report that affects only v1 is closed with the standard reply in
+step 2.
 
 ⚠️ **`/pr-flow` does not apply while the fix is in the private fork.** It
 requires a public issue and a public PR against the release branch — the
@@ -47,11 +49,11 @@ reviewed inside the private fork (step 4); once it is ready, it lands through
 | # | Step | Gate |
 | --- | --- | --- |
 | 1 | Advisory lands in state `triage` → **draft card** on board #28 | Mechanical |
-| 2 | **Verify the claim** — who owns the code path, and **which release lines are affected** | Judgment |
+| 2 | **Verify the claim** — who owns the code path, and **whether v2 is affected** | Judgment |
 | 3 | Valid → **accept** (`triage` → `draft`); invalid → close with a reason | **Human only** |
 | 4 | Create the **private fork**, fix and review there | Mechanical |
-| 5 | Turn the card into **public tracking** (convert for v2; file on #11 for v1), land the fix through an **ordinary public PR** on every affected line, release each, then **publish** the advisory | Mechanical, except **publishing: human only** |
-| 6 | **After publication**, bring the public issue(s) up to date with what the advisory disclosed | Mechanical |
+| 5 | Turn the card into **public tracking** (convert it), land the fix through an **ordinary public PR**, release it, then **publish** the advisory | Mechanical, except **publishing: human only** |
+| 6 | **After publication**, bring the public issue up to date with what the advisory disclosed | Mechanical |
 
 ### 1. Board it as a draft card
 
@@ -67,7 +69,7 @@ a real GitHub issue".
   reported date. The link first, because a maintainer reading the card has no
   other route back to the private advisory.
   **The card may carry the full analysis**: the vulnerability description, the
-  reproduction, the ownership verdict (step 2), the affected lines and the fix
+  reproduction, the ownership verdict (step 2), the affected versions and the fix
   plan. It is often the only place that analysis can live. An advisory has no
   comment API, REST or GraphQL, so research cannot be scripted into its thread,
   and the card is the one place the rest of the team can see it.
@@ -94,7 +96,7 @@ a real GitHub issue".
   up until it turned out not to be ours. At step 1 you have a report and
   nothing verified, so score what the report claims, mark it provisional in the
   body, and **re-score it at the end of step 2**, when you know whether the
-  code is ours and which lines it reaches. An advisory that turns out to be
+  code is ours and whether v2 is affected. An advisory that turns out to be
   upstream has its card deleted rather than re-scored (step 3).
   ⚠️ **Put the score's arithmetic in the draft body**, marked provisional and
   dated. `/issue-triage` says to record it as an issue comment, and a draft
@@ -134,7 +136,7 @@ gh api --paginate repos/modelcontextprotocol/inspector/security-advisories \
         | "\(.ghsa_id)\t\(.severity)\t\(.summary)"'
 ```
 
-### 2. Verify the claim — who owns the code path, and which lines it affects
+### 2. Verify the claim — who owns the code path, and whether v2 is affected
 
 Before assessing severity, establish that the vulnerable code is **ours**. A
 report can be entirely accurate about behavior the Inspector merely exhibits
@@ -159,45 +161,26 @@ published. Where the reporter would rather carry it over themselves, say so and
 let them. #2409 took the benign version of this path: the reporter withdrew the
 report here and raised it upstream.
 
-#### Which release lines are affected — ask it here, not at merge time
+#### Is v2 affected?
 
-⚠️ **An advisory is very nearly the only work the v1 line ever receives**, so
-this is exactly where assuming v2 does the most damage. `SECURITY.md` supports
-v1 for **security fixes only**, published under the `v1-latest` dist-tag, until
-its **end of life on January 1, 2027**, and
-its "What to Include" asks the reporter to state "whether it affects v2, v1, or
-both". Read what they said and then check it yourself — it is a request, not a
-required form field, so it is often absent and it is never authoritative when
-present. A v1-only advisory assumed to be
-v2 gets merged to a branch where the bug does not exist, and one affecting both
-lines leaves v1 **unpatched** while the advisory is published, which is the
-worst outcome this whole flow can produce.
+v2 is the only supported line, so this is the question that decides whether there
+is anything to fix. A report may have been written against v1: read which version
+the reporter names (`SECURITY.md` asks for it, but it is a request, not a required
+form field) and then **reproduce it on v2 yourself**. The two lines are separate
+codebases, so a v1 report proves nothing about v2 in either direction.
 
-⚠️ **From January 1, 2027, v1 is out of scope.** For a report that arrives on
-or after that date, leave v1 out of the affected set: it gets no fix. Keep v2
-in the set only if verification shows v2 is affected. If the set ends up empty
-because the report affects only v1, close it as out of scope at step 3 and
-answer it with "v1 is end-of-life as of 2027-01-01; please check whether this
-affects v2". Before that date, v1 is still a line to check and patch as below.
+**If only v1 is affected, it is out of scope.** v1 reached end of life on
+2027-01-01 and gets no fix, whatever the severity. Recommend closing the advisory
+at step 3, with this standard reply:
 
-So the outcome of step 2 is a **set** of affected lines, and each one is
-shipped on its own terms:
+> v1 is end-of-life as of 2027-01-01; please check whether this affects v2.
 
-| Line | Branch | Flow | Publishes to |
-| --- | --- | --- | --- |
-| v2 | `v2/main` | `fix branch → v2/main → (milestone) main` | `latest` |
-| v1 | `v1/main` | `fix branch → v1/main`, flat — **no merge into `main`** | `v1-latest` |
-
-**The two lines publish independently under separate dist-tags, so a v1 fix is
-not forward-ported** — if v2 is affected too, that is a second fix on `v2/main`,
-not a merge. Branch names carry the version segment either way
-(`v1/fix/…`, `v2/fix/…`).
+Say in the reply that we checked v2 and what we found, so the reporter knows it
+was looked at. The reply is posted by hand: advisories have no comment API.
 
 **Now re-score the card's Priority**, replacing the provisional one from step 1.
 This is the first point at which the rubric's severity axis has anything solid
-under it: you know the code is ours, you have reproduced it, and you know how
-many lines it reaches — and "affects both lines" is itself a severity input the
-provisional score could not have had.
+under it: you know the code is ours and you have reproduced it on v2.
 
 ### 3. Accept, or close
 
@@ -255,9 +238,8 @@ something you can quietly undo — it takes a re-scoped token or an admin in the
 UI. That asymmetry is the whole reason for the read-first rule above.
 
 Fix and review inside the fork. Its PRs and commits are private, so none of the
-normal public review flow applies there. Cut each fix branch from the base of
-the line it targets (`v2/main` for v2, `v1/main` for v1), **one per line step 2
-found affected** — in step 5 that branch is pushed to the public repo unchanged
+normal public review flow applies there. Cut the fix branch from
+`v2/main` — in step 5 that branch is pushed to the public repo unchanged
 and lands through an ordinary PR, so the fork's PRs are where the fix is
 _reviewed_, never where it is _merged_.
 
@@ -270,27 +252,23 @@ work exists at all. A card that sits in `Incoming` until it jumps to `Done`
 reports "unreviewed, nobody committed to it" for the entire time somebody is
 actively fixing it.
 
-### 5. Land the fix on every affected line, release, publish
+### 5. Land the fix, release, publish
 
 Publish **after** the fix has shipped in a release, never before — publishing
 discloses the vulnerability, so doing it while users have no upgrade available
 hands out a working exploit.
 
-⚠️ **"Shipped" means shipped on *every* affected line.** The two lines release
-independently under separate dist-tags, so v2 reaching `latest` says nothing
-about `v1-latest`. Publishing with one line still unpatched discloses a live
-vulnerability to the users who have no fix — and they are the users least able
-to move, since v1 is the deprecated line they are on because upgrading is hard.
+⚠️ **"Shipped" means on npm's `latest`, not merged to `v2/main`.** A fix on the
+develop branch reaches nobody until the milestone release publishes.
 
 ⚠️ **The patch stops being secret when it reaches the public repo, not at
 publish — and no path changes that.** Merging from the private fork would put
-the same commits on `v2/main` or `v1/main` at merge time, so going through the
-fork buys no secrecy. The public flow below exposes the fix a little earlier,
-when its branch is pushed and its PR opened, and the converted issue exposes
+the same commits on `v2/main` at merge time, so going through the fork buys no
+secrecy. The public flow below exposes the fix a little earlier, when its branch is pushed and its PR opened, and the converted issue exposes
 the card's title and body then too. So the window between landing and publish
 is not a period of secrecy to protect; it is a period of **exposure to anyone
 reading commits**, which is why it should be short. Land the fix close to the
-release rather than early, and publish as soon as every release is out.
+release rather than early, and publish as soon as the release is out.
 
 #### Landing through an ordinary public PR
 
@@ -298,49 +276,30 @@ The fix lands the way any other change does: a public issue, a public branch,
 a `/pr-flow` PR with normal CI, the required `DCO` / `build` checks, the
 Copilot loop and normal merge rules. **No ruleset is touched.** This replaced
 merging from the private fork (1.0.3, #2753), which needed the
-`required_status_checks` rule removed from the line's ruleset for the merge —
-private forks run no Actions, so `v2/main`'s required `DCO` and `v1/main`'s
-required `build` stay "Expected" forever there — left the commits unchecked by
-CI, and merged all of an advisory's fork PRs (v2 and v1) at once. v2.14.0 and
-1.0.4 shipped this way (#2872 / PR #2875, #2873 / PR #2876, #2874 / PR #2877
-with its v1 half #2878 / PR #2879).
+`required_status_checks` rule removed from the ruleset for the merge — private
+forks run no Actions, so `v2/main`'s required `DCO` stays "Expected" forever
+there — and left the commits unchecked by CI. v2.14.0 shipped this way (#2872 /
+PR #2875, #2873 / PR #2876, #2874 / PR #2877).
 
-When the fork's review is done, per affected line:
+When the fork's review is done:
 
 1. **Turn the card into public tracking.** Review the card body and **trim it
    before converting** — it becomes the body of an issue on a public repo, along
    with any analysis step 1 allowed onto it. The advisory is still private, so
    keep the advisory link and the fix, and take out anything that would hand a
    reader a working exploit (a PoC, reproduction steps, a reporter's details).
-   Then:
+   Then **convert** the draft card on #28 and give the issue the `v2` label, a
+   type label, and the milestone of the release that will ship the fix.
 
-   | Affected | Public issue | Labels | Milestone | Board |
-   | --- | --- | --- | --- | --- |
-   | v2 | **Convert** the draft card on #28 | `v2` + a type label | the release that will ship the fix | #28 — the converted card is already there |
-   | v1 | **File** through `/issue-create` | `v1` + a type label | **none** — every milestone is a v2 release bucket | **#11**, Status only (no Priority field) |
-   | both | **Convert** for v2 _and_ **file** for v1, as above | | | |
-
-   ⚠️ **Convert the v2 issue — never file it.** GitHub's "Convert to issue"
-   creates a **new** issue from the draft; there is no way to point an
-   existing card at an issue you filed separately. Filing the v2 issue by hand
-   and then converting produces two issues and two cards. Do **not** run
-   `/issue-create`'s add-card step for the converted card: it already exists.
-
-   **For an advisory affecting both lines**, v2 takes the conversion because
-   the draft is already on #28 and v2 is the line with a milestone to record.
-   The v1 issue is filed, which is not a contradiction: there is no second
-   draft to convert. **Cross-link the two** so neither reads as the whole
-   story.
-
-   **For a v1-only advisory** the draft is on the wrong board and cannot be
-   moved there by converting: file the `v1` issue on #11, then **delete** the
-   #28 draft rather than converting it — a converted card would put a `v1`
-   issue on #28, which the board audit reports as a wrong-board card.
+   ⚠️ **Convert it — never file it.** GitHub's "Convert to issue" creates a
+   **new** issue from the draft; there is no way to point an existing card at an
+   issue you filed separately. Filing the issue by hand and then converting
+   produces two issues and two cards. Do **not** run `/issue-create`'s add-card
+   step for the converted card: it already exists.
 2. **Push the fork branch to the public repo** under the standard name,
-   `v2/fix/<N>-<slug>` or `v1/fix/<N>-<slug>`, where `<N>` is that line's issue
-   from (1). Push the fork's commits unchanged; they are already reviewed and
+   `v2/fix/<N>-<slug>`, where `<N>` is the issue from (1). Push the fork's commits unchanged; they are already reviewed and
    must already carry their DCO signoff.
-3. **Open an ordinary PR** against `v2/main` / `v1/main` with `Closes #<N>` as
+3. **Open an ordinary PR** against `v2/main` with `Closes #<N>` as
    the body's first line, and follow `/pr-flow` from its step 6 on: link the
    issue, move the card to In Review, run the Copilot loop. Say in the body
    that the fix was developed and reviewed in the advisory's private fork, and
@@ -350,14 +309,13 @@ When the fork's review is done, per affected line:
    open them as **stacked** PRs (`/pr-flow`, step 2) rather than one combined
    PR.
 4. **Merge, close the issue and move its card to `Done`** (`/pr-flow`, step 9),
-   then **close the fork's PRs unmerged**. The fix is on the line through the
+   then **close the fork's PRs unmerged**. The fix is on `v2/main` through the
    public PR; merging the fork's copy would land it twice.
 
-**Then release on every affected line.** Do not hand this off to the release
+**Then release.** Do not hand this off to the release
 skill. It is `disable-model-invocation: true`, so a pointer to it from here is
 a dead end for the model anyway — a maintainer invokes `/release` themselves.
-Say which lines need a release and stop there. A v1 fix takes no merge into
-`main` at all and publishes straight from `v1/main`.
+Say that the fix needs a release and stop there.
 
 ⚠️ **Publishing is irreversible and human-gated.** It makes the advisory
 public, and there is no undo. Same rule as accepting: recommend, never perform.
@@ -368,14 +326,14 @@ request the **CVE** (optional, and the advisory is the only place to ask) and
 person then has to accept, so an unadded reporter is simply never credited, and
 that is the failure nobody notices because nothing reports it.
 
-### 6. After publication, bring the public issues up to date
+### 6. After publication, bring the public issue up to date
 
-The public tracking already exists — it was created in step 5 and its issues
-closed when the PRs merged — so there is nothing to convert or file here. What
-publication changes is what may be said: the issue bodies were trimmed to what
-was safe while the advisory was private. **Edit them only where that left them
+The public tracking already exists — it was created in step 5 and the issue
+closed when the PR merged — so there is nothing to convert or file here. What
+publication changes is what may be said: the issue body was trimmed to what
+was safe while the advisory was private. **Edit it only where that left it
 misleading**, typically to point at the published advisory and add what it now
-discloses. The cards stay in `Done`.
+discloses. The card stays in `Done`.
 
 ## API facts worth not re-deriving
 
@@ -390,4 +348,4 @@ All verified against the live API.
 | Fork deletion | Needs the `delete_repo` OAuth scope; a default `gh` token lacks it |
 | Comments | **No API at all**, REST or GraphQL. UI-only |
 | Board writes | Not automatable — no `PROJECT_TOKEN`, and `GITHUB_TOKEN` cannot hold `organization projects: write` |
-| Affected lines | `SECURITY.md` **asks** for v2 / v1 / both — a request, not a required field. Read it, never rely on it |
+| Affected version | `SECURITY.md` **asks** for it — a request, not a required field. Read it, never rely on it |

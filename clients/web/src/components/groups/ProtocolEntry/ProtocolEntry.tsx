@@ -43,6 +43,10 @@ import {
   extractResultType,
   extractSubscriptionId,
 } from "../protocolUtils.js";
+import {
+  compactJsonValue,
+  JSON_TOO_DEEP_NOTICE,
+} from "../../../utils/jsonFormat";
 import { isReplayableProtocolMethod } from "../../../utils/replayableProtocolMethods";
 import {
   replayableParams,
@@ -349,8 +353,10 @@ function statusLabel(status: "success" | "error" | "pending"): string {
   return "Pending";
 }
 
+// Compact: ContentViewer indents it, within its own bounds. A message nested too
+// deeply to serialize is named as such rather than thrown on during render.
 function serializeMessage(value: unknown): string {
-  return JSON.stringify(value);
+  return compactJsonValue(value) ?? JSON_TOO_DEEP_NOTICE;
 }
 
 // The JSON-RPC error carried by a message — either the folded error `response`

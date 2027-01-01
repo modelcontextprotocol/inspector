@@ -1,6 +1,8 @@
 name: Bug report
 description: Report something broken in the Inspector (web, CLI, or TUI)
-labels: ["bug"]
+# `v2` is static because v2 is the only supported line: v1 reached end of life
+# on 2027-01-01. A report whose Inspector version is 1.x is closed at triage.
+labels: ["bug", "v2"]
 body:
   - type: markdown
     attributes:
@@ -18,19 +20,10 @@ body:
         > [private advisory process](https://github.com/modelcontextprotocol/inspector/security/advisories/new)
         > instead — see [`SECURITY.md`](https://github.com/modelcontextprotocol/inspector/blob/main/SECURITY.md).
 
-  - type: dropdown
-    id: version-line
-    attributes:
-      label: Which version line?
-      description: >
-        v2 is the current Inspector. v1 is deprecated, takes **security
-        fixes only**, and reaches end of life on **January 1, 2027**, so a v1
-        bug report gets a different answer. When in doubt, it's v2.
-      options:
-        - v2 — current (`@modelcontextprotocol/inspector@latest`)
-        - v1 — deprecated (`@v1-latest`, security fixes only until 2027-01-01)
-    validations:
-      required: true
+        > **This form is for v2.** v1 reached end of life on January 1, 2027 and
+        > gets no fixes of any kind. If you are on 1.x, please
+        > [upgrade](https://github.com/modelcontextprotocol/inspector/blob/main/docs/v1-to-v2-migration.md)
+        > and check whether the bug is still there.
 
   - type: dropdown
     id: client
@@ -49,7 +42,7 @@ body:
     id: inspector-version
     attributes:
       label: Inspector version
-      description: The version you actually ran, not "latest".
+      description: The version you actually ran, not "latest". It must be 2.x.
       placeholder: "2.0.0"
     validations:
       required: true
@@ -59,8 +52,8 @@ body:
     attributes:
       label: Node version
       description: >
-        Output of `node --version`. The current v2 line requires Node ^22.23.4,
-        ^24.22.1 or >=26.12.1; the deprecated v1 line has its own, older floor.
+        Output of `node --version`. The Inspector requires Node ^22.23.4,
+        ^24.22.1 or >=26.12.1.
       placeholder: "v22.23.4"
     validations:
       required: true

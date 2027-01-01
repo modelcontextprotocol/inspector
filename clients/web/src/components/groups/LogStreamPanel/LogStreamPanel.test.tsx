@@ -4,6 +4,7 @@ import type { LoggingLevel } from "@modelcontextprotocol/client";
 import { renderWithMantine, screen } from "../../../test/renderWithMantine";
 import { LogStreamPanel } from "./LogStreamPanel";
 import type { LogEntryData } from "../../elements/LogEntry/LogEntry";
+import { unserializableValue } from "../../../test/fixtures/nestedJson";
 
 const allVisible: Record<LoggingLevel, boolean> = {
   debug: true,
@@ -289,5 +290,25 @@ describe("LogStreamPanel", () => {
         screen.getByRole("button", { name: "More actions" }),
       ).toBeInTheDocument();
     });
+  });
+
+  it("searches past an entry whose data cannot be serialized", () => {
+    const deep: LogEntryData = {
+      receivedAt: new Date("2026-03-17T10:00:05Z"),
+      params: {
+        level: "info",
+        data: unserializableValue(),
+        logger: "deep-logger",
+      },
+    };
+    const props = { ...baseProps, entries: [...entries, deep] };
+    const { rerender } = renderWithMantine(
+      <LogStreamPanel {...props} filterText="server started" />,
+    );
+    expect(screen.getByText("Server started")).toBeInTheDocument();
+    expect(screen.queryByText("[deep-logger]")).toBeNull();
+    // Its other fields stay searchable.
+    rerender(<LogStreamPanel {...props} filterText="deep-logger" />);
+    expect(screen.getByText("[deep-logger]")).toBeInTheDocument();
   });
 });

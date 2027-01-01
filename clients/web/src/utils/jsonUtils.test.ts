@@ -8,6 +8,8 @@ import {
   hasMissingRequiredFields,
   applySchemaConstants,
   seedSchemaValues,
+  readFieldSchema,
+  withReadableKeywords,
 } from "./jsonUtils";
 import type { InspectorFormSchema } from "./jsonUtils";
 
@@ -270,6 +272,12 @@ describe("hasMissingRequiredFields", () => {
 
   it("is false when no fields are required", () => {
     expect(hasMissingRequiredFields({ type: "object" }, {})).toBe(false);
+  });
+
+  it("ignores a `required` list with something other than a name in it", () => {
+    const required: unknown = ["name", { toString: 1 }];
+    const malformed = { type: "object", required } as InspectorFormSchema;
+    expect(hasMissingRequiredFields(malformed, {})).toBe(false);
   });
 
   it("is true when a required field is absent, null, or empty", () => {
@@ -669,5 +677,58 @@ describe("root composition (#2123)", () => {
     };
     expect(hasMissingRequiredFields(schema, {})).toBe(true);
     expect(hasMissingRequiredFields(schema, { a: "x" })).toBe(false);
+  });
+});
+
+describe("withReadableKeywords", () => {
+  it("returns a correctly typed schema as the same object", () => {
+    const schema = {
+      type: "string",
+      title: "",
+      minLength: 0,
+      enum: ["a", 1],
+      enumNames: undefined,
+      default: { any: "type" },
+      "x-vendor": 1,
+      constructor: 2,
+    };
+    expect(withReadableKeywords(schema)).toBe(schema);
+  });
+
+  it.each([
+    ["title", 1],
+    ["description", ["a"]],
+    ["minLength", "1"],
+    ["maxLength", [1]],
+    ["minimum", {}],
+    ["maximum", null],
+    ["minItems", true],
+    ["maxItems", "2"],
+    ["enum", "ab"],
+    ["enumNames", ["a", 1]],
+    ["required", "name"],
+    ["required", ["name", { toString: 1 }]],
+    ["properties", []],
+    ["items", [{}]],
+    ["allOf", {}],
+    ["anyOf", {}],
+    ["oneOf", 1],
+  ])("leaves out a `%s` of the wrong type", (keyword, value) => {
+    expect(withReadableKeywords({ type: "string", [keyword]: value })).toEqual({
+      type: "string",
+    });
+  });
+
+  it("reads something that is not a schema as an empty one", () => {
+    expect(withReadableKeywords(null)).toEqual({});
+    expect(withReadableKeywords(true)).toEqual({});
+  });
+
+  it("checks what a nullable union's branch contributes too", () => {
+    const field = readFieldSchema({
+      anyOf: [{ type: "string", title: { a: 1 } }, { type: "null" }],
+    });
+    expect(field.type).toBe("string");
+    expect(field.title).toBeUndefined();
   });
 });

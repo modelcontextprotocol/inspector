@@ -17,6 +17,10 @@ import {
   resolveCatalogPath,
   skillCatalogLimitParser,
 } from "@inspector/core/mcp/node/index.js";
+import {
+  MAX_RESPONSE_SIZE_DESCRIPTION,
+  parseMaxResponseSize,
+} from "@inspector/core/cli/handlers/max-response-size.js";
 import type { ServerProtocolEra } from "@inspector/core/mcp/types.js";
 import { loadRunnerClientConfig } from "@inspector/core/client/runner.js";
 import { readInspectorVersion } from "@inspector/core/node/version.js";
@@ -66,6 +70,11 @@ export async function runTui(args?: string[]): Promise<void> {
       parseProtocolEra,
     )
     .option(
+      "--max-response-size <mb>",
+      MAX_RESPONSE_SIZE_DESCRIPTION,
+      parseMaxResponseSize,
+    )
+    .option(
       "--skill-catalog-max-skills <n>",
       "Skills catalog budget: the most skills one multi-skill verification run reads (positive integer; overrides the file's skillCatalogMaxSkills; default 256). Bounds the Skills pane's v (verify all); Enter verifies one skill in full",
       skillCatalogLimitParser("--skill-catalog-max-skills"),
@@ -113,6 +122,7 @@ export async function runTui(args?: string[]): Promise<void> {
     cwd?: string;
     header?: Record<string, string>;
     protocolEra?: ServerProtocolEra;
+    maxResponseSize?: number;
     skillCatalogMaxSkills?: number;
     skillCatalogMaxBytes?: number;
     clientId?: string;
@@ -138,6 +148,7 @@ export async function runTui(args?: string[]): Promise<void> {
     env: options.e,
     headers: options.header,
     protocolEra: options.protocolEra,
+    maxResponseSizeMb: options.maxResponseSize,
     skillCatalogMaxSkills: options.skillCatalogMaxSkills,
     skillCatalogMaxBytes: options.skillCatalogMaxBytes,
     transport: options.transport,

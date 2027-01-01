@@ -8,6 +8,7 @@ import {
   X_MCP_HEADER_KEY,
 } from "@inspector/core/json/xMcpHeader.js";
 import type { Tool } from "@modelcontextprotocol/client";
+import { OVERFLOW_DEPTH } from "../fixtures/nestedJson";
 
 function tool(inputSchema: Tool["inputSchema"]): Tool {
   return { name: "t", inputSchema };
@@ -265,6 +266,75 @@ describe("scanXMcpHeaderDeclarations", () => {
       not: null,
     });
     expect(scan.valid).toBe(true);
+  });
+
+  it("finds an annotation however deeply it nests", () => {
+    const wrap = (levels: number, step: (inner: unknown) => unknown) => {
+      let schema: unknown = { type: "string", "x-mcp-header": "Deep" };
+      for (let i = 0; i < levels; i++) schema = step(schema);
+      return schema;
+    };
+    const reachable = scanXMcpHeaderDeclarations(
+      wrap(OVERFLOW_DEPTH, (inner) => ({ properties: { a: inner } })),
+    );
+    expect(reachable.valid).toBe(true);
+    if (!reachable.valid) return;
+    expect(reachable.declarations).toHaveLength(1);
+    expect(reachable.declarations[0]?.path).toHaveLength(OVERFLOW_DEPTH);
+
+    const unreachable = scanXMcpHeaderDeclarations(
+      wrap(OVERFLOW_DEPTH, (inner) => ({ items: inner })),
+    );
+    expect(unreachable.valid).toBe(false);
+  });
+
+  /** A chain of objects with an annotated string beside each link. */
+  const annotatedChain = (levels: number, key: string) => {
+    let schema: Record<string, unknown> = {};
+    for (let i = levels; i > 0; i--) {
+      schema = {
+        properties: {
+          [`h${i}`]: { type: "string", "x-mcp-header": `H${i}` },
+          [key]: schema,
+        },
+      };
+    }
+    return schema;
+  };
+
+  it("keeps a schema whose annotated paths are long but within the limit", () => {
+    const scan = scanXMcpHeaderDeclarations(annotatedChain(500, "a"));
+    expect(scan.valid).toBe(true);
+    if (!scan.valid) return;
+    expect(scan.declarations).toHaveLength(500);
+  });
+
+  it.each([
+    ["deep chain", () => annotatedChain(OVERFLOW_DEPTH, "a")],
+    ["few levels under long names", () => annotatedChain(50, "k".repeat(2000))],
+  ])(
+    "refuses the whole tool when its paths add up past the limit: %s",
+    (_n, make) => {
+      const scan = scanXMcpHeaderDeclarations(make());
+      expect(scan.valid).toBe(false);
+      if (scan.valid) return;
+      expect(scan.reason).toContain("more than the Inspector reads");
+      expect(scan.reason.length).toBeLessThan(300);
+    },
+  );
+
+  it("reports the first fault in declaration order", () => {
+    const scan = scanXMcpHeaderDeclarations({
+      properties: {
+        outer: { properties: { first: { "x-mcp-header": "" } } },
+        second: { "x-mcp-header": "" },
+      },
+      items: { "x-mcp-header": "Off" },
+    });
+    expect(scan).toEqual({
+      valid: false,
+      reason: "outer.first: x-mcp-header MUST be a non-empty string",
+    });
   });
 });
 

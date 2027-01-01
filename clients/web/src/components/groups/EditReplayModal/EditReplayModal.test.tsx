@@ -4,6 +4,12 @@ import { renderWithMantine, screen } from "../../../test/renderWithMantine";
 import { getAceText, setAceText } from "../../../test/aceEditor";
 import type { Tool } from "@modelcontextprotocol/client";
 import { EditReplayModal } from "./EditReplayModal";
+import {
+  nestedObject,
+  OVERFLOW_DEPTH,
+  unserializableValue,
+} from "../../../test/fixtures/nestedJson";
+import { MAX_JSON_FORMAT_DEPTH } from "../../../utils/jsonFormat";
 
 const TOOLS: Tool[] = [
   {
@@ -303,4 +309,39 @@ describe("EditReplayModal", () => {
     rerender(<EditReplayModal {...baseProps} params={{ name: "echo" }} />);
     expect(getAceText()).toBe('{\n  "name": "echo"\n}');
   });
+
+  it("seeds params past the depth bound compact and sends them unchanged", async () => {
+    const onSend = vi.fn();
+    const params = {
+      name: "echo",
+      arguments: { payload: nestedObject(MAX_JSON_FORMAT_DEPTH + 1) },
+    };
+    renderWithMantine(
+      <EditReplayModal {...baseProps} params={params} onSend={onSend} />,
+    );
+    expect(getAceText()).toBe(JSON.stringify(params));
+    await userEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(JSON.stringify(onSend.mock.lastCall?.[0])).toBe(
+      JSON.stringify(params),
+    );
+  });
+
+  it.each([
+    ["cannot be shown", unserializableValue],
+    ["are too deep to check", () => nestedObject(OVERFLOW_DEPTH)],
+  ])(
+    "blocks Send, rather than sending no params, when they %s",
+    async (_n, make) => {
+      renderWithMantine(
+        <EditReplayModal
+          {...baseProps}
+          params={{ name: "echo", arguments: { payload: make() } }}
+        />,
+      );
+      expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+      expect(screen.getByText(/too deeply/)).toBeInTheDocument();
+      await setAceText('{"name":"echo"}');
+      expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
+    },
+  );
 });

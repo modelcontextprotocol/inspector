@@ -100,8 +100,9 @@ export interface RemoteForm {
   warnings: string[];
 }
 
-function controlFor(
-  input: ServerCardInput,
+/** The control for an input's declaration. Also used for package arguments. */
+export function controlFor(
+  input: Pick<ServerCardInput, "choices" | "format">,
   secret: boolean,
 ): RemoteFieldControl {
   // Secret first: a select would show the chosen secret, and every offered

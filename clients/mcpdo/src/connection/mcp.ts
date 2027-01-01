@@ -75,6 +75,10 @@ import {
   withConnectTimeout,
 } from "@inspector/core/cli/handlers/connect-timeout.js";
 import {
+  MAX_RESPONSE_SIZE_DESCRIPTION,
+  parseMaxResponseSize,
+} from "@inspector/core/cli/handlers/max-response-size.js";
+import {
   CONNECTION_RPC_METHODS,
   type MethodArgs,
 } from "@inspector/core/cli/handlers/method-types.js";
@@ -580,6 +584,11 @@ function registerConnect(program: CommandType): void {
       },
     )
     .option(
+      "--max-response-size <mb>",
+      MAX_RESPONSE_SIZE_DESCRIPTION,
+      parseMaxResponseSize,
+    )
+    .option(
       "--era <era>",
       "Protocol era to negotiate: legacy (default), auto, or modern. " +
         "Overrides the catalog/config entry's protocolEra; the only way to " +
@@ -718,6 +727,9 @@ function registerConnect(program: CommandType): void {
         cwd: cmdOpts.cwd ? path.resolve(cmdOpts.cwd as string) : undefined,
         env: cmdOpts.e as Record<string, string> | undefined,
         headers: cmdOpts.header as Record<string, string> | undefined,
+        // Overrides the entry's maxResponseSizeMb; crosses to the daemon with
+        // the rest of the resolved settings.
+        maxResponseSizeMb: cmdOpts.maxResponseSize as number | undefined,
         // Turns on oauth.dpop in the resolved settings, which cross to the
         // daemon with the rest of them (#3193).
         dpop: cmdOpts.dpop === true,
@@ -796,6 +808,7 @@ function registerConnect(program: CommandType): void {
           env: serverOptions.env,
           headers: serverOptions.headers,
           connectTimeout: cmdOpts.connectTimeout as number | undefined,
+          maxResponseSizeMb: serverOptions.maxResponseSizeMb,
           era: cmdOpts.era as ServerProtocolEra | undefined,
           elicit: cmdOpts.elicit as ElicitCapabilityMode | undefined,
           ema: cmdOpts.ema === true,

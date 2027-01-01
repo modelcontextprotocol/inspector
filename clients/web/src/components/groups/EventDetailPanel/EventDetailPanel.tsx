@@ -3,7 +3,7 @@
  * See the comment on `EventDetailPanel` below.
  */
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   Accordion,
   Alert,
@@ -296,6 +296,15 @@ export function EventDetailPanel({
 }: EventDetailPanelProps) {
   const { name, description, delivery, inputSchema, payloadSchema } = eventType;
   const formSchema = toFormSchema(inputSchema) ?? {};
+  // Memoized: every keystroke in the form re-renders this panel.
+  const inputSchemaText = useMemo(
+    () => formatPayload(inputSchema),
+    [inputSchema],
+  );
+  const payloadSchemaText = useMemo(
+    () => (payloadSchema ? formatPayload(payloadSchema) : undefined),
+    [payloadSchema],
+  );
   const modes = subscribableModes(eventType);
   const mirrored = mirroredEventHeaders(eventType);
   // A plain local launch reports the bind address (`http://127.0.0.1:…`),
@@ -337,14 +346,14 @@ export function EventDetailPanel({
             <Accordion.Item value="input">
               <Accordion.Control>Input schema</Accordion.Control>
               <Accordion.Panel>
-                <SchemaBlock>{formatPayload(inputSchema)}</SchemaBlock>
+                <SchemaBlock>{inputSchemaText}</SchemaBlock>
               </Accordion.Panel>
             </Accordion.Item>
             <Accordion.Item value="payload">
               <Accordion.Control>Payload schema</Accordion.Control>
               <Accordion.Panel>
-                {payloadSchema ? (
-                  <SchemaBlock>{formatPayload(payloadSchema)}</SchemaBlock>
+                {payloadSchemaText !== undefined ? (
+                  <SchemaBlock>{payloadSchemaText}</SchemaBlock>
                 ) : (
                   <SectionNote>
                     No payload schema: occurrences are not validated.

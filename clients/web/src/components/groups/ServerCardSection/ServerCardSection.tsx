@@ -55,7 +55,7 @@ import type {
   FoundServerCard,
   ServerCardDocumentState,
 } from "@inspector/core/extension/server-card/serverCardDocument.js";
-import { ContentViewer } from "../../elements/ContentViewer/ContentViewer";
+import { JsonValueViewer } from "../../elements/JsonValueViewer/JsonValueViewer";
 import { useTickingClock } from "../../../hooks/useTickingClock";
 
 export interface ServerCardSectionProps {
@@ -167,8 +167,8 @@ function ExtensionsInfoRow({ entry }: { entry: ExtensionsInfoEntry }) {
         </MetaText>
       )}
       <Collapse in={open}>
-        <ContentViewer
-          block={{ type: "text", text: JSON.stringify(entry.value, null, 2) }}
+        <JsonValueViewer
+          value={entry.value}
           copyable
           jsonLabel={`${entry.key} extensions info JSON`}
         />
@@ -302,8 +302,8 @@ function FoundCard({ found }: { found: FoundServerCard }) {
         <Accordion.Item value="card-json">
           <Accordion.Control>Card JSON</Accordion.Control>
           <Accordion.Panel>
-            <ContentViewer
-              block={{ type: "text", text: JSON.stringify(card, null, 2) }}
+            <JsonValueViewer
+              value={card}
               copyable
               jsonLabel="Server Card JSON"
             />

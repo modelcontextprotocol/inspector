@@ -1,6 +1,8 @@
 import { describe, it, expect } from "vitest";
 import { renderWithMantine, screen } from "../../../test/renderWithMantine";
 import { LogEntry, type LogEntryData } from "./LogEntry";
+import { unserializableValue } from "../../../test/fixtures/nestedJson";
+import { JSON_TOO_DEEP_NOTICE } from "../../../utils/jsonFormat";
 
 const baseEntry = (
   overrides: Partial<LogEntryData["params"]>,
@@ -52,5 +54,12 @@ describe("LogEntry", () => {
     expect(screen.getByText("warning")).toBeInTheDocument();
     expect(screen.getByText("[transport]")).toBeInTheDocument();
     expect(screen.getByText("compact message")).toBeInTheDocument();
+  });
+
+  it("shows a notice for data that cannot be serialized", () => {
+    renderWithMantine(
+      <LogEntry entry={baseEntry({ data: unserializableValue() })} />,
+    );
+    expect(screen.getByText(JSON_TOO_DEEP_NOTICE)).toBeInTheDocument();
   });
 });

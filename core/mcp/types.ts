@@ -230,6 +230,13 @@ export type StoredMCPServer = MCPServerConfig & {
    */
   maxFetchRequests?: number;
   /**
+   * The most of one HTTP response the Inspector accepts from this server, in
+   * MB. See {@link InspectorServerSettings.maxResponseSizeMb}.
+   * Inspector-specific. Omitted on disk when it equals
+   * `DEFAULT_MAX_RESPONSE_SIZE_MB`.
+   */
+  maxResponseSizeMb?: number;
+  /**
    * The maximum number of skills whose files are read in one skills
    * verification run (#2294). Omitted on disk when it equals
    * `SKILL_MAX_CATALOG_SKILLS`. Must be a positive integer
@@ -1212,6 +1219,16 @@ export interface InspectorServerSettings {
    * render; defaults to `DEFAULT_MAX_FETCH_REQUESTS`. `0` means unlimited.
    */
   maxFetchRequests: number;
+  /**
+   * The most of one HTTP response the Inspector accepts from this server, in MB
+   * (1024 * 1024 bytes), counted after decompression: a whole number from 1 to
+   * `MAX_RESPONSE_SIZE_MB_CEILING`, with no unlimited value. It bounds a JSON
+   * reply and, over SSE, each single event, so the same result is accepted or
+   * refused either way. Optional: absent means `DEFAULT_MAX_RESPONSE_SIZE_MB`,
+   * resolved by `resolveMaxResponseBytes` (`core/mcp/responseSize.ts`). Read at
+   * connect time; no effect on stdio.
+   */
+  maxResponseSizeMb?: number;
   /**
    * Catalog budget for skills verification (#2294): the most skills, and the
    * most bytes, one run reads. Optional rather than concrete like

@@ -42,7 +42,7 @@
     "ink-select-input": "^6.2.0",
     "esbuild": "^0.28.2",
     "rolldown": "1.4.0",
-    "minimatch": "^11.0.4"
+    "minimatch": "^11.0.25"
   },
   "devDependencies": {
     "@types/react": "^19.2.14",

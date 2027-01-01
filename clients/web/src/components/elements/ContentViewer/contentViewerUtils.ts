@@ -11,6 +11,7 @@ import {
   findDuplicateObjectKey,
   findUnsendableNumberLiteral,
 } from "../../../utils/jsonObjectDraft";
+import { reformatIsBounded } from "../../../utils/jsonFormat";
 
 /**
  * The renderer family a MIME type maps to. `ContentViewer` switches on this to
@@ -145,109 +146,6 @@ export function formatJson(content: string): string {
   } catch {
     return content;
   }
-}
-
-/**
- * Deepest array/object nesting {@link formatJson} and
- * {@link formatJsonDocument} will reindent. Deeper payloads are shown as they
- * arrived.
- *
- * `JSON.stringify(…, null, 2)` indents every line by two spaces per level of
- * nesting, so without a bound the output grows superlinearly with depth.
- * Unlike the XML formatter's indent, `JSON.stringify`'s cannot be capped, so
- * the payload falls back to its original text instead, as it already does when
- * reindenting would misstate a value. 64 levels is well past real-world JSON
- * (deeply nested schemas stay in the low tens). The depth bound also keeps the
- * recursive serialization and checks within reach of the engine's stack; the
- * output size itself is bounded by {@link MAX_JSON_FORMAT_GROWTH_FACTOR}.
- */
-export const MAX_JSON_FORMAT_DEPTH = 64;
-
-/**
- * How many characters per input character reindenting may add, before
- * {@link MAX_JSON_FORMAT_GROWTH_ALLOWANCE}. Above it the payload is shown as
- * it arrived.
- *
- * A depth bound alone keeps the output linear, but with a large constant: each
- * value gets its own line indented by up to `2 * MAX_JSON_FORMAT_DEPTH`
- * columns. So the indentation reindenting would add is predicted from the text
- * (see {@link measureJsonReformat}) and capped relative to the input. Ordinary
- * minified JSON a few levels deep grows by about two to four times when
- * pretty-printed; 8 leaves room for documents deeper than that, and keeps the
- * formatted text linear in the input (about 14 times at worst; see
- * {@link JsonReformatMeasure.growth} for what the estimate leaves out).
- */
-export const MAX_JSON_FORMAT_GROWTH_FACTOR = 8;
-
-/**
- * Characters of reindentation always allowed regardless of input size, so a
- * small document formats whatever its shape. 64 KiB of indentation is trivial
- * to render.
- */
-export const MAX_JSON_FORMAT_GROWTH_ALLOWANCE = 64 * 1024;
-
-/** What reindenting a JSON text would cost: see {@link measureJsonReformat}. */
-export interface JsonReformatMeasure {
-  /** Deepest array/object nesting. */
-  maxDepth: number;
-  /**
-   * Upper estimate of the structural characters `JSON.stringify(…, null, 2)`
-   * adds: a newline plus two spaces per level before every element, member and
-   * closing bracket, and a space after every colon. Empty containers are
-   * overcounted, and whitespace already in the input is not subtracted, so for
-   * structure this errs high. Two re-spellings are not counted: a lone
-   * surrogate in a string is escaped (one character becomes six), and a number
-   * literal in exponent form may be printed in full (`1e20` becomes 21
-   * digits). Each is bounded per character of input, so with them the
-   * formatted text stays within about 14 times the input plus
-   * {@link MAX_JSON_FORMAT_GROWTH_ALLOWANCE}: still linear.
-   */
-  growth: number;
-}
-
-/**
- * Measure a JSON text for {@link reformatsFaithfully}'s size bounds in a
- * single linear scan. Brackets and punctuation inside string literals (and
- * escaped quotes within them) are skipped. Used on text that has already
- * parsed, so it need not validate anything.
- */
-export function measureJsonReformat(text: string): JsonReformatMeasure {
-  let depth = 0;
-  let maxDepth = 0;
-  let growth = 0;
-  let inString = false;
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i];
-    if (inString) {
-      if (ch === "\\") i++;
-      else if (ch === '"') inString = false;
-    } else if (ch === '"') {
-      inString = true;
-    } else if (ch === "[" || ch === "{") {
-      depth++;
-      if (depth > maxDepth) maxDepth = depth;
-      growth += 1 + 2 * depth;
-    } else if (ch === ",") {
-      growth += 1 + 2 * depth;
-    } else if (ch === "]" || ch === "}") {
-      depth--;
-      growth += 1 + 2 * depth;
-    } else if (ch === ":") {
-      growth += 1;
-    }
-  }
-  return { maxDepth, growth };
-}
-
-/** Whether reindenting this JSON text stays within the size bounds. */
-function reformatIsBounded(text: string): boolean {
-  const { maxDepth, growth } = measureJsonReformat(text);
-  return (
-    maxDepth <= MAX_JSON_FORMAT_DEPTH &&
-    growth <=
-      MAX_JSON_FORMAT_GROWTH_FACTOR * text.length +
-        MAX_JSON_FORMAT_GROWTH_ALLOWANCE
-  );
 }
 
 /**

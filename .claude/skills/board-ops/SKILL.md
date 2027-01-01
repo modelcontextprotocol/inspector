@@ -1,6 +1,6 @@
 ---
 name: board-ops
-description: "gh recipes for the Inspector project boards — add a card, move its Status, set or re-score its Priority, delete a card, and recover from a deleted single-select option. Covers board #28 (v2) and board #11 (v1), their node/field/option IDs, and the option-deletion hazard."
+description: "gh recipes for the Inspector project boards — add a card, move its Status, set or re-score its Priority, delete a card, and recover from a deleted single-select option. Covers board #28 (v2), its node/field/option IDs, and the option-deletion hazard."
 disable-model-invocation: false
 ---
 
@@ -16,15 +16,15 @@ unboarded issues in, the priority rubric, the board audit).
 
 ## Which board
 
-| Version label | Board | Owner | Has a Priority field? |
-| --- | --- | --- | --- |
-| `v2` | [#28](https://github.com/orgs/modelcontextprotocol/projects/28) | `modelcontextprotocol` | Yes |
-| `v1` | [#11](https://github.com/orgs/modelcontextprotocol/projects/11) | `modelcontextprotocol` | **No** |
+Everything goes on [#28](https://github.com/orgs/modelcontextprotocol/projects/28),
+an **org** project, so every command takes `--owner modelcontextprotocol`.
 
-Both are **org** projects, so every command takes `--owner modelcontextprotocol`.
-The two projects have their own field and option IDs and none of them are
-interchangeable — a #28 id passed to #11 is rejected with "option Id does not
-belong to the field", so the mistake is at least loud.
+Board [#11](https://github.com/orgs/modelcontextprotocol/projects/11) is the
+historical record of the v1 line, which reached end of life on 2027-01-01. Don't
+add cards to it. It has its own field and option IDs and no Priority field, so a
+#28 id passed to it is rejected with "option Id does not belong to the field". The
+`board:*` scripts still take `--board 11`, and `board:sweep` and `board:audit` still
+read it.
 
 ## Finding a card without trusting `--limit`
 
@@ -124,29 +124,6 @@ rubric in `/issue-triage`; don't eyeball it.
 | Medium | `da944a9c` | 6–8 |
 | Low | `d67ac7ce` | ≤5 |
 
-## V1 board (#11) IDs
-
-The v1 line takes security fixes only, so this board sees little traffic — but a
-v1 issue still gets a card, and the same Incoming/Todo split applies.
-
-| Thing | ID |
-| --- | --- |
-| Project node ID | `PVT_kwDOCt2Azc4BA5sz` |
-| Status field ID | `PVTSSF_lADOCt2Azc4BA5szzgzkS-g` |
-
-Status option IDs — **last verified 2026-08-01**.
-
-| Status | Option ID |
-| --- | --- |
-| Incoming | `831820cf` |
-| Todo | `f75ad846` |
-| In Progress | `47fc9ee4` |
-| In Review | `0439b2bf` |
-| Done | `98236657` |
-
-There is **no Priority field on this board** — the priority rubric is v2-only.
-Don't try to set one here; the field id doesn't exist.
-
 ## Recipes
 
 ### Add a card and set its fields
@@ -165,13 +142,6 @@ For an issue swept in at triage, the differences are `--status Incoming`, a
 carries one — `board:audit` flags a card without it), and that you do **not**
 set a milestone.
 
-For **v1**, the same against board #11 — and **no `--priority`**, which that
-board has no field for:
-
-```sh
-npm run board:add -- --issue <N> --status Todo --board 11
-```
-
 ### Move an existing card
 
 **For a plain Status move, use the script** (`scripts/board-card-status.mjs`,
@@ -180,7 +150,7 @@ issue-side lookup, edit, verify re-read) and prints `card: <Status>` only on a
 confirmed move:
 
 ```sh
-npm run board:status -- --issue <N> --status "In Review"   # --board 11 for a v1 issue
+npm run board:status -- --issue <N> --status "In Review"
 ```
 
 The manual recipe below remains for what the scripts do not do — adapting the
@@ -194,12 +164,6 @@ board's **node id**, not its number: project numbers are per-owner, and an issue
 can also sit on a user-owned project that happens to be numbered 28. Querying
 through the repository also means the issue number cannot match another repo's
 issue — board #11 really does carry a `modelcontextprotocol/servers` card.
-
-**For a v1 card on #11, swap every #28 id, not just the lookup's.** #11's node
-id `PVT_kwDOCt2Azc4BA5sz` goes in both the lookup's `select` and the edit's
-`--project-id`; the edit also takes #11's own Status field
-`PVTSSF_lADOCt2Azc4BA5szzgzkS-g` and an option id from [its
-table](#v1-board-11-ids); and a delete is `item-delete 11`.
 
 The mutation runs only on a non-empty id: `item-edit --id ""` fails with an
 opaque node-resolution error rather than saying the card was not found. The
@@ -238,7 +202,7 @@ not parked in Done. Use the script (`scripts/board-card-delete.mjs`, #2558) —
 it looks the card up from the issue, deletes it, and verifies it is gone:
 
 ```sh
-npm run board:delete -- --issue <N>                       # --board 11 for a v1 card
+npm run board:delete -- --issue <N>
 npm run board:delete -- --issue <N> --reason duplicate    # …and close the issue
 ```
 

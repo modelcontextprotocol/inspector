@@ -3,6 +3,8 @@ import userEvent from "@testing-library/user-event";
 import type { Task } from "@modelcontextprotocol/client";
 import { renderWithMantine, screen } from "../../../test/renderWithMantine";
 import { TaskCard } from "./TaskCard";
+import { unserializableValue } from "../../../test/fixtures/nestedJson";
+import { JSON_TOO_DEEP_NOTICE } from "../../../utils/jsonFormat";
 
 const workingTask: Task = {
   taskId: "task-working-1",
@@ -201,5 +203,14 @@ describe("TaskCard", () => {
     expect(
       screen.getByRole("button", { name: "Collapse" }),
     ).toBeInTheDocument();
+  });
+
+  it("shows a notice for a task that cannot be serialized", () => {
+    const task = { ...workingTask, raw: unserializableValue() };
+    renderWithMantine(
+      <TaskCard task={task} isListExpanded onCancel={vi.fn()} />,
+    );
+    expect(screen.getByText("ID: task-working-1")).toBeInTheDocument();
+    expect(screen.getByText(JSON_TOO_DEEP_NOTICE)).toBeInTheDocument();
   });
 });
