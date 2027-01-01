@@ -353,12 +353,17 @@ admits the vulnerable versions** rather than carrying it forever. tsup is gone
 and tui still carry it: Vite (both) and Storybook (web) accept `^0.27.0`,
 which still admits the advisory range.
 
-`minimatch` is the same case (#2863, GHSA-g3hv-75wg-m249): the lint toolchain
-(`eslint`, `@eslint/config-array`, `@typescript-eslint/typescript-estree`)
-declares `^10.2.x` and the fix is 11.0.1, so root, web and tui carry
-`overrides.minimatch: ^11.0.4`. Web also overrides `glob` to `^14`, because its
-one `glob` (13, under Storybook's react-docgen-typescript plugin) reads
-`Minimatch#set` as `RegExp`s, which minimatch 11 replaced with matcher objects;
-glob 14 is the release built for it. Here the real gate is that lint still
-resolves the same files to the same configs, not the audit. Drop the overrides once
-those upstreams declare `^11`.
+`minimatch` is the same case (#2863, whose fix was 11.0.1, then #3430, whose fix
+is 11.0.25). The lint toolchain (`eslint`, `@eslint/config-array`,
+`@typescript-eslint/typescript-estree`) declares ranges that admit vulnerable
+versions: web's `typescript-estree` asks for `^10.2.2` and needs the override to
+reach 11 at all, while a range like `^11.0.5` can reach the fix but still admits
+the releases before it. So root, web and tui carry
+`overrides.minimatch: ^11.0.25`. Web had one `glob` too, under Storybook's
+react-docgen-typescript plugin, and every in-range version of it carried an
+advisory. Web overrides that plugin to `^0.9.1` instead, which replaced `glob`
+with `tinyglobby`, so no `glob` is installed; drop it once
+`@storybook/react-vite` declares a range that admits only 0.9.1 and up.
+For `minimatch` the real gate is that lint still resolves the same files to the
+same configs, not the audit; drop its overrides once every range in the lint
+toolchain starts at the override's own floor or above, not merely at `^11`.

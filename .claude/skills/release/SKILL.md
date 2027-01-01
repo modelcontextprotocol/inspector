@@ -69,7 +69,7 @@ git checkout -b v2/chore/<ISSUE>-bump-<X-Y-Z> origin/v2/main
 # Audit every install that has its own lockfile — root and each client.
 # REPORT ONLY. Read the output; do not let npm mutate the tree (see below).
 npm audit --audit-level=high
-for c in web cli tui launcher; do (cd "clients/$c" && npm audit --audit-level=high); done
+for c in web cli mcpdo tui launcher; do (cd "clients/$c" && npm audit --audit-level=high); done
 
 node -p "require('./package.json').version"          # what is on v2/main now
 npm version minor --no-git-tag-version   # or major / patch; bump only, no tag
