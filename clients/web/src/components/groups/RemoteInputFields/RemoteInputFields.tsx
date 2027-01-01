@@ -6,6 +6,9 @@
  * variable sits in the section `remoteForm` assigns it, so one only a header
  * template references is listed with the headers (#3401).
  *
+ * The single-field control is exported for the registry import's package
+ * arguments, which take the same controls (#3431).
+ *
  * Shared by the Server Card import and the registry `server.json` import,
  * whose remotes have the same shape. Dumb: the field list comes from
  * `remoteForm` in `core/extension/server-card/remoteInputs.ts`, and every edit
@@ -55,13 +58,19 @@ const WarningAlert = Alert.withProps({ variant: "warning" });
 
 const WarningText = Text.withProps({ size: "sm" });
 
+/** What the control needs of a field, wherever the input was declared. */
+export type InputFieldView = Omit<
+  RemoteFieldView,
+  "path" | "section" | "initialValue"
+>;
+
 interface FieldProps {
-  field: RemoteFieldView;
+  field: InputFieldView;
   onChange: (key: string, value: string) => void;
 }
 
 /** One input, as the control its declaration asks for. */
-function RemoteFieldInput({ field, onChange }: FieldProps) {
+export function RemoteFieldInput({ field, onChange }: FieldProps) {
   const setValue = (value: string) => onChange(field.key, value);
   // NumberInput reports a number, or a string while the text is partial.
   const setNumber = (value: string | number) => setValue(String(value));
