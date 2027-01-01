@@ -355,12 +355,13 @@ which still admits the advisory range.
 
 `minimatch` is the same case (#2863, GHSA-g3hv-75wg-m249): the lint toolchain
 (`eslint`, `@eslint/config-array`, `@typescript-eslint/typescript-estree`)
-declares `^10.2.x` and the fix is 11.0.1, so root, web and tui carry
+declares ranges that admit advisory versions (`^11.0.5` and lower, against a
+fix in 11.0.25), so root, web and tui carry
 `overrides.minimatch: ^11.0.25`. Web had one `glob` too, under Storybook's
 react-docgen-typescript plugin, and every in-range version of it carried an
 advisory. Web overrides that plugin to `^0.9.1` instead, which replaced `glob`
 with `tinyglobby`, so no `glob` is installed; drop it once
 `@storybook/react-vite` declares a range that admits only 0.9.1 and up.
 For `minimatch` the real gate is that lint still resolves the same files to the
-same configs, not the audit; drop its overrides once the lint toolchain declares
-`^11`.
+same configs, not the audit; drop its overrides once every range in the lint
+toolchain starts at the override's own floor or above, not merely at `^11`.
