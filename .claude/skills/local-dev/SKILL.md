@@ -353,10 +353,12 @@ admits the vulnerable versions** rather than carrying it forever. tsup is gone
 and tui still carry it: Vite (both) and Storybook (web) accept `^0.27.0`,
 which still admits the advisory range.
 
-`minimatch` is the same case (#2863, GHSA-g3hv-75wg-m249): the lint toolchain
-(`eslint`, `@eslint/config-array`, `@typescript-eslint/typescript-estree`)
-declares ranges that admit advisory versions (`^11.0.5` and lower, against a
-fix in 11.0.25), so root, web and tui carry
+`minimatch` is the same case (#2863, whose fix was 11.0.1, then #3430, whose fix
+is 11.0.25). The lint toolchain (`eslint`, `@eslint/config-array`,
+`@typescript-eslint/typescript-estree`) declares ranges that admit vulnerable
+versions: web's `typescript-estree` asks for `^10.2.2` and needs the override to
+reach 11 at all, while a range like `^11.0.5` can reach the fix but still admits
+the releases before it. So root, web and tui carry
 `overrides.minimatch: ^11.0.25`. Web had one `glob` too, under Storybook's
 react-docgen-typescript plugin, and every in-range version of it carried an
 advisory. Web overrides that plugin to `^0.9.1` instead, which replaced `glob`
