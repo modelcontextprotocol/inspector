@@ -55,7 +55,7 @@ export interface CappedReadableResponse {
  * `maxBytes`.
  *
  * - A `Content-Length` larger than the cap is rejected before any of the body
- *   is read.
+ *   is read, unless the body is compressed.
  * - Otherwise the body is accumulated chunk by chunk, and the moment the
  *   running total passes the cap the stream is destroyed and the read fails.
  *   `destroy()` is synchronous and is deliberately not awaited on anything:
@@ -70,7 +70,11 @@ export async function readCappedBody(
 ): Promise<string> {
   const { body } = response;
 
-  const contentLength = response.headers.get("content-length");
+  // The declared length of a compressed body is its compressed size, which says
+  // nothing about the size after decompression that the cap is about.
+  const contentLength = response.headers.get("content-encoding")
+    ? null
+    : response.headers.get("content-length");
   if (contentLength !== null) {
     const declared = Number(contentLength);
     if (Number.isFinite(declared) && declared > maxBytes) {
@@ -107,6 +111,51 @@ export async function readCappedBody(
   // so a leading UTF-8 BOM is still stripped; Buffer#toString would keep it
   // and break JSON.parse on BOM-prefixed documents downstream.
   return new TextDecoder().decode(Buffer.concat(chunks));
+}
+
+/**
+ * Converts a node-fetch body to the web ReadableStream the SDK expects.
+ *
+ * The source is paused while a chunk waits to be read. Without that, a body
+ * nobody reads, or reads slowly, would collect in this stream's queue, ahead of
+ * any cap applied to what comes out of it.
+ */
+export function createWebReadableStream(
+  nodeStream: NodeJS.ReadableStream & { destroy?: () => unknown },
+): ReadableStream<Uint8Array | string> {
+  let closed = false;
+  return new ReadableStream<Uint8Array | string>({
+    start(controller) {
+      nodeStream.on("data", (chunk: Uint8Array | string) => {
+        if (closed) {
+          return;
+        }
+        controller.enqueue(chunk);
+        if ((controller.desiredSize ?? 0) <= 0) {
+          nodeStream.pause();
+        }
+      });
+      nodeStream.on("end", () => {
+        if (!closed) {
+          closed = true;
+          controller.close();
+        }
+      });
+      nodeStream.on("error", (err: Error) => {
+        if (!closed) {
+          closed = true;
+          controller.error(err);
+        }
+      });
+    },
+    pull() {
+      nodeStream.resume();
+    },
+    cancel() {
+      closed = true;
+      nodeStream.destroy?.();
+    },
+  });
 }
 
 /**

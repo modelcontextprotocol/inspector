@@ -16,6 +16,7 @@ import {
 import {
   createBodyCapTransform,
   createErrorBodyCapFetch,
+  createWebReadableStream,
   MAX_PROXY_RESPONSE_BYTES,
   MAX_TRANSPORT_RESPONSE_BYTES,
   readCappedBody,
@@ -311,39 +312,6 @@ const authMiddleware = (
   }
 
   next();
-};
-
-/**
- * Converts a Node.js ReadableStream to a web-compatible ReadableStream
- * This is necessary for the EventSource polyfill which expects web streams
- */
-const createWebReadableStream = (nodeStream: any): ReadableStream => {
-  let closed = false;
-  return new ReadableStream({
-    start(controller) {
-      nodeStream.on("data", (chunk: any) => {
-        if (!closed) {
-          controller.enqueue(chunk);
-        }
-      });
-      nodeStream.on("end", () => {
-        if (!closed) {
-          closed = true;
-          controller.close();
-        }
-      });
-      nodeStream.on("error", (err: any) => {
-        if (!closed) {
-          closed = true;
-          controller.error(err);
-        }
-      });
-    },
-    cancel() {
-      closed = true;
-      nodeStream.destroy();
-    },
-  });
 };
 
 /**

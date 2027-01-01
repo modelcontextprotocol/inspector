@@ -18,6 +18,7 @@ import { describe, it, expect, vi } from "vitest";
 import {
   createBodyCapTransform,
   createErrorBodyCapFetch,
+  createWebReadableStream,
   MAX_PROXY_RESPONSE_BYTES,
   ProxyResponseTooLargeError,
   readCappedBody,
@@ -312,5 +313,64 @@ describe("createErrorBodyCapFetch", () => {
     await expect(response.text()).resolves.toBe(
       `xxxxxxxx${TRUNCATED_BODY_NOTE}`,
     );
+  });
+});
+
+describe("readCappedBody with a compressed body", () => {
+  it("ignores a declared length, which is the compressed size", async () => {
+    await expect(
+      readCappedBody(
+        {
+          headers: headersOf({
+            "content-encoding": "gzip",
+            "content-length": "9",
+          }),
+          body: Readable.from([Buffer.from("12345678")]),
+        },
+        8,
+      ),
+    ).resolves.toBe("12345678");
+  });
+});
+
+describe("createWebReadableStream", () => {
+  // Counts the chunks the consumer's side has made the source produce.
+  function endlessSource() {
+    let produced = 0;
+    const source = new Readable({
+      highWaterMark: 1,
+      read() {
+        produced++;
+        this.push(Buffer.alloc(1024));
+      },
+    });
+    return { source, produced: () => produced };
+  }
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
+
+  it("stops taking chunks from the source while none are read", async () => {
+    const { source, produced } = endlessSource();
+    const stream = createWebReadableStream(source);
+    await settle();
+    expect(produced()).toBeLessThan(10);
+    await stream.cancel();
+    expect(source.destroyed).toBe(true);
+  });
+
+  it("delivers the whole body, in order, to a reader", async () => {
+    const parts = Array.from({ length: 50 }, (_, i) => `${i},`);
+    const stream = createWebReadableStream(
+      Readable.from(parts.map((part) => Buffer.from(part))),
+    );
+    await expect(
+      new Response(stream as ReadableStream<Uint8Array>).text(),
+    ).resolves.toBe(parts.join(""));
+  });
+
+  it("passes on an error from the source", async () => {
+    const source = new Readable({ read() {} });
+    const reader = createWebReadableStream(source).getReader();
+    source.destroy(new Error("connection reset"));
+    await expect(reader.read()).rejects.toThrow("connection reset");
   });
 });
