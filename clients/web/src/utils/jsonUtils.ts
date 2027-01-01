@@ -86,6 +86,9 @@ export type JsonObject = { [key: string]: JsonValue };
 const isText = (value: unknown) => typeof value === "string";
 const isNumeric = (value: unknown) => typeof value === "number";
 
+const isTextList = (value: unknown): boolean =>
+  Array.isArray(value) && value.every(isText);
+
 /**
  * What the forms require of a keyword before they use it. The narrowing from
  * the wire is a cast, so a server can send any of these with any type.
@@ -105,8 +108,8 @@ const KEYWORD_CHECKS: Partial<
   minItems: isNumeric,
   maxItems: isNumeric,
   enum: Array.isArray,
-  enumNames: (value) => Array.isArray(value) && value.every(isText),
-  required: Array.isArray,
+  enumNames: isTextList,
+  required: isTextList,
   properties: isRecord,
   items: isRecord,
   allOf: Array.isArray,
@@ -445,11 +448,10 @@ function hasMissingIn(
   schema: InspectorFormSchema,
   values: Record<string, unknown>,
 ): boolean {
-  // `Array.isArray`, not `?? []`: these schemas describe the wire, and a
-  // nonconforming server can send `required: "x"` — which `.some` would throw
-  // on, taking the whole panel down rather than one malformed tool.
-  const required = Array.isArray(schema.required) ? schema.required : [];
-  const { properties = {} } = withReadableKeywords(schema);
+  // These schemas describe the wire, and a nonconforming server can send
+  // `required: "x"` or a list with an object in it. Reading either as names
+  // would throw, taking the whole panel down rather than one malformed tool.
+  const { required = [], properties = {} } = withReadableKeywords(schema);
   return required.some((field) => {
     // `hasOwn` first: an argument legally named `constructor` would otherwise
     // resolve to the inherited one and read as supplied, enabling a submit the

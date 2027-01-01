@@ -274,6 +274,12 @@ describe("hasMissingRequiredFields", () => {
     expect(hasMissingRequiredFields({ type: "object" }, {})).toBe(false);
   });
 
+  it("ignores a `required` list with something other than a name in it", () => {
+    const required: unknown = ["name", { toString: 1 }];
+    const malformed = { type: "object", required } as InspectorFormSchema;
+    expect(hasMissingRequiredFields(malformed, {})).toBe(false);
+  });
+
   it("is true when a required field is absent, null, or empty", () => {
     expect(hasMissingRequiredFields(schema, {})).toBe(true);
     expect(hasMissingRequiredFields(schema, { name: null })).toBe(true);
@@ -701,6 +707,7 @@ describe("withReadableKeywords", () => {
     ["enum", "ab"],
     ["enumNames", ["a", 1]],
     ["required", "name"],
+    ["required", ["name", { toString: 1 }]],
     ["properties", []],
     ["items", [{}]],
     ["allOf", {}],

@@ -4316,11 +4316,32 @@ describe("SchemaForm enum pickers filter as you type", () => {
       const form = renderHarness(value);
       expect(form.values().payload).toBe(value);
       expect(form.invalid()).toBe(true);
+      // Older V8 cannot write this value out at all, so the field refuses it
+      // one step sooner, with the other message.
+      const refusals = [
+        "Nested too deeply to check — this cannot be submitted",
+        JSON_TOO_DEEP_DRAFT_ERROR,
+      ];
       expect(
-        screen.getByText(
-          "Nested too deeply to check — this cannot be submitted",
-        ),
+        screen.getByText((text) => refusals.includes(text)),
       ).toBeInTheDocument();
+    });
+
+    it("survives a declined union member whose `required` is malformed", () => {
+      const schema: unknown = {
+        type: "object",
+        properties: { shown: { type: "string" } },
+        // Nested composition is what makes the form decline the union.
+        anyOf: [{ allOf: [], required: [{ toString: 1 }] }],
+      };
+      renderWithMantine(
+        <SchemaForm
+          schema={schema as InspectorFormSchema}
+          values={{}}
+          onChange={vi.fn()}
+        />,
+      );
+      expect(screen.getByLabelText("shown")).toBeInTheDocument();
     });
 
     it("applies the same rules to the raw arguments editor", async () => {
